@@ -18,6 +18,8 @@ addEnglish({
   'זיהוי הפנים לא הסתיים': "Face detection didn't finish",
   'זהה פנים מחדש': 'Detect again',
   'לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים': 'To check: the detection is partial, go over the faces',
+  'לבדיקה: ייתכן שפנים לא טושטשו במקום אחד': 'To check: a face may be unblurred in one place',
+  'לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות': 'To check: faces may be unblurred in %d places',
   'התקדמות זיהוי הפנים': 'Face detection progress',
   'אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.': 'You can keep editing. Detection runs in the background on the device, and export is possible when it finishes.',
   'כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד': 'All the tools are down here: Faces, Edit, Picture, Subtitles, Sound',

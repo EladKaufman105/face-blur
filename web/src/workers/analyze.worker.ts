@@ -12,6 +12,7 @@ import { SELFIE_NO_GPU, StatsHistory, summary, type AnalysisStats, type StatsSna
 import { DetectorPool } from '../lib/detector-pool'
 import { fallbackPoolSize, poolSize as wantedPool, wasmSimd, type DeviceDiag, type GpuDiag } from '../lib/devicediag'
 import { CutDetector } from '../lib/cuts'
+import { trackBoxes } from '../lib/boxes'
 import { finalTracks, trackFps } from '../lib/finaltracks'
 import { planOf, reidentify } from '../lib/reid-run'
 import { lowConfidenceTracks } from '../lib/lowconf'
@@ -35,7 +36,7 @@ export type AnalyzeMessage =
   | { type: 'crumb'; c: { phase: string; backend?: string; frame?: number; t?: number; side?: number; rate?: number; workers?: number; chk?: number; ver?: number; til?: number } }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
-  | { type: 'done'; /** Why it was reduced (lib/lowmem.ts). */ reducedBy?: ReducedBy; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
+  | { type: 'done'; /** Why it was reduced (lib/lowmem.ts). */ reducedBy?: ReducedBy; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; /** Those of the cuts that are soft (lib/cuts.ts). */ softCuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
   /** The result's tracks, before the faces are grouped. */
   | { type: 'found'; times: Float64Array; tracks: Track[] }
   | { type: 'reid'; done: number; total: number }
@@ -486,6 +487,7 @@ async function analyze({ file, early, sensitive, fast: fastAsked, selfie: selfie
   const cuts = new CutDetector()
   const times: number[] = []
   const cutList: number[] = []
+  const softList: number[] = []
   const dets = new Map<number, Det[]>()
   // A sensitivity above 0: the faces only the lower thresholds find, per frame (lib/sensitivity.ts).
   const extraDets = new Map<number, Det[]>()
@@ -681,6 +683,7 @@ async function analyze({ file, early, sensitive, fast: fastAsked, selfie: selfie
       const cut = cuts.isCut(canvas)
       cutMs += performance.now() - tc
       if (cut) cutList.push(i)
+      if (cuts.soft) softList.push(i)
       frameRate.add(wc.timestamp)
       streamPace.setFps(frameRate.fps)
       if (sensitive) ({ maxRate, rate, all } = follow(frameRate.fps, maxRate, rate, !!tune?.rate))
@@ -759,7 +762,7 @@ async function analyze({ file, early, sensitive, fast: fastAsked, selfie: selfie
   const n = times.length
   const fps = (await knownDone) ?? trackFps(times, n, nominalFps)
   // The result's tracks (lib/finaltracks.ts).
-  let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, fps, aspect: height / width, sensitive, sensitivity })
+  let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, softCuts: softList, fps, aspect: height / width, sensitive, sensitivity })
   // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
   if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}, ${streamOn ? 'on' : 'off'}`)
   // The result, and what detection really covered: D (detections a second within shots, and the
@@ -768,7 +771,7 @@ async function analyze({ file, early, sensitive, fast: fastAsked, selfie: selfie
   log(`result detections ${dets.size}, faces ${faces50}, tracks ${tracks.length}, reduced ${reduced}, yunet ${allStats().yunetFaces}; ${coverageText(cover, ranSide(), yunetOn)}; mode ${mode}, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
 
   // A test's tune: every frame's final boxes (cx, cy, w, h as fractions of the frame), and the size detection really ran at.
-  if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.filter((t) => f >= t.first && f < t.first + t.boxes.length / 4).map((t) => Array.from(t.boxes.subarray((f - t.first) * 4, (f - t.first) * 4 + 4)).map((v) => Math.round(v * 1e5) / 1e5))) })}`)
+  if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.flatMap((t) => trackBoxes(t, f)).map((b) => b.map((v) => Math.round(v * 1e5) / 1e5))) })}`)
   const reidPlan = planOf(tracks, dets, width, height)
   if (wantReid && early) postFinalTracks(times, tracks)
   // What the result says of the detector, taken before it is let go.
@@ -781,7 +784,7 @@ async function analyze({ file, early, sensitive, fast: fastAsked, selfie: selfie
   crumb({ phase: 'thumbs', backend: finalBackend })
   const thumbs = await makeThumbs(video, tracks, times, width, height)
   crumb({ phase: 'done', backend: finalBackend })
-  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: finalBackend, ms: performance.now() - t0 }
+  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, softCuts: softList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: finalBackend, ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }
 
@@ -880,6 +883,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   const cuts = new CutDetector()
   const times: number[] = []
   const cutList: number[] = []
+  const softList: number[] = []
   const dets = new Map<number, Det[]>()
   // A sensitivity above 0: the faces only the lower threshold finds, per frame (lib/sensitivity.ts).
   const extraDets = new Map<number, Det[]>()
@@ -915,6 +919,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
     times.push(wc.timestamp)
     const tc = performance.now()
     if (cuts.isCut(canvas)) cutList.push(i)
+    if (cuts.soft) softList.push(i)
     cutMs += performance.now() - tc
     const td = performance.now()
     const got = await detector.detect(canvas)
@@ -935,7 +940,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   detector.release()
   const n = times.length
   const fps = (await knownDone) ?? trackFps(times, n, nominalFps)
-  let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, fps, aspect: height / width, sensitive: false, sensitivity, selfie: true })
+  let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, softCuts: softList, fps, aspect: height / width, sensitive: false, sensitivity, selfie: true })
   const rate = n / Math.max(1e-3, (times[n - 1] ?? 0) - (times[0] ?? 0) + 1 / fps)
   log(`selfie frames ${n}, with a face ${withFace}, most faces on a frame ${found}, detect avg ${(detectMs / Math.max(1, n)).toFixed(1)} ms, decode wait ${decodeWait.toFixed(0)} ms`)
   log(`stats ${summary(history.add(snapshot()))}`)
@@ -944,6 +949,6 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   if (wantReid && early) postFinalTracks(times, tracks)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
-  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced: false, fast: false, selfie: true, reidPlan, sensitive: false, sensitivity, thumbs, backend: 'wasm', ms: performance.now() - t0 }
+  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, softCuts: softList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced: false, fast: false, selfie: true, reidPlan, sensitive: false, sensitivity, thumbs, backend: 'wasm', ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }

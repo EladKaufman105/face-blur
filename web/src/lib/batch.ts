@@ -13,6 +13,7 @@ import { keepAwake } from './wakelock'
 import { cutCues, toSrt } from './subtitles'
 import { CutMap } from './cutmap'
 import { prepareTranslation } from './translate'
+import { holes } from './holes'
 import { isLowConfidence } from './lowconf'
 import { detModeOf, learnSpeeds, speedsFor, type DetMode, type Speeds } from './batchspeed'
 import { releaseMedia } from './mediarelease'
@@ -286,7 +287,8 @@ async function processOne(b: Batch, item: BatchItem) {
     }, item.controller.signal)
     mark('export')
     item.notes = p.notes
-    item.lowConfidence = !s.blurOff && isLowConfidence(p.analysis)
+    const an = p.analysis
+    item.lowConfidence = !s.blurOff && isLowConfidence(an, holes(an.tracks, (an.cuts ?? []).filter((c) => !an.softCuts?.includes(c)), an.fps, an.height / an.width, s.look.padding).length)
     const state = stateOf(s, p)
     const picture: ProjectPicture | null = p.picture ? { motion: p.picture.motion, cuts: p.picture.cuts, masks: p.picture.masks } : null
     const meta = (thumb: string | null) => ({ duration: p.analysis.times.length ? p.analysis.times[p.analysis.times.length - 1] : item.duration, thumb, ...summarize(state) })

@@ -127,7 +127,8 @@ object FaceReid {
     }
 
     /** What the grouping needs of a track: its frames and the embeddings of its crops. */
-    class Item(val id: Int, val first: Int, val last: Int, val samples: List<DoubleArray>)
+    /** [piece]: a short piece the extra coverage added, grouped after the others so it never changes who they are. */
+    class Item(val id: Int, val first: Int, val last: Int, val samples: List<DoubleArray>, val piece: Boolean = false)
 
     /** Two frame ranges (inclusive) share a frame: both faces are on screen together, so they are two people. */
     fun overlaps(a0: Int, a1: Int, b0: Int, b1: Int): Boolean = !(a1 < b0 || b1 < a0)
@@ -138,10 +139,49 @@ object FaceReid {
      *  - their average cosine is at least [merge];
      *  - every pair of tracks across them is at least [link] alike (no chain of look-alikes);
      *  - no track of one shares a frame with a track of the other (two faces on screen together are never one person).
+     * The pieces ([Item.piece]) come second, so that the others' groups are the ones there would be without them: each joins the
+     * group (or the lone track) it is most like, by the same two thresholds against its tracks that are not pieces and sharing a
+     * frame with none of it; the pieces that join none are grouped among themselves.
      * A track with fewer than [minSamples] crops is never grouped. Deterministic: the same embeddings give the same groups on every
      * platform (the arithmetic is double, in the same order as the web's groupTracks).
      */
     fun groupTracks(items: List<Item>, merge: Double = MERGE, link: Double = LINK, minSamples: Int = MIN_SAMPLES): List<List<Int>> {
+        val (pieces, base) = items.partition { it.piece }
+        val groups = cluster(base, merge, link, minSamples)
+        if (pieces.isEmpty()) return groups
+        val byTime = compareBy<Item> { it.first }.thenBy { it.id }
+        val by = items.associateBy { it.id }
+        val emb = items.associate { it.id to trackEmbedding(it.samples, minSamples) }
+        val grouped = groups.flatten().toHashSet()
+        // Every group and every lone track with an embedding, in time order: the tracks a piece is compared with, and all of it.
+        class Cluster(val known: List<Int>) { val ids = known.toMutableList() }
+        val sets = (groups + base.filter { it.id !in grouped && emb[it.id] != null }.map { listOf(it.id) })
+            .map { Cluster(it) }
+            .sortedWith { a, b -> byTime.compare(by.getValue(a.known[0]), by.getValue(b.known[0])) }
+        val left = ArrayList<Item>()
+        for (p in pieces.sortedWith(byTime)) {
+            val e = emb[p.id]
+            var best: Cluster? = null
+            var bs = Double.NEGATIVE_INFINITY
+            if (e != null) for (s in sets) {
+                if (s.ids.any { overlaps(p.first, p.last, by.getValue(it).first, by.getValue(it).last) }) continue
+                var sum = 0.0
+                var ok = true
+                for (id in s.known) {
+                    val v = cosine(e, emb.getValue(id)!!)
+                    if (v < link) { ok = false; break }
+                    sum += v
+                }
+                val avg = sum / s.known.size
+                if (ok && avg >= merge && avg > bs) { bs = avg; best = s }
+            }
+            if (best != null) best.ids.add(p.id) else left.add(p)
+        }
+        return (sets.filter { it.ids.size > 1 }.map { it.ids.toList() } + cluster(left, merge, link, minSamples))
+            .sortedBy { it[0] }
+    }
+
+    private fun cluster(items: List<Item>, merge: Double, link: Double, minSamples: Int): List<List<Int>> {
         val order = items.sortedWith(compareBy<Item> { it.first }.thenBy { it.id })
         val emb = order.map { trackEmbedding(it.samples, minSamples) }
         val idx = emb.indices.filter { emb[it] != null }

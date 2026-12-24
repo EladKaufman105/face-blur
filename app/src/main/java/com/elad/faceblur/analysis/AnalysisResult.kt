@@ -12,6 +12,8 @@ import java.util.TreeMap
  * @param dets raw detections on the frames the detector ran on (normalized upright frame).
  * @param tracks the automatic face tracks (normalized upright frame).
  * @param frames small grayscale copies of every frame, for tracking by hand (may be null).
+ * @param softCuts those of [cuts] after which the shapes are the same (see [CutDetector.soft]).
+ * @param guesses for each of [tracks], the runs of guessed boxes blurred with it (see [HoleCover]); empty: none for any.
  */
 class AnalysisResult(
     val times: LongArray,
@@ -24,6 +26,10 @@ class AnalysisResult(
     val rotation: Int,
     val fps: Float,
     val frames: FrameStore?,
+    val softCuts: IntArray = IntArray(0),
+    val guesses: List<List<TreeMap<Int, Box>>> = emptyList(),
+    /** The tracks from this index on are short pieces (see [HoleCover.Covered]). */
+    val pieceFrom: Int = tracks.size,
 ) : Closeable {
     val frameCount get() = times.size
     val aspect get() = if (uprightW > 0) uprightH.toFloat() / uprightW else 1f

@@ -58,6 +58,29 @@ for (const c of cluster.cases) {
   if (groupsSeen < 20) fail('the random test grouped almost nothing: ' + groupsSeen)
 }
 
+// ---- pieces never change who the other tracks are: with them taken out of the answer, it is the answer without them
+{
+  let seed = 777
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  let joined = 0
+  for (let round = 0; round < 500; round++) {
+    const dirs = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => Array.from({ length: 6 }, () => rnd() - 0.5))
+    const items = Array.from({ length: 3 + Math.floor(rnd() * 16) }, (_, id) => {
+      const first = Math.floor(rnd() * 200), d = dirs[Math.floor(rnd() * dirs.length)], piece = rnd() < 0.4
+      return { id, first, last: first + (piece ? 4 : 5 + Math.floor(rnd() * 60)), piece, samples: Array.from({ length: Math.floor(rnd() * 4) }, () => d.map((x) => x + (rnd() - 0.5) * 0.4)) }
+    })
+    const all = R.groupTracks(items)
+    const without = all.map((g) => g.filter((id) => !items[id].piece)).filter((g) => g.length > 1)
+    const alone = R.groupTracks(items.filter((t) => !t.piece))
+    if (JSON.stringify(without) !== JSON.stringify(alone)) fail('round ' + round + ': a piece changed the grouping: ' + JSON.stringify(without) + ' not ' + JSON.stringify(alone))
+    for (const g of all) {
+      for (let a = 0; a < g.length; a++) for (let b = a + 1; b < g.length; b++) if (R.overlaps(items[g[a]].first, items[g[a]].last, items[g[b]].first, items[g[b]].last)) fail('round ' + round + ': two on screen together were grouped')
+      if (g.some((id) => items[id].piece) && g.some((id) => !items[id].piece)) joined++
+    }
+  }
+  if (joined < 20) fail('almost no piece was ever grouped: ' + joined)
+}
+
 // ---- grouping only labels: coverage never shrinks
 const box = (cx) => [cx, 0.5, 0.1, 0.12]
 const mk = (id, first, len, cx = 0.5) => ({ id, first, boxes: Float32Array.from(Array.from({ length: len }, (_, k) => box(cx + k * 0.001)).flat()), best: first })

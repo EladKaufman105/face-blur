@@ -28,6 +28,8 @@ struct ReidItem: Equatable {
     var first: Int
     var last: Int
     var samples: [[Double]]
+    /// A short piece the extra coverage added (`Track.piece`), grouped after the others.
+    var piece: Bool = false
 }
 
 /// The embedder behind the automatic grouping: the face at a box of a frame to 128 numbers.
@@ -97,12 +99,8 @@ enum FacesReid {
     /// The crops to take (a few detected frames of each of the longest tracks), in frame order (web `planOf`).
     static func planOf(_ tracks: [Track], dets: [Int: [Det]], width: Int, height: Int) -> [ReidPick] {
         let dw = Double(decodeWidth(width, height))
-        let longest = tracks.enumerated().sorted { a, b in
-            if a.element.boxes.count != b.element.boxes.count { return a.element.boxes.count > b.element.boxes.count }
-            return a.offset < b.offset
-        }.prefix(ReidConst.maxTracks)
         var out: [ReidPick] = []
-        for t in longest.map({ $0.element }) {
+        for t in chosenOf(tracks) {
             for s in pickSamples(t, dets: dets, frameW: dw) { out.append(ReidPick(id: t.id, frame: s.frame, box: s.box)) }
         }
         return out.enumerated().sorted { a, b in
@@ -111,12 +109,15 @@ enum FacesReid {
         }.map { $0.element }
     }
 
-    /// The longest `maxTracks` tracks: the ones grouped (web `chosenOf`).
+    /// The longest `maxTracks` tracks, and as many of the pieces (their own count, so a piece never pushes a track out):
+    /// the ones grouped (web `chosenOf`).
     static func chosenOf(_ tracks: [Track]) -> [Track] {
-        return tracks.enumerated().sorted { a, b in
-            if a.element.count != b.element.count { return a.element.count > b.element.count }
-            return a.offset < b.offset
-        }.prefix(ReidConst.maxTracks).map { $0.element }
+        return [false, true].flatMap { piece in
+            tracks.filter { ($0.piece ?? false) == piece }.enumerated().sorted { a, b in
+                if a.element.count != b.element.count { return a.element.count > b.element.count }
+                return a.offset < b.offset
+            }.prefix(ReidConst.maxTracks).map { $0.element }
+        }
     }
 
     /// Whether a crop of the detection's plan still belongs to `t`: the track covers that frame and its box there is the
@@ -162,8 +163,50 @@ enum FacesReid {
 
     /// The tracks that are one person, as lists of track ids (groups of two or more; each in time order, the groups in order of
     /// their first track's id). Average-linkage clustering, never joining tracks that share a frame (web `groupTracks`).
+    ///
+    /// The pieces (`ReidItem.piece`) come second, so that the others' groups are the ones there would be without them: each
+    /// joins the group (or the lone track) it is most like, by the same two thresholds against its tracks that are not
+    /// pieces and sharing a frame with none of it; the pieces that join none are grouped among themselves.
     static func groupTracks(_ items: [ReidItem], merge: Double = ReidConst.merge, link: Double = ReidConst.link,
                             minSamples: Int = ReidConst.minSamples) -> [[Int]] {
+        let base = items.filter { !$0.piece }
+        let groups = cluster(base, merge: merge, link: link, minSamples: minSamples)
+        if base.count == items.count { return groups }
+        func byTime(_ a: ReidItem, _ b: ReidItem) -> Bool { return a.first != b.first ? a.first < b.first : a.id < b.id }
+        var by: [Int: ReidItem] = [:], emb: [Int: [Double]] = [:]
+        for it in items {
+            by[it.id] = it
+            emb[it.id] = trackEmbedding(it.samples, minSamples: minSamples)
+        }
+        let grouped = Set(groups.flatMap { $0 })
+        // Every group and every lone track with an embedding, in time order: the tracks a piece is compared with, and all of it.
+        let lone = base.filter { !grouped.contains($0.id) && emb[$0.id] != nil }.map { [$0.id] }
+        var sets = (groups + lone).map { (known: $0, ids: $0) }.sorted { byTime(by[$0.known[0]]!, by[$1.known[0]]!) }
+        var left: [ReidItem] = []
+        for p in items.filter({ $0.piece }).sorted(by: byTime) {
+            var best = -1
+            var bs = -Double.infinity
+            if let e = emb[p.id] {
+                for (n, s) in sets.enumerated() {
+                    if s.ids.contains(where: { overlaps(p.first, p.last, by[$0]!.first, by[$0]!.last) }) { continue }
+                    var sum = 0.0
+                    var ok = true
+                    for id in s.known {
+                        let v = cosine(e, emb[id]!)
+                        if v < link { ok = false; break }
+                        sum += v
+                    }
+                    let avg = sum / Double(s.known.count)
+                    if ok && avg >= merge && avg > bs { bs = avg; best = n }
+                }
+            }
+            if best >= 0 { sets[best].ids.append(p.id) } else { left.append(p) }
+        }
+        let all = sets.filter { $0.ids.count > 1 }.map { $0.ids } + cluster(left, merge: merge, link: link, minSamples: minSamples)
+        return all.sorted { $0[0] < $1[0] }
+    }
+
+    private static func cluster(_ items: [ReidItem], merge: Double, link: Double, minSamples: Int) -> [[Int]] {
         let order = items.enumerated().sorted { a, b in
             if a.element.first != b.element.first { return a.element.first < b.element.first }
             if a.element.id != b.element.id { return a.element.id < b.element.id }

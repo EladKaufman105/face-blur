@@ -4,7 +4,7 @@
 //   ios/ONITTests/Fixtures/fusion_cases.json      seeded random fuse() / nmsIou() cases
 //   ios/ONITTests/Fixtures/yunet_case.json        a synthetic YuNet output and decodeYunet's faces
 //   ios/ONITTests/Fixtures/sensitivity_cases.json thresholds per sensitivity, quantize, extras, sameFace, combineTracks, widen
-//   ios/ONITTests/Fixtures/final_tracks.json      partial.ts finalTracks (extended, sensitivity, selfie) on the tracker bench
+//   ios/ONITTests/Fixtures/final_tracks.json      finaltracks.ts finalTracks (extended, sensitivity, selfie) on the tracker bench
 //   ios/ONITTests/Fixtures/tiles_cases.json       tiles.ts: plan, isFlat, tileDets, tileExtras
 //   ios/ONITTests/Fixtures/hybrid_cases.json      hybrid.ts strides, fused rate, stream frames; fusion.ts hybridScore, streamDets, mergeStreams
 //   ios/ONITTests/Fixtures/blaze_case.json        blazeface.ts anchors, decode, weighted NMS, letterbox, faces
@@ -26,7 +26,7 @@ const lib = (f) => import(pathToFileURL(path.join(root, 'web/src/lib', f)).href)
 const T = await lib('tracker.ts')
 const F = await lib('fusion.ts')
 const S = await lib('sensitivity.ts')
-const P = await lib('partial.ts')
+const P = await lib('finaltracks.ts')
 const TL = await lib('tiles.ts')
 const H = await lib('hybrid.ts')
 const B = await lib('blazeface.ts')
@@ -160,6 +160,8 @@ writeFileSync(path.join(out, 'sensitivity_cases.json'), JSON.stringify({ ...sens
 // --- finalTracks on the tracker bench, with extras made from its detections
 // (The first 900 frames: the fixture stays small.)
 const BN = 900, benchCuts = v.cuts.filter((c) => c < BN)
+// Every other cut is soft (the shapes did not change): the coverage pass runs over those.
+const benchSoft = benchCuts.filter((_, k) => k % 2 === 0)
 const benchDets = new Map([...dets].filter(([k]) => k < BN))
 const benchExtra = new Map()
 for (const [i, list] of benchDets) {
@@ -191,10 +193,10 @@ for (const o of [
   { sensitive: false, sensitivity: 0, selfie: true },
   { sensitive: false, sensitivity: 0.6, selfie: true },
 ]) {
-  const tr = P.finalTracks({ n: BN, dets: benchDets, extra: benchExtra, cuts: benchCuts, fps: v.fps, aspect: v.aspect, ...o })
-  finalCases.push({ ...o, sensitivity: Math.round(o.sensitivity * 100), tracks: tr.map((t) => ({ id: t.id, first: t.first, count: t.boxes.length / 4, best: t.best, boxes: Array.from(t.boxes, r5) })) })
+  const tr = P.finalTracks({ n: BN, dets: benchDets, extra: benchExtra, cuts: benchCuts, softCuts: benchSoft, fps: v.fps, aspect: v.aspect, ...o })
+  finalCases.push({ ...o, sensitivity: Math.round(o.sensitivity * 100), tracks: tr.map((t) => ({ id: t.id, first: t.first, count: t.boxes.length / 4, best: t.best, boxes: Array.from(t.boxes, r5), guess: (t.guess ?? []).map((g) => ({ first: g.first, boxes: Array.from(g.boxes, r5) })) })) })
 }
-writeFileSync(path.join(out, 'final_tracks.json'), JSON.stringify({ n: BN, fps: v.fps, aspect: v.aspect, cuts: benchCuts, dets: mapOut(benchDets), extra: mapOut(benchExtra), cases: finalCases }))
+writeFileSync(path.join(out, 'final_tracks.json'), JSON.stringify({ n: BN, fps: v.fps, aspect: v.aspect, cuts: benchCuts, soft: benchSoft, dets: mapOut(benchDets), extra: mapOut(benchExtra), cases: finalCases }))
 // trackFps
 const fpsCases = [[0, 1 / 30, 2 / 30, 3 / 30, 4 / 30], [0, 0.04, 0.08, 0.12], [0, 1], [0.5], [0, 0.001, 0.002], [0, 1 / 60, 2 / 60, 3 / 60, 3 / 60, 4 / 60]].map((t) => ({ times: t, nominal: 30, v: P.trackFps(t, t.length, 30) }))
 writeFileSync(path.join(out, 'fps_cases.json'), JSON.stringify(fpsCases))
