@@ -2,28 +2,8 @@
 import SwiftUI
 import UIKit
 
-struct SubsChip: View {
-    let title: String
-    var on = false
-    var tint: Color = EditorGroup.subs.color
-    var identifier: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.allo(14, .medium))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .foregroundColor(on ? Pal.onPrimary : Pal.text)
-                .background(on ? tint : Pal.surface2, in: Capsule())
-                .overlay(Capsule().stroke(on ? Color.clear : Pal.outlineSoft, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? [.isSelected] : [])
-        .accessibilityIdentifier(identifier ?? "subs-chip")
-    }
-}
+/// The Subtitles panels' name for the one chip.
+typealias SubsChip = OnitChip
 
 struct SubsSwitchRow: View {
     let title: String
@@ -33,9 +13,9 @@ struct SubsSwitchRow: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { set($0) })) {
-            Text(title).font(.allo(14, .medium))
+            Text(title).font(.allo(14, .semibold))
         }
-        .tint(EditorGroup.subs.color)
+        .toggleStyle(OnitSwitchStyle())
         .accessibilityIdentifier(identifier)
     }
 }

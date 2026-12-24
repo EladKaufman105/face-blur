@@ -61,6 +61,7 @@ final class LicencesTests: XCTestCase {
         let ids = Set(items.map { $0.id })
         XCTAssertTrue(ids.contains("whispercpp"))
         XCTAssertTrue(ids.contains("coreml"))
+        XCTAssertTrue(ids.contains("material-icons"))
         XCTAssertTrue(ids.contains("sfx"))
         XCTAssertNotNil(LicenceCatalog.soundCredits(bundle), "sfx/CREDITS.txt is not in the bundle")
     }

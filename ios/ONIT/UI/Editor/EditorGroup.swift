@@ -17,14 +17,14 @@ enum EditorGroup: String, CaseIterable, Identifiable {
         }
     }
 
-    /// SF Symbols that match the web's line icons (a face, scissors, a picture, a caption, a speaker).
-    var symbol: String {
+    /// Android's line icons (A/ui/Groups.kt).
+    var glyph: OnitGlyph {
         switch self {
-        case .faces: return "face.smiling"
-        case .edit: return "scissors"
-        case .picture: return "photo"
-        case .subs: return "captions.bubble"
-        case .sound: return "speaker.wave.2"
+        case .faces: return .facesLine
+        case .edit: return .editLine
+        case .picture: return .pictureLine
+        case .subs: return .subsLine
+        case .sound: return .soundLine
         }
     }
 

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A slider whose whole drag is ONE undo step of the editor (beginGesture / mutateLive / endGesture). Always
-/// left to right, in any language.
+/// A slider whose whole drag is ONE undo step of the editor (beginGesture / mutateLive / endGesture).
 struct GestureSlider: View {
     let model: EditorModel
     /// Names the undo step.
@@ -13,7 +12,7 @@ struct GestureSlider: View {
     @State private var editing = false
 
     var body: some View {
-        Slider(value: Binding<Double>(
+        OnitSlider(value: Binding<Double>(
             get: { value },
             set: { v in
                 if editing {
@@ -25,17 +24,17 @@ struct GestureSlider: View {
                     model.endGesture()
                 }
             }
-        ), in: range, onEditingChanged: { began in
+        ), range: range, onEditingChanged: { began in
             editing = began
             if began { model.beginGesture(label) } else { model.endGesture() }
         })
-        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
 /// A card as the panels draw them.
 struct PanelCard<Content: View>: View {
     let content: Content
+    @Environment(\.flatPanels) private var flat
 
     init(@ViewBuilder _ content: () -> Content) {
         self.content = content()
@@ -45,8 +44,20 @@ struct PanelCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             content
         }
-        .padding(14)
+        .padding(flat ? 0 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(flat ? Color.clear : Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// In the editor's sheet and side panel the panels are flat, as Android's: no cards.
+private struct FlatPanelsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var flatPanels: Bool {
+        get { self[FlatPanelsKey.self] }
+        set { self[FlatPanelsKey.self] = newValue }
     }
 }

@@ -120,15 +120,10 @@ enum VideoCompositionFactory {
         return composition
     }
 
-    /// The export size for a resolution choice: the short side capped at 1080 or 720 (never enlarged),
-    /// both sides even.
+    /// The export size for a resolution choice: the short side capped at it (never enlarged), both sides even.
     static func exportSize(upright: CGSize, resolution: ExportResolution) -> CGSize {
-        let cap: CGFloat
-        switch resolution {
-        case .original: return evenSize(upright)
-        case .p1080: cap = 1080
-        case .p720: cap = 720
-        }
+        if resolution == .original { return evenSize(upright) }
+        let cap = CGFloat(resolution.shortSide)
         let short = min(upright.width, upright.height)
         if short <= cap { return evenSize(upright) }
         let k = cap / short

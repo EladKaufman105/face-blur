@@ -74,6 +74,8 @@ final class FacesSession: ObservableObject {
                                     progress: progress, isStopped: isStopped)
     }
     var budgetSeconds = ReidConst.budgetSeconds
+    /// "Remember my choice" for "add or replace" (a test puts its own store).
+    var remembered = FacesRemembered()
     /// A first search's faces that are in the edit and being compared, as they were sent (nil: none).
     private var comparedBlurs: [Track]?
     /// The wait for a blurred frame that is current.
@@ -195,7 +197,13 @@ final class FacesSession: ObservableObject {
         rerunSheet = false
         guard let model = model else { return }
         if model.edit.faces.analysis == nil { startDetection(choice: choice); return }
-        if model.tracks.isEmpty { rerun(choice: choice, mode: .add) } else { rerunAsk = choice }
+        if model.tracks.isEmpty {
+            rerun(choice: choice, mode: .add)
+        } else if let known = remembered.rerun {
+            rerun(choice: choice, mode: known)
+        } else {
+            rerunAsk = choice
+        }
     }
 
     /// An editor that opens on a project whose blur is pending goes on with it (as the app does).
@@ -254,7 +262,7 @@ final class FacesSession: ObservableObject {
                 }
                 // Grouping is the last, optional step of the search. It only adds labels; a failure, no model, too long
                 // or "Cancel" leave the faces found, each its own blur.
-                if let found = result, !flag.isSet, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
+                if let found = result, !flag.isSet, FacesIdentity.wanted, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
                     let skip = CancelFlag()
                     await MainActor.run {
                         if merge == nil { self?.takeFound(found, run: myRun) }
@@ -424,11 +432,13 @@ final class FacesSession: ObservableObject {
             e.faces.detect = FacesDetectChoice.of(result)
         }
         model.selection = nil
+        let said: String
         if mode == .add {
-            model.notice = n == 1 ? L.s("נמצאו פנים נוספים: אחד") : L.s("נמצאו %d פנים נוספים", n)
+            said = n == 1 ? L.s("נמצאו פנים נוספים: אחד") : L.s("נמצאו %d פנים נוספים", n)
         } else {
-            model.notice = n == 0 ? L.s("הוחלף: לא נמצאו פנים") : (n == 1 ? L.s("הוחלף: פנים אחד") : L.s("הוחלף: %d פנים", n))
+            said = n == 0 ? L.s("הוחלף: לא נמצאו פנים") : (n == 1 ? L.s("הוחלף: פנים אחד") : L.s("הוחלף: %d פנים", n))
         }
+        model.undoNotice = EditorUndoNotice(text: said, step: model.undoCount)
         loadMissingChips()
     }
 

@@ -59,19 +59,38 @@ enum SubsFonts {
         return d
     }
 
+    /// Allo's roundness when none is chosen (its own default).
+    static let roundDefault = 50
+
+    static func isRounded(_ id: String) -> Bool { id == "allo" }
+
+    /// Forgets the drawn fonts (an imported one was added or deleted).
+    static func forgetCache() {
+        lock.lock()
+        defer { lock.unlock() }
+        fonts.removeAll()
+    }
+
     /// The font of a style at `size` pixels.
     static func font(_ style: SubsStyle, size: CGFloat, bundle: Bundle = .main) -> CTFont {
         let w = weight(style)
-        let key = "\(style.font)|\(w)|\(Int((size * 100).rounded()))"
+        let r = isRounded(style.font) ? min(100, max(0, style.round ?? roundDefault)) : roundDefault
+        let key = "\(style.customFont ?? "")|\(style.font)|\(w)|\(r)|\(Int((size * 100).rounded()))"
         lock.lock()
         defer { lock.unlock() }
         if let f = fonts[key] { return f }
         let out: CTFont
-        if let fi = info(style.font), let d = descriptor(fi, bundle: bundle) {
+        if let custom = style.customFont, let d = SubsFontStore.descriptor(custom) {
+            out = CTFontCreateWithFontDescriptor(d, size, nil)
+        } else if let fi = info(style.font), let d = descriptor(fi, bundle: bundle) {
             var desc = d
             if fi.weight > 0 {
                 // The variation axis 'wght' (0x77676874).
                 desc = CTFontDescriptorCreateCopyWithVariation(d, NSNumber(value: 0x77676874) as CFNumber, CGFloat(w))
+                if isRounded(fi.id) {
+                    // 'ROND' (0x524F4E44).
+                    desc = CTFontDescriptorCreateCopyWithVariation(desc, NSNumber(value: 0x524F4E44) as CFNumber, CGFloat(r))
+                }
             }
             out = CTFontCreateWithFontDescriptor(desc, size, nil)
         } else {
@@ -88,5 +107,86 @@ enum SubsFonts {
         lock.lock()
         defer { lock.unlock() }
         return descriptor(f, bundle: bundle) != nil
+    }
+}
+
+/// The fonts the person imported (Android `FontStore`): TTF / OTF files the app keeps, shown under "My fonts".
+enum SubsFontStore {
+    static let maxBytes = 40 * 1024 * 1024
+
+    static var folder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("fonts", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Imported font file names, oldest first.
+    static func list(in dir: URL = folder) -> [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        return files.filter { ["ttf", "otf"].contains($0.pathExtension.lowercased()) }
+            .sorted { date($0) < date($1) }
+            .map { $0.lastPathComponent }
+    }
+
+    /// "My Font" from "My Font.ttf".
+    static func label(_ name: String) -> String { (name as NSString).deletingPathExtension }
+
+    /// TrueType / OpenType by their first bytes, whatever the file is called.
+    static func kind(_ data: Data) -> String? {
+        let head = [UInt8](data.prefix(4))
+        if head == [0x4F, 0x54, 0x54, 0x4F] { return "otf" }
+        if head == [0, 1, 0, 0] || head == [0x74, 0x72, 0x75, 0x65] { return "ttf" }
+        return nil
+    }
+
+    static func descriptor(_ name: String, in dir: URL = folder) -> CTFontDescriptor? {
+        // A name from a project or a template file never leaves the folder.
+        let file = (name as NSString).lastPathComponent
+        let url = dir.appendingPathComponent(file)
+        guard !file.isEmpty, FileManager.default.fileExists(atPath: url.path),
+              let list = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor] else { return nil }
+        return list.first
+    }
+
+    /// Copies the font in and checks it loads. Returns its file name, nil when it is not a usable font.
+    static func add(_ source: URL, to dir: URL = folder) -> String? {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size <= maxBytes, let data = try? Data(contentsOf: source), data.count <= maxBytes, let ext = kind(data) else { return nil }
+        var base = (source.lastPathComponent as NSString).deletingPathExtension
+        for c in ["\\", "/", ":", "*", "?", "\"", "<", ">", "|"] { base = base.replacingOccurrences(of: c, with: "_") }
+        base = String(base.prefix(60))
+        if base.trimmingCharacters(in: .whitespaces).isEmpty || base.hasPrefix(".") { base = "font" }
+        var name = base + "." + ext
+        var i = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
+            name = "\(base) \(i).\(ext)"
+            i += 1
+        }
+        let url = dir.appendingPathComponent(name)
+        guard (try? data.write(to: url)) != nil else { return nil }
+        if descriptor(name, in: dir) == nil {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        SubsFonts.forgetCache()
+        return name
+    }
+
+    static func delete(_ name: String, in dir: URL = folder) {
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent((name as NSString).lastPathComponent))
+        SubsFonts.forgetCache()
+    }
+
+    /// The font has Hebrew letters.
+    static func hasHebrew(_ name: String, in dir: URL = folder) -> Bool {
+        guard let d = descriptor(name, in: dir) else { return false }
+        let font = CTFontCreateWithFontDescriptor(d, 20, nil)
+        var chars: [UniChar] = [0x05D0]
+        var glyphs: [CGGlyph] = [0]
+        return CTFontGetGlyphsForCharacters(font, &chars, &glyphs, 1)
     }
 }

@@ -3,8 +3,25 @@ import AVFoundation
 import UIKit
 
 enum ExportResolution: String, Codable, CaseIterable, Identifiable {
-    case original, p1080, p720
+    case original, p2160, p1440, p1080, p720, p480
     var id: String { rawValue }
+
+    /// The cap on the picture's short side; 0: as it is.
+    var shortSide: Int {
+        switch self {
+        case .original: return 0
+        case .p2160: return 2160
+        case .p1440: return 1440
+        case .p1080: return 1080
+        case .p720: return 720
+        case .p480: return 480
+        }
+    }
+
+    /// The sizes offered for a source: the ones clearly below its own (Android `resolutionChoices`).
+    static func choices(short: Int) -> [ExportResolution] {
+        allCases.filter { $0 != .original && $0.shortSide < short - 8 }
+    }
 }
 
 enum ExportCodec: String, Codable, CaseIterable, Identifiable {
@@ -15,6 +32,28 @@ enum ExportCodec: String, Codable, CaseIterable, Identifiable {
 struct ExportPrefs: Codable, Equatable {
     var resolution: ExportResolution = .original
     var codec: ExportCodec = .h264
+    /// Frames a second, 0: the source's own (Android `ExportOptions.fps`).
+    var fps = 0
+    /// Subtitles are drawn into the exported video ("לצרוב בסרטון").
+    var burnSubs = true
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey { case resolution, codec, fps, burnSubs }
+
+    /// Projects saved before a key existed take its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resolution = try c.decodeIfPresent(ExportResolution.self, forKey: .resolution) ?? .original
+        codec = try c.decodeIfPresent(ExportCodec.self, forKey: .codec) ?? .h264
+        fps = max(0, try c.decodeIfPresent(Int.self, forKey: .fps) ?? 0)
+        burnSubs = try c.decodeIfPresent(Bool.self, forKey: .burnSubs) ?? true
+    }
+
+    /// Frame rates offered for a source (Android `fpsChoices`): all below its own.
+    static func fpsChoices(source: Double) -> [Int] {
+        [60, 50, 30, 25, 24].filter { Double($0) < source - 0.5 }
+    }
 }
 
 /// The folder a batch's results are shown in (Projects). Old project files have none.
@@ -292,16 +331,56 @@ final class ProjectStore: ObservableObject {
     }
 
     func delete(_ id: UUID) {
+        guard let gone = projects.first(where: { $0.id == id }) else { return }
+        forget(id)
+        projects.removeAll { $0.id == id }
+        removeFiles(gone)
+    }
+
+    // MARK: Delete with an undo
+
+    /// Deleted on the home screen and not gone yet: the files stay until `commitDeletes`.
+    private var hidden: [UUID: Project] = [:]
+
+    /// Takes a project off the list; `restore` brings it back, `commitDeletes` removes its files. (A project
+    /// hidden when the app is ended is there again the next time.)
+    func hide(_ id: UUID) {
+        guard let p = project(id) else { return }
+        // What is not on disk yet is written first: a restored project is the one that was there.
+        if unsaved.contains(id) { saveNow(id) }
+        hidden[id] = p
+        projects.removeAll { $0.id == id }
+    }
+
+    func restore(_ id: UUID) {
+        guard let p = hidden.removeValue(forKey: id) else { return }
+        projects.append(p)
+        projects.sort { $0.modified > $1.modified }
+    }
+
+    func commitDeletes() {
+        let gone = Array(hidden.values)
+        hidden = [:]
+        for p in gone {
+            forget(p.id)
+            removeFiles(p)
+        }
+    }
+
+    /// No save of this project may land after it is removed.
+    private func forget(_ id: UUID) {
         pending[id]?.cancel()
         pending[id] = nil
         latest[id] = nil
         unsaved.remove(id)
         _ = nextSave(id)
-        let gone = projects.first(where: { $0.id == id })
-        projects.removeAll { $0.id == id }
-        if let g = gone { PictureCleanup.projectDeleted(g.edit, others: projects.map { $0.edit }) }
-        SteadyStore.shared.remove(key: SteadyEngine.storeKey(id))
-        let dir = folder(id)
+    }
+
+    private func removeFiles(_ gone: Project) {
+        // (A hidden project's edit still counts: its mask file must not be swept while it can come back.)
+        PictureCleanup.projectDeleted(gone.edit, others: (projects + Array(hidden.values)).map { $0.edit })
+        SteadyStore.shared.remove(key: SteadyEngine.storeKey(gone.id))
+        let dir = folder(gone.id)
         ioQueue.async {
             try? FileManager.default.removeItem(at: dir)
         }

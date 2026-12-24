@@ -24,6 +24,11 @@ final class CutSession: ObservableObject {
         }
     }
 
+    /// The cut begun in project `id` and not ended yet (the timeline shades from it to the playhead).
+    func pendingStart(for id: UUID) -> Double? {
+        return project == id ? cutStart : nil
+    }
+
     // MARK: Manual
 
     func startCut(_ model: EditorModel) {

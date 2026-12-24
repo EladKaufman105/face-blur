@@ -25,7 +25,8 @@ struct BatchQueueView: View {
                 if let r = record {
                     VStack(alignment: .leading, spacing: 14) {
                         header(r)
-                        ForEach(r.items) { it in
+                        // What needs a look comes first once it's over.
+                        ForEach(ordered(r)) { it in
                             row(it, r)
                         }
                     }
@@ -46,21 +47,29 @@ struct BatchQueueView: View {
                         .accessibilityIdentifier("batch-back")
                 }
             }
-            .alert(L.s("לבטל את העיבוד?"), isPresented: $confirmCancel) {
-                Button(L.s("בטל הכל"), role: .destructive) { runner.cancel() }
-                Button(L.s("המשך"), role: .cancel) {}
-            } message: {
-                Text(L.s("הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים."))
-            }
+            .onitDialog(L.s("לבטל את העיבוד?"), isPresented: $confirmCancel,
+                        message: L.s("הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים."),
+                        buttons: [OnitDialogButton(title: L.s("המשך"), role: .cancel),
+                                  OnitDialogButton(title: L.s("בטל הכל"), role: .destructive) { runner.cancel() }])
         }
         .foregroundColor(Pal.text)
         .accessibilityIdentifier("batch-queue")
     }
 
     private func leave() {
-        // A running batch goes on (the banner is on the home screen). A finished one is let go.
-        if !running { runner.close() }
+        // To the home screen: the batch (or its results) stays behind the banner there.
         runner.screen = nil
+    }
+
+    /// Done with the results: the batch is let go, and the home screen's banner with it.
+    private func finish() {
+        runner.close()
+        runner.screen = nil
+    }
+
+    private func ordered(_ r: BatchRecord) -> [BatchItem] {
+        if running || r.hasUnfinished { return r.items }
+        return r.items.filter { $0.needsCheck } + r.items.filter { !$0.needsCheck }
     }
 
     // MARK: Header
@@ -78,47 +87,80 @@ struct BatchQueueView: View {
     private func header(_ r: BatchRecord) -> some View {
         let frac = r.items.isEmpty ? 0 : (Double(r.doneCount) + (live?.stepProgress ?? 0) * (running ? 1 : 0)) / Double(r.items.count)
         let failed = r.items.filter { $0.status == .failed || $0.status == .interrupted }.count
+        let over = !running && !(r.hasUnfinished && !r.cancelled)
         return PanelCard {
-            Text(title(r)).font(.allo(17, .bold)).accessibilityIdentifier("batch-title")
-            Text(L.s("תבנית") + ": " + r.templateName).font(.allo(13)).foregroundColor(Pal.muted)
-            if running || r.hasUnfinished {
-                ProgressView(value: min(1, max(0, frac)))
-                    .accessibilityIdentifier("batch-progress")
+            HStack(spacing: 12) {
+                if over {
+                    OnitIcon(.check, size: 24)
+                        .foregroundColor(.white)
+                        .frame(width: 44, height: 44)
+                        .background(EditorGroup.faces.color, in: Circle())
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title(r)).font(.allo(over ? 20 : 17, .bold)).accessibilityIdentifier("batch-title")
+                    if over {
+                        Text(L.s("%d נשמרו", r.savedCount)
+                             + (r.checkCount > 0 ? " · " + L.s("%d לבדיקה", r.checkCount) : "")
+                             + (failed > 0 ? " · " + L.s("%d נכשלו", failed) : ""))
+                            .font(.allo(14))
+                            .foregroundColor(Pal.muted)
+                            .accessibilityIdentifier("batch-summary")
+                    }
+                }
             }
-            Text(L.s("נשמרו %d מתוך %d", r.savedCount, r.items.count)
-                 + (failed > 0 ? " · " + L.s("%d נכשלו", failed) : "")
-                 + (r.checkCount > 0 ? " · " + L.s("%d לבדיקה", r.checkCount) : ""))
-                .font(.allo(13, .medium))
-                .accessibilityIdentifier("batch-summary")
+            if running, let e = live, let cur = r.items.first(where: { $0.status.isBusy }) {
+                Text(cur.name + " · " + statusText(cur))
+                    .font(.allo(14))
+                    .foregroundColor(Pal.muted)
+                    .lineLimit(1)
+                    .accessibilityValue("\(Int((e.stepProgress * 100).rounded()))%")
+            } else if running {
+                Text(L.s("מתחיל…")).font(.allo(14)).foregroundColor(Pal.muted)
+            }
+            if !over {
+                OnitProgressBar(value: frac)
+                    .accessibilityIdentifier("batch-progress")
+                Text("\u{2066}\(Int((frac * 100).rounded()))%\u{2069}")
+                    .font(.allo(15, .semibold))
+                    .monospacedDigit()
+            }
+            Text(L.s("תבנית") + ": " + r.templateName).font(.allo(13)).foregroundColor(Pal.muted)
             if running {
                 Text(live?.state == .paused
                      ? L.s("העיבוד הושהה כי האפליקציה לא הייתה פתוחה. העיבוד ימשיך בחזרה לאפליקציה, והסרטון שנעצר יתחיל מחדש.")
                      : BatchText.keepOpen)
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
-                HStack {
+                HStack(spacing: 12) {
                     Button(L.s("בטל הכל")) { confirmCancel = true }
                         .buttonStyle(SoftButtonStyle())
                         .accessibilityIdentifier("batch-cancel")
-                    Button(L.s("חזרה")) { leave() }
+                    Button(L.s("למסך הבית")) { leave() }
                         .buttonStyle(SoftButtonStyle())
+                        .accessibilityIdentifier("batch-home")
                 }
-            } else if r.hasUnfinished && !r.cancelled {
+            } else if !over {
                 Text(L.s("האפליקציה נסגרה באמצע. שום דבר מהסרטון שנעצר לא נשמר: הוא יתחיל מחדש."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
                 Button(L.s("המשך עיבוד")) {
                     _ = runner.resume(batchID)
                 }
-                .buttonStyle(SoftButtonStyle(selected: true))
+                .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("batch-resume")
             } else {
                 Text(L.s("נשמרו גם כפרויקטים, בתיקייה אחת ברשימת הפרויקטים. \"בדיקה\" פותחת את הסרטון בעורך, לתיקון ולייצוא מחדש. כדאי לעבור על מה שמסומן."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
-                Button(L.s("חזרה לדף הבית")) { leave() }
-                    .buttonStyle(SoftButtonStyle(selected: true))
-                    .accessibilityIdentifier("batch-home")
+                HStack(spacing: 12) {
+                    Button(L.s("סיום")) { finish() }
+                        .buttonStyle(SoftButtonStyle())
+                        .accessibilityIdentifier("batch-done")
+                    Button(L.s("למסך הבית")) { leave() }
+                        .buttonStyle(SoftButtonStyle())
+                        .accessibilityIdentifier("batch-home")
+                }
             }
         }
     }
@@ -148,38 +190,83 @@ struct BatchQueueView: View {
         }
     }
 
+    private func chip(_ text: String, flag: Bool) -> some View {
+        Text(text)
+            .font(.allo(12, .medium))
+            .foregroundColor(flag ? Pal.danger : Pal.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(flag ? Pal.danger.opacity(0.14) : Pal.surface3, in: Capsule())
+    }
+
     private func row(_ i: BatchItem, _ r: BatchRecord) -> some View {
         let canCheck = i.projectID != nil && !running && store.project(i.projectID!) != nil
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                BatchThumb(url: i.projectID.map { store.thumbURL($0) })
-                    .frame(width: 56, height: 42)
+        let unsure = i.faceCheck && i.status != .skipped && i.status != .failed
+        let fraction = live?.stepProgress ?? 0
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                ProjectThumb(url: i.projectID.map { store.thumbURL($0) },
+                           faces: i.projectID.flatMap { store.project($0)?.edit.faces })
+                    .frame(width: 64, height: 64)
                     .background(Pal.surface3)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(i.name).font(.allo(14, .semibold)).lineLimit(1)
-                    Text(statusText(i) + (i.status.isBusy && running ? " · \(Int(((live?.stepProgress ?? 0) * 100).rounded()))%" : ""))
-                        .font(.allo(12, .medium))
-                        .foregroundColor(color(i))
-                        .accessibilityIdentifier("batch-status")
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(i.name).font(.allo(15, .semibold)).lineLimit(1)
+                    if i.duration > 0 {
+                        Text("\u{2066}" + ExportText.clock(i.duration) + "\u{2069}")
+                            .font(.allo(13))
+                            .monospacedDigit()
+                            .foregroundColor(Pal.muted)
+                    }
+                    FlowChips {
+                        chip(statusText(i), flag: color(i) == Pal.danger || i.status == .noFaces)
+                            .accessibilityIdentifier("batch-status")
+                        if unsure { chip(L.s("זיהוי לא בטוח"), flag: true).accessibilityIdentifier("batch-lowconf") }
+                        if !i.notes.isEmpty { chip(L.s("שלב בתבנית לא הושלם"), flag: true) }
+                    }
                 }
                 Spacer(minLength: 0)
                 if running && !i.status.isFinished {
                     Button(L.s("דלג")) { live?.skip(i.id) }
-                        .font(.allo(13))
+                        .buttonStyle(OnitTextButtonStyle())
                         .accessibilityIdentifier("batch-skip")
                 }
                 if canCheck && i.status != .skipped {
-                    Button(L.s("בדיקה")) { onCheck(i.projectID!) }
-                        .buttonStyle(SoftButtonStyle(selected: i.needsCheck))
-                        .accessibilityIdentifier("batch-check")
+                    Button {
+                        onCheck(i.projectID!)
+                    } label: {
+                        if i.needsCheck {
+                            Label(L.s("בדיקה"), onit: .edit)
+                                .font(.allo(14, .semibold))
+                                .foregroundColor(Pal.danger)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .overlay(Capsule().strokeBorder(Pal.danger, lineWidth: 1))
+                        } else {
+                            Text(L.s("בדיקה"))
+                                .font(.allo(14, .semibold))
+                                .foregroundColor(Pal.primary)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("batch-check")
                 }
             }
-            if i.faceCheck && i.status != .skipped && i.status != .failed {
-                Text(L.s("זיהוי לא בטוח") + ": " + L.s("כדאי לבדוק את הפנים בעורך."))
+            if i.status.isBusy && running {
+                HStack(spacing: 8) {
+                    OnitProgressBar(value: fraction)
+                    Text("\u{2066}\(Int((fraction * 100).rounded()))%\u{2069}")
+                        .font(.allo(12, .medium))
+                        .monospacedDigit()
+                        .foregroundColor(Pal.muted)
+                }
+            }
+            if unsure {
+                Text(L.s("כדאי לבדוק את הפנים בעורך."))
                     .font(.allo(12))
-                    .foregroundColor(Pal.primary)
-                    .accessibilityIdentifier("batch-lowconf")
+                    .foregroundColor(Pal.muted)
             }
             ForEach(i.failures, id: \.self) { f in
                 Text(f).font(.allo(12)).foregroundColor(Pal.danger)
@@ -190,12 +277,19 @@ struct BatchQueueView: View {
                     .foregroundColor(Pal.muted)
             }
             ForEach(i.notes, id: \.self) { n in
-                Text(L.s("שלב בתבנית לא הושלם") + ": " + n).font(.allo(12)).foregroundColor(Pal.primary)
+                Text(n).font(.allo(12)).foregroundColor(Pal.muted)
+            }
+            if i.status == .noFaces {
+                Text(L.s("לא נמצאו פנים, ולא היה מה לשנות, אז לא נשמר עותק. אפשר לסמן ידנית בעורך."))
+                    .font(.allo(12))
+                    .foregroundColor(Pal.muted)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(!running && i.needsCheck ? Pal.danger : Color.clear, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("batch-row")
     }

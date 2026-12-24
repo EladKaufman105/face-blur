@@ -630,3 +630,23 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A hole covered for half its length is never said, however long the bare rest is. [both] (round 3) — say it when one bare run is over about 1 s.
 - When two faces are lost on the same frame and one is fixed there, the next tap on Check lands on the frame the person is already on, so nothing seems to happen. [both] (round 4) — flash or select the spot.
 - Two places open at the same frame (rare): Check skips the second until it wraps around. [both] (round 4) — compare the place, not only its frame.
+
+## iOS alignment with the Android app (PR #170): found in review, not fixed in the PR
+
+- The undo toast is not cleared after deletes are committed in the background: "Undo" stays and does nothing. [ios] (round 1) — clear it on commit.
+- Timeline labels number a blur `#(id+1)`, the Faces panel `#id` (it can show "#0"). [ios] (round 1) — one numbering.
+- "Download all" on mobile data asks only about the last model. [ios] (round 1) — one question for the whole set.
+- Two texts are not true: `SettingsView.swift` says sharing from the gallery works (it needs a share extension), `ModelsView.swift` calls the bundled same-person model a "one-time download". [ios] (round 1) — correct them.
+- The iOS table of `docs/parity.md` and `ios/ONIT/Features/Faces/README.md` are out of date: the full-screen button on the stage (`editor-full`), the first-run hint (`EditorHint`), the re-run toast's Undo (`EditorUndoToast`), the speaker colour bar, the same-person Settings switch (`FacesIdentity`), the safe zones' platform pill (`PictureSafeZoneChooser`). [ios] (rounds 1 to 3) — refresh the rows.
+- "Delete subtitles" is gone from the panel (`SubsOps.deleteAllCues` is unused); the web has it, the app does not. [ios] (round 1) — decide, then remove the code or bring the button back.
+- The no-faces panel lost its explaining sentence and "Try extended detection" (the alert strip still offers it). [ios] (round 1)
+- `BatchRunner.removeRecord` leaves the "Last results" banner pointing at a deleted batch. [ios] (round 1)
+- `TemplateText.summary` lists "Face blur" for a template with the blur off, as the app does. [both] (round 1)
+- `editorOpen` may end false when `onOpenURL` swaps one editor for another (onAppear / onDisappear order). [ios] (round 2)
+- "Continue" on stopped subtitles does not bring back "Add a translation" (`translateAfter` is in memory only), and in the same session it still translates after the switch was turned off. [ios] (rounds 2, 3) — keep it in the journal.
+- When the model of a stopped run was deleted, a tap on "Continue" only makes the card go away. [ios] (round 3) — don't offer the card, or say why.
+- `ExportDoneSrt` judges "warned / unmasked" from the exported edit, but the share writes the SRT from the current edit. No way to leak a bleeped word was found (new words and their mask come from the same run). [ios] (round 3) — write the exported edit.
+- A template's language "auto" always means the multilingual model, so someone with only the Hebrew model gets a 574 MB download offered by a built-in look. [ios] (round 3) — the app's `fitSpeechModel` rule.
+- "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
+- No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
+- The `he-dark-11-home-project` screenshot of the e2e run shows the export sheet, not the home screen with a project. [ios] — find out whether the test or the app is wrong.

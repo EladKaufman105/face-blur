@@ -80,24 +80,15 @@ struct SoundCleanupCard: View {
 
     var body: some View {
         PanelCard {
-            Text(L.s("ניקוי קול"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
             Text(L.s("הסרת רעשי רקע"))
                 .font(.allo(14, .semibold))
             Text(L.s("מזגן, רוח, תנועה, זמזום. נשמע בנגן אחרי עיבוד קצר."))
                 .font(.allo(13))
                 .foregroundColor(Pal.muted)
-            Picker(L.s("הסרת רעשי רקע"), selection: Binding<Int>(
-                get: { edit.denoise },
-                set: { v in model.mutate(L.s("הסרת רעשי רקע")) { $0.soundValue.denoise = v } }
-            )) {
-                Text(L.s("כבוי")).tag(0)
-                Text(L.s("קל")).tag(1)
-                Text(L.s("בינוני")).tag(2)
-                Text(L.s("חזק")).tag(3)
+            OnitSegmented(items: [(0, L.s("כבוי")), (1, L.s("קל")), (2, L.s("בינוני")), (3, L.s("חזק"))],
+                          selected: edit.denoise, identifier: "sound-denoise") { v in
+                model.mutate(L.s("הסרת רעשי רקע")) { $0.soundValue.denoise = v }
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("sound-denoise")
             SoundToggleRow(title: L.s("שיפור קול"),
                            text: L.s("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"),
                            isOn: Binding<Bool>(
@@ -126,20 +117,17 @@ struct SoundToggleRow: View {
     let enabled: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.allo(14, .semibold))
                 Text(text)
-                    .font(.allo(13))
+                    .font(.allo(12))
                     .foregroundColor(Pal.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle(title, isOn: $isOn)
-                .labelsHidden()
-                .tint(EditorGroup.sound.color)
-                .disabled(!enabled)
         }
+        .toggleStyle(OnitSwitchStyle())
+        .disabled(!enabled)
     }
 }
 
@@ -154,26 +142,13 @@ struct SoundVoiceCard: View {
     var body: some View {
         PanelCard {
             Text(L.s("שינוי קול"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], alignment: .leading, spacing: 8) {
+                .font(.allo(13))
+                .foregroundColor(Pal.muted)
+            FlowChips {
                 ForEach(SoundVoice.presets, id: \.id) { p in
-                    Button {
+                    OnitChip(title: L.s(p.label), on: voice == p.id, identifier: "sound-voice-\(p.id.rawValue)") {
                         model.mutate(L.s("שינוי קול")) { $0.soundValue.voice = p.id }
-                    } label: {
-                        Text(L.s(p.label))
-                            .font(.allo(14, .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(voice == p.id ? EditorGroup.sound.color.opacity(0.28) : Pal.surface2,
-                                        in: Capsule())
-                            .overlay(Capsule().strokeBorder(voice == p.id ? EditorGroup.sound.color : Color.clear, lineWidth: 1.5))
-                            .foregroundColor(Pal.text)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(voice == p.id ? [.isSelected] : [])
-                    .accessibilityIdentifier("sound-voice-\(p.id.rawValue)")
                 }
             }
             Text(session.isProcessing && voice != .none
@@ -197,27 +172,10 @@ struct SoundLibraryCard: View {
 
     var body: some View {
         PanelCard {
-            Text(L.s("אפקטים קוליים"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], alignment: .leading, spacing: 8) {
+            FlowChips {
                 ForEach(0..<(mineIndex + 1), id: \.self) { k in
-                    Button {
-                        session.category = k
-                    } label: {
-                        Text(k < mineIndex ? L.s(SoundLibrary.groups[k].label) : L.s("שלי"))
-                            .font(.allo(14, .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(session.category == k ? EditorGroup.sound.color.opacity(0.28) : Pal.surface2,
-                                        in: Capsule())
-                            .overlay(Capsule().strokeBorder(session.category == k ? EditorGroup.sound.color : Color.clear, lineWidth: 1.5))
-                            .foregroundColor(Pal.text)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(session.category == k ? [.isSelected] : [])
-                    .accessibilityIdentifier("sound-category-\(k)")
+                    OnitChip(title: k < mineIndex ? L.s(SoundLibrary.groups[k].label) : L.s("שלי"), on: session.category == k,
+                             identifier: "sound-category-\(k)") { session.category = k }
                 }
             }
             Text(session.category == mineIndex && session.mine.isEmpty
@@ -240,11 +198,18 @@ struct SoundLibraryCard: View {
                 Button {
                     showImporter = true
                 } label: {
-                    Label(session.importing ? L.s("מייבא…") : L.s("ייבוא צליל"), systemImage: "plus")
+                    Label(session.importing ? L.s("מייבא…") : L.s("ייבוא צליל"), onit: .add)
                 }
                 .buttonStyle(SoftButtonStyle())
                 .disabled(session.importing)
                 .accessibilityIdentifier("sound-import")
+            }
+            let placed = model.edit.soundValue.sfx.count
+            if placed > 0 {
+                Text(placed == 1 ? L.s("צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.")
+                     : L.s("%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.", placed))
+                    .font(.allo(13))
+                    .foregroundColor(Pal.primary)
             }
             if let note = session.importNote {
                 Text(note)
@@ -266,9 +231,8 @@ struct SoundLibraryCard: View {
             Button {
                 SoundLibrary.preview(id)
             } label: {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 13))
-                    .foregroundColor(EditorGroup.sound.color)
+                OnitIcon(.playArrow, size: 18)
+                    .foregroundColor(Pal.primary)
                     .frame(width: 38, height: 40)
             }
             .buttonStyle(.plain)
@@ -291,8 +255,7 @@ struct SoundLibraryCard: View {
                 Button {
                     session.deleteImported(id)
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12))
+                    OnitIcon(.close, size: 14)
                         .foregroundColor(Pal.muted)
                         .frame(width: 34, height: 40)
                 }
@@ -345,8 +308,7 @@ struct SoundClipsCard: View {
                         Button {
                             session.remove(c.id)
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 22))
+                            OnitIcon(.close, size: 22)
                                 .foregroundColor(Pal.muted)
                         }
                         .buttonStyle(.plain)
@@ -378,12 +340,10 @@ struct SoundGainSlider: View {
             Text(L.s("עוצמה"))
                 .font(.allo(12))
                 .foregroundColor(Pal.muted)
-            Slider(value: $value, in: 0...2, step: 0.05, onEditingChanged: { began in
+            OnitSlider(value: $value, range: 0...2, step: 0.05, onEditingChanged: { began in
                 editing = began
                 if !began { session.setGain(clip.id, value) }
             })
-            .tint(EditorGroup.sound.color)
-            .environment(\.layoutDirection, .leftToRight)
             Text("\(Int((value * 100).rounded()))%")
                 .font(.allo(12))
                 .monospacedDigit()

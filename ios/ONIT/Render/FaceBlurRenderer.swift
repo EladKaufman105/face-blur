@@ -4,7 +4,7 @@ import CoreGraphics
 
 /// The ellipse that hides a face, in pixels with the origin at the TOP-left of the frame
 /// (web/src/lib/renderer.ts ellipseFor).
-struct FaceEllipse {
+struct FaceEllipse: Equatable {
     var cx: CGFloat
     var cy: CGFloat
     var rx: CGFloat
