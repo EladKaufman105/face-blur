@@ -76,33 +76,32 @@ fun CutPanel(ctrl: EditorController) {
                     if (start == null) ActionItem(EditorIcons.Cut, t("התחל חיתוך כאן"), { ctrl.startCutHere() }, tint = tint)
                     if (ctrl.cutHere != null) ActionItem(AppIcons.Undo, t("החזר את הקטע כאן"), { ctrl.restoreCutHere() }, tint = tint)
                     if (ctrl.cutCount > 0) ActionItem(AppIcons.Undo, t("החזר הכל"), { ctrl.clearCuts() }, tint = tint)
+                    CutByText(
+                        hasCues = ctrl.model.cues.isNotEmpty(),
+                        onOpenLines = { ctrl.cutStartMs = null; ctrl.openLineId = null; ctrl.listEditor = true },
+                        onMakeSubtitles = { ctrl.cutPanel = false; ctrl.subsSheet = true },
+                    )
                 }
-                CutByText(
-                    hasCues = ctrl.model.cues.isNotEmpty(),
-                    onOpenLines = { ctrl.cutStartMs = null; ctrl.openLineId = null; ctrl.listEditor = true },
-                    onMakeSubtitles = { ctrl.cutPanel = false; ctrl.subsSheet = true },
-                )
             }
         }
     }
 }
 
 /**
- * Cutting by the text is done in the one page that edits words, the subtitles list: this only opens it (the web's `.cut-lines`).
+ * A row of the panel's card. Cutting by the text is done in the one page that edits words, the subtitles list: this only opens it
+ * (the web's `.cut-lines`).
  */
 @Composable
 internal fun CutByText(hasCues: Boolean, onOpenLines: () -> Unit, onMakeSubtitles: () -> Unit) {
-    PanelActions {
-        if (!hasCues) {
-            ActionItem(
-                AppIcons.Subtitles, t("צור כתוביות"), onMakeSubtitles,
-                note = t("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."), opens = true, tint = Feature.EDIT.tint,
-            )
-        } else {
-            ActionItem(
-                AppIcons.ListLines, t("פתח את רשימת הכתוביות"), onOpenLines, Modifier.testTag(Tags.CUT_OPEN_LIST),
-                note = t("לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה."), opens = true, tint = Feature.EDIT.tint,
-            )
-        }
+    if (!hasCues) {
+        ActionItem(
+            AppIcons.Subtitles, t("צור כתוביות"), onMakeSubtitles,
+            note = t("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."), opens = true, tint = Feature.EDIT.tint,
+        )
+    } else {
+        ActionItem(
+            AppIcons.ListLines, t("חיתוך לפי הטקסט"), onOpenLines, Modifier.testTag(Tags.CUT_OPEN_LIST),
+            note = t("פותח את רשימת הכתוביות"), opens = true, tint = Feature.EDIT.tint,
+        )
     }
 }

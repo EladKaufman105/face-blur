@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.BorderStroke
 import android.os.StatFs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -236,9 +237,8 @@ private fun JobBar(s: PackStatus) {
  * it, then the download's progress, waiting, failure or an update. Shows nothing when the pack is
  * installed and current (or, with [showReady], a short "ready" line).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null) {
+internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null, primary: Boolean = true) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     val s = d.store.statuses[id] ?: return
@@ -263,12 +263,16 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
         return
     }
     val offline = d.net == Net.NONE
+    val colors = MaterialTheme.colorScheme
+    // An offer is a neutral card; only a download that failed is in the error colors.
+    val failed = j is Job.Failed
     Card(
         modifier = modifier.fillMaxWidth().testTag(Tags.modelCard(id)).semantics { liveRegion = LiveRegionMode.Polite },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = if (failed) colors.errorContainer else colors.surfaceContainerHigh,
+            contentColor = if (failed) colors.onErrorContainer else colors.onSurface,
         ),
+        border = BorderStroke(1.dp, if (failed) colors.error else colors.outlineVariant),
         shape = MaterialTheme.shapes.large,
     ) {
         Column(Modifier.padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -278,7 +282,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                 else -> (if (j == null) packIcon(id) else AppIcons.Download) to needTitle(id)
             }
             Row(verticalAlignment = Alignment.Top) {
-                Icon(icon, null, Modifier.size(22.dp))
+                Icon(icon, null, Modifier.size(22.dp), tint = if (failed) colors.onErrorContainer else colors.onSurfaceVariant)
                 Spacer(Modifier.width(Space.M))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                     Text(title, style = MaterialTheme.typography.titleSmall)
@@ -311,31 +315,21 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                     }
                     TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
                 }
-                is Job.Waiting -> Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    if (j.wifi) Button(onClick = { d.downloadNow(id) }, shape = PanelCorners) { Text(t("הורד עכשיו")) }
-                    TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
+                is Job.Waiting -> PanelPair {
+                    if (j.wifi) PanelButton(t("הורד עכשיו"), { d.downloadNow(id) }, onCard = true)
+                    PanelButton(t("ביטול"), { d.cancel(id) }, onCard = true)
                 }
                 else -> if (s.installed != Installed.PENDING) {
-                    // "No connection" goes under the button where the two don't fit one line (large text): beside it, it was a column of letters.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                        Button(
-                            onClick = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) },
-                            enabled = !offline,
-                            shape = PanelCorners,
-                            modifier = Modifier.testTag(Tags.modelDownload(id)),
-                        ) {
-                            Icon(AppIcons.Download, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(Space.S))
-                            Text(
-                                when {
-                                    j is Job.Failed -> t("נסה שוב")
-                                    s.installed == Installed.NEEDS_UPDATE -> t("עדכן") + " · " + modelSize(p.bytes)
-                                    else -> t("הורד את המודל · %s").format(modelSize(p.bytes))
-                                },
-                            )
-                        }
-                        if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
+                    val label = when {
+                        j is Job.Failed -> t("נסה שוב")
+                        s.installed == Installed.NEEDS_UPDATE -> t("עדכן") + " · " + modelSize(p.bytes)
+                        else -> t("הורד את המודל · %s").format(modelSize(p.bytes))
                     }
+                    val get = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) }
+                    val tagged = Modifier.fillMaxWidth().testTag(Tags.modelDownload(id))
+                    if (primary) PanelPrimary(label, get, tagged, enabled = !offline, icon = AppIcons.Download)
+                    else PanelButton(label, get, tagged, enabled = !offline, onCard = true)
+                    if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

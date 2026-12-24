@@ -36,6 +36,18 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifier) {
+    val srt = rememberSrtImport(ctrl)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        PanelActions { srt.row() }
+        srt.messages()
+    }
+}
+
+/** The import as a [row] of a card with other actions, and what it has to say ([messages], under the card). */
+internal class SrtImport(val row: @Composable () -> Unit, val messages: @Composable () -> Unit)
+
+@Composable
+internal fun rememberSrtImport(ctrl: EditorController): SrtImport {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -74,15 +86,9 @@ internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifi
             if (truncated && list.isNotEmpty()) note = t("הקובץ גדול מדי: נקרא רק החלק הראשון שלו.")
         }
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        // Any file type: SRT files have no one MIME type across the pickers of different phones.
-        PanelActions {
-            ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), tint = Feature.SUBTITLES.tint)
-        }
-        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-        error?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-        }
+    // Any file type: SRT files have no one MIME type across the pickers of different phones.
+    val row: @Composable () -> Unit = {
+        ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), tint = Feature.SUBTITLES.tint)
     }
     pending?.let { list ->
         val bleeps = ctrl.model.bleeps.size
@@ -99,6 +105,13 @@ internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifi
             dismissButton = { TextButton(onClick = { pending = null }) { Text(t("השאר את הקיימות")) } },
         )
     }
+    val messages: @Composable () -> Unit = {
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        error?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+        }
+    }
+    return SrtImport(row, messages)
 }
 
 private const val MAX_SRT_BYTES = 5_000_000

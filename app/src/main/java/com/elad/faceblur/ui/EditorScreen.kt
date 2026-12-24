@@ -2333,7 +2333,6 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                             PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
                             PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
                         }
-                        Caption(t("גודל"))
                         SizePanel(ctrl, sel, busy)
                         Caption(t("מעקב אחרי הפנים"))
                         PanelPair {

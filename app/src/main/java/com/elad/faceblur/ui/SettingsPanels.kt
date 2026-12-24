@@ -98,7 +98,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.TextButton
 
 /**
- * Segmented choice: a track with a pill that slides to the selected option. (Material's
+ * Segmented choice: a track with a marker that slides to the selected option. (Material's
  * SegmentedButton mirrored its rounded ends in some layouts, and its check mark cut labels short.)
  */
 @Composable
@@ -107,7 +107,7 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect:
 /** [Segments]; [under]: a small second line under each option's name (the export's quality: its estimated size). */
 @Composable
 private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)?, onSelect: (T) -> Unit) {
-    val shape = RoundedCornerShape(50)
+    val shape = PanelCorners
     val idx = options.indexOfFirst { it.first == selected }
     val colors = MaterialTheme.colorScheme
     Box(
@@ -131,9 +131,9 @@ private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: (
                         .offset(x = x)
                         .width(w)
                         .fillMaxHeight()
-                        .clip(shape)
+                        .clip(PanelInnerCorners)
                         .background(colors.surfaceContainer)
-                        .border(1.dp, colors.outline, shape),
+                        .border(1.dp, colors.outline, PanelInnerCorners),
                 )
             }
         }
@@ -144,7 +144,7 @@ private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: (
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(shape)
+                        .clip(PanelInnerCorners)
                         .selectable(selected = sel, role = Role.RadioButton, onClick = { onSelect(v) })
                         .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,

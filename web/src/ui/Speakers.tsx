@@ -6,7 +6,6 @@ import { MAX_SPEAKERS, speakerColor } from '../lib/speakers'
 import type { Cue } from '../lib/subtitles'
 import type { SpeakersMessage, SpeakersRequest } from '../workers/speakers.worker'
 import { releaseSpeechForExport } from '../lib/speech'
-import { PanelPrimary } from './PanelButtons'
 
 /**
  * Who speaks, as in the app: found on the device (each subtitle's voice), each speaker in a color
@@ -62,7 +61,7 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
               <button class={'chip spk-n' + (count === n ? ' on' : '')} onClick={() => setCount(n)}><bdi dir="ltr">{n}</bdi></button>
             ))}
           </div>
-          <PanelPrimary cls="speakers-go" onClick={start}>{found.size > 0 ? t('זהה שוב') : t('זהה דוברים')}</PanelPrimary>
+          <button class="btn tonal p-wide speakers-go" onClick={start}>{found.size > 0 ? t('זהה שוב') : t('זהה דוברים')}</button>
           {found.size > 0 && (
             <div class="row wrap speaker-legend">
               {[...found].sort((a, b) => a - b).map((s) => (

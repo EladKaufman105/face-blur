@@ -7,7 +7,7 @@ import type { Found } from '../lib/finaltracks'
 import { trackBoxes } from '../lib/boxes'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon, MoreIcon, PeopleIcon, MergeIcon, CutIcon, RefreshIcon } from './icons'
+import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon, MoreIcon, PeopleIcon, MergeIcon, RefreshIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { addPeopleTo, separateOff, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
@@ -2396,7 +2396,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {tab === 'faces' && S('manual') && (
           <section class="card">
             <PanelActions>
-              <ActionItem cls="add-blur" icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו.')} opens={!adding} pressed={adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
+              <ActionItem cls="add-blur" icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לכל מה שלא נמצא, גם לוחית רישוי')} opens={!adding} pressed={adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
             </PanelActions>
           </section>
         )}
@@ -2424,23 +2424,36 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                   )
                 })}
               </div>
-              {mergeMode && <p class="small muted merge-hint" style="margin:12px 0 0">{t('בחר שני אנשים שהם אותו אדם')}</p>}
-              <p class="small muted" style="margin:12px 0 8px">{t('הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן. הקש על טשטוש בסרטון או בציר הזמן כדי לערוך אותו, וגרור אותו בסרטון כדי להזיז.')}</p>
-              <PanelPair cls="faces-all">
-                <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
-                <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
-              </PanelPair>
-              {canGroup && grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים יופעל כשיהיה Wi-Fi')}</p>}
-              {canGroup && grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
+              {mergeMode ? (
+                <>
+                  <p class="small muted merge-hint" style="margin:8px 0">{t('בחר שני אנשים שהם אותו אדם')}</p>
+                  <div class="p-stack">
+                    {(() => {
+                      const one = mergePick.length === 1 ? people.find((p) => p.key === mergePick[0]) : undefined
+                      return <button class="btn tonal p-wide separate-all" disabled={!one || one.tracks.length < 2} onClick={() => separateAll(one!)}>{t('הפרד הכל')}</button>
+                    })()}
+                    <button class="btn p-wide p-quiet merge-done" onClick={() => { setMergeMode(false); setMergePick([]) }}>{t('סיום מיזוג')}</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p class="small muted" style="margin:8px 0">{t('הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן. הקש על טשטוש בסרטון או בציר הזמן כדי לערוך אותו, וגרור אותו בסרטון כדי להזיז.')}</p>
+                  <PanelPair cls="faces-all">
+                    <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
+                    <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
+                  </PanelPair>
+                  {canGroup && grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים יופעל כשיהיה Wi-Fi')}</p>}
+                  {canGroup && grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
+                </>
+              )}
             </>
           )}
-          {(analyzed || canGroup || people.length > 1) && (
+          {!mergeMode && (analyzed || canGroup || people.length > 1) && (
             <PanelActions cls="faces-acts">
               {tracks.length > 0 && canGroup && (
                 <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('אחד פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
               )}
-              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens={!mergeMode} pressed={mergeMode} onClick={() => { setMergeMode(!mergeMode); setMergePick([]) }} />}
-              {mergeMode && mergePick.length === 1 && people.find((p) => p.key === mergePick[0])!.tracks.length > 1 && <ActionItem cls="separate-all" icon={<CutIcon size={22} />} label={t('הפרד הכל')} onClick={() => separateAll(people.find((p) => p.key === mergePick[0])!)} />}
+              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
               {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
             </PanelActions>
           )}

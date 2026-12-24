@@ -33,6 +33,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import kotlin.math.min
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -85,6 +88,10 @@ internal fun FacesList(ctrl: EditorController) {
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var picked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(listOf<Int>()) }
     val peopleProgress = ctrl.peopleProgress
+    val canGroup = !ctrl.session.subtitlesOnly && tracks.size > 1
+    val grouping = canGroup && peopleProgress == null
+    // Merging by hand is a mode of its own: the tiles choose people, and only its hint and its buttons are under them.
+    val merging = grouping && editing
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         Text(
             if (grouped) t("%d מתוך %d אנשים מטושטשים").format(ctrl.model.peopleOn, people.size)
@@ -112,41 +119,39 @@ internal fun FacesList(ctrl: EditorController) {
             }
         }
         Text(
-            if (editing) t("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
+            if (merging) t("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
             else t("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        PanelPair {
-            PanelButton(t("הכל"), { ctrl.setAllBlursOff(false) }, Modifier.testTag(Tags.FACE_ALL))
-            PanelButton(t("אף אחד"), { ctrl.setAllBlursOff(true) }, Modifier.testTag(Tags.FACE_NONE))
-        }
-        val canGroup = !ctrl.session.subtitlesOnly && tracks.size > 1
-        if (canGroup && peopleProgress != null) TaskPointer()
-        val grouping = canGroup && peopleProgress == null
-        if (grouping && !ctrl.identityReady) {
-            if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
-            ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
-        }
-        // While merging by hand: what to do with the chosen people, right under them.
-        if (grouping && editing) {
+        if (merging) {
             val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
             PanelPair {
                 PanelButton(t("מזג"), { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() }, enabled = picked.size == 2)
                 PanelButton(t("הפרד"), { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() }, enabled = one != null && one.tracks.size > 1)
             }
-        }
-        if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
-        if (grouping || !ctrl.session.subtitlesOnly) {
-            PanelActions {
-                if (grouping) {
-                    ActionItem(AppIcons.Person, t("אחד פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
-                    ActionItem(
-                        AppIcons.MergeDown, if (editing) t("סיום") else t("מזג והפרד ידנית"), { editing = !editing; picked = emptyList() },
-                        opens = !editing, on = editing, tint = Feature.FACES.tint,
-                    )
+            PanelQuiet(t("סיום מיזוג"), { editing = false; picked = emptyList() })
+            if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
+        } else {
+            PanelPair {
+                PanelButton(t("הכל"), { ctrl.setAllBlursOff(false) }, Modifier.testTag(Tags.FACE_ALL))
+                PanelButton(t("אף אחד"), { ctrl.setAllBlursOff(true) }, Modifier.testTag(Tags.FACE_NONE))
+            }
+            if (canGroup && peopleProgress != null) TaskPointer()
+            if (grouping && !ctrl.identityReady) {
+                if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
+                // Not this menu's main job: the tonal button.
+                ModelCard(com.elad.faceblur.models.PackId.IDENTITY, primary = false)
+            }
+            if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
+            if (grouping || !ctrl.session.subtitlesOnly) {
+                PanelActions {
+                    if (grouping) {
+                        ActionItem(AppIcons.Person, t("אחד פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
+                        ActionItem(AppIcons.MergeDown, t("מזג והפרד ידנית"), { editing = true; picked = emptyList() }, opens = true, tint = Feature.FACES.tint)
+                    }
+                    if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
                 }
-                if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
             }
         }
     }
@@ -160,7 +165,7 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
             .size(72.dp)
             .clip(RoundedCornerShape(Radius.Control))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.tertiary else if (off) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.Control))
+            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.tertiary else if (off) MaterialTheme.colorScheme.outlineVariant else Feature.FACES.tint, RoundedCornerShape(Radius.Control))
             .toggleable(value = !off, role = Role.Checkbox, onValueChange = { onToggle() })
             .semantics { contentDescription = label; stateDescription = state }
             .testTag(Tags.FACE_TILE),
@@ -170,8 +175,11 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
         }
         Text(
             if (off) t("גלוי") else if (partly) t("חלקי") else if (many > 1) "\u2066×$many\u2069" else if (manual) t("ידני") else t("מטושטש"),
-            style = MaterialTheme.typography.labelSmall,
+            // One line that fits the tile: large text grows it only so far.
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = with(LocalDensity.current) { min(11.sp.toPx(), 14.dp.toPx()).toSp() }),
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

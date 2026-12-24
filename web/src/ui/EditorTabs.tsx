@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { type ComponentChildren } from 'preact'
 import { storageKey } from '../lib/channel'
 import { lastLogo, readLogo, saveLogo } from '../lib/logostore'
 import { t, duration } from '../i18n'
@@ -620,9 +621,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     onSeek(Math.min(...list.map((c) => c.start)) + 0.01)
     onPart?.('list')
   }
-  const importSrt = busy ? null : (
+  // The import is a row of the card it stands in: [before] and [after] are that card's other rows.
+  const srtCard = (before?: ComponentChildren, after?: ComponentChildren) => busy ? ((before || after) ? <PanelActions>{before}{after}</PanelActions> : null) : (
     <>
       <PanelActions>
+        {before}
         <ActionItem cls="srt-import" icon={<UploadIcon size={22} />} label={t('ייבוא קובץ SRT')} file={{
           accept: '.srt,text/plain,application/x-subrip',
           onFile: async (f) => {
@@ -634,6 +637,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
             else applyImport(list)
           },
         }} />
+        {after}
       </PanelActions>
       {importErr && <p class="small srt-error" role="alert" style="margin:0;color:var(--primary)">{importErr}</p>}
       {pendingImport && (
@@ -686,13 +690,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                 </button>
               ))}
             </div>
-            <PanelActions>
-              <ActionItem cls="orphan-clear" icon={<DeleteIcon size={22} />} label={t('הסר את הצפצופים האלה')} onClick={() => onBleeped(new Set([...bleeped].filter((k) => !orphans.includes(k))))} />
-            </PanelActions>
           </div>
         )}
         {bleeped.size > 0 && (
           <PanelActions>
+            {orphans.length > 0 && <ActionItem cls="orphan-clear" icon={<DeleteIcon size={22} />} label={t('הסר את הצפצופים האלה')} onClick={() => onBleeped(new Set([...bleeped].filter((k) => !orphans.includes(k))))} />}
             <ActionItem cls="bleep-clear" icon={<DeleteIcon size={22} />} label={t('נקה')} onClick={() => onBleeped(new Set())} />
           </PanelActions>
         )}
@@ -720,12 +722,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   // What used to be folded away as "more options". On a phone each piece sits in the sub-tool it
   // belongs to (making and translating, the list's tools); on a wide screen they share one fold,
   // which shows only when it has something in it.
+  const findRow = <ActionItem cls="find-open" icon={<SearchIcon size={22} />} label={t('חפש והחלף')} opens={!findOpen} expanded={findOpen} pressed={findOpen} onClick={() => { setFindOpen(!findOpen); setFindResult(null) }} />
   const findBlock = cues.length > 0 && (
     <>
-      <PanelActions>
-        <ActionItem cls="find-open" icon={<SearchIcon size={22} />} label={t('חפש והחלף')} opens={!findOpen} expanded={findOpen} pressed={findOpen} onClick={() => { setFindOpen(!findOpen); setFindResult(null) }} />
-      </PanelActions>
-      {!part && importSrt}
+      {/* In the panel this row is in the list's card, beside "Add a subtitle here". */}
+      {!part && srtCard(findRow)}
       {findOpen && (
         <div class="find-row">
           <input class="text-in find-in" dir="auto" placeholder={t('חפש')} value={find} onInput={(e) => { setFind((e.currentTarget as HTMLInputElement).value); setFindResult(null) }} />
@@ -758,16 +759,16 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     <>
       <p class="small muted" style="margin:0">{t('איכות הזיהוי')}</p>
       <QualityChoice />
-      {importSrt}
+      {srtCard()}
     </>
   )) : (
     <>
       <TranslateCard cues={cues} words={words} bleeped={bleeped} maskOn={style.maskBleeped !== false} onCues={onCues} show={style.show ?? 'src'} onShow={(v) => set({ show: v })} onBusy={(b) => setKid('tr', b)} onAttention={attention} />
       <SpeakersCard file={file} cues={cues} onCues={onCues} color={style.color} chosen={style.speakerColors} onBusy={(b) => setKid('spk', b)} onAttention={attention} />
-      {part && importSrt}
-      <PanelActions>
-        <ActionItem cls="subs-delete" danger icon={<DeleteIcon size={22} />} label={t('מחק כתוביות')} onClick={() => { onReplace([], words, bleeped); setOpenId(null); setPendingImport(null) }} />
-      </PanelActions>
+      {(() => {
+        const del = <ActionItem cls="subs-delete" danger icon={<DeleteIcon size={22} />} label={t('מחק כתוביות')} onClick={() => { onReplace([], words, bleeped); setOpenId(null); setPendingImport(null) }} />
+        return part ? srtCard(undefined, del) : <PanelActions>{del}</PanelActions>
+      })()}
     </>
   )
   const more = part ? (
@@ -903,6 +904,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
           </div>
           <PanelActions>
             <ActionItem cls="cue-add" icon={<AddIcon size={22} />} label={t('הוסף כתובית כאן')} onClick={addHere} />
+            {part && findRow}
           </PanelActions>
         </section>
       )}

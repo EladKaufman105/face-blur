@@ -1578,7 +1578,7 @@ class EditorScreenTest {
             if (ctrl.model.people().size != people0 - 1) fail("merge: ${ctrl.model.people().size} people, expected ${people0 - 1}")
             if (ctrl.model.track(a)!!.personKey != ctrl.model.track(b)!!.personKey) fail("merge: the two stretches are not one person")
             // Done editing, then the merged person's tile is a privacy toggle for both stretches.
-            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום")).performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום מיזוג")).performScrollTo().performClick(); rule.waitForIdle()
             tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
             if (!off(a) || !off(b)) fail("turning the merged person off must un-blur both stretches (a=${off(a)}, b=${off(b)})")
             othersUntouched()

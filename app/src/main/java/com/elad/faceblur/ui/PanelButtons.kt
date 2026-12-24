@@ -23,6 +23,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -43,11 +44,17 @@ import androidx.compose.ui.unit.dp
  * - equal alternatives side by side ([PanelPair] of [PanelButton]s);
  * - every other action as a row of one grouped card ([PanelActions] of [ActionItem]s);
  * - choices of one of several in [Segments] (chips when there are more than four).
- * All with the same corners ([Radius.Card]). Text buttons stay for a quiet cancel beside something.
+ * All with the same corners ([Radius.Card]; a chosen segment inside its track a step tighter, chips [Radius.Control]). Text buttons stay for a quiet cancel beside something.
  */
 
 /** The corners of every button of a menu (also those inside its cards). */
 internal val PanelCorners = RoundedCornerShape(Radius.Card)
+
+/** The chosen segment or tab inside a track of [PanelCorners]: one step tighter, to sit in it. */
+internal val PanelInnerCorners = RoundedCornerShape(9.dp)
+
+/** Chips and number cells (Material's chips have this shape already). */
+internal val PanelChipCorners = RoundedCornerShape(Radius.Control)
 
 /** The menu's main job: filled, the whole width. */
 @Composable
@@ -74,6 +81,8 @@ internal fun PanelButton(
     on: Boolean = false,
     tint: Color = MaterialTheme.colorScheme.primary,
     danger: Boolean = false,
+    /** A card of the same tone under it: the next one, so the button still shows. */
+    onCard: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     FilledTonalButton(
@@ -82,11 +91,22 @@ internal fun PanelButton(
         shape = PanelCorners,
         border = if (on && enabled) BorderStroke(1.dp, tint) else null,
         colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = colors.surfaceContainerHigh,
+            containerColor = if (onCard) colors.surfaceContainerHighest else colors.surfaceContainerHigh,
             contentColor = if (danger) colors.error else if (on) tint else colors.onSurface,
         ),
         contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.S),
         modifier = modifier.heightIn(min = MinTouch),
+    ) { Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
+}
+
+/** The quiet button that leaves a mode: outlined, the whole width. */
+@Composable
+internal fun PanelQuiet(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = PanelCorners,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        modifier = modifier.fillMaxWidth().heightIn(min = MinTouch),
     ) { Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
 }
 

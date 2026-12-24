@@ -169,10 +169,30 @@ class PanelButtonsShotsTest {
             rule.waitForIdle()
         }
         shoot(name)
-        assertPair(rule.onNodeWithTag(Tags.FACE_ALL).getBoundsInRoot(), rule.onNodeWithTag(Tags.FACE_NONE).getBoundsInRoot())
-        assertWhole(t("הכל"), t("אף אחד"))
-        assertRows(t("אחד פנים של אותו אדם"), if (merge) t("סיום") else t("מזג והפרד ידנית"), t("זהה פנים שוב"))
-        if (merge) assertNamedPair(t("מזג"), t("הפרד"))
+        assertOneLineTileNames()
+        if (merge) {
+            // The mode shows only its own two buttons and the way out.
+            assertNamedPair(t("מזג"), t("הפרד"))
+            assertTrue("done merging takes the width", bounds(t("סיום מיזוג")).w >= 300f)
+            assertWhole(t("סיום מיזוג"))
+            for (tag in listOf(Tags.FACE_ALL, Tags.FACE_NONE)) rule.onNodeWithTag(tag).assertDoesNotExist()
+            for (text in listOf("אחד פנים של אותו אדם", "מזג והפרד ידנית", "זהה פנים שוב")) rule.onNodeWithText(t(text)).assertDoesNotExist()
+        } else {
+            assertPair(rule.onNodeWithTag(Tags.FACE_ALL).getBoundsInRoot(), rule.onNodeWithTag(Tags.FACE_NONE).getBoundsInRoot())
+            assertWhole(t("הכל"), t("אף אחד"))
+            assertRows(t("אחד פנים של אותו אדם"), t("מזג והפרד ידנית"), t("זהה פנים שוב"))
+        }
+    }
+
+    /** The word on each face tile is one line, also with large text. */
+    private fun assertOneLineTileNames() {
+        val nodes = rule.onAllNodes(hasText(t("מטושטש")) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(3, nodes.size)
+        for (node in nodes) {
+            val results = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            assertEquals("a tile's word on one line", 1, results.single().lineCount)
+        }
     }
 
     @Test fun facesHe() = faces("01-faces-he")
@@ -190,7 +210,7 @@ class PanelButtonsShotsTest {
         if (pending) ctrl.startCutHere()
         show(scale = scale) { CutPanel(ctrl) }
         shoot(name)
-        assertRows(t("הסר \"אממ\" ו\"אה\""), t("פתח את רשימת הכתוביות"))
+        assertRows(t("הסר \"אממ\" ו\"אה\""), t("חיתוך לפי הטקסט"))
         assertTrue("the main job takes the width", bounds(t("הסר שתיקות")).w >= 300f)
         assertWhole(t("הסר שתיקות"))
         if (pending) assertNamedPair(t("סיים כאן (%.1f שנ׳)").format(0f), t("ביטול"))
@@ -223,7 +243,7 @@ class PanelButtonsShotsTest {
         show { SubtitlesPanel(ctrl, ExportOptions(), {}) }
         shoot(name)
         assertRows(t("ייבוא קובץ SRT"))
-        if (cues) assertRows(t("כל הכתוביות"), t("עיצוב"), t("הוסף כתובית"), t("זיהוי דוברים")) else assertRows(t("או כתוב כתוביות בעצמך"))
+        if (cues) assertRows(t("כל הכתוביות"), t("עיצוב"), t("שמור כתוביות (SRT)"), t("הוסף כתובית"), t("זיהוי דוברים")) else assertRows(t("או כתוב כתוביות בעצמך"))
     }
 
     @Test fun subtitlesMade() = subtitles("11-subtitles", cues = true)

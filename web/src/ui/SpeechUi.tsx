@@ -1,5 +1,6 @@
 // The speech model's parts of the screen: the choice (faster / better quality, with the size
 // before anything downloads), the progress of a job, and the question before a template downloads.
+import { PanelPair } from './PanelButtons'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { useTask } from '../lib/tasks'
@@ -176,10 +177,10 @@ export function HebrewOfferCard() {
         <>
           <div class="hebrew-offer-row">
             <strong class="grow hebrew-offer-title">{t('מודל עברית מדויק')}</strong>
-            <span class="hebrew-offer-btns">
-            <button class="btn tonal small-btn hebrew-offer-use" aria-label={t('השתמש במודל העברית') + ' · ' + modelSize(hebrewBytes())} onClick={useHebrewModel}>{t('השתמש')} · <bdi class="hebrew-offer-sum" dir="ltr">{modelSize(hebrewBytes())}</bdi></button>
-            <button class="btn ghost small-btn hebrew-offer-later" onClick={() => snoozeOffer()}>{t('לא עכשיו')}</button>
-            </span>
+            <PanelPair cls="hebrew-offer-btns">
+            <button class="btn tonal hebrew-offer-use" aria-label={t('השתמש במודל העברית') + ' · ' + modelSize(hebrewBytes())} onClick={useHebrewModel}><span>{t('השתמש')} · <bdi class="hebrew-offer-sum" dir="ltr">{modelSize(hebrewBytes())}</bdi></span></button>
+            <button class="btn tonal hebrew-offer-later" onClick={() => snoozeOffer()}>{t('לא עכשיו')}</button>
+            </PanelPair>
           </div>
           <details class="hebrew-offer-more">
             <summary class="small muted">{t('פרטים')}</summary>
@@ -205,10 +206,10 @@ export function HebrewOfferCard() {
       {j?.kind === 'failed' && (
         <>
           <p class="small hebrew-offer-fail" role="alert" style="margin:0;color:var(--danger-text)">{failText(j.reason)} {t('ממשיכים עם המודל הנוכחי.')}</p>
-          <div class="actions">
-            <button class="btn tonal small-btn hebrew-offer-retry" onClick={useHebrewModel}>{t('נסה שוב')}</button>
-            <button class="btn ghost small-btn hebrew-offer-later" onClick={() => { giveUpHebrew(); snoozeOffer() }}>{t('לא עכשיו')}</button>
-          </div>
+          <PanelPair>
+            <button class="btn tonal hebrew-offer-retry" onClick={useHebrewModel}>{t('נסה שוב')}</button>
+            <button class="btn tonal hebrew-offer-later" onClick={() => { giveUpHebrew(); snoozeOffer() }}>{t('לא עכשיו')}</button>
+          </PanelPair>
         </>
       )}
     </div>

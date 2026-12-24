@@ -190,8 +190,14 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             }
             // A run the phone stopped: go on from where it got to.
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = 20.dp)) { ResumeCard(ctrl, it) } }
-            // Or subtitles from a file.
-            if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
+            // Or subtitles from a file: a card of its own before there are subtitles, else a row beside saving them.
+            val srtImport = rememberSrtImport(ctrl)
+            if (!busy && count == 0) {
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                    PanelActions { srtImport.row() }
+                    srtImport.messages()
+                }
+            }
             // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
             if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = 20.dp))
 
@@ -210,8 +216,10 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     ActionItem(AppIcons.ListLines, t("כל הכתוביות"), { ctrl.subsSheet = false; ctrl.listEditor = true }, note = t("לתקן את הטקסט של כולן ברשימה אחת"), opens = true, tint = tint)
                     ActionItem(AppIcons.TextFormat, t("עיצוב"), { ctrl.subsSheet = false; ctrl.stylePanel = true }, note = t("סגנון, גופן, צבע ואפקטים"), opens = true, tint = tint)
                     ActionItem(AppIcons.Download, t("שמור כתוביות (SRT)"), saveSrt, note = t("קובצי SRT ב-Download/ONIT, בלי לייצא את הסרטון"), enabled = !busy, tint = tint)
+                    if (!busy) srtImport.row()
                     if (!translating) more()
                 }
+                if (!busy) Column(Modifier.padding(horizontal = 20.dp)) { srtImport.messages() }
                 if (translating) {
                     Box(Modifier.padding(horizontal = 20.dp)) { TranslateToPicker(ctrl, !busy) }
                     PanelActions(Modifier.padding(horizontal = 20.dp)) {
@@ -386,21 +394,22 @@ private fun SpeakersRow(ctrl: EditorController, busy: Boolean) {
             Caption(t("כמה מדברים בסרטון?"))
             SpeakerCountChips(count, Speakers.MAX, { count = it })
             // The voice model first, from its card (never downloaded on the way).
-            ModelCard(com.elad.faceblur.models.PackId.SPEAKERS)
-            PanelPrimary(t("זהה דוברים"), { open = false; ctrl.detectSpeakers(count) }, enabled = !busy && models.speakerReady)
+            ModelCard(com.elad.faceblur.models.PackId.SPEAKERS, primary = false)
+            // Not this menu's main job: the tonal button.
+            PanelButton(t("זהה דוברים"), { open = false; ctrl.detectSpeakers(count) }, Modifier.fillMaxWidth(), enabled = !busy && models.speakerReady, onCard = true)
         }
     }
 }
 
-/** A group inside a panel: a divider, then its name in the accent color. */
+/** A group inside a panel: a divider, then its name. */
 @Composable
 private fun SubsectionTitle(text: String) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         HorizontalDivider()
+        // Neutral, like the other captions.
         Text(
             text,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
         )
     }
@@ -589,16 +598,9 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                     t("הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.").format(modelSize(st.pack.bytes)),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { onUse(); requestPacks(ctx, downloads, listOf(id)) },
-                        shape = PanelCorners,
-                        modifier = Modifier.testTag(Tags.HEBREW_OFFER_USE),
-                    ) { Text(t("השתמש במודל העברית")) }
-                    TextButton(
-                        onClick = { downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
-                        modifier = Modifier.testTag(Tags.HEBREW_OFFER_LATER),
-                    ) { Text(t("לא עכשיו")) }
+                PanelPair {
+                    PanelButton(t("השתמש במודל העברית"), { onUse(); requestPacks(ctx, downloads, listOf(id)) }, Modifier.testTag(Tags.HEBREW_OFFER_USE))
+                    PanelButton(t("לא עכשיו"), { downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) }, Modifier.testTag(Tags.HEBREW_OFFER_LATER))
                 }
             } else {
                 // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
@@ -646,16 +648,9 @@ internal fun FasterModelOfferCard(offer: SpeechVariant?, models: com.elad.facebl
                     t("מהיר ומדויק יותר, %s. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר.").format(modelSize(models?.bytes(offer) ?: st.pack.bytes)),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { requestPacks(ctx, downloads, listOf(id)) },
-                        shape = PanelCorners,
-                        modifier = Modifier.testTag(Tags.FASTER_OFFER_USE),
-                    ) { Text(t("הורד את המודל המהיר")) }
-                    TextButton(
-                        onClick = { downloads.prefs.snoozeFasterOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
-                        modifier = Modifier.testTag(Tags.FASTER_OFFER_LATER),
-                    ) { Text(t("לא עכשיו")) }
+                PanelPair {
+                    PanelButton(t("הורד את המודל המהיר"), { requestPacks(ctx, downloads, listOf(id)) }, Modifier.testTag(Tags.FASTER_OFFER_USE))
+                    PanelButton(t("לא עכשיו"), { downloads.prefs.snoozeFasterOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) }, Modifier.testTag(Tags.FASTER_OFFER_LATER))
                 }
             } else {
                 // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
@@ -692,9 +687,9 @@ internal fun ResumeCard(ctrl: EditorController, info: EditorController.ResumeInf
                 t("אפשר להמשיך מאיפה שעצרנו. מה שכבר זוהה נשמר ולא יזוהה שוב."),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { ctrl.continueSubtitles() }, shape = PanelCorners, modifier = Modifier.testTag(Tags.SUBS_RESUME_CONTINUE)) { Text(t("המשך")) }
-                TextButton(onClick = { ctrl.discardResume() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_RESTART)) { Text(t("התחל מחדש")) }
+            PanelPair {
+                PanelButton(t("המשך"), { ctrl.continueSubtitles() }, Modifier.testTag(Tags.SUBS_RESUME_CONTINUE))
+                PanelButton(t("התחל מחדש"), { ctrl.discardResume() }, Modifier.testTag(Tags.SUBS_RESUME_RESTART))
             }
         }
     }
@@ -720,9 +715,9 @@ internal fun LongRunCard(ctrl: EditorController, w: com.elad.faceblur.subs.LongV
                 t("היא ממשיכה ברקע, עם התראה. כדאי להשאיר את הטלפון בטעינה. אפשר לסגור את האפליקציה: היא ממשיכה, וחוזרת מאיפה שעצרה אם הטלפון עוצר אותה."),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { ctrl.confirmLongRun() }, shape = PanelCorners, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE)) { Text(t("המשך")) }
-                TextButton(onClick = { ctrl.dismissLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL)) { Text(t("לא עכשיו")) }
+            PanelPair {
+                PanelButton(t("המשך"), { ctrl.confirmLongRun() }, Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE))
+                PanelButton(t("לא עכשיו"), { ctrl.dismissLongRun() }, Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL))
             }
         }
     }

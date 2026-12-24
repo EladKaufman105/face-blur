@@ -40,7 +40,7 @@
 
   /* Corners: controls, cards, panels; pills are 999px. */
   --radius-control: 8px;
-  --radius-card: 12px;
+  --radius-card: 12px; --radius-inner: 9px;
   --radius-panel: 12px;
   --radius-sheet: 20px;
   --radius: var(--radius-panel);
@@ -322,8 +322,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .face.part img, .face.part .ph { border-style: dashed; }
 .face.picked img, .face.picked .ph { outline: 3px solid var(--amber); outline-offset: 2px; }
 .tl-link { position: absolute; top: 6px; height: 0; border-top: 2px dotted var(--coral); opacity: 0.7; pointer-events: none; }
-.seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: 999px; padding: 4px; gap: 4px; }
-.seg button { border: 0; background: transparent; border-radius: 999px; padding: 9px 6px; min-height: 40px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: var(--radius-card); padding: 4px; gap: 4px; }
+.seg button { border: 0; background: transparent; border-radius: var(--radius-inner); padding: 9px 6px; min-height: 40px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
 /* The export's quality: each option carries its estimated size under its name. */
 .seg.export-quality button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 18px; padding-block: 6px; min-height: 48px; }
@@ -400,7 +400,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .scrub { position: relative; flex: 1; display: flex; align-items: center; }
 .scrub .mark { position: absolute; bottom: 0; width: 3px; height: 10px; margin-left: -1.5px; border-radius: 2px; background: var(--cyan); pointer-events: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { border: 1px solid var(--outline); background: transparent; border-radius: 999px; padding: 7px 14px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
+.chip { border: 1px solid var(--outline); background: transparent; border-radius: var(--radius-control); padding: 7px 14px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
 /* A chosen chip is neutral (text, the raised tone and a ring); the group's own color is on its tabs and lanes. */
 .chip.on { background: var(--surface-2); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); color: var(--text); }
 .chip.on:not(.preset)::before { content: '\2713'; margin-inline-end: 6px; font-weight: 800; }
@@ -961,8 +961,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .panel-title { margin: 0; flex: 1; min-height: 44px; display: flex; align-items: center; padding-inline: 6px; font: var(--text-heading); color: var(--g); }
   /* A row of a tool's chips shares the row's width, whole and in one line (the short names when the whole ones do not fit, see ChipTabs): never scrolled, never wrapped. */
   /* One row of tabs in a group: a segmented control (2 to 4 equal segments), the open one in the group's color. */
-  .panel .subtabs { flex-wrap: nowrap; overflow: hidden; gap: 0; min-width: 0; background: var(--surface-2); border-radius: 999px; }
-  .panel .subtabs .chip { flex: 1 1 0; justify-content: center; min-height: 48px; padding-inline: 4px; font: var(--text-label); white-space: nowrap; border: 0; border-radius: 999px; background: transparent; color: var(--text-2); }
+  .panel .subtabs { flex-wrap: nowrap; overflow: hidden; gap: 0; min-width: 0; background: var(--surface-2); border-radius: var(--radius-card); }
+  .panel .subtabs .chip { flex: 1 1 0; justify-content: center; min-height: 48px; padding-inline: 4px; font: var(--text-label); white-space: nowrap; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--text-2); }
   .panel .subtabs.tight .chip { flex: 1 1 0; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; line-height: 48px; padding-block: 0; }
   .panel .subtabs .chip.on { background: color-mix(in srgb, var(--g) var(--pill-fill), var(--surface)); color: var(--g); box-shadow: inset 0 0 0 1px var(--g); }
   .panel > .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
@@ -1004,7 +1004,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .side > .panel { flex: 0 6 var(--slot-h); min-height: 96px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .player > .screen { min-height: var(--screen-min, 56px); }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .player > .tl { min-height: 100px; }
-  .panel-body .caption { margin: 6px 0 2px; }
+  .panel-body .caption { margin: 2px 0 0; }
+  .panel-body .cut { gap: var(--space-2); }
   .panel-body .slider-row { margin-top: 4px; }
   .panel-body .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
   .panel-body .chips .chip { flex: none; }
@@ -1400,16 +1401,15 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.tsheet .speech-progress > .speech-cancel { grid-column: 2; min-height: 36px; padding-inline: 14px; }
 
 /* The offer of the Hebrew model above "Create subtitles". */
-.hebrew-offer { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--outline); border-radius: var(--radius-card); background: var(--surface-2); }
+.hebrew-offer { margin-top: var(--space-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; padding: var(--space-2) var(--space-3) var(--space-2); border: 1px solid var(--outline); border-radius: var(--radius-card); background: var(--surface-2); }
 .hebrew-offer-row { min-width: 0; flex-wrap: wrap; display: flex; align-items: center; gap: var(--space-2); }
-.hebrew-offer-row .btn { flex: none; }
 .hebrew-offer-more summary { cursor: pointer; }
-.hebrew-offer .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .hebrew-offer-memory, .hebrew-offer-slow { color: var(--primary); }
 .hebrew-offer-title { flex: 1 1 7rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .hebrew-offer-use { white-space: nowrap; }
 .hebrew-offer-sum { white-space: nowrap; flex: none; }
-.hebrew-offer-btns { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-inline-start: auto; }
+.hebrew-offer-btns { flex: 1 1 100%; }
+.hebrew-offer .p-pair > .btn { background: var(--surface-3); }
 
 /* The full-screen preview: the video's own screen, fixed over the page (the Fullscreen API puts it in the top layer; this is the same picture where there is none). No outlines, no safe zone, no handles. */
 .editor .player > .screen.fs, .screen:fullscreen { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-height: none; min-height: 0; margin: 0; border-radius: 0; background: #000; z-index: 3000; touch-action: none; container-type: size; --screen-h: 100cqh !important; }
@@ -1945,7 +1945,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 /* How many speakers: "Auto" is a pill across the row (room for its words and the check), the numbers under it are equal circles on one row (6 of them do not fit beside it at 360 px). */
 .chips.speaker-count { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips.speaker-count .chip { box-sizing: border-box; flex: none; height: 44px; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; line-height: 1; }
-.chips.speaker-count .chip.spk-n { width: 44px; padding: 0; border-radius: 50%; }
+.chips.speaker-count .chip.spk-n { width: 44px; padding: 0; }
 .chips.speaker-count .chip.spk-auto { flex: 1 0 100%; padding-inline: 14px; }
 .chips.speaker-count .chip.on::before { margin-inline-end: 4px; }
 
@@ -2155,7 +2155,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The buttons inside a tool's panel (PanelButtons.tsx, the app's PanelButtons.kt): one primary, pairs of equals, and
    one grouped card of action rows. One corner radius for all of them; a panel has no other button shape. */
-.panel-body .btn, .panel-flat .btn, .cue-side .btn, .rerun-sheet .btn, .rerun-ask .btn, .template-sheet .btn, .cue-sheet .btn, .models-download-all { border-radius: var(--radius-card); }
+.panel .btn, .panel-done.btn, .panel-body .btn, .panel-flat .btn, .cue-side .btn, .rerun-sheet .btn, .rerun-ask .btn, .template-sheet .btn, .cue-sheet .btn, .models-download-all { border-radius: var(--radius-card); }
 .btn.p-primary, .btn.p-wide { width: 100%; min-height: 48px; }
 .btn.p-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 .btn.p-primary .spinner { border-color: color-mix(in srgb, var(--on-primary) 30%, transparent); border-top-color: var(--on-primary); }
@@ -2164,6 +2164,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .p-pair > .btn.on { box-shadow: inset 0 0 0 1px var(--g, var(--line-strong)); color: var(--g, var(--text)); }
 .p-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
 .p-trio > .btn { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; min-height: 56px; padding: 6px 4px; font-size: 13px; line-height: 16px; white-space: normal; text-align: center; }
+.p-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.btn.p-quiet { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); color: var(--text); }
 .p-actions { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface-2); border-radius: var(--radius-card); overflow: hidden; }
 .p-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: var(--text-label); text-align: start; cursor: pointer; }
 .p-row + .p-row { border-top: 1px solid var(--outline-soft); }

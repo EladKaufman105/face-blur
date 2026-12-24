@@ -128,9 +128,10 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
             IconButton(onClick = hide, modifier = Modifier.testTag(Tags.PANEL_CLOSE)) { Icon(Icons.Filled.Close, t("סגור את הפאנל")) }
         }
         if (!side || inSheet) {
-            // The web's quiet pill (`.panel-done`).
+            // The web's quiet button (`.panel-done`).
             FilledTonalButton(
                 onClick = if (inSheet && hide != null) hide else onDone,
+                shape = PanelCorners,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface),
                 contentPadding = PaddingValues(horizontal = Space.M),
                 modifier = Modifier.padding(start = Space.XS).heightIn(min = 44.dp).testTag(Tags.PANEL_DONE),

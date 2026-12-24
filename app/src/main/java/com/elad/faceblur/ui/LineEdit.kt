@@ -393,7 +393,7 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
             Surface(
                 color = if (quick) colors.secondaryContainer else Color.Transparent,
                 contentColor = if (quick) colors.onSecondaryContainer else colors.onSurface,
-                shape = RoundedCornerShape(50),
+                shape = PanelCorners,
                 border = BorderStroke(if (quick) 2.dp else 1.dp, if (quick) colors.onSurface else colors.outline),
             ) {
                 Row(

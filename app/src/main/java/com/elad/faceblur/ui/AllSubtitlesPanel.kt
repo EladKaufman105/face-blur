@@ -209,24 +209,20 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                 items(ids, key = { it }, contentType = { "line" }) { id ->
                     if (ctrl.openLineId == id) OpenLineItem(ctrl, id, style, speakers) else LineItem(ctrl, id, style, speakers, nowId)
                 }
-                item(key = "add") {
-                    PanelActions {
-                        ActionItem(
-                            Icons.Filled.Add, t("הוסף כתובית כאן"),
-                            {
-                                val id = ctrl.addCueHere(dialog = false)
-                                // The new line is not selected on the timeline: the list is where it is edited.
-                                ctrl.selectCue(null)
-                                val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
-                                if (i >= 0) scope.launch { show(i) }
-                            },
-                            Modifier.testTag(Tags.LINE_ADD), tint = Feature.SUBTITLES.tint,
-                        )
-                    }
-                }
                 item(key = "tools") {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
                         PanelActions {
+                            ActionItem(
+                                Icons.Filled.Add, t("הוסף כתובית כאן"),
+                                {
+                                    val id = ctrl.addCueHere(dialog = false)
+                                    // The new line is not selected on the timeline: the list is where it is edited.
+                                    ctrl.selectCue(null)
+                                    val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
+                                    if (i >= 0) scope.launch { show(i) }
+                                },
+                                Modifier.testTag(Tags.LINE_ADD), tint = Feature.SUBTITLES.tint,
+                            )
                             ActionItem(Icons.Filled.Search, t("חפש והחלף"), { findOpen = !findOpen }, opens = !findOpen, on = findOpen, tint = Feature.SUBTITLES.tint)
                         }
                         if (findOpen) FindReplace(ctrl)

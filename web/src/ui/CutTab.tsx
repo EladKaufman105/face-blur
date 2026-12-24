@@ -79,7 +79,7 @@ export function CutTab(p: Props) {
         {p.cuts.length > 0 && <ActionItem cls="cut-clear" icon={<span class="flip"><UndoIcon size={22} /></span>} label={t('החזר הכל')} onClick={() => p.onCuts([])} />}
         {p.cues.length === 0
           ? <ActionItem cls="cut-subs" icon={<SubtitlesIcon size={22} />} label={t('צור כתוביות')} note={t('כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת.')} opens onClick={p.onMakeSubtitles} />
-          : <ActionItem cls="cut-lines" icon={<SubtitlesIcon size={22} />} label={t('פתח את רשימת הכתוביות')} note={t('לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה.')} opens onClick={p.onOpenLines} />}
+          : <ActionItem cls="cut-lines" icon={<SubtitlesIcon size={22} />} label={t('חיתוך לפי הטקסט')} note={t('פותח את רשימת הכתוביות')} opens onClick={p.onOpenLines} />}
       </PanelActions>
     </section>
   )
