@@ -142,8 +142,15 @@ final class Analyzer: ModeAnalyzing {
         var mostFaces = 0
         let turns = rotation == 90 || rotation == 270
         var done = false
+        // The statistics panel's counters. (The engine's own run over its life: this pass's are the difference.)
+        let engineStart = engine.timing
+        var detections = 0
+        var detectNs: UInt64 = 0, frameNs: UInt64 = 0
+        var side = 0
+        var lastStats: UInt64 = 0
 
         while !done {
+            let frameStart = DispatchTime.now().uptimeNanoseconds
             try autoreleasepool {
                 if isCancelled() {
                     reader.cancelReading()
@@ -203,7 +210,11 @@ final class Analyzer: ModeAnalyzing {
                 if selfie {
                     Resample.upright(src: base, srcW: sw, srcH: sh, srcRowBytes: stride, rotation: rotation, mirror: mirror,
                                      scratch: m.scratch, dst: m.image)
+                    let detectStart = DispatchTime.now().uptimeNanoseconds
                     let found = try blaze!.detect(m.image, withExtras: sensitivity > 0)
+                    detectNs &+= DispatchTime.now().uptimeNanoseconds - detectStart
+                    detections += 1
+                    side = max(m.image.width, m.image.height)
                     dets[i] = found.faces
                     if !found.extras.isEmpty { extraDets[i] = found.extras }
                     mostFaces = max(mostFaces, found.faces.count)
@@ -216,6 +227,7 @@ final class Analyzer: ModeAnalyzing {
                                          scratch: m.scratch, dst: m.image)
                     }
                     var fused: [Det]? = nil
+                    let detectStart = DispatchTime.now().uptimeNanoseconds
                     if take {
                         if let n = native {
                             Resample.upright(src: base, srcW: sw, srcH: sh, srcRowBytes: stride, rotation: rotation, mirror: mirror,
@@ -233,6 +245,11 @@ final class Analyzer: ModeAnalyzing {
                     if stream {
                         streamDets = Hybrid.streamDets(try engine.yunetFull(m.image, threshold: Hybrid.yunetThreshold))
                     }
+                    if take || stream {
+                        detectNs &+= DispatchTime.now().uptimeNanoseconds - detectStart
+                        detections += 1
+                        side = min(max(m.image.width, m.image.height), fast ? DetectConst.LOW_SIDE : DetectConst.CPU_SIDE)
+                    }
                     if let f = fused, let y = streamDets { dets[i] = Hybrid.mergeStreams(f, y) }
                     else if let f = fused { dets[i] = f }
                     else if let y = streamDets { dets[i] = y }
@@ -243,9 +260,24 @@ final class Analyzer: ModeAnalyzing {
                     }
                 }
                 let f = min(0.95, 0.95 * elapsed / total)
-                if f - lastReported >= 0.01 {
-                    lastReported = f
-                    progress(AnalyzeProgress(stage: .detecting, fraction: f, facesSoFar: mostFaces))
+                let now = DispatchTime.now().uptimeNanoseconds
+                frameNs &+= now - frameStart
+                // Every 1 %, and about twice a second for the statistics on a long video.
+                if f - lastReported >= 0.01 || now - lastStats >= 500_000_000 {
+                    if f - lastReported >= 0.01 { lastReported = f }
+                    lastStats = now
+                    let t = engine.timing
+                    let stats = StatsSnapshot(atMs: Int(now / 1_000_000), frames: times.count, frameMs: Int(frameNs / 1_000_000),
+                                              detections: detections, detectMs: Int(detectNs / 1_000_000),
+                                              fineUs: Int((t.fine - engineStart.fine) / 1000),
+                                              coarseUs: Int((t.coarse - engineStart.coarse) / 1000),
+                                              yunetUs: Int((t.yunet - engineStart.yunet) / 1000),
+                                              cropUs: Int((t.crop - engineStart.crop) / 1000),
+                                              crops: t.crops - engineStart.crops,
+                                              background: AppFront.shared.inBackground, side: side,
+                                              mode: mode.rawValue, sensitivity: sensitivity, width: width, height: height,
+                                              fps: nominalFps)
+                    progress(AnalyzeProgress(stage: .detecting, fraction: f, facesSoFar: mostFaces, stats: stats))
                 }
             }
         }

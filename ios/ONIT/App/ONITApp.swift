@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ONITApp: App {
@@ -32,8 +33,28 @@ struct ONITApp: App {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { store.flushPendingSaves() }
-            // Leaving the app ends the undo of a delete.
-            if phase == .background { store.commitDeletes() }
+            // Leaving the app ends the undo of a delete, as the home screen's own timer does it (which also takes the
+            // "Undo" away): the app is kept running long enough for it. A delete committed behind the screen's back
+            // would leave a toast whose Undo does nothing.
+            if phase == .background { BackgroundGrace.hold(seconds: 8) }
+        }
+    }
+}
+
+/// Keeps the app running a little after it is left (no more than the system allows).
+@MainActor
+enum BackgroundGrace {
+    static func hold(seconds: Double) {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if id != .invalid { app.endBackgroundTask(id) }
+            id = .invalid
+        }
+        id = app.beginBackgroundTask(withName: "onit.delete-undo") { end() }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            end()
         }
     }
 }

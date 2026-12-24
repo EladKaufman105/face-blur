@@ -55,6 +55,24 @@ struct FacesNotYetLabel: View {
     }
 }
 
+/// The search is over and no frame with its blurs is on screen yet: the picture is covered, not shown unblurred
+/// (A/ui/PreviewNotices.kt `SearchingCover`).
+struct FacesPreparingCover: View {
+    var body: some View {
+        ZStack {
+            Pal.surface3
+            Text(L.s("התמונה נטענת…"))
+                .font(.allo(14, .semibold))
+                .foregroundColor(Pal.text)
+                .multilineTextAlignment(.center)
+                .padding(16)
+                .environment(\.layoutDirection, L.current == .he ? .rightToLeft : .leftToRight)
+        }
+        .contentShape(Rectangle())
+        .accessibilityIdentifier("preview-preparing")
+    }
+}
+
 /// The red label of the outlines view, at the start side.
 struct FacesOriginalBadge: View {
     var body: some View {

@@ -68,7 +68,7 @@ final class PictureSession: ObservableObject {
         let tasks = model.tasks
         let id = taskID
         tasks.set(ActiveTask(id: id, projectID: model.projectID, kind: .picture,
-                             title: L.s("מזהה אנשים… %d%%", 0), progress: nil,
+                             title: L.s("מזהה אנשים…"), progress: nil,
                              cancel: { [weak self] in self?.cancel() }))
         UIApplication.shared.isIdleTimerDisabled = true
         let mark = AppFront.shared.mark()
@@ -82,7 +82,7 @@ final class PictureSession: ObservableObject {
                     DispatchQueue.main.async {
                         guard let s = self, s.runID == myRun, s.isRunning else { return }
                         s.progress = max(s.progress, min(1, max(0, p)))
-                        tasks.update(id, title: L.s("מזהה אנשים… %d%%", Int((s.progress * 100).rounded())), progress: s.progress)
+                        tasks.update(id, title: L.s("מזהה אנשים…"), progress: s.progress)
                     }
                 })
             } catch PicturePeopleError.modelMissing {

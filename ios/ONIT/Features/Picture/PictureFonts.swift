@@ -32,6 +32,11 @@ enum PictureFonts {
 
     static func entry(_ id: String) -> Entry? { all.first { $0.id == id } }
 
+    /// Allo's roundness when none is chosen, and the only font that has the axis.
+    static let roundDefault = 50
+    static func isRounded(_ id: String) -> Bool { id == "allo" }
+    static func effectiveRound(_ round: Int?) -> Int { Swift.min(100, Swift.max(0, round ?? roundDefault)) }
+
     /// The weight a font is drawn with (substyle.ts `fontWeight`): a variable font's chosen one within its range, else
     /// bold for the device's font and 400 for a single-weight file.
     static func effectiveWeight(id: String, weight: Int) -> Int {
@@ -61,8 +66,8 @@ enum PictureFonts {
 
     /// The font for a watermark (or a chip): the bundled file at the weight, or the device's font; the device's font
     /// also stands in when a file is not in the app.
-    static func ctFont(id: String, weight: Int, size: CGFloat) -> CTFont {
-        let font = bundledFont(id: id, weight: weight, size: size) ?? systemFont(size)
+    static func ctFont(id: String, weight: Int, round: Int? = nil, size: CGFloat) -> CTFont {
+        let font = bundledFont(id: id, weight: weight, round: round, size: size) ?? systemFont(size)
         // A font that cannot show the letters (a file that did not load) is replaced by the device's.
         if CTFontGetGlyphCount(font) == 0 || CTFontGetSize(font) <= 0 { return systemFont(size) }
         return font
@@ -72,12 +77,17 @@ enum PictureFonts {
         CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
     }
 
-    private static func bundledFont(id: String, weight: Int, size: CGFloat) -> CTFont? {
+    private static func bundledFont(id: String, weight: Int, round: Int?, size: CGFloat) -> CTFont? {
         let w = effectiveWeight(id: id, weight: weight)
         if let f = entry(id), let file = f.file, var d = descriptor(file) {
             if f.min != nil {
                 // The variable font's weight axis, 'wght'.
                 d = CTFontDescriptorCreateCopyWithVariation(d, NSNumber(value: 0x77676874) as CFNumber, CGFloat(w))
+                if isRounded(id) {
+                    // 'ROND' (0x524F4E44).
+                    d = CTFontDescriptorCreateCopyWithVariation(d, NSNumber(value: 0x524F4E44) as CFNumber,
+                                                                CGFloat(effectiveRound(round)))
+                }
             }
             return CTFontCreateWithFontDescriptor(d, size, nil)
         }

@@ -35,7 +35,20 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(theme.rawValue, forKey: "onit.theme") }
     }
     /// The editor is open: it is always dark, whatever the theme (as Android's). Not kept.
-    @Published var editorOpen = false
+    @Published private(set) var editorOpen = false
+    /// The editors on screen. One can take another's place (`onOpenURL`), and the new one appears before the old one
+    /// goes: a flag set and cleared by each would end false under an open editor.
+    private var openEditors = 0
+
+    func editorAppeared() {
+        openEditors += 1
+        editorOpen = true
+    }
+
+    func editorDisappeared() {
+        openEditors = max(0, openEditors - 1)
+        editorOpen = openEditors > 0
+    }
     /// The look the next project starts with (the last one chosen).
     @Published var look: Look {
         didSet {

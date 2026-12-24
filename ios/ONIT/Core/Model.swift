@@ -124,6 +124,8 @@ struct AnalyzeProgress {
     var fraction: Double
     /// Faces (tracks) known so far, for the progress screen. May be 0 until tracking.
     var facesSoFar: Int = 0
+    /// The pass's counters at this moment, for the statistics panel (nil from an analyzer that counts none).
+    var stats: StatsSnapshot? = nil
 }
 
 enum AnalyzeError: Error {

@@ -2,7 +2,8 @@
 //   never searched          -> what a detection does, and "Find faces"
 //   detection running       -> its progress with Cancel (the editor stays usable: the status strip shows it too)
 //   pending (stopped/failed)-> the same card, the reason, and "No face blur" (the deliberate way to go on without blur)
-//   faces known             -> the people (one tile each), the selected blur's tools, the look, "Run detection again"
+//   faces known             -> the people (one tile each), the look, "Run detection again"
+// (The selected blur's own tools are UI/Editor/PropertiesPanel.swift, as in the Android app.)
 import SwiftUI
 
 struct FacesPanel: View {
@@ -19,7 +20,6 @@ struct FacesPanel: View {
         VStack(spacing: 10) {
             if model.edit.faces.blurActive {
                 FaceList(model: model, faces: faces)
-                SelectedTrackCard(model: model, faces: faces)
             } else {
                 DetectionCard(model: model, faces: faces)
             }
@@ -48,6 +48,7 @@ struct DetectionCard: View {
     @State private var showOptions = false
     @State private var choice = FacesDetectChoice()
     @State private var loadedChoice = false
+    @State private var showStats = false
 
     private var issueText: String? {
         guard let i = faces.issue else { return nil }
@@ -71,10 +72,18 @@ struct DetectionCard: View {
                 Text(faces.progress <= 0 ? L.s("טוען את מנוע הזיהוי…") : L.s("מזהה פנים…"))
                     .font(.allo(14))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(min(99, Int((faces.progress * 100).rounded(.down))))%")
-                    .font(.allo(14, .semibold))
-                    .monospacedDigit()
-                    .environment(\.layoutDirection, .leftToRight)
+                // A tap on the percentage shows how the detection is doing.
+                Button { withAnimation(.easeOut(duration: 0.2)) { showStats.toggle() } } label: {
+                    Text("\(min(99, Int((faces.progress * 100).rounded(.down))))%")
+                        .font(.allo(14, .semibold))
+                        .monospacedDigit()
+                        .environment(\.layoutDirection, .leftToRight)
+                        .foregroundColor(Pal.primary)
+                        .frame(minWidth: 48, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("faces-percent")
             }
             Button(L.s("ביטול")) { faces.userCancel() }
                 .buttonStyle(.plain)
@@ -89,6 +98,7 @@ struct DetectionCard: View {
         VStack(alignment: .leading, spacing: 8) {
             if faces.isRunning {
                 progressRow()
+                if showStats && faces.comparing == nil { FacesStatsPanel(faces: faces) }
                 Text(L.s("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
@@ -177,6 +187,21 @@ struct FaceList: View {
         .accessibilityIdentifier(id)
     }
 
+    /// A search that found no face offers the extended one (until it ran).
+    @ViewBuilder private var extendedOffer: some View {
+        if let a = model.edit.faces.analysis, a.detectMode != .extended, !faces.isRunning {
+            Text(L.s("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מורחב, או סמן אותן ידנית."))
+                .font(.allo(13))
+                .foregroundColor(Pal.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            tonal(L.s("נסה עם זיהוי מורחב"), id: "faces-try-extended", wide: true, enabled: !faces.isFollowing) {
+                model.player.pause()
+                let sens = model.edit.faces.analysis?.sensitivityPercent ?? 0
+                faces.rerun(choice: FacesDetectChoice(mode: .extended, sensitivity: sens), mode: .add)
+            }
+        }
+    }
+
     private var rerun: some View {
         tonal(L.s("זהה פנים שוב"), id: "faces-rerun", wide: true, enabled: !(faces.isRunning || faces.isFollowing)) {
             model.player.pause()
@@ -199,6 +224,7 @@ struct FaceList: View {
                     .font(.allo(14))
                     .foregroundColor(Pal.muted)
                 if faces.isRunning { DetectionCard(model: model, faces: faces) }
+                extendedOffer
                 rerun
             } else {
                 Text(people.count < list.count
@@ -221,33 +247,34 @@ struct FaceList: View {
                     tonal(L.s("אף אחד"), id: "faces-none") { model.setAllOff(true) }
                 }
                 if list.count > 1 {
-                    // Blurs the search left without a person (comparing was cancelled, failed or took too long).
-                    if faces.canGroup {
-                        if !faces.isGrouping && !faces.isRunning {
-                            Text(L.s("האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות."))
-                                .font(.allo(12))
-                                .foregroundColor(Pal.muted)
-                                .accessibilityIdentifier("faces-group-later-note")
+                    if faces.isGrouping {
+                        // The strip under the video draws the progress and has its Cancel.
+                        Text(L.s("ההתקדמות מוצגת מתחת לסרטון"))
+                            .font(.allo(13))
+                            .foregroundColor(Pal.muted)
+                            .accessibilityIdentifier("faces-group-pointer")
+                    } else {
+                        tonal(L.s("אחד פנים של אותו אדם"), id: "faces-group-people", wide: true, enabled: !faces.isRunning) {
+                            if faces.canGroup {
+                                faces.groupNow()
+                            } else {
+                                model.notice = L.s("לא נמצאו פנים של אותו אדם")
+                            }
                         }
-                        let g = faces.grouping ?? faces.comparing
-                        tonal(g.map { String(format: L.s("משווה פנים… %d%%"), min(99, Int($0 * 100))) } ?? L.s("אחד פנים של אותו אדם"),
-                              id: "faces-group-people", wide: true, enabled: !(faces.isGrouping || faces.isRunning)) {
-                            faces.groupNow()
-                        }
-                    }
-                    FlowChips {
-                        tonal(editing ? L.s("סיום") : L.s("מזג והפרד ידנית"), id: "faces-merge") {
-                            editing.toggle()
-                            picked = []
-                        }
-                        if editing {
-                            tonal(L.s("מזג"), id: "faces-merge-picked", enabled: picked.count == 2) { merge() }
-                            let one = picked.count == 1 ? people.first(where: { $0.key == picked[0] }) : nil
-                            tonal(L.s("הפרד"), id: "faces-separate-all", enabled: (one?.tracks.count ?? 0) > 1) {
-                                guard let p = one else { return }
-                                model.separateAll(p.key)
+                        FlowChips {
+                            tonal(editing ? L.s("סיום") : L.s("מזג והפרד ידנית"), id: "faces-merge") {
+                                editing.toggle()
                                 picked = []
-                                model.notice = L.s("הקטעים הופרדו. אפשר לבטל.")
+                            }
+                            if editing {
+                                tonal(L.s("מזג"), id: "faces-merge-picked", enabled: picked.count == 2) { merge() }
+                                let one = picked.count == 1 ? people.first(where: { $0.key == picked[0] }) : nil
+                                tonal(L.s("הפרד"), id: "faces-separate-all", enabled: (one?.tracks.count ?? 0) > 1) {
+                                    guard let p = one else { return }
+                                    model.separateAll(p.key)
+                                    picked = []
+                                    model.notice = L.s("הקטעים הופרדו. אפשר לבטל.")
+                                }
                             }
                         }
                     }
@@ -278,7 +305,7 @@ struct FacePersonTile: View {
         let state = off ? L.s("גלוי") : (!on ? L.s("חלקי") : L.s("מטושטש"))
         let band = off ? L.s("גלוי") : (!on ? L.s("חלקי") : (many > 1 ? "\u{2066}×\(many)\u{2069}" : (rep.manual ? L.s("ידני") : L.s("מטושטש"))))
         let name = many > 1 ? L.s("אדם %d", index + 1) + " \u{2066}×\(many)\u{2069}"
-            : (rep.manual ? L.s("טשטוש %d", rep.id) : L.s("פנים %d", index + 1))
+            : (rep.manual ? L.s("טשטוש %d", BlurNumber.of(rep.id)) : L.s("פנים %d", index + 1))
         Button(action: action) {
             ZStack(alignment: .bottom) {
                 Pal.surface3
@@ -309,108 +336,6 @@ struct FacePersonTile: View {
         .accessibilityLabel(name)
         .accessibilityValue(state)
         .accessibilityIdentifier("face-chip-\(rep.id)")
-    }
-}
-
-/// Actions for the selected blur.
-struct SelectedTrackCard: View {
-    @ObservedObject var model: EditorModel
-    @ObservedObject var faces: FacesSession
-
-    var body: some View {
-        if let t = model.selectedTrack {
-            VStack(alignment: .leading, spacing: 12) {
-                Rectangle().fill(Pal.outlineSoft).frame(height: 1)
-                HStack {
-                    Text(L.s("טשטוש #%d", t.id))
-                        .font(.allo(16, .semibold, relativeTo: .headline))
-                        .foregroundColor(EditorGroup.faces.color)
-                    Spacer()
-                    Button {
-                        model.toggleOff(t.id)
-                    } label: {
-                        Label(t.off ? L.s("גלוי") : L.s("מטושטש"), onit: t.off ? .eye : .eyeOff)
-                    }
-                    .buttonStyle(SoftButtonStyle(selected: !t.off))
-                }
-                FlowChips {
-                    Button(L.s("התחלה כאן")) { model.startHere() }
-                        .buttonStyle(SoftButtonStyle())
-                    Button(L.s("סוף כאן")) { model.endHere() }
-                        .buttonStyle(SoftButtonStyle())
-                }
-                // The blur that is being followed is edited after the following ends (its boxes are about to be replaced).
-                .disabled(faces.isFollowingTrack(t.id))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L.s("גודל")).font(.allo(14, .semibold))
-                    HStack(spacing: 10) {
-                        GestureSlider(model: model, label: L.s("גודל"), value: Double(t.scale),
-                                      range: Double(TrackEdits.minScale)...Double(TrackEdits.maxScale)) { e, v in
-                            var list = e.faces.tracks
-                            if let i = list.firstIndex(where: { $0.id == t.id }) {
-                                list[i].scale = min(TrackEdits.maxScale, max(TrackEdits.minScale, Float(v)))
-                                list[i].edited = true
-                                e.faces.setTracks(list)
-                            }
-                        }
-                        .disabled(faces.isFollowingTrack(t.id))
-                        Text(String(format: "×%.1f", t.scale))
-                            .font(.allo(13))
-                            .monospacedDigit()
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
-                }
-                Text(L.s("מעקב אחרי הפנים")).font(.allo(14, .semibold))
-                if faces.followingID == t.id {
-                    HStack(spacing: 10) {
-                        OnitProgressBar(value: faces.followProgress)
-                        Text(L.s("עוקב אחרי הפנים…")).font(.allo(13)).foregroundColor(Pal.muted)
-                        Button(L.s("ביטול")) { faces.cancelFollow() }
-                            .buttonStyle(SoftButtonStyle())
-                            .accessibilityIdentifier("faces-follow-cancel")
-                    }
-                } else {
-                    FlowChips {
-                        Button { model.followSelected(direction: -1) } label: {
-                            Label(L.s("עקוב אחורה"), onit: .trackBack)
-                        }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("faces-follow-back")
-                        Button { model.followSelected(direction: 1) } label: {
-                            Label(L.s("עקוב קדימה"), onit: .trackForward)
-                        }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("faces-follow-ahead")
-                        if let p = model.people.first(where: { $0.tracks.contains(where: { $0.id == t.id }) }), p.tracks.count > 1 {
-                            Button(L.s("הפרד")) {
-                                if model.separateSelected() { model.notice = L.s("הקטע הופרד. אפשר לבטל.") }
-                            }
-                            .buttonStyle(SoftButtonStyle())
-                            .accessibilityIdentifier("faces-separate")
-                        }
-                    }
-                    .disabled(faces.isFollowing || faces.isRunning)
-                }
-                FlowChips {
-                    Button(L.s("פצל כאן")) {
-                        if !model.splitHere() {
-                            model.notice = L.s("כדי לפצל, הזז את הסמן לתוך טווח הטשטוש")
-                        }
-                    }
-                    .buttonStyle(SoftButtonStyle())
-                    .disabled(faces.isFollowingTrack(t.id))
-                    Button {
-                        model.deleteSelectedTrack()
-                    } label: {
-                        Label(L.s("מחק"), onit: .delete)
-                            .font(.allo(14, .semibold))
-                            .foregroundColor(Pal.danger)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
     }
 }
 

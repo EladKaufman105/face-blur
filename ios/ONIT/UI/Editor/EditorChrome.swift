@@ -151,6 +151,8 @@ struct EditorUndoToast: View {
     let undo: () -> Void
     let dismiss: () -> Void
     @State private var offset: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let tint = EditorGroup.faces.color
@@ -187,10 +189,23 @@ struct EditorUndoToast: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.7), lineWidth: 1))
         .offset(x: offset)
+        .opacity(max(0.3, 1 - abs(offset) / 240))
+        // (The finger's direction on the screen, whatever the language's.)
         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged { offset = $0.translation.width }
+            .onChanged { offset = direction == .rightToLeft ? -$0.translation.width : $0.translation.width }
             .onEnded { v in
-                if abs(v.translation.width) >= 56 { dismiss() } else { offset = 0 }
+                let x = direction == .rightToLeft ? -v.translation.width : v.translation.width
+                if abs(x) >= 56 {
+                    // It flies out the way it was thrown.
+                    if reduceMotion {
+                        dismiss()
+                    } else {
+                        withAnimation(.easeIn(duration: 0.16)) { offset = x > 0 ? 600 : -600 }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { dismiss() }
+                    }
+                } else {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { offset = 0 }
+                }
             })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rerun-toast")

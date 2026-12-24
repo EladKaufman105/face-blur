@@ -90,7 +90,7 @@ final class CutSession: ObservableObject {
         let pid = model.projectID
         let tasks = model.tasks
         let id = "cut-silences-\(pid.uuidString)"
-        tasks.set(ActiveTask(id: id, projectID: pid, kind: .cut, title: L.s("מחפש…"), progress: 0, cancel: { flag.cancel() }))
+        tasks.set(ActiveTask(id: id, projectID: pid, kind: .sound, title: L.s("מעבד את הקול…"), progress: 0, cancel: { flag.cancel() }))
         Task.detached(priority: .userInitiated) { [weak self, weak model] in
             var spans: [TimeSpan] = []
             var failure: CutSilenceError?

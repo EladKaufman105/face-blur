@@ -38,6 +38,10 @@ final class FacesSession: ObservableObject {
     @Published private(set) var isRunning = false
     /// 0...1 over the whole detection.
     @Published private(set) var progress: Double = 0
+    /// How the running detection is doing (the statistics panel), and since when.
+    @Published private(set) var stats: FacesStats?
+    private(set) var detectStarted: Date?
+    private var statsHistory = FacesStatsHistory()
     @Published private(set) var issue: FacesIssue?
     /// A first search brought its faces and no frame with them was composed yet: the preview keeps its "not blurred
     /// yet" label (FacesPreviewNotice), as the web keeps it until such a frame is drawn.
@@ -232,6 +236,9 @@ final class FacesSession: ObservableObject {
         let myRun = runID
         isRunning = true
         progress = 0
+        stats = nil
+        statsHistory = FacesStatsHistory()
+        detectStarted = Date()
         let flag = CancelFlag()
         cancelFlag = flag
         let url = model.videoURL
@@ -341,6 +348,7 @@ final class FacesSession: ObservableObject {
     private func apply(_ p: AnalyzeProgress, run: Int) {
         guard run == runID, isRunning, comparing == nil else { return }
         progress = max(progress, min(1, max(0, p.fraction)))
+        if let s = p.stats { stats = statsHistory.add(s) }
         if p.stage == .preparing {
             tasks?.update(taskID, title: L.s("טוען את מנוע הזיהוי…"), progress: nil)
         } else {
