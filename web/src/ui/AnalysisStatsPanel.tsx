@@ -93,7 +93,7 @@ function value(c: CellId, a: AnalysisStats): { num: string; unit?: string; after
     case 'strength': return { num: String(l.measured.minSide), unit: 'px', after: l.measured.yunet ? 'YuNet' : t('בלי YuNet') }
     case 'tiles': return l.tiles > 0 ? { num: String(l.tiles), after: `${fmt(l.tileMs / Math.max(1, l.partDetections))} ms` } : { num: '—' }
     case 'mode': {
-      const name = l.mode === 'fast' ? t('מהיר') : l.mode === 'selfie' ? t('סלפי') : l.mode === 'extended' ? t('מורחב') : t('רגיל')
+      const name = l.mode === 'fast' ? t('מהיר') : l.mode === 'selfie' ? t('סלפי') : l.mode === 'extended' ? t('מעמיק') : t('רגיל')
       const pct = Math.round((l.sensitivity ?? 0) * 100)
       return pct > 0 ? { num: name, after: `${pct}%` } : { num: name }
     }
@@ -125,7 +125,7 @@ function monotoneSlopes(y: number[], dx: number): number[] {
 }
 
 /**
- * The paths of a chart [h] px tall, [KEEP] samples wide (newest at the right edge): times from 0
+ * The paths of a chart [h] px tall, its samples spread over the whole width (the newest at the right edge): times from 0
  * up as a smooth curve that never overshoots a sample, [step] values (around their range) as steps.
  */
 export function chartPaths(v: number[], step: boolean, h: number): { line: string; area: string } | null {
@@ -133,7 +133,8 @@ export function chartPaths(v: number[], step: boolean, h: number): { line: strin
   const stroke = 1.5, top = stroke, bottom = h - stroke / 2
   const lo = step ? min(v) : 0, hi = max(v), span = hi - lo
   const ys = v.map((x) => span <= 0 ? (step ? h / 2 : hi > 0 ? top : bottom) : step ? bottom - (0.15 + 0.7 * (x - lo) / span) * (bottom - top) : bottom - (x - lo) / span * (bottom - top))
-  const dx = 1, x0 = (KEEP - 1) - (v.length - 1) * dx
+  // The samples there are span the whole width (the viewBox's KEEP - 1 units), from two on.
+  const dx = (KEEP - 1) / (v.length - 1), x0 = 0
   const slopes = step ? null : monotoneSlopes(ys, dx)
   const n = (x: number) => x.toFixed(2)
   let trace = ''

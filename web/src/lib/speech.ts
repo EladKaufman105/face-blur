@@ -9,6 +9,10 @@ import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
 import { isMemoryError } from './memerr'
+import { heavy, iosDevice, speechStarting } from './lowmem'
+import { crumbWriter } from './breadcrumb'
+import { clearAnalysis, installAnalysisMark, markAnalysis } from './crashmark'
+import { endTask, setTask } from './tasks'
 
 /** What the person picks: "fast" (small, light on a phone) or "better" (bigger, slower, more exact). */
 /** "hebrew": the Hebrew model asked for by name (the only way a phone gets it: it is big). */
@@ -99,7 +103,8 @@ export function probeDevice(): Promise<Device> {
     let gpu: Device['gpu'] = null
     try {
       const adapter: any = await Promise.race([
-        (navigator as any).gpu?.requestAdapter?.() ?? null,
+        // (An iPhone or iPad never uses the GPU for subtitles, so it is not asked for an adapter either.)
+        iosDevice() ? null : (navigator as any).gpu?.requestAdapter?.() ?? null,
         new Promise((r) => setTimeout(() => r(null), 4000)),
       ])
       if (adapter) {
@@ -151,6 +156,8 @@ export function setHebrewModel(on: boolean) {
 export const ivritOnDevice = signal(false)
 
 export function defaultQuality(d: Device, language: string | null = null): Quality {
+  // iPhone and iPad (the low-memory profile): the small multilingual model, never the Hebrew or the large one (lib/lowmem.ts).
+  if (iosDevice()) return 'fast'
   // Once the Hebrew model is on the device it is the default for Hebrew (a phone too: the person got it on purpose).
   if (hebrew(language ?? spokenLanguage(null)) && ivritOnDevice.value) return d.weak ? 'hebrew' : 'better'
   // The Hebrew model is the default only where it runs well: a page with threads (cross-origin isolated) or a big graphics processor.
@@ -177,6 +184,8 @@ export const hebrew = (language: string | null) => language === 'hebrew' || lang
  * that model already, it is "better" too (the chip that shows as chosen).
  */
 export function effectiveQuality(q: Quality, d: Device, language: string | null): Quality {
+  // An iPhone or iPad never runs the Hebrew model: a 'hebrew' choice kept from before is "faster" there (Whisper base, about 81 MB; "better" would be Whisper small, about 253 MB: three times the memory for the people who are crashing).
+  if (q === 'hebrew' && iosDevice()) return 'fast'
   return q === 'hebrew' && (!hebrew(language) || !d.weak) ? 'better' : q
 }
 
@@ -186,6 +195,8 @@ function modelFor(q: Quality, d: Device, language: string | null): ModelKey {
   // Only Hebrew ever gets the Hebrew model. "Better quality" in Hebrew is that model, but not on a phone or
   // another weak device (it needs a lot of memory): there it is only the choice named "Hebrew model"
   // ('hebrew'), so a stored "better" never becomes it.
+  // iPhone and iPad never get the big models (the Hebrew one is 760 MB and a runtime of its own: a tab that WebKit closes).
+  if (iosDevice()) return q === 'fast' ? 'base' : 'small'
   if (hebrew(language) && (q === 'hebrew' || (q === 'better' && !d.weak))) return 'ivrit'
   if (d.weak) return q === 'fast' ? 'base' : 'small'
   return q === 'fast' ? 'small' : 'large'
@@ -198,7 +209,7 @@ export const gpuFailed = signal(false)
 export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null), useHebrewFlag = true): SpeechPlan {
   // The Hebrew model taken from the offer: Hebrew only (a weak device shows it as its named choice, a computer as "better quality").
   // [useHebrewFlag] false: the plan of [choice] itself (the quality chips' own sizes), not the one the flag overrides it with.
-  if (useHebrewFlag && hebrewModelChoice.value && hebrew(language) && !forcedModel()) {
+  if (useHebrewFlag && hebrewModelChoice.value && hebrew(language) && !forcedModel() && !iosDevice()) {
     const q: Quality = d.weak ? 'hebrew' : 'better'
     return planForModel(q, 'ivrit', d, forceCpu, false)
   }
@@ -274,6 +285,8 @@ export const preloading = new Set<string>()
 export function wasmThreads(_d: Device = device.value): number {
   const forced = Number(param('threads'))
   if (forced >= 1) return Math.min(16, Math.floor(forced))
+  // An iPhone or iPad: one thread (each thread is a worker with a heap of its own).
+  if (iosDevice()) return 1
   if (typeof crossOriginIsolated === 'undefined' || !crossOriginIsolated) return 1
   if (threadsFailed) return 1
   const n = Math.max(1, Math.min(4, Math.ceil((navigator.hardwareConcurrency || 2) / 2)))
@@ -547,7 +560,45 @@ function takeWarm(plan: SpeechPlan): Worker | null {
  * that errors or hangs is left for the CPU once, but only for a CPU model that is already in the
  * browser: otherwise the job fails and the person chooses (and agrees to the download) again.
  */
-export function transcribeFile(
+export async function transcribeFile(
+  file: File, language: string | null,
+  opts: { plan: SpeechPlan; onStatus: (s: SpeechStatus) => void; signal?: AbortSignal },
+): Promise<{ words: Word[]; plan: SpeechPlan }> {
+  // A prepared detector goes first; a low-memory device then waits for a face detection still running (one heavy job at a time, lib/lowmem.ts).
+  speechStarting()
+  let free: () => void
+  const waitId = 'wait-speech'
+  try {
+    free = await heavy(opts.signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'speech', label: t('מחכה לסיום זיהוי הפנים…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) })
+  } catch { throw new SpeechAborted() }
+  speechStarting()
+  // An iPhone or iPad: the note and the breadcrumb of a page the browser closes under the subtitles too (lib/crashmark.ts, lib/breadcrumb.ts): where it was is in the crash report.
+  let onStatus = opts.onStatus
+  let crumbs: ReturnType<typeof crumbWriter> | null = null
+  if (iosDevice()) {
+    installAnalysisMark()
+    const at = Date.now(), mb = Math.round(file.size / 1e5) / 10
+    markAnalysis({ at, mode: 'speech', mb })
+    crumbs = crumbWriter({ at, mode: 'speech', mb, level: 1 })
+    crumbs.update({ phase: 'speech start', backend: opts.plan.device, workers: 1, n: undefined, frame: undefined, p: undefined })
+    onStatus = (s) => {
+      if (s.stage === 'audio') crumbs!.update({ phase: 'speech audio decode', p: s.progress })
+      else if (s.stage === 'download') crumbs!.update({ phase: 'speech model download', p: s.progress })
+      else if (s.stage === 'load') crumbs!.update({ phase: 'speech session create' })
+      else if (s.stage === 'recognize') crumbs!.update({ phase: 'speech recognize', p: s.progress, frame: s.win?.i, n: s.win?.n })
+      else crumbs!.update({ phase: 'speech fallback' })
+      opts.onStatus(s)
+    }
+  }
+  try {
+    return await transcribeNow(file, language, { ...opts, onStatus })
+  } finally {
+    if (crumbs) { crumbs.end(); clearAnalysis(undefined, 'speech') }
+    free()
+  }
+}
+
+function transcribeNow(
   file: File, language: string | null,
   opts: { plan: SpeechPlan; onStatus: (s: SpeechStatus) => void; signal?: AbortSignal },
 ): Promise<{ words: Word[]; plan: SpeechPlan }> {
@@ -572,7 +623,8 @@ export function transcribeFile(
     document.addEventListener('resume', alive)
     const stop = (keep?: SpeechPlan) => {
       window.clearInterval(timer)
-      if (worker && keep) keepWarm(worker, keep)
+      // (A low-memory device gives the model back at once: it is never kept warm.)
+      if (worker && keep && !iosDevice()) keepWarm(worker, keep)
       else worker?.terminate()
       worker = null
     }
@@ -725,7 +777,7 @@ export function transcribeFile(
       // model loads with threads, an uncaught error is that (download errors come as messages).
       w.onerror = (e) => failOrFallback(plan.device === 'wasm' && plan.threads > 1 && (phase === 'load' || phase === 'download') ? 'threads' : 'failed', e.message || 'error')
       w.onmessageerror = () => failOrFallback('failed', 'error')
-      const req: SubsRequest = { file, language: lang, repo: plan.repo, revision: plan.revision, device: plan.device, encDtype: plan.encDtype, dtype: plan.dtype, threads: plan.threads }
+      const req: SubsRequest = { file, language: lang, repo: plan.repo, revision: plan.revision, device: plan.device, encDtype: plan.encDtype, dtype: plan.dtype, threads: plan.threads, ...(iosDevice() ? { lean: true } : {}) }
       w.postMessage(req)
     }
     // No connection: a model that is in the browser runs from there; one that is not says so (nothing waits for a network that is not there).

@@ -4,7 +4,7 @@
 // filler words, find the people for the background, steady the picture - then export.
 import './exportparity-en'
 import type { Analysis, Track } from './types'
-import type { AnalyzeMessage, AnalyzeRequest } from '../workers/analyze.worker'
+import type { AnalyzeMessage, AnalyzeRequest, AnalyzeWarm } from '../workers/analyze.worker'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import type { PictureMessage, PictureRequest } from '../workers/picture.worker'
@@ -22,6 +22,13 @@ import { exportOptionsOf, hasProcessing, styleOf, type TemplateSettings } from '
 import { t } from '../i18n'
 import { translateCues, translateNote } from './translate'
 import { releaseMedia } from './mediarelease'
+import type { Found } from './finaltracks'
+import type { AnalysisStats } from './analysis-stats'
+import { groupWithDetection } from './identity'
+import { effect } from '@preact/signals'
+import { crumbWriter } from './breadcrumb'
+import { bgRunning, detectBackend, lowMemoryDevice, heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onQuiet, onSpeechStart, profileOf } from './lowmem'
+import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
 export class Aborted extends Error {
@@ -77,17 +84,202 @@ export function videoSize(file: File): Promise<[number, number] | null> {
   })
 }
 
-/** Faces found in [file]: what the analyzing screen does, with no screen. [onProgress]: 0..1. */
-export function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}) {
+/** The main pointer is touch (a phone or tablet, also with the browser's desktop site, whose user agent says nothing of it). */
+function touchPrimary(): boolean {
+  try {
+    return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(any-pointer: fine)').matches)
+  } catch {
+    return false
+  }
+}
+
+/** For tests, on localhost only: ?detect=yunet:0,side:640,rate:5 pins detection (no YuNet, a 640 px fine pass, 5 detections a second), with no pacing; reid:1 groups the faces into people as the page does by default (a pinned detection does not, so the tests of the numbers stay as they were); reduced:1 starts it in the reduced mode (and more, as the analyze worker's Tune says). */
+function tuneFromUrl(): AnalyzeRequest['tune'] {
+  // Only on this computer (the tests' server): on the site it would weaken detection with a link.
+  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return undefined
+  const q = new URLSearchParams(location.search).get('detect')
+  if (!q) return undefined
+  const kv = Object.fromEntries(q.split(',').map((p) => p.split(':')))
+  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), reid: kv.reid === '1', ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(Number(kv.delay) > 0 ? { delay: Number(kv.delay) } : {}), ...(kv.padverify === '1' || kv.padverify === '0' ? { padverify: kv.padverify === '1' } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
+}
+
+/** What the editor shows of a detection while it runs (the batch passes none). */
+export type FindHooks = {
+  /** The detection holds the heavy-job line and is about to run (after any wait for subtitles). */
+  onStart?: () => void
+  /** The detection lets go of the heavy-job line (ended, failed or cancelled; also a run another one replaced): its crash note goes with the line, before the next job takes it. */
+  onEnd?: () => void
+  /** The engine's preparation: step [n] of 2 (files, start). */
+  onStep?: (n: number) => void
+  /** The video is read and the model loaded. */
+  onReady?: (video: { width: number; height: number; fps: number; duration: number }, backend: string) => void
+  /** The detection's live numbers (the stats panel). */
+  onStats?: (stats: AnalysisStats, backend: string) => void
+  /** The result's tracks, before the faces are grouped: the editor's preview shows them at once. */
+  onFound?: (f: Found) => void
+  /** The faces found are being compared to find the same person: its percent. */
+  onGrouping?: (pct: number) => void
+  /** The running detection's handle: [skipGrouping] ends only the grouping step (the faces found stay, ungrouped). */
+  onControl?: (c: { skipGrouping: () => void }) => void
+  /** The grouping was skipped because the rule (mobile data under "Wi-Fi only", or no network) said wait: it is tried again when the rule lets it. */
+  onRuleSkip?: () => void
+}
+
+// ------------------------------------------------------------------ the detector prepared ahead
+
+/**
+ * A detection worker whose detector is being made already (the models' files, the runtime, the sessions): started when the editor opens,
+ * so that turning blur on does not wait for them (about a minute on a phone). The first run takes it; a worker nobody takes is ended
+ * after [WARM_KEEP_MS]. Only the detector is prepared: no video is read and nothing is detected before the person asks.
+ */
+let warmed: { worker: Worker; timer: number; settings: string } | null = null
+/** A low-memory device that waits for the filmstrip to end before it prepares (the listener, so that it waits once). */
+let retryWarm: (() => void) | null = null
+/** The editor's face detections that are running: nothing is prepared then (that run makes its own detector). */
+let editorRuns = 0
+const WARM_KEEP_MS = 5 * 60_000
+/** A low-memory device keeps a READY detector nobody took for this long only (an idle one holds ~125 MB of the tab: its models, the runtime and the sessions). */
+const LOW_WARM_KEEP_MS = 30_000
+/** The most a low-memory device waits for a detector to become ready before it ends it (the 'warmed' message starts the shorter keep above). */
+const LOW_WARM_CAP_MS = 120_000
+
+/** The settings a run is started with that the prepared detector depends on (the worker only takes it for the same ones). */
+const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: detectBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false, low: lowLevel() })
+
+/** Whether the device can spare the memory for a detector that waits (a small phone starts it when asked, as before). */
+function canPrepare(): boolean {
+  const nav = navigator as any
+  if (nav.connection?.saveData === true) return false
+  const mem = nav.deviceMemory as number | undefined
+  return mem === undefined || mem > 2
+}
+
+/** Starts preparing the detector (once; nothing if it is being or already is). Returns whether it started. */
+export function prepareDetector(): boolean {
+  if (warmed || editorRuns > 0 || typeof Worker === 'undefined' || !canPrepare()) return false
+  if (lowMemory()) {
+    // A low-memory device prepares only when nothing else heavy runs: not beside a speech recognition or a face detection (that run makes its own detector), and after the
+    // filmstrip has been made (then it tries again).
+    if (heavyJobs() > 0) return false
+    if (bgRunning('thumbs')) {
+      // (When the filmstrip ends it may start again in the same tick, for another step: look again a moment later, and keep waiting if it runs.)
+      if (!retryWarm) retryWarm = onQuiet(() => {
+        if (bgRunning('thumbs')) return
+        setTimeout(() => { if (!retryWarm || bgRunning('thumbs')) return; retryWarm(); retryWarm = null; prepareDetector() }, 100)
+      })
+      return false
+    }
+  }
+  try {
+    const worker = new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
+    const w = warmSettings()
+    const low = lowMemory()
+    worker.onmessage = (e: MessageEvent<AnalyzeMessage>) => {
+      if (e.data.type === 'log' && location.hostname === 'localhost') console.log('ONIT analyze:', e.data.message)
+      // A low-memory device keeps a prepared detector idle for [LOW_WARM_KEEP_MS] from the moment it is READY (making it can take most of a minute on a phone); until then only the longer cap above runs.
+      if (e.data.type === 'warmed' && low && warmed?.worker === worker) {
+        clearTimeout(warmed.timer)
+        warmed.timer = window.setTimeout(dropDetector, LOW_WARM_KEEP_MS)
+      }
+    }
+    worker.onerror = (e) => { e.preventDefault(); dropDetector() }
+    worker.postMessage({ type: 'warm', ...w } satisfies AnalyzeWarm)
+    warmed = { worker, timer: window.setTimeout(dropDetector, low ? LOW_WARM_CAP_MS : WARM_KEEP_MS), settings: JSON.stringify(w) }
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Speech starting (a low-memory device waits for a running detection first, see lowmem.ts' heavy): a detector prepared ahead is ended, whichever screen asked.
+// (Only on a low-memory device, where faces and speech take turns: elsewhere both fit, and the engine made ahead stays for the person who turns blur on next.)
+onSpeechStart(() => { if (lowMemory()) dropDetector() })
+
+/** Ends a prepared detector nobody took (the editor closed, the wait ran out, or something that needs the memory starts: an export, the speech recognition, a picture pass, a selfie run). */
+export function dropDetector() {
+  if (retryWarm) { retryWarm(); retryWarm = null }
+  if (!warmed) return
+  clearTimeout(warmed.timer)
+  warmed.worker.terminate()
+  warmed = null
+}
+
+/** The prepared worker if it is for these settings (a run takes it: it is no longer kept here), else null (a different one is ended). */
+function takeDetector(): Worker | null {
+  const w = warmed
+  if (!w) return null
+  clearTimeout(w.timer)
+  warmed = null
+  if (w.settings !== JSON.stringify(warmSettings())) { w.worker.terminate(); return null }
+  return w.worker
+}
+
+/**
+ * Faces found in [file]: what the analyzing screen did, with no screen. [onProgress]: 0..1. With [hooks] (the editor's background detection) it runs as that screen did:
+ * the touch and test tuning, the same-person grouping when it is on and the mobile-data rule allows its model, and the log lines the tests read.
+ */
+export async function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
+  // On a low-memory device (lib/lowmem.ts) faces and speech take turns: each is a runtime with a heap of its own.
+  const waitId = 'wait-faces'
+  const free = await heavy(signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'faces', label: t('מחכה לסיום זיהוי הדיבור…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) }).catch(() => { throw new Aborted() })
+  let started = false
+  try {
+    // The line is held: now (not while waiting for it) the page notes that a detection runs (lib/crashmark.ts).
+    started = true
+    hooks?.onStart?.()
+    const res = await findFacesNow(file, sensitive, onProgress, signal, detect, hooks)
+    // A detection that ended well: a device that was stepped down after a kill gets the normal profile again.
+    noteDetectionOk()
+    return res
+  } finally {
+    // The note's life is the line's: gone before the next job (the subtitles) takes it.
+    if (started) hooks?.onEnd?.()
+    free()
+  }
+}
+
+function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
+  let unwatch: (() => void) | null = null
+  let worker: Worker | null = null
+  if (hooks) editorRuns++
+  const ruleSkip = () => { hooks?.onRuleSkip?.(); worker?.postMessage({ type: 'skipreid' }) }
+  // Where the detection is, kept in the browser's storage for a report if the page is closed under it (lib/breadcrumb.ts; the editor's runs only).
+  const crumbs = hooks && lowMemoryDevice() ? crumbWriter({ at: Date.now(), mode: detect.selfie ? 'selfie' : detect.fast ? 'fast' : sensitive ? 'extended' : 'normal', mb: Math.round(file.size / 1e5) / 10, level: lowLevel() }) : null
+  crumbs?.update({ phase: 'boot', backend: detectBackend() ?? 'auto' })
   return run<{ analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, AnalyzeMessage>(
-    () => { releaseSpeechForExport(); return new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' }) },
+    () => {
+      releaseSpeechForExport()
+      // A selfie run has its own small detector and never uses the prepared one (RetinaFace and YuNet): ended, so that its memory is free for the run.
+      if (detect.selfie) dropDetector()
+      return (hooks && !detect.selfie ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
+    },
     (w) => {
-      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined }
+      const req: AnalyzeRequest = { file, ...(hooks?.onFound ? { early: true } : {}), sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: detectBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), low: profileOf(lowLevel()) ? lowLevel() : undefined, leak: new URLSearchParams(location.search).get('leakcount') === '1' && ['localhost', '127.0.0.1'].includes(location.hostname) ? true : undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
+      worker = w
+      hooks?.onControl?.({ skipGrouping: () => w.postMessage({ type: 'skipreid' }) })
+      // While the run goes the rule is watched: if it says wait (mobile data under "Wi-Fi only", offline, turned off) the grouping is skipped and its fetch aborted.
+      let first = true
+      unwatch = effect(() => { const ok = groupWithDetection(); if (first) { first = false; return } if (!ok) ruleSkip() })
       w.postMessage(req)
     },
     (m, ok, fail) => {
-      if (m.type === 'progress') {
+      if (m.type === 'log') {
+        if (hooks) console.log('ONIT analyze:', m.message)
+      } else if (m.type === 'crumb') {
+        crumbs?.update(m.c)
+      } else if (m.type === 'step') {
+        hooks?.onStep?.(m.n)
+      } else if (m.type === 'ready') {
+        hooks?.onReady?.({ width: m.width, height: m.height, fps: m.fps, duration: m.duration }, m.backend)
+      } else if (m.type === 'reid') {
+        // "Grouping begins" (0 of 0): the rule is asked again now, before the model is fetched.
+        if (m.total === 0 && m.done === 0) { if (groupWithDetection()) worker?.postMessage({ type: 'goreid' }); else ruleSkip() }
+        hooks?.onGrouping?.(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100)))
+      } else if (m.type === 'found') {
+        hooks?.onFound?.({ times: m.times, tracks: m.tracks })
+      } else if (m.type === 'progress') {
         onProgress(Math.min(1, m.done / Math.max(1, m.total)))
+        hooks?.onStats?.(m.stats, m.backend)
         m.preview?.close()
       } else if (m.type === 'done') {
         const thumbs = m.thumbs.map((b) => {
@@ -99,11 +291,11 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
           b.close()
           return c.toDataURL('image/jpeg', 0.85)
         })
-        ok({ analysis: { times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, lowConfidence: m.lowConfidence, reduced: m.reduced, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, ms: m.ms, backend: m.backend })
+        ok({ analysis: { times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, softCuts: m.softCuts, lowConfidence: m.lowConfidence, reduced: m.reduced, reducedBy: m.reducedBy, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, ms: m.ms, backend: m.backend })
       } else if (m.type === 'error') fail(new StepError(m.message, m.code))
     },
     signal,
-  )
+  ).finally(() => { unwatch?.(); crumbs?.end(); if (hooks) editorRuns-- })
 }
 
 /**
@@ -111,6 +303,8 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
  * recognition and how far). When the model isn't in the browser yet the person is asked first.
  */
 export async function transcribe(file: File, language: string | null, onStatus: (s: SpeechStatus) => void, signal?: AbortSignal) {
+  // The speech model needs the memory: a detector prepared ahead and waiting is ended (turning blur on later makes its own, as before it was prepared).
+  if (lowMemory()) dropDetector()
   try {
     const plan = await confirmSpeech(signal, language)
     if (!plan) throw new StepError(t('הורדת המודל לא אושרה'), 'declined')
@@ -145,7 +339,7 @@ export function processSound(file: File, voice: VoiceFx, clean: Cleanup, signal?
 /** One pass over the video: the camera's motion and cuts, and ([people]) where the people are. */
 export function picturePass(file: File, times: Float64Array, people: boolean, onProgress: (p: number) => void, signal?: AbortSignal) {
   return run<{ times: Float64Array; fps: number; motion: Float32Array; cuts: number[]; masks: PeopleMasks | null }, PictureMessage>(
-    () => { releaseSpeechForExport(); return new Worker(new URL('../workers/picture.worker.ts', import.meta.url), { type: 'module' }) },
+    () => { releaseSpeechForExport(); dropDetector(); return new Worker(new URL('../workers/picture.worker.ts', import.meta.url), { type: 'module' }) },
     (w) => {
       const req: PictureRequest = { file, times, people, model: new URL('models/people.onnx', document.baseURI).href, backend: forcedBackend() }
       w.postMessage(req)
@@ -162,7 +356,7 @@ export function picturePass(file: File, times: Float64Array, people: boolean, on
 /** The export of [job]. [onFrame]: a small picture of a frame just made, now and then (the caller closes it). */
 export function exportVideo(job: ExportJob, onProgress: (p: number) => void, onFrame?: (b: ImageBitmap) => void, signal?: AbortSignal) {
   return run<{ blob: Blob; ms: number }, ExportMessage>(
-    () => { releaseSpeechForExport(); return new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' }) },
+    () => { releaseSpeechForExport(); dropDetector(); return new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' }) },
     (w) => {
       exportRequest(job).then(({ req, transfer }) => { if (!signal?.aborted) w.postMessage(req, transfer) }).catch((e) => w.onerror?.(new ErrorEvent('error', { message: String(e?.message ?? e) })))
     },

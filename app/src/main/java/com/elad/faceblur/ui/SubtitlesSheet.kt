@@ -3,15 +3,11 @@ package com.elad.faceblur.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import com.elad.faceblur.edit.Subtitles
 import androidx.compose.material3.AssistChip
@@ -19,20 +15,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -64,22 +56,12 @@ import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.subs.TierDefault
 import com.elad.faceblur.edit.Speakers
 import androidx.compose.foundation.border
-import androidx.compose.material3.FilterChip
 import androidx.compose.ui.graphics.Color
 import com.elad.faceblur.models.Job
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
-
-/** [chunks]: the part of a long video being recognized and the number of parts (null: one pass). */
-internal fun subsStageText(stage: SubtitleEngine.Stage, p: Float, chunks: Pair<Int, Int>? = null): String = when (stage) {
-    SubtitleEngine.Stage.AUDIO -> t("מחלץ את הקול…")
-    SubtitleEngine.Stage.SPEECH -> t("מזהה דיבור… %d%%").format((p * 100).roundToInt()) +
-        (chunks?.takeIf { it.second > 1 }?.let { " · " + t("חלק %d מתוך %d").format((it.first + 1).coerceAtMost(it.second), it.second) } ?: "")
-    SubtitleEngine.Stage.PACK -> t("מוריד חבילת תרגום (פעם אחת)…")
-    SubtitleEngine.Stage.TRANSLATE -> t("מתרגם… %d%%").format((p * 100).roundToInt())
-}
 
 /** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Persian). */
 internal fun speechLanguageOptions(): List<Pair<String, String>> = SubLanguages.SPEECH.map { it to languageName(it) }
@@ -179,7 +161,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     // In the timeline's place on a phone, beside the video on a tablet: like the other panels.
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
       Column(Modifier.fillMaxWidth()) {
-        PanelHeader(t("כתוביות"), Feature.SUBTITLES.color, { ctrl.subsSheet = false })
+        PanelHeader(t("כתוביות"), Feature.SUBTITLES.tint, { ctrl.subsSheet = false })
         Column(
             Modifier
                 .fillMaxWidth()
@@ -199,112 +181,122 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 )
             }
 
-            // Progress and messages stay in view whatever is folded.
+            // Progress is in the strip under the video; messages stay in view whatever is folded.
             val prog = ctrl.subsProgress
             val spk = ctrl.speakersProgress
-            if (spk != null) {
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                    Progress(t("מזהה דוברים… %d%%").format((spk * 100).roundToInt()), "speakers", spk) { ctrl.cancelSpeakers() }
-                }
-            }
-            if (models != null && prog != null) {
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                    Progress(
-                        subsStageText(prog.first, prog.second, ctrl.subsChunks),
-                        prog.first,
-                        if (prog.first == SubtitleEngine.Stage.PACK) null else prog.second,
-                    ) { ctrl.cancelSubtitles() }
-                }
-            }
+            if (spk != null || (models != null && prog != null)) TaskPointer(Modifier.padding(horizontal = 20.dp))
             ctrl.notice?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp))
             }
             // A run the phone stopped: go on from where it got to.
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = 20.dp)) { ResumeCard(ctrl, it) } }
-            // Or subtitles from a file.
-            if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
+            // Or subtitles from a file: a card of its own before there are subtitles, else a row beside saving them.
+            val srtImport = rememberSrtImport(ctrl)
+            if (!busy && count == 0) {
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                    PanelActions { srtImport.row() }
+                    srtImport.messages()
+                }
+            }
+            // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
+            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = 20.dp))
 
             if (count > 0) {
                 SubsectionTitle(t("עריכה"))
                 Box(Modifier.padding(horizontal = 20.dp)) { SplitControls(ctrl) }
-                ActionRow(AppIcons.ListLines, t("כל הכתוביות"), t("לתקן את הטקסט של כולן ברשימה אחת")) {
-                    ctrl.subsSheet = false
-                    ctrl.listEditor = true
-                }
-                ActionRow(AppIcons.TextFormat, t("עיצוב"), t("סגנון, גופן, צבע ואפקטים")) {
-                    ctrl.subsSheet = false
-                    ctrl.stylePanel = true
-                }
-                ActionRow(AppIcons.Download, t("שמור כתוביות (SRT)"), t("קובצי SRT ב-Download/ONIT, בלי לייצא את הסרטון"), enabled = !busy, onClick = saveSrt)
+                val tint = Feature.SUBTITLES.tint
                 val missing = ctrl.untranslatedCount
                 val again = ctrl.staleCount
-                if (missing + again > 0 && models != null) {
+                val translating = missing + again > 0 && models != null
+                val more: @Composable () -> Unit = {
+                    ActionItem(Icons.Filled.Add, t("הוסף כתובית"), { ctrl.subsSheet = false; ctrl.addCueHere() }, note = t("במיקום הנוכחי בסרטון"), enabled = !busy, tint = tint)
+                    if (models != null) SpeakersRow(ctrl, busy)
+                }
+                PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                    ActionItem(AppIcons.ListLines, t("כל הכתוביות"), { ctrl.subsSheet = false; ctrl.listEditor = true }, note = t("לתקן את הטקסט של כולן ברשימה אחת"), opens = true, tint = tint)
+                    ActionItem(AppIcons.TextFormat, t("עיצוב"), { ctrl.subsSheet = false; ctrl.stylePanel = true }, note = t("סגנון, גופן, צבע ואפקטים"), opens = true, tint = tint)
+                    ActionItem(AppIcons.Download, t("שמור כתוביות (SRT)"), saveSrt, note = t("קובצי SRT ב-Download/ONIT, בלי לייצא את הסרטון"), enabled = !busy, tint = tint)
+                    if (!busy) srtImport.row()
+                    if (!translating) more()
+                }
+                if (!busy) Column(Modifier.padding(horizontal = 20.dp)) { srtImport.messages() }
+                if (translating) {
                     Box(Modifier.padding(horizontal = 20.dp)) { TranslateToPicker(ctrl, !busy) }
-                    ActionRow(
-                        AppIcons.Translate,
-                        if (ctrl.hasTranslation) t("השלם תרגום") else t("הוסף תרגום"),
-                        if (ctrl.hasTranslation) {
-                            listOfNotNull(
-                                t("%d כתוביות עוד בלי תרגום").format(missing).takeIf { missing > 0 },
-                                t("%d לתרגום מחדש (מוסתרות בגלל מילים מוסתרות)").format(again).takeIf { again > 0 },
-                            ).joinToString(" · ")
-                        } else t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
-                        enabled = !busy,
-                    ) { ctrl.translateSubtitles() }
+                    PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                        ActionItem(
+                            AppIcons.Translate,
+                            if (ctrl.hasTranslation) t("השלם תרגום") else t("הוסף תרגום"),
+                            { ctrl.translateSubtitles() },
+                            note = if (ctrl.hasTranslation) {
+                                listOfNotNull(
+                                    t("%d כתוביות עוד בלי תרגום").format(missing).takeIf { missing > 0 },
+                                    t("%d לתרגום מחדש (מוסתרות בגלל מילים מוסתרות)").format(again).takeIf { again > 0 },
+                                ).joinToString(" · ")
+                            } else t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
+                            enabled = !busy,
+                            tint = tint,
+                        )
+                        more()
+                    }
                 }
-                ActionRow(Icons.Filled.Add, t("הוסף כתובית"), t("במיקום הנוכחי בסרטון"), enabled = !busy) {
-                    ctrl.subsSheet = false
-                    ctrl.addCueHere()
-                }
-                if (models != null) SpeakersRow(ctrl, busy)
             }
 
             if (models != null) {
                 if (count > 0) {
                     SubsectionTitle(t("יצירה מחדש"))
                     if (!createOpen) {
-                        ActionRow(AppIcons.Subtitles, t("צור כתוביות מחדש"), t("מזהה את הדיבור שוב ומחליף את הכתוביות"), enabled = !busy) { createOpen = true }
+                        PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                            ActionItem(AppIcons.Subtitles, t("צור כתוביות מחדש"), { createOpen = true }, note = t("מזהה את הדיבור שוב ומחליף את הכתוביות"), enabled = !busy, opens = true, tint = Feature.SUBTITLES.tint)
+                        }
                     }
                 }
                 if (createOpen) {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Caption(t("מודל זיהוי דיבור"))
-                            Segments(
-                                listOf(SpeechModel.HEBREW to t("עברית (ivrit.ai)"), SpeechModel.MULTILINGUAL to t("רב-לשוני")),
-                                choice,
-                            ) { if (!busy) pickModel(it) }
-                            Text(
-                                when (choice) {
-                                    SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
-                                    SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            // Each model with the size of the tier that would run for it.
+                            val modelRows = SpeechModel.entries.map { m ->
+                                val v = if (m == choice) variant else TierDefault.pick(m, tierPicks[m], ramBytes, i8mm, models.offered(m, ramBytes, freeBytes)) { models.isReady(it) }.variant
+                                OptionRow(
+                                    m,
+                                    when (m) {
+                                        SpeechModel.HEBREW -> t("עברית (ivrit.ai)")
+                                        SpeechModel.MULTILINGUAL -> t("רב-לשוני")
+                                    },
+                                    if (models.isReady(v)) t("במכשיר") else modelSize(models.bytes(v)),
+                                    when (m) {
+                                        SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
+                                        SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")
+                                    },
+                                )
+                            }
+                            OptionRows(t("מודל זיהוי דיבור"), modelRows, choice, { Tags.speechModel(it.name) }, ::pickModel, enabled = !busy)
                             if (choice == SpeechModel.MULTILINGUAL) {
                                 Caption(t("שפת הדיבור"))
                                 Chips(speechLanguageOptions(), speechPick) { if (!busy) speechPick = it }
                             }
                             if (offered.size > 1 || choice == SpeechModel.HEBREW) {
                                 Caption(t("דיוק ומהירות"))
-                                Chips(
-                                    offered.map { it.tier to tierName(it.tier) },
-                                    variant.tier,
-                                ) {
-                                    if (!busy) {
-                                        tierPicks[choice] = it
-                                        prefs.chooseTier(choice, it)
-                                    }
-                                }
                                 val secs = ctrl.session.info.durationMs / 1000
                                 val learned = models.learnedSpeed(variant)
                                 val est = LongVideoPolicy.minutes(LongVideoPolicy.estimateSec(secs, models.expectedSpeed(variant)))
-                                Text(
-                                    t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                OptionRows(
+                                    t("דיוק ומהירות"),
+                                    offered.map { OptionRow(it.tier, tierName(it.tier), if (models.isReady(it)) t("במכשיר") else modelSize(models.bytes(it))) },
+                                    variant.tier,
+                                    { Tags.speechTier(it.name) },
+                                    {
+                                        tierPicks[choice] = it
+                                        prefs.chooseTier(choice, it)
+                                    },
+                                    enabled = !busy,
+                                ) {
+                                    Text(
+                                        t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 if (choice == SpeechModel.HEBREW) {
                                     // No Hebrew model passed the test for a Fast tier (its WER must be within 2 points of Standard on every set).
                                     Text(
@@ -353,24 +345,21 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             // The default is the faster model but only the older one is on the phone: it runs now, the faster one is offered.
                             FasterModelOfferCard(pick.offerFaster, models, downloads)
                             ctrl.longWarn?.let { LongRunCard(ctrl, it) }
-                            Button(
-                                onClick = { ctrl.makeSubtitles(choice, speechPick, variant.tier) },
+                            PanelPrimary(
+                                if (count > 0) t("צור כתוביות מחדש") else t("צור כתוביות"),
+                                { ctrl.makeSubtitles(choice, speechPick, variant.tier) },
                                 enabled = models.isReady(variant),
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
-                            ) {
-                                Text(
-                                    if (count > 0) t("צור כתוביות מחדש") else t("צור כתוביות"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                            }
+                            )
                         }
                     }
                 }
             }
             if (count == 0) {
-                ActionRow(Icons.Filled.Add, t("או כתוב כתוביות בעצמך"), t("כתובית ריקה במיקום הנוכחי"), enabled = !busy) {
-                    ctrl.subsSheet = false
-                    ctrl.addCueHere()
+                PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                    ActionItem(
+                        Icons.Filled.Add, t("או כתוב כתוביות בעצמך"), { ctrl.subsSheet = false; ctrl.addCueHere() },
+                        note = t("כתובית ריקה במיקום הנוכחי"), enabled = !busy, tint = Feature.SUBTITLES.tint,
+                    )
                 }
             }
 
@@ -382,77 +371,46 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
 }
 
 /** Who speaks: found on the device, each speaker in a color; how many if the user knows. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpeakersRow(ctrl: EditorController, busy: Boolean) {
     var open by remember { mutableStateOf(false) }
     val models = ctrl.models ?: return
-    ActionRow(
+    ActionItem(
         AppIcons.Person,
         t("זיהוי דוברים"),
-        if (models.speakerReady) t("כל דובר בצבע משלו, גם ברשימת הכתוביות") else t("כל דובר בצבע משלו · הורדה חד-פעמית של 13MB"),
+        { open = !open },
+        note = if (models.speakerReady) t("כל דובר בצבע משלו, גם ברשימת הכתוביות") else t("כל דובר בצבע משלו · הורדה חד-פעמית של 13MB"),
         enabled = !busy,
-    ) { open = !open }
+        opens = !open,
+        on = open,
+        tint = Feature.SUBTITLES.tint,
+    )
     if (open) {
         var count by remember { mutableStateOf<Int?>(null) }
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(Space.M),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Caption(t("כמה מדברים בסרטון?"))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = count == null, onClick = { count = null }, label = { Text(t("אוטומטי")) })
-                for (n in 2..Speakers.MAX) {
-                    FilterChip(selected = count == n, onClick = { count = n }, label = { Text(ltr("$n")) })
-                }
-            }
+            SpeakerCountChips(count, Speakers.MAX, { count = it })
             // The voice model first, from its card (never downloaded on the way).
-            ModelCard(com.elad.faceblur.models.PackId.SPEAKERS)
-            Button(
-                onClick = { open = false; ctrl.detectSpeakers(count) },
-                enabled = !busy && models.speakerReady,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(t("זהה דוברים")) }
+            ModelCard(com.elad.faceblur.models.PackId.SPEAKERS, primary = false)
+            // Not this menu's main job: the tonal button.
+            PanelButton(t("זהה דוברים"), { open = false; ctrl.detectSpeakers(count) }, Modifier.fillMaxWidth(), enabled = !busy && models.speakerReady, onCard = true)
         }
     }
 }
 
-/** A group inside a panel: a divider, then its name in the accent color. */
+/** A group inside a panel: a divider, then its name. */
 @Composable
 private fun SubsectionTitle(text: String) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         HorizontalDivider()
+        // Neutral, like the other captions.
         Text(
             text,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
-        )
-    }
-}
-
-/** A tappable row: icon, title and a line about it, and a chevron. */
-@Composable
-internal fun ActionRow(icon: ImageVector, title: String, subtitle: String?, enabled: Boolean = true, onClick: () -> Unit) {
-    val alpha = if (enabled) 1f else 0.4f
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = alpha)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = alpha), modifier = Modifier.size(22.dp)) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
-            }
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
         )
     }
 }
@@ -499,29 +457,6 @@ fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions)
                 )
             }
             Switch(checked = export.saveSrt, onCheckedChange = { onExportChange(export.copy(saveSrt = it)) })
-        }
-    }
-}
-
-@Composable
-private fun Progress(text: String, step: Any, progress: Float?, onCancel: () -> Unit) {
-    val eta = rememberEta()
-    val left = progress?.let { etaText(eta.remainingMs(step, it)) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(text, style = MaterialTheme.typography.bodyMedium)
-                if (left != null) {
-                    Text(left, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onCancel) { Text(t("עצור")) }
-        }
-        if (progress != null) {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-        } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -573,35 +508,23 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
                         ) { SpeakerDot(n, style, 26.dp) }
                     }
                 }
-                // The words: tap one to start a new subtitle there (at its own time), or to bleep it.
+                // The words: tap one to start a new subtitle there (at its own time). Cutting and bleeping words are in the list.
                 val words = Subtitles.words(c.srcText)
-                if (words.isNotEmpty() && spoken.trim() == c.srcText.trim()) {
-                    var bleep by remember { mutableStateOf(false) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = !bleep, onClick = { bleep = false }, label = { Text(t("פיצול")) }, enabled = words.size >= 2)
-                        FilterChip(
-                            selected = bleep, onClick = { bleep = true }, label = { Text(t("צפצוף")) },
-                            leadingIcon = { Icon(AppIcons.Mute, null, Modifier.size(16.dp)) },
-                        )
-                    }
+                if (words.size >= 2 && spoken.trim() == c.srcText.trim()) {
                     Text(
-                        if (bleep) t("הקש על מילה כדי לצפצף אותה בסאונד") else t("הקש על המילה שתתחיל כתובית חדשה"),
+                        t("הקש על המילה שתתחיל כתובית חדשה"),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (bleep || words.size < 2) {
-                        BleepWords(ctrl, c, rtl = c.src != "en" && !(c.src == "" && c.he.isBlank()))
-                    } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            words.forEachIndexed { i, w ->
-                                AssistChip(
-                                    onClick = {
-                                        ctrl.cueEditor = false
-                                        ctrl.splitCueAtWord(c.id, i)
-                                    },
-                                    enabled = i > 0,
-                                    label = { Text(w) },
-                                )
-                            }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        words.forEachIndexed { i, w ->
+                            AssistChip(
+                                onClick = {
+                                    ctrl.cueEditor = false
+                                    ctrl.splitCueAtWord(c.id, i)
+                                },
+                                enabled = i > 0,
+                                label = { Text(w) },
+                            )
                         }
                     }
                 }
@@ -675,15 +598,9 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                     t("הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.").format(modelSize(st.pack.bytes)),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { onUse(); requestPacks(ctx, downloads, listOf(id)) },
-                        modifier = Modifier.testTag(Tags.HEBREW_OFFER_USE),
-                    ) { Text(t("השתמש במודל העברית")) }
-                    TextButton(
-                        onClick = { downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
-                        modifier = Modifier.testTag(Tags.HEBREW_OFFER_LATER),
-                    ) { Text(t("לא עכשיו")) }
+                PanelPair {
+                    PanelButton(t("השתמש במודל העברית"), { onUse(); requestPacks(ctx, downloads, listOf(id)) }, Modifier.testTag(Tags.HEBREW_OFFER_USE))
+                    PanelButton(t("לא עכשיו"), { downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) }, Modifier.testTag(Tags.HEBREW_OFFER_LATER))
                 }
             } else {
                 // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
@@ -731,15 +648,9 @@ internal fun FasterModelOfferCard(offer: SpeechVariant?, models: com.elad.facebl
                     t("מהיר ומדויק יותר, %s. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר.").format(modelSize(models?.bytes(offer) ?: st.pack.bytes)),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { requestPacks(ctx, downloads, listOf(id)) },
-                        modifier = Modifier.testTag(Tags.FASTER_OFFER_USE),
-                    ) { Text(t("הורד את המודל המהיר")) }
-                    TextButton(
-                        onClick = { downloads.prefs.snoozeFasterOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
-                        modifier = Modifier.testTag(Tags.FASTER_OFFER_LATER),
-                    ) { Text(t("לא עכשיו")) }
+                PanelPair {
+                    PanelButton(t("הורד את המודל המהיר"), { requestPacks(ctx, downloads, listOf(id)) }, Modifier.testTag(Tags.FASTER_OFFER_USE))
+                    PanelButton(t("לא עכשיו"), { downloads.prefs.snoozeFasterOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) }, Modifier.testTag(Tags.FASTER_OFFER_LATER))
                 }
             } else {
                 // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
@@ -776,9 +687,9 @@ internal fun ResumeCard(ctrl: EditorController, info: EditorController.ResumeInf
                 t("אפשר להמשיך מאיפה שעצרנו. מה שכבר זוהה נשמר ולא יזוהה שוב."),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { ctrl.continueSubtitles() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_CONTINUE)) { Text(t("המשך")) }
-                TextButton(onClick = { ctrl.discardResume() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_RESTART)) { Text(t("התחל מחדש")) }
+            PanelPair {
+                PanelButton(t("המשך"), { ctrl.continueSubtitles() }, Modifier.testTag(Tags.SUBS_RESUME_CONTINUE))
+                PanelButton(t("התחל מחדש"), { ctrl.discardResume() }, Modifier.testTag(Tags.SUBS_RESUME_RESTART))
             }
         }
     }
@@ -804,9 +715,9 @@ internal fun LongRunCard(ctrl: EditorController, w: com.elad.faceblur.subs.LongV
                 t("היא ממשיכה ברקע, עם התראה. כדאי להשאיר את הטלפון בטעינה. אפשר לסגור את האפליקציה: היא ממשיכה, וחוזרת מאיפה שעצרה אם הטלפון עוצר אותה."),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { ctrl.confirmLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE)) { Text(t("המשך")) }
-                TextButton(onClick = { ctrl.dismissLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL)) { Text(t("לא עכשיו")) }
+            PanelPair {
+                PanelButton(t("המשך"), { ctrl.confirmLongRun() }, Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE))
+                PanelButton(t("לא עכשיו"), { ctrl.dismissLongRun() }, Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL))
             }
         }
     }

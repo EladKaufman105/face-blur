@@ -58,6 +58,29 @@ for (const c of cluster.cases) {
   if (groupsSeen < 20) fail('the random test grouped almost nothing: ' + groupsSeen)
 }
 
+// ---- pieces never change who the other tracks are: with them taken out of the answer, it is the answer without them
+{
+  let seed = 777
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  let joined = 0
+  for (let round = 0; round < 500; round++) {
+    const dirs = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => Array.from({ length: 6 }, () => rnd() - 0.5))
+    const items = Array.from({ length: 3 + Math.floor(rnd() * 16) }, (_, id) => {
+      const first = Math.floor(rnd() * 200), d = dirs[Math.floor(rnd() * dirs.length)], piece = rnd() < 0.4
+      return { id, first, last: first + (piece ? 4 : 5 + Math.floor(rnd() * 60)), piece, samples: Array.from({ length: Math.floor(rnd() * 4) }, () => d.map((x) => x + (rnd() - 0.5) * 0.4)) }
+    })
+    const all = R.groupTracks(items)
+    const without = all.map((g) => g.filter((id) => !items[id].piece)).filter((g) => g.length > 1)
+    const alone = R.groupTracks(items.filter((t) => !t.piece))
+    if (JSON.stringify(without) !== JSON.stringify(alone)) fail('round ' + round + ': a piece changed the grouping: ' + JSON.stringify(without) + ' not ' + JSON.stringify(alone))
+    for (const g of all) {
+      for (let a = 0; a < g.length; a++) for (let b = a + 1; b < g.length; b++) if (R.overlaps(items[g[a]].first, items[g[a]].last, items[g[b]].first, items[g[b]].last)) fail('round ' + round + ': two on screen together were grouped')
+      if (g.some((id) => items[id].piece) && g.some((id) => !items[id].piece)) joined++
+    }
+  }
+  if (joined < 20) fail('almost no piece was ever grouped: ' + joined)
+}
+
 // ---- grouping only labels: coverage never shrinks
 const box = (cx) => [cx, 0.5, 0.1, 0.12]
 const mk = (id, first, len, cx = 0.5) => ({ id, first, boxes: Float32Array.from(Array.from({ length: len }, (_, k) => box(cx + k * 0.001)).flat()), best: first })
@@ -226,6 +249,39 @@ for (const c of align.cases) {
   if (R.peopleOf(out).some((p) => p.tracks.some((a, i) => p.tracks.some((b, j) => i < j && R.overlaps(a.first, a.first + a.boxes.length / 4 - 1, b.first, b.first + b.boxes.length / 4 - 1))))) fail('addPeopleTo left two faces on screen together in one person')
   if (JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(base.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('addPeopleTo changed the tracks')
   if (R.addPeopleTo([{ ...trk(8, 0, 10, 0.2, true), person: undefined }, mkb(9, 20, 10, 0.2, undefined)], [[8, 9]]).some((t) => t.person !== undefined)) fail('a hand blur was grouped')
+  // A person with a stretch turned off is not joined by a free blur: the free ones make a new person.
+  {
+    const t0 = { ...mkb(20, 0, 10, 0.2, 20) }, t1 = { ...mkb(21, 30, 10, 0.2, undefined) }
+    const joined = R.addPeopleTo([t0, t1], [[20, 21]])
+    if (joined.find((t) => t.id === 21).person !== 20) fail('without a lock the free blur should join: ' + JSON.stringify(joined.map((t) => t.person)))
+    const kept = R.addPeopleTo([t0, t1], [[20, 21]], new Set([20]))
+    if (kept.find((t) => t.id === 21).person === 20 || kept.find((t) => t.id === 20).person !== 20) fail('a free blur joined a person with a stretch turned off')
+  }
+  // An off blur is never given a person by the grouping, and never shares one with a blurred face: it stays alone, the blurred ones group.
+  {
+    const a = mkb(30, 0, 10, 0.2, undefined), b = mkb(31, 30, 10, 0.2, undefined), c = mkb(32, 60, 10, 0.2, undefined)
+    const r = R.settleAlone(R.addPeopleTo([a, b, c], [[30, 31, 32]], new Set([30])), new Set([30, 31, 32]))
+    const p = (id) => r.find((t) => t.id === id).person
+    if (p(31) !== p(32)) fail('the blurred faces should group: ' + JSON.stringify(r.map((t) => t.person)))
+    if (p(30) === p(31)) fail('an off blur was grouped with a blurred one')
+    // A re-run's new person made of an off and a blurred blur is taken apart; one that is all off or all on, or holds an old blur, is left.
+    const n = (id, person) => ({ ...mkb(id, id * 10, 5, 0.2, person) })
+    const t0 = [n(40, 40), n(41, 40), n(42, 42), n(43, 42), n(44, 44), n(45, 44)]
+    const sep = R.separateOff(t0, new Set([40, 42, 43]), new Set([40, 41, 42, 43, 44]))
+    const q = (id) => sep.find((t) => t.id === id).person
+    if (q(40) === q(41)) fail('the off and the blurred blur stayed one person')
+    if (q(42) !== q(43)) fail('an all-off person was taken apart')
+    if (q(44) !== q(45)) fail('a person with an old blur was changed')
+    if (new Set(sep.map((t) => t.person)).size !== 4) fail('the people after separateOff: ' + JSON.stringify(sep.map((t) => t.person)))
+  }
+  // Blurs compared and found alone are settled into their own people (so they are not offered again), never joined, boxes untouched.
+  {
+    const settled = R.settleAlone(out, new Set(out.map((t) => t.id)))
+    if (settled.some((t) => t.person === undefined)) fail('settleAlone left a blur without a person')
+    if (R.peopleOf(settled).length !== R.peopleOf(out).length) fail('settleAlone changed the number of people')
+    if (JSON.stringify(settled.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('settleAlone changed the tracks')
+    if (R.settleAlone([{ ...trk(8, 0, 10, 0.2, true), person: undefined }], new Set([8]))[0].person !== undefined) fail('a hand blur was given a person')
+  }
 }
 
 // ---- round 3: ids are never reused (a deleted blur's id can linger in the off list of a reopened project), and a grouping answer only labels blurs as they were sent

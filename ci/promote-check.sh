@@ -63,6 +63,8 @@ EXCLUDES=(
   '.github/workflows/conflict-alert.yml'
   'ci/conflict-alert.sh'
   '.github/rulesets/**'
+  'ios/**'
+  '.github/workflows/ios.yml'
 )
 
 # The paths that change how CI runs or publishes, not what goes into the APK. Unlike EXCLUDES they
@@ -89,6 +91,7 @@ PIPELINE=(
   'ci/test_version.sh'
   'ci/test_pipeline_only.sh'
   'ci/gradle-annotate.sh'
+  'ci/print-shots.py'
   'CLAUDE.md'
   'CONTRIBUTING.md'
   'README.md'

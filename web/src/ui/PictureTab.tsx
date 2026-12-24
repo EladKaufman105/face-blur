@@ -2,20 +2,16 @@ import { useRef } from 'preact/hooks'
 import { t } from '../i18n'
 import { BG_COLORS, type Background, type BgFill, type BgKey } from '../lib/background'
 import type { Aspect } from '../lib/camera'
+import { TaskPointer } from './StatusStrip'
+import { RefreshIcon } from './icons'
+import { ActionItem, PanelActions, PanelPrimary } from './PanelButtons'
 
 /** A long job over the whole video (finding the people, measuring the camera): how far, and to stop it. */
 export type PictureBusy = { what: 'people' | 'motion'; progress: number } | null
 
-function Progress({ label, progress, onCancel }: { label: string; progress: number; onCancel: () => void }) {
-  return (
-    <div class="busy">
-      <div class="row">
-        <span class="small grow">{label}</span>
-        <button class="btn ghost small-btn" onClick={onCancel}>{t('ביטול')}</button>
-      </div>
-      <div class="progress"><div style={{ width: `${Math.round(progress * 100)}%` }} /></div>
-    </div>
-  )
+/** A long job over the whole video: its progress and its Cancel are in the strip under the video. */
+function Progress() {
+  return <TaskPointer cls="picture-pointer" />
 }
 
 /**
@@ -41,17 +37,16 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
         p.template ? (
           <p class="small muted" style="margin:0">{t('הרקע מוחלף אחרי שהאנשים בסרטון מזוהים (שלב נוסף בעיבוד).')}</p>
         ) : people ? (
-          <Progress label={t('מזהה אנשים… %d%', Math.round(people.progress * 100))} progress={people.progress} onCancel={p.onCancel} />
+          <Progress />
         ) : !p.masksReady ? (
           <>
             <p class="small muted" style="margin:0">{t('קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר.')}</p>
-            <button class="btn tonal find-people" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה אנשים')}</button>
+            <PanelPrimary cls="find-people" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה אנשים')}</PanelPrimary>
           </>
         ) : (
-          <div class="row">
-            <span class="small grow people-ready" style="color:var(--primary)">{t('האנשים זוהו בכל הסרטון')}</span>
-            <button class="btn ghost small-btn" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה שוב')}</button>
-          </div>
+          <PanelActions>
+            <ActionItem cls="find-people-again" icon={<RefreshIcon size={22} />} label={t('זהה שוב')} note={t('האנשים זוהו בכל הסרטון')} noteCls="people-ready" disabled={!!p.busy} onClick={p.onFindPeople} />
+          </PanelActions>
         )
       ) : (
         <div class="slider-row">
@@ -76,10 +71,9 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
         </div>
       )}
       {b.fill === 'image' && b.image && (
-        <div class="row">
-          <img class="bg-thumb" src={b.image} alt="" />
-          <button class="btn ghost small-btn" onClick={pick}>{t('החלף תמונה')}</button>
-        </div>
+        <PanelActions>
+          <ActionItem cls="bg-replace" icon={<img class="bg-thumb" src={b.image} alt="" />} label={t('החלף תמונה')} onClick={pick} />
+        </PanelActions>
       )}
       {b.key === 'person' && b.fill !== 'none' && !p.masksReady && !people && !p.template && (
         <p class="small" style="margin:0;color:#e5484d">{t('הרקע יוחלף אחרי שהאנשים יזוהו.')}</p>
@@ -129,7 +123,7 @@ export function FrameCard({ aspect, onChange, hasFaces }: { aspect: Aspect; onCh
         ))}
       </div>
       <p class="small muted" style="margin:0">
-        {aspect === 'original' ? t('הסרטון יישמר בצורה המקורית שלו.') : hasFaces ? t('המסגרת עוקבת אחרי הפנים, כמו צלם. רואים אותה על הסרטון.') : t('בלי פנים שזוהו המסגרת נשארת באמצע. אפשר לזהות פנים בקבוצת הפרטיות.')}
+        {aspect === 'original' ? t('הסרטון יישמר בצורה המקורית שלו.') : hasFaces ? t('המסגרת עוקבת אחרי הפנים, כמו צלם. רואים אותה על הסרטון.') : t('בלי פנים שזוהו המסגרת נשארת באמצע. אפשר לזהות פנים בקבוצת הפנים.')}
       </p>
     </section>
   )
@@ -147,7 +141,7 @@ export function StabilizeCard({ level, onLevel, busy, zoom, onCancel }: { level:
         ))}
       </div>
       {motion ? (
-        <Progress label={t('מודד את תנועת המצלמה… %d%', Math.round(motion.progress * 100))} progress={motion.progress} onCancel={onCancel} />
+        <Progress />
       ) : level > 0 && zoom !== null ? (
         <p class="small stabilize-info" style="margin:0">{t('התמונה מוגדלת ב-%d% כדי להסתיר את השוליים. נראה מיד בנגן.', zoom)}</p>
       ) : level > 0 ? (

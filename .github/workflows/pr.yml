@@ -200,6 +200,14 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # The app's screens drawn on the JVM (app/build/shots), small, in the log: a session that can't download artifacts reads them there.
+      - name: Screenshots of the app's screens, in the log
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          python3 -c 'import PIL' 2>/dev/null || python3 -m pip install --quiet --break-system-packages pillow
+          python3 ci/print-shots.py app/build/shots
+
       - name: Upload the unit test report
         if: failure()
         uses: actions/upload-artifact@v6

@@ -8,6 +8,7 @@
 // Run: node tests/detect.cjs <url> <out dir> <rate> <clip>...
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const [, , url, out, rate, ...clips] = process.argv
 
 async function run(b, clip, detect, extra = '') {
@@ -16,13 +17,11 @@ async function run(b, clip, detect, extra = '') {
   p.on('console', (m) => logs.push(m.text()))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
   await p.goto(url + (url.includes('?') ? '&' : '?') + 'detect=' + detect + extra)
-  await p.setInputFiles('.hero input[type=file]', clip)
-  await p.waitForSelector('.ready')
+  await F.openEditor(p, clip)
   const t0 = Date.now()
-  await p.click('.blur-faces')
-  await p.waitForSelector('.editor, .no-faces, .card.error', { timeout: 900000 })
+  await F.runDetect(p)
   const ms = Date.now() - t0
-  const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent).catch(() => null)
+  const err = await p.evaluate(() => (/נכשל/.test(document.querySelector('.status-strip')?.textContent ?? '') ? document.querySelector('.status-strip').textContent : null)).catch(() => null)
   if (err) throw new Error('analysis: ' + err)
   const line = logs.find((l) => /ONIT analyze: result /.test(l))
   await p.context().close()

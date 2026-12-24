@@ -57,7 +57,6 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
@@ -92,7 +91,7 @@ class EditorSheetShotsTest {
     private class Shot(val hebrew: Boolean, val state: SheetState, val group: ToolGroup, val keyboard: Boolean, val alert: Boolean, val heightDp: Int, val old: Boolean = false)
 
     // The content is set once per test (the rule allows it only once); each shot changes what it shows.
-    private var shot by mutableStateOf(Shot(true, SheetState(SheetSnap.PEEK), ToolGroup.PRIVACY, false, false, 800))
+    private var shot by mutableStateOf(Shot(true, SheetState(SheetSnap.PEEK), ToolGroup.FACES, false, false, 800))
     private var started = false
     private fun show(s: Shot) {
         I18n.lang = if (s.hebrew) Lang.HE else Lang.EN
@@ -102,7 +101,7 @@ class EditorSheetShotsTest {
         rule.waitForIdle()
     }
 
-    private fun shoot(name: String, hebrew: Boolean, snap: SheetSnap, group: ToolGroup = ToolGroup.PRIVACY, keyboard: Boolean = false, alert: Boolean = false, heightDp: Int = 800) {
+    private fun shoot(name: String, hebrew: Boolean, snap: SheetSnap, group: ToolGroup = ToolGroup.FACES, keyboard: Boolean = false, alert: Boolean = false, heightDp: Int = 800) {
         show(Shot(hebrew, SheetState(snap), group, keyboard, alert, heightDp))
         val tag = "$name-${if (hebrew) "he" else "en"}-360x$heightDp"
         rule.onRoot().captureRoboImage(File(out, "$tag.png").path)
@@ -125,7 +124,7 @@ class EditorSheetShotsTest {
 
     /** Today's phone layout (a mock built from the same pieces: video above, transport, a thin scrubber, the panel up to 372 dp in the timeline's place, the group bar at the foot). */
     private fun shootOld(name: String, hebrew: Boolean, group: ToolGroup?, keyboard: Boolean = false, alert: Boolean = false, heightDp: Int = 800) {
-        show(Shot(hebrew, SheetState(SheetSnap.PEEK), group ?: ToolGroup.PRIVACY, keyboard, alert, heightDp, old = true).also { oldGroupOpen = group != null })
+        show(Shot(hebrew, SheetState(SheetSnap.PEEK), group ?: ToolGroup.FACES, keyboard, alert, heightDp, old = true).also { oldGroupOpen = group != null })
         val tag = "before-$name-${if (hebrew) "he" else "en"}-360x$heightDp"
         rule.onRoot().captureRoboImage(File(out, "$tag.png").path)
         fun h(t: String) = rule.onNodeWithTag(t).getBoundsInRoot().let { it.bottom.value - it.top.value }
@@ -136,14 +135,14 @@ class EditorSheetShotsTest {
     private var oldGroupOpen by mutableStateOf(false)
 
     @Test fun beforePeekNoPanel() { for (he in listOf(true, false)) shootOld("1-peek", he, null) }
-    @Test fun beforePrivacy() { for (he in listOf(true, false)) shootOld("2-half-privacy", he, ToolGroup.PRIVACY) }
+    @Test fun beforePrivacy() { for (he in listOf(true, false)) shootOld("2-half-privacy", he, ToolGroup.FACES) }
     @Test fun beforeSubtitles() { for (he in listOf(true, false)) shootOld("3-half-subtitles", he, ToolGroup.SUBTITLES) }
     @Test fun beforeSound() { for (he in listOf(true, false)) shootOld("4-half-sound", he, ToolGroup.SOUND) }
     @Test fun beforeKeyboard() { for (he in listOf(true, false)) shootOld("6-keyboard-subtitle", he, ToolGroup.SUBTITLES, keyboard = true) }
     @Test fun beforeAlert() { for (he in listOf(true, false)) shootOld("8-alert-half", he, ToolGroup.SOUND, alert = true) }
 
     @Test fun peek() { for (he in listOf(true, false)) shoot("1-peek", he, SheetSnap.PEEK) }
-    @Test fun halfPrivacy() { for (he in listOf(true, false)) shoot("2-half-privacy", he, SheetSnap.HALF, ToolGroup.PRIVACY) }
+    @Test fun halfPrivacy() { for (he in listOf(true, false)) shoot("2-half-privacy", he, SheetSnap.HALF, ToolGroup.FACES) }
     @Test fun halfSubtitles() { for (he in listOf(true, false)) shoot("3-half-subtitles", he, SheetSnap.HALF, ToolGroup.SUBTITLES) }
     @Test fun halfSound() { for (he in listOf(true, false)) shoot("4-half-sound", he, SheetSnap.HALF, ToolGroup.SOUND) }
     @Test fun fullSubtitles() { for (he in listOf(true, false)) shoot("5-full-subtitles", he, SheetSnap.FULL, ToolGroup.SUBTITLES) }
@@ -154,7 +153,7 @@ class EditorSheetShotsTest {
 
     @Test fun aDragOnTheGroupsMovesTheSheetUp() {
         val state = SheetState(SheetSnap.PEEK)
-        show(Shot(true, state, ToolGroup.PRIVACY, false, false, 800))
+        show(Shot(true, state, ToolGroup.FACES, false, false, 800))
         rule.onNodeWithTag("sheet.groups").performTouchInput { swipeUp(startY = centerY, endY = centerY - 500f, durationMillis = 250) }
         rule.waitForIdle()
         assertTrue("the sheet did not open: ${state.snap}", state.snap != SheetSnap.PEEK)
@@ -162,7 +161,7 @@ class EditorSheetShotsTest {
 
     @Test fun theBiggerAndSmallerButtonsStepThroughTheSnaps() {
         val state = SheetState(SheetSnap.PEEK)
-        show(Shot(false, state, ToolGroup.PRIVACY, false, false, 800))
+        show(Shot(false, state, ToolGroup.FACES, false, false, 800))
         rule.onNodeWithTag("sheet.bigger").performTouchInput { click() }
         assertEquals(SheetSnap.HALF, state.snap)
         rule.onNodeWithTag("sheet.bigger").performTouchInput { click() }
@@ -192,7 +191,7 @@ class EditorSheetShotsTest {
                             transport = { MockTransport() },
                             timeline = { d, _ -> MockTimeline(d, group) },
                             alert = { if (alert) MockAlert() },
-                            groups = { SheetGroupRow(if (state.snap == SheetSnap.PEEK) null else group, setOf(ToolGroup.SUBTITLES, ToolGroup.PRIVACY)) { } },
+                            groups = { SheetGroupRow(if (state.snap == SheetSnap.PEEK) null else group, setOf(ToolGroup.SUBTITLES, ToolGroup.FACES)) { } },
                             body = { MockPanel(group) },
                         )
                     }
@@ -225,7 +224,7 @@ class EditorSheetShotsTest {
                         Box(Modifier.fillMaxWidth().height(36.dp).testTag("old.tl").padding(horizontal = Space.L), contentAlignment = Alignment.Center) { Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.Gray)) }
                         Box(Modifier.fillMaxWidth().height(below - 36.dp).clip(RectangleShape).testTag("old.panel")) { MockPanel(group) }
                     }
-                    SheetGroupRow(if (open) group else null, setOf(ToolGroup.SUBTITLES, ToolGroup.PRIVACY)) { }
+                    SheetGroupRow(if (open) group else null, setOf(ToolGroup.SUBTITLES, ToolGroup.FACES)) { }
                 }
             }
             if (shot.keyboard) Box(Modifier.fillMaxWidth().height(300.dp).background(Color(0xFF2A2C3C)), contentAlignment = Alignment.Center) { Text("keyboard", color = Color.LightGray) }
@@ -275,7 +274,7 @@ class EditorSheetShotsTest {
             while (x < size.width) { drawRect(strip, Offset(x, y), Size(30.dp.toPx(), stripH)); drawCircle(Color(0xFFFFCD46), 6.dp.toPx(), Offset(x + 15.dp.toPx(), y + stripH / 2)); x += 32.dp.toPx() }
             y += stripH + 4.dp.toPx()
             val showSubs = d == TlDensity.FULL || (d == TlDensity.COMPACT && (group == ToolGroup.SUBTITLES || group == ToolGroup.SOUND)) || d == TlDensity.MINI
-            val showFaces = d == TlDensity.FULL || (d == TlDensity.COMPACT && group == ToolGroup.PRIVACY) || d == TlDensity.MINI
+            val showFaces = d == TlDensity.FULL || (d == TlDensity.COMPACT && group == ToolGroup.FACES) || d == TlDensity.MINI
             val h = if (d == TlDensity.MINI) 3.dp.toPx() else 22.dp.toPx()
             if (showSubs) { for (i in 0 until 3) drawRoundRect(amber, Offset(20.dp.toPx() + i * 110.dp.toPx(), y), Size(100.dp.toPx(), h)); y += h + 2.dp.toPx() }
             if (showFaces) for (r in 0 until (if (d == TlDensity.FULL) 4 else if (d == TlDensity.COMPACT) 1 else 2)) {
@@ -299,16 +298,12 @@ class EditorSheetShotsTest {
 
     /** The real panel header (the group's tools as tabs and "Done") over mock content: the real panels need a video and a controller. */
     @Composable private fun MockPanel(group: ToolGroup) {
-        val tabs = when (group) {
-            ToolGroup.PRIVACY -> listOf(EditorPanel.BLUR)
-            ToolGroup.SUBTITLES -> listOf(EditorPanel.SUBTITLES, EditorPanel.LIST, EditorPanel.STYLE)
-            ToolGroup.SOUND -> listOf(EditorPanel.VOICE)
-            else -> listOf(EditorPanel.CUT)
-        }
-        val current = if (group == ToolGroup.SUBTITLES) EditorPanel.LIST else tabs.first()
-        CompositionLocalProvider(LocalSidePanel provides true, LocalSheetPanel provides true, LocalPanelHide provides {}, LocalPanelTabs provides PanelTabs(tabs.map { it to panelLabel(it) }, current, MaterialTheme.colorScheme.primary) {}) {
+        val tabs = tabsOf(group, hasCues = true)
+        val current = if (group == ToolGroup.SUBTITLES) tabs[1] else tabs.firstOrNull()
+        val title = current?.label ?: group.label
+        CompositionLocalProvider(LocalSidePanel provides true, LocalSheetPanel provides true, LocalPanelHide provides {}, LocalPanelTabs provides PanelTabs(tabs, current, group.tint) {}) {
             Column(Modifier.fillMaxSize()) {
-                PanelHeader(panelLabel(current), MaterialTheme.colorScheme.primary, {})
+                PanelHeader(title, group.tint, {})
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (group) {
                         ToolGroup.SUBTITLES -> for (i in 1..6) {

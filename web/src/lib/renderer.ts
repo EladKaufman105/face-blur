@@ -224,6 +224,9 @@ export class BlurRenderer {
   private offBad = false
   /** What the faces are drawn from: the frame as shot, or the offscreen frame with the new background. */
   private faceSrc: WebGLTexture
+  /** The key of the frame in [src] (the caller's, undefined: unknown) and whether it has its mip chain. */
+  private upKey: number | undefined
+  private upMips = false
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false }) as WebGL2RenderingContext | null
@@ -254,8 +257,31 @@ export class BlurRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
+  /**
+   * The ONLY writer of [src] (the frame as shot): every path that puts pixels in it goes through here, so the frame cache ([upKey]) can never name a frame the
+   * texture no longer holds. Same [key] as the frame already in it (the caller's, from a frame the player presented; undefined: unknown, always uploaded) and its
+   * mip chain when wanted: not uploaded again. The texture must be bound.
+   */
+  private uploadSrc(source: TexImageSource, w: number, h: number, mips: boolean, key: number | undefined) {
+    const gl = this.gl
+    this.srcW = w
+    this.srcH = h
+    if (key !== undefined && key === this.upKey && (!mips || this.upMips)) return
+    this.upKey = undefined
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    if (mips) gl.generateMipmap(gl.TEXTURE_2D)
+    this.upKey = key
+    this.upMips = mips
+  }
+
+  /** The frame in [src] is not known any more (a seek, a reload, a new source): the next draw uploads. */
+  invalidateFrame() {
+    this.upKey = undefined
+    this.upMips = false
+  }
+
   /** Draws [source] (the whole frame, w x h) with [faces] hidden as [look] says. */
-  draw(source: TexImageSource, w: number, h: number, faces: Ellipse[], look: Look) {
+  draw(source: TexImageSource, w: number, h: number, faces: Ellipse[], look: Look, frameKey?: number) {
     const gl = this.gl
     // An empty frame has nothing to draw (and no mip chain to allocate).
     if (!(w >= 1) || !(h >= 1)) return
@@ -274,10 +300,7 @@ export class BlurRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.src)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
-    this.srcW = w
-    this.srcH = h
-    if (srcMips) gl.generateMipmap(gl.TEXTURE_2D)
+    this.uploadSrc(source, w, h, srcMips, frameKey)
     this.params(srcMips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR)
 
     gl.disable(gl.BLEND)

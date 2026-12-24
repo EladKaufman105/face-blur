@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.BorderStroke
 import android.os.StatFs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -169,7 +170,7 @@ internal fun modelSize(bytes: Long, approx: Boolean = false): String {
 private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL)
 
 @Composable
-private fun rememberDownloads(): ModelDownloads {
+internal fun rememberDownloads(): ModelDownloads {
     val ctx = LocalContext.current
     return remember { ModelDownloads.get(ctx) }
 }
@@ -237,7 +238,7 @@ private fun JobBar(s: PackStatus) {
  * installed and current (or, with [showReady], a short "ready" line).
  */
 @Composable
-internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null) {
+internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null, primary: Boolean = true) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     val s = d.store.statuses[id] ?: return
@@ -262,12 +263,16 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
         return
     }
     val offline = d.net == Net.NONE
+    val colors = MaterialTheme.colorScheme
+    // An offer is a neutral card; only a download that failed is in the error colors.
+    val failed = j is Job.Failed
     Card(
         modifier = modifier.fillMaxWidth().testTag(Tags.modelCard(id)).semantics { liveRegion = LiveRegionMode.Polite },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = if (failed) colors.errorContainer else colors.surfaceContainerHigh,
+            contentColor = if (failed) colors.onErrorContainer else colors.onSurface,
         ),
+        border = BorderStroke(1.dp, if (failed) colors.error else colors.outlineVariant),
         shape = MaterialTheme.shapes.large,
     ) {
         Column(Modifier.padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -277,7 +282,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                 else -> (if (j == null) packIcon(id) else AppIcons.Download) to needTitle(id)
             }
             Row(verticalAlignment = Alignment.Top) {
-                Icon(icon, null, Modifier.size(22.dp))
+                Icon(icon, null, Modifier.size(22.dp), tint = if (failed) colors.onErrorContainer else colors.onSurfaceVariant)
                 Spacer(Modifier.width(Space.M))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                     Text(title, style = MaterialTheme.typography.titleSmall)
@@ -293,8 +298,10 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
             }
             when (j) {
                 is Job.Queued, is Job.Downloading, is Job.Verifying -> {
-                    JobBar(s)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Under the editor's video the strip has the bar and the percent: the card only points to it.
+                    val inStrip = LocalTaskStrip.current && j !is Job.Queued
+                    if (inStrip) TaskPointer() else JobBar(s)
+                    if (!inStrip) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when (j) {
                                 is Job.Downloading -> t("%s מתוך %s").format(modelSize(j.done), modelSize(j.total))
@@ -308,29 +315,22 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                     }
                     TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
                 }
-                is Job.Waiting -> Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    if (j.wifi) Button(onClick = { d.downloadNow(id) }) { Text(t("הורד עכשיו")) }
-                    TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
+                is Job.Waiting -> PanelPair {
+                    if (j.wifi) PanelButton(t("הורד עכשיו"), { d.downloadNow(id) }, onCard = true)
+                    PanelButton(t("ביטול"), { d.cancel(id) }, onCard = true)
                 }
                 else -> if (s.installed != Installed.PENDING) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                        Button(
-                            onClick = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) },
-                            enabled = !offline,
-                            modifier = Modifier.testTag(Tags.modelDownload(id)),
-                        ) {
-                            Icon(AppIcons.Download, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(Space.S))
-                            Text(
-                                when {
-                                    j is Job.Failed -> t("נסה שוב")
-                                    s.installed == Installed.NEEDS_UPDATE -> t("עדכן") + " · " + modelSize(p.bytes)
-                                    else -> t("הורד את המודל · %s").format(modelSize(p.bytes))
-                                },
-                            )
-                        }
-                        if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall)
+                    val label = when {
+                        j is Job.Failed -> t("נסה שוב")
+                        s.installed == Installed.NEEDS_UPDATE -> t("עדכן") + " · " + modelSize(p.bytes)
+                        // The number and its unit stay on one line (large text).
+                        else -> t("הורד את המודל · %s").format(modelSize(p.bytes).replace(' ', '\u00A0'))
                     }
+                    val get = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) }
+                    val tagged = Modifier.fillMaxWidth().testTag(Tags.modelDownload(id))
+                    if (primary) PanelPrimary(label, get, tagged, enabled = !offline, icon = AppIcons.Download)
+                    else PanelButton(label, get, tagged, enabled = !offline, onCard = true)
+                    if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -605,6 +605,26 @@ private fun CheckRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Space.XL)
+                .padding(bottom = Space.XL)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(Space.L),
+        ) {
+            Text(t("מודלים"), style = AppType.Title)
+            ModelsSettingsContent()
+        }
+    }
+}
+
+/** The models on the device: how much they take, the download rule, and each one's download or removal (the Settings sub-page). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ModelsSettingsContent() {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     LaunchedEffect(Unit) { TranslationPacks.refresh() }
@@ -619,54 +639,51 @@ internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
     val all = available.filter { statuses[it]?.installed != Installed.PENDING }.sumOf { statuses[it]?.pack?.bytes ?: 0L }
     val missing = available.filter { statuses[it]?.downloadable == true }
     val free = remember(statuses) { runCatching { StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.XL)
-                .navigationBarsPadding()
-                .testTag(Tags.MODELS_SCREEN),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
-        ) {
-            Text(t("מודלים"), style = AppType.Title)
-            Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Row {
-                    Text(t("בשימוש: %s").format(modelSize(used)), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Text(t("פנוי במכשיר: %s").format(modelSize(free)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                LinearProgressIndicator(progress = { if (all > 0) (used.toFloat() / all).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
-                FilledTonalButton(
-                    onClick = { requestPacks(ctx, d, missing) },
-                    enabled = missing.isNotEmpty() && d.net != Net.NONE,
-                ) {
-                    Icon(AppIcons.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.S))
-                    Text(t("הורד את החסרים · %s").format(modelSize(missing.sumOf { statuses[it]?.pack?.bytes ?: 0L })))
-                }
-                if (d.net == Net.NONE) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    Column(Modifier.fillMaxWidth().testTag(Tags.MODELS_SCREEN), verticalArrangement = Arrangement.spacedBy(Space.L)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Row {
+                Text(t("בשימוש: %s").format(modelSize(used)), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(t("פנוי במכשיר: %s").format(modelSize(free)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            NetworkRuleControl(d.prefs.rule, d::updateRule)
-            HorizontalDivider()
-            for (id in available) {
-                val s = statuses[id] ?: continue
-                PackRow(s, offline = d.net == Net.NONE,
-                    onDownload = { requestPacks(ctx, d, listOf(id)) },
-                    onCancel = { d.cancel(id) },
-                    onNow = { d.downloadNow(id) },
-                    onDelete = { deleting = id },
-                    onLicence = { licenceOf = id },
-                )
-                HorizontalDivider()
+            LinearProgressIndicator(progress = { if (all > 0) (used.toFloat() / all).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+            FilledTonalButton(
+                onClick = { requestPacks(ctx, d, missing) },
+                enabled = missing.isNotEmpty() && d.net != Net.NONE,
+            ) {
+                Icon(AppIcons.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.S))
+                Text(t("הורד את החסרים · %s").format(modelSize(missing.sumOf { statuses[it]?.pack?.bytes ?: 0L })))
             }
-            TranslationRow(d, onDelete = { deletingTranslation = true })
-            Text(
-                t("כל מודל נבדק (גודל ו-SHA-256) לפני שהוא נשמר, ומודל זיהוי הפנים גם לפני כל שימוש. מודל שנמחק יבקש הורדה מחדש בכלי שלו."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (d.net == Net.NONE) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
+        NetworkRuleControl(d.prefs.rule, d::updateRule)
+        HorizontalDivider()
+        if (statuses[PackId.IDENTITY] != null) {
+            IdentitySwitch(d.prefs.identityWanted, { on ->
+                d.prefs.chooseIdentity(on)
+                // Off: never fetched. On, beside the face models: the tap fetches it, under the network rule.
+                if (!on) d.cancel(PackId.IDENTITY)
+                else if (statuses[PackId.FACES]?.usable == true) requestPacks(ctx, d, listOf(PackId.IDENTITY))
+            })
+            HorizontalDivider()
+        }
+        for (id in available) {
+            val s = statuses[id] ?: continue
+            PackRow(s, offline = d.net == Net.NONE,
+                onDownload = { requestPacks(ctx, d, listOf(id)) },
+                onCancel = { d.cancel(id) },
+                onNow = { d.downloadNow(id) },
+                onDelete = { deleting = id },
+                onLicence = { licenceOf = id },
+            )
+            HorizontalDivider()
+        }
+        TranslationRow(d, onDelete = { deletingTranslation = true })
+        Text(
+            t("כל מודל נבדק (גודל ו-SHA-256) לפני שהוא נשמר, ומודל זיהוי הפנים גם לפני כל שימוש. מודל שנמחק יבקש הורדה מחדש בכלי שלו."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     licenceOf?.let { id ->
         val infos = LicenceText.group(d.store.registry[id].files)

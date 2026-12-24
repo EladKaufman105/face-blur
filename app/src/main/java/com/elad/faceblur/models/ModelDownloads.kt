@@ -30,6 +30,15 @@ class ModelPrefs(context: Context) {
     )
         private set
 
+    /** Group the faces of one person as part of face detection (Settings, Models): on unless it was turned off. */
+    var identityWanted by mutableStateOf(sp.getString("identity", null) != "off")
+        private set
+
+    fun chooseIdentity(on: Boolean) {
+        identityWanted = on
+        sp.edit().putString("identity", if (on) "on" else "off").apply()
+    }
+
     /** The first-launch sheet ("ONIT's models") was shown and closed. */
     var introSeen by mutableStateOf(sp.getBoolean("intro_seen", false))
         private set
@@ -270,7 +279,22 @@ class ModelDownloads private constructor(context: Context) {
             else TranslationPacks.download(wifiOnly = prefs.rule.wifiOnly || d == NetDecision.WAIT_WIFI)
         }
         enqueue(want, waitForWifi = false, mobile = false)
+        identityWithFaces(want, bytes)
         return d
+    }
+
+    /**
+     * The model that groups faces into people comes with the face pack (unless the switch is off), and never delays it: queued after
+     * it, never with a question of its own, and never over mobile data that the rule wouldn't allow for both without asking (then
+     * it waits for Wi-Fi).
+     */
+    private fun identityWithFaces(asked: Collection<PackId>, askedBytes: Long) {
+        if (PackId.FACES !in asked || PackId.IDENTITY in asked || !prefs.identityWanted) return
+        val s = store.status(PackId.IDENTITY)
+        if (s.installed == Installed.PENDING || s.installed == Installed.READY || s.busy || s.waiting) return
+        if (store.consent.needed(listOf(store.registry[PackId.IDENTITY])).isNotEmpty()) return
+        val wait = NetworkPolicy.companionWaits(prefs.rule, net, askedBytes + bytesLeft(PackId.IDENTITY))
+        enqueue(listOf(PackId.IDENTITY), waitForWifi = wait, mobile = false)
     }
 
     /**
@@ -300,6 +324,8 @@ class ModelDownloads private constructor(context: Context) {
         question = null
         if (q.translation) TranslationPacks.download(wifiOnly = !downloadNow)
         enqueue(q.packs, waitForWifi = !downloadNow, mobile = downloadNow)
+        // ("Download now" was said to the sizes asked about, not to this one more.)
+        identityWithFaces(q.packs, q.bytes)
     }
 
     /** The question closed without an answer: nothing is queued. */

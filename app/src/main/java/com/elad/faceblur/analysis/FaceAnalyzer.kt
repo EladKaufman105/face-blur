@@ -150,6 +150,7 @@ class FaceAnalyzer private constructor(
     private val sensitive = mode == DetectMode.EXTENDED
     private var motion = FloatArray(1024)
     private val cuts = ArrayList<Int>()
+    private val softCuts = ArrayList<Int>()
     private var uprightW = 0
     private var uprightH = 0
     private var rotation = 0
@@ -282,6 +283,7 @@ class FaceAnalyzer private constructor(
         dets.clear()
         extraDets.clear()
         cuts.clear()
+        softCuts.clear()
         detectEvery = baseEvery
         lite = false
         extraUsWindow.set(0)
@@ -395,12 +397,16 @@ class FaceAnalyzer private constructor(
         frames?.append(gray)
         if (cutDetector.isCut(gray)) {
             cuts += idx
+            if (cutDetector.soft) softCuts += idx
             camera.reset()
         }
         val m = camera.step(gray)
         if (motion.size < 2 * (idx + 1)) motion = motion.copyOf(motion.size * 2)
         motion[2 * idx] = m[0]
         motion[2 * idx + 1] = m[1]
+
+        // (A test's slow phone: the search is still running while it looks at the editor.)
+        if (slowFramesMs > 0) Thread.sleep(slowFramesMs)
 
         var waited = 0L
         if (full && detects(idx)) {
@@ -640,6 +646,31 @@ class FaceAnalyzer private constructor(
         detectors += it
     }
 
+    /** Makes the detectors now, on the detection's own threads, so the first frames don't wait for them. Blocking; throws what making one throws. */
+    fun warm() {
+        val ready = java.util.concurrent.CountDownLatch(BASE_WORKERS)
+        val made = (0 until BASE_WORKERS).map {
+            pool.submit(
+                java.util.concurrent.Callable<Unit> {
+                    try {
+                        if (selfie) blaze() else detector()
+                    } finally {
+                        // Each waits for the others, so each thread makes its own.
+                        ready.countDown()
+                        ready.await()
+                    }
+                },
+            )
+        }
+        for (f in made) {
+            try {
+                f.get()
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
+    }
+
     /** Waits until every frame handed to the workers is done. */
     private fun drain() {
         val n = BASE_WORKERS + 1 + extraSlots
@@ -660,28 +691,14 @@ class FaceAnalyzer private constructor(
         val measuredFps = (if (diffs.isEmpty()) fps else 1_000_000f / diffs[diffs.size / 2]).coerceIn(5f, 240f)
         val aspect = if (uprightW > 0) uprightH.toFloat() / uprightW else 1f
         val cutList = cuts.filter { it in 1 until n }
-        var tracks = OfflineTracker(measuredFps, aspect, sensitive).run(n, dets, motion, cutList)
-        // The tracks the default detections and the extras at [level] make together (the extras over that level's cut).
-        fun withExtras(level: Float): List<java.util.TreeMap<Int, Box>> {
-            val thr = DetectTuning.thresholds(level)
-            val all = HashMap<Int, List<Det>>(dets)
-            // Selfie mode's extras come from BlazeFace's fixed pool: each step takes those over its own threshold.
-            val minScore = if (selfie) DetectTuning.selfieThreshold(level) else thr.cut
-            for ((i, extra) in extraDets) {
-                val more = extra.filter { it.score >= minScore }
-                if (more.isNotEmpty()) all[i] = (all[i] ?: emptyList()) + more
-            }
-            return OfflineTracker(measuredFps, aspect, sensitive, thr).run(n, all, motion, cutList)
-        }
-        if (sensitivity > 0f && extraDets.isNotEmpty()) {
-            // A sensitivity above 0: the default tracks as they are, and step by step the faces
-            // the lower thresholds add (see [DetectTuning.widen]).
-            val gen = generation
-            tracks = DetectTuning.widen(tracks, sensitivity, cancelled = { gen != generation || Thread.currentThread().isInterrupted }) { level -> withExtras(level) }
-        } else if (sensitive && extraDets.isNotEmpty()) {
-            // Extended detection at sensitivity 0: the tiles' faces (the only extras there) are added at the default thresholds, to the default tracks as they are.
-            tracks = DetectTuning.combine(tracks, withExtras(0f))
-        }
+        // A sensitivity above 0 and Extended's tiles add to the default tracks, never take away (see [FinalTracks]).
+        val gen = generation
+        val softList = softCuts.filter { it in 1 until n }
+        val covered = FinalTracks.make(
+            n, dets, extraDets, motion, cutList, measuredFps, aspect, sensitive, selfie, sensitivity,
+            cancelled = { gen != generation || Thread.currentThread().isInterrupted },
+            softCuts = softList,
+        )
         val store = frames
         frames = null
         return AnalysisResult(
@@ -689,12 +706,15 @@ class FaceAnalyzer private constructor(
             cuts = cutList.toIntArray(),
             motion = motion.copyOf(2 * n),
             dets = HashMap(dets),
-            tracks = tracks,
+            tracks = covered.tracks,
             uprightW = uprightW,
             uprightH = uprightH,
             rotation = rotation,
             fps = measuredFps,
             frames = store?.takeIf { it.size == n },
+            softCuts = softList.toIntArray(),
+            guesses = covered.guesses,
+            pieceFrom = covered.pieceFrom,
         ).also { if (it.frames == null) store?.close() }
     }
 
@@ -726,6 +746,9 @@ class FaceAnalyzer private constructor(
     }
 
     companion object {
+        /** Tests only: each frame takes this much longer. */
+        @Volatile internal var slowFramesMs = 0L
+
         /**
          * An analyzer on the whole face pack, checked now (or [com.elad.faceblur.models.ModelMissing]).
          * The pack stays in use until close(); if making the analyzer fails, it is let go.

@@ -1,42 +1,24 @@
 // The phone editor's tool sheet: a pinned stage (top bar, video, transport, timeline, alert strip) and, under it, a tool sheet
 // with three snaps (peek, half, full). The numbers are in one place, and the same as the app's (EditorSheet.kt, docs/parity.md).
 //
-// The flag: the beta has the new editor on, the release has it off; Settings has a switch (stored per channel). For tests and
-// demos `?sheet=1` or `?sheet=0` in the address wins for the page's life (it is not stored).
-
-import { BETA, storageKey } from './channel'
+// Every phone has it. `?sheet=0` in the address (the last one counts) shows the layout before it, only for the tests that still run on it.
 
 export type SheetSnap = 'peek' | 'half' | 'full'
 export type Density = 'full' | 'compact' | 'mini'
 
-const KEY = storageKey('sheet')
-const QUERY: boolean | null = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get('sheet')
-    return q === '1' ? true : q === '0' ? false : null
-  } catch { return null }
-})()
-
-/** Whether the phone editor is the new one: the address's `?sheet=`, else the Settings switch, else the channel (the beta on, the release off). */
+/** Whether the phone editor is the tool sheet: always, but for the tests' `?sheet=0`. */
 export function sheetFlag(): boolean {
-  if (QUERY !== null) return QUERY
-  try {
-    const v = localStorage.getItem(KEY)
-    if (v === '1') return true
-    if (v === '0') return false
-  } catch {}
-  return BETA
-}
-
-/** The Settings switch. Takes effect when the editor is next opened. */
-export function setSheetFlag(on: boolean): void {
-  try { localStorage.setItem(KEY, on ? '1' : '0') } catch {}
+  try { return new URLSearchParams(location.search).getAll('sheet').pop() !== '0' } catch { return true }
 }
 
 /** The fixed sizes, in px (dp in the app). */
 export const SHEET = {
   top: 56,
   transport: 44,
+  /** The status strip under the video: one line (blur off, finding faces, protected, to check). */
+  strip: 40,
+  /** The one-time hint about where the tools are (a phone, before any group is opened). */
+  hint: 48,
   gap: 4,
   /** The handle row: the grip and the Bigger / Smaller buttons, each a 44 px touch target. */
   handle: 44,
@@ -164,7 +146,7 @@ export function nearest(l: SheetLayout, h: number): SheetSnap {
  */
 export function densityFor(l: SheetLayout, H: number, sheetH: number, snap: SheetSnap): Density {
   const order: Density[] = snap === 'peek' ? ['full', 'compact', 'mini'] : snap === 'half' ? ['compact', 'mini'] : ['mini']
-  for (const d of order) if (H - l.fixed - sheetH - tlHeight(l, d) >= l.videoMin) return d
+  for (const d of order) if (H - l.fixed - sheetH - tlHeight(l, d) >= l.videoMin - 1) return d
   return 'mini'
 }
 

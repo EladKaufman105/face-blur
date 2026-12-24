@@ -4,6 +4,8 @@ import { MAX_SPEAKERS } from '../lib/speakers'
 import type { Cue } from '../lib/subtitles'
 import { CloseIcon, CutIcon, DeleteIcon, EditIcon, EndHereIcon, MergeIcon, StartHereIcon } from './icons'
 import { SpeakerDot } from './Speakers'
+import { CtxActs } from './CtxActs'
+import { PanelPrimary } from './PanelButtons'
 
 type Props = {
   cue: Cue
@@ -79,9 +81,9 @@ function CueFields(p: FieldsProps & { cls: string; children?: any }) {
         <span class="small muted num" dir="ltr">{t('%s שנ׳', (c.end - c.start).toFixed(1))}</span>
       </div>
       {p.children}
-      <div class="row cue-merge-row">
-        <button class="btn ghost small-btn cue-merge-prev" disabled={!p.hasPrev} onClick={p.onMergePrev}>{t('מזג עם הקודמת')}</button>
-        <button class="btn ghost small-btn cue-merge-next" disabled={!p.hasNext} onClick={p.onMergeNext}>{t('מזג עם הבאה')}</button>
+      <div class="p-pair cue-merge-row">
+        <button class="btn tonal cue-merge-prev" disabled={!p.hasPrev} onClick={p.onMergePrev}>{t('מזג עם הקודמת')}</button>
+        <button class="btn tonal cue-merge-next" disabled={!p.hasNext} onClick={p.onMergeNext}>{t('מזג עם הבאה')}</button>
       </div>
     </div>
   )
@@ -100,11 +102,11 @@ export function CueSidePanel(p: Props) {
         <button class="icon-btn" aria-label={t('סגור')} title={t('סגור') + ' (Esc)'} onClick={p.onClose}><CloseIcon size={18} /></button>
       </div>
       <CueFields {...p} cls="in-side">
-        <div class="row cue-side-acts">
-          <button class="btn tonal small-btn cue-side-start" onClick={p.onStart}>{t('התחלה כאן')}</button>
-          <button class="btn tonal small-btn cue-side-end" onClick={p.onEnd}>{t('סוף כאן')}</button>
-          <button class="btn tonal small-btn cue-side-split" onClick={p.onSplit}>{t('פצל כאן')}</button>
-          <button class="btn ghost small-btn danger cue-side-delete" onClick={p.onDelete}>{t('מחק')}</button>
+        <div class="p-pair cue-side-acts">
+          <button class="btn tonal cue-side-start" onClick={p.onStart}>{t('התחלה כאן')}</button>
+          <button class="btn tonal cue-side-end" onClick={p.onEnd}>{t('סוף כאן')}</button>
+          <button class="btn tonal cue-side-split" onClick={p.onSplit}>{t('פצל כאן')}</button>
+          <button class="btn tonal danger cue-side-delete" onClick={p.onDelete}>{t('מחק')}</button>
         </div>
       </CueFields>
     </section>
@@ -118,12 +120,13 @@ export function CueSidePanel(p: Props) {
  */
 export function CueBar(p: Props) {
   const c = p.cue
-  const act = (label: string, Icon: (q: { size?: number }) => any, onClick: () => void, cls = '') => (
-    <button class={'ctx-act ' + cls} onClick={onClick} title={label}>
+  const act = (label: string, Icon: (q: { size?: number }) => any, onClick: () => void, cls = '', name = label) => (
+    <button class={'ctx-act ' + cls} onClick={onClick} title={name} aria-label={name}>
       <Icon size={20} />
       <span>{label}</span>
     </button>
   )
+  // (The label on the button is the short one, the whole is its name for a screen reader and its tooltip.)
   const merge = p.hasNext ? t('מזג עם הבאה') : t('מזג עם הקודמת')
   const props = <CueFields {...p} cls={p.sheet ? 'in-sheet' : ''} />
   // A phone's sheet: closed with Esc as well, and the text field is where the focus goes.
@@ -143,14 +146,14 @@ export function CueBar(p: Props) {
           <strong class="small">{t('כתובית')}</strong>
           <span class="small muted num cue-bar-times" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</span>
         </div>
-        <div class="ctx-acts">
+        <CtxActs>
           {act(t('התחלה כאן'), StartHereIcon, p.onStart, 'cue-start')}
           {act(t('סוף כאן'), EndHereIcon, p.onEnd, 'cue-end')}
           {act(t('פצל'), CutIcon, p.onSplit, 'cue-split')}
-          {(p.hasNext || p.hasPrev) && act(merge, MergeIcon, p.onMerge, 'cue-merge')}
+          {(p.hasNext || p.hasPrev) && act(t('מזג'), MergeIcon, p.onMerge, 'cue-merge', merge)}
           {!p.noEdit && act(t('ערוך טקסט'), EditIcon, () => p.onOpen(!p.open), 'cue-edit')}
           {act(t('מחק'), DeleteIcon, p.onDelete, 'danger cue-delete')}
-        </div>
+        </CtxActs>
         <button class="icon-btn" aria-label={t('סגור')} title={t('סגור') + ' (Esc)'} onClick={p.onClose}><CloseIcon size={18} /></button>
       </div>
       {p.open && !p.sheet && props}
@@ -163,12 +166,12 @@ export function CueBar(p: Props) {
             </div>
             <div class="sheet-body">
               {props}
-              <div class="row cue-sheet-acts">
-                <button class="btn tonal small-btn" onClick={p.onStart}>{t('התחלה כאן')}</button>
-                <button class="btn tonal small-btn" onClick={p.onEnd}>{t('סוף כאן')}</button>
+              <div class="p-pair cue-sheet-acts">
+                <button class="btn tonal" onClick={p.onStart}>{t('התחלה כאן')}</button>
+                <button class="btn tonal" onClick={p.onEnd}>{t('סוף כאן')}</button>
               </div>
             </div>
-            <div class="row"><span class="grow" /><button class="btn primary" onClick={() => p.onOpen(false)}>{t('סיום')}</button></div>
+            <PanelPrimary onClick={() => p.onOpen(false)}>{t('סיום')}</PanelPrimary>
           </div>
         </div>
       )}

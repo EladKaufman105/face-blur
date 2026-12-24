@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -12,6 +13,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -30,8 +32,9 @@ import com.elad.faceblur.prefs.ThemeMode
 
 /**
  * ONIT's look. The logo is a play button cut in two (video, edited), in glass: coral and violet
- * on a light tile, coral and amber on a dark one (with the theme; the app icon too). The clip colors (coral, amber, cyan) mark what each tool works on (see [Feature]),
- * shapes are rounded like clips, and the type is Allo Hebrew.
+ * on a light tile, coral and amber on a dark one (with the theme; the app icon too). Coral is the one filled primary; each
+ * group of tools has its own color (see [Feature]); shapes are rounded like clips, and the type is Allo Hebrew.
+ * The values are the web's (web/src/styles.css `:root`).
  */
 object Brand {
     val Coral = Color(0xFFFF4D6D)
@@ -44,14 +47,15 @@ object Brand {
 }
 
 /**
- * What a tool works on, and its color everywhere (cards, tools, timeline lanes). [deep] is the
- * same color dark enough to read on light backgrounds.
+ * What a tool works on, one per group of the editor's bar, and its color everywhere (the group, its
+ * panel's tabs, its timeline lane, cards). [deep] is the same color dark enough to read on light backgrounds.
  */
 enum class Feature(val color: Color, val deep: Color) {
-    FACES(Brand.Coral, Color(0xFFD62650)),
-    SUBTITLES(Brand.Amber, Color(0xFFB07400)),
-    SOUND(Brand.Cyan, Color(0xFF0086A6)),
-    BACKGROUND(Brand.Violet, Color(0xFF6346E0)),
+    FACES(Color(0xFF3DDCFF), Color(0xFF00657F)),
+    EDIT(Color(0xFFA3E04F), Color(0xFF446812)),
+    BACKGROUND(Color(0xFF62A0FF), Color(0xFF0053D2)),
+    SUBTITLES(Color(0xFFFFC53D), Color(0xFF7D5700)),
+    SOUND(Color(0xFFCBA6FF), Color(0xFF6A00FF)),
 }
 
 /** True for the light color scheme. */
@@ -60,6 +64,12 @@ val ColorScheme.isLight get() = background.luminance() > 0.5f
 /** The feature's color for text and icons on the current background. */
 val Feature.tint: Color
     @Composable get() = if (MaterialTheme.colorScheme.isLight) deep else color
+
+/** Done, fine (the web's `--ok`). */
+val ColorScheme.ok: Color get() = if (isLight) Color(0xFF0B7A4B) else Color(0xFF4ADE9A)
+
+/** Worth a look (the web's `--warn`). */
+val ColorScheme.warn: Color get() = if (isLight) Color(0xFF9A4A00) else Color(0xFFFF9F43)
 
 /** Accent colors of one palette, for light and dark. */
 private class Accent(
@@ -73,7 +83,7 @@ private class Accent(
 )
 
 private val Accents = mapOf(
-    Palette.ONIT to Accent(Color(0xFFE2345A), Color(0xFFFFDEE5), Color(0xFF3F0013), Color(0xFFFF5C7A), Color(0xFF2A0711), Color(0xFF4A1A2C), Color(0xFFFFD9E1)),
+    Palette.ONIT to Accent(Color(0xFFD92B52), Color(0xFFFFDEE5), Color(0xFF3F0013), Color(0xFFFF4D6D), Color(0xFF2A0711), Color(0xFF4A1A2C), Color(0xFFFFD9E1)),
     Palette.BLUE to Accent(Color(0xFF3355E0), Color(0xFFDEE4FF), Color(0xFF0D1A5C), Color(0xFF9DB0FF), Color(0xFF0D1A5C), Color(0xFF263C9C), Color(0xFFDEE4FF)),
     Palette.PURPLE to Accent(Color(0xFF7246D8), Color(0xFFEADDFF), Color(0xFF25005A), Color(0xFFD0BCFF), Color(0xFF3B1E7A), Color(0xFF5634A8), Color(0xFFEADDFF)),
     Palette.GREEN to Accent(Color(0xFF1F7A4D), Color(0xFFB6F2CF), Color(0xFF00210F), Color(0xFF8FD8AE), Color(0xFF00391E), Color(0xFF0D5A36), Color(0xFFB6F2CF)),
@@ -93,22 +103,24 @@ private fun light(a: Accent) = lightColorScheme(
     onPrimaryContainer = a.lightOnContainer,
     secondary = Color(0xFF4B3FB0),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE9E6FA),
-    onSecondaryContainer = Color(0xFF1C1745),
-    tertiary = Color(0xFF00809E),
+    secondaryContainer = Color(0xFFEFEEF7),
+    onSecondaryContainer = Color(0xFF13152B),
+    tertiary = Color(0xFF00657F),
+    tertiaryContainer = Color(0xFFFFE8D2),
+    onTertiaryContainer = Color(0xFF6A3200),
     background = Color(0xFFF7F6FB),
     onBackground = Color(0xFF13152B),
     surface = Color(0xFFF7F6FB),
     onSurface = Color(0xFF13152B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFF0EFF7),
-    surfaceContainerHigh = Color(0xFFE8E7F2),
-    surfaceContainerHighest = Color(0xFFDEDDEB),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFEFEEF7),
+    surfaceContainerHighest = Color(0xFFEFEEF7),
     onSurfaceVariant = Color(0xFF5A5E7A),
-    outline = Color(0xFFC6C5D6),
-    outlineVariant = Color(0xFFE3E2EE),
-    error = Color(0xFFC62828),
+    outline = Color(0xFF7C809E),
+    outlineVariant = Color(0xFFDAD8E8),
+    error = Color(0xFFC8283A),
 )
 
 private fun dark(a: Accent) = darkColorScheme(
@@ -118,22 +130,24 @@ private fun dark(a: Accent) = darkColorScheme(
     onPrimaryContainer = a.darkOnContainer,
     secondary = Color(0xFFB7A8FF),
     onSecondary = Color(0xFF1C1250),
-    secondaryContainer = Color(0xFF262A50),
-    onSecondaryContainer = Color(0xFFE2E4FF),
-    tertiary = Brand.Cyan,
+    secondaryContainer = Color(0xFF1B1F3A),
+    onSecondaryContainer = Color(0xFFEEF0FF),
+    tertiary = Color(0xFF3DDCFF),
+    tertiaryContainer = Color(0xFF3A2616),
+    onTertiaryContainer = Color(0xFFFFC08A),
     background = Brand.Ink,
     onBackground = Color(0xFFEEF0FF),
     surface = Brand.Ink,
     onSurface = Color(0xFFEEF0FF),
     surfaceContainerLowest = Color(0xFF080A16),
     surfaceContainerLow = Color(0xFF12152A),
-    surfaceContainer = Color(0xFF171A33),
-    surfaceContainerHigh = Color(0xFF1F2340),
-    surfaceContainerHighest = Color(0xFF282D4F),
+    surfaceContainer = Color(0xFF12152A),
+    surfaceContainerHigh = Color(0xFF1B1F3A),
+    surfaceContainerHighest = Color(0xFF1B1F3A),
     onSurfaceVariant = Color(0xFFA5AACB),
-    outline = Color(0xFF3A4068),
-    outlineVariant = Color(0xFF262A47),
-    error = Color(0xFFFF8A80),
+    outline = Color(0xFF6B72A8),
+    outlineVariant = Color(0xFF2A2F52),
+    error = Color(0xFFFF7A85),
 )
 
 @Composable
@@ -163,22 +177,22 @@ object Space {
 /** The smallest thing a finger should have to hit, whatever is drawn (a timeline handle, a dot). */
 val MinTouch: Dp = 48.dp
 
-/** Corner radii: controls (fields, chips' cousins), cards, panels and sheets. Pills are 50%. */
+/** Corner radii: controls (fields, chips' cousins), cards and panels, sheets. Pills are 50%. */
 object Radius {
     val Control: Dp = 8.dp
     val Card: Dp = 12.dp
-    val Panel: Dp = 16.dp
+    val Panel: Dp = 12.dp
+    val Sheet: Dp = 20.dp
 }
 
 /**
  * Motion, in ms: swapping content (a fade only), changing state (a toggle, a selection) and
- * opening a panel. Nothing slides the layout around, with one deliberate exception: the editor's
- * safe-zone strip grows open and shrinks closed (the owner's choice; see SafeZoneStrip).
+ * opening a panel. Nothing slides the layout around.
  */
 object Motion {
-    const val CONTENT = 120
-    const val STATE = 200
-    const val PANEL = 280
+    const val CONTENT = 100
+    const val STATE = 180
+    const val PANEL = 260
 }
 
 private val Shapes = Shapes(
@@ -186,7 +200,7 @@ private val Shapes = Shapes(
     small = RoundedCornerShape(Radius.Control),
     medium = RoundedCornerShape(Radius.Card),
     large = RoundedCornerShape(Radius.Card),
-    extraLarge = RoundedCornerShape(Radius.Panel),
+    extraLarge = RoundedCornerShape(Radius.Sheet),
 )
 
 /**
@@ -283,11 +297,19 @@ fun FaceBlurTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    MaterialTheme(colorScheme = scheme(palette, darkMode), typography = typography(), shapes = Shapes, content = content)
+    OnitTheme(scheme(palette, darkMode), content)
 }
 
 /** The editor is always dark, like video editors: the footage is what should stand out. */
 @Composable
 fun EditorTheme(palette: Palette = Palette.ONIT, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme(palette, true), typography = typography(), shapes = Shapes, content = content)
+    OnitTheme(scheme(palette, true), content)
+}
+
+/** The colours, the type and the shapes. Text and icons that name no colour are the theme's, also on a screen with no Surface around it (Material's own default there is black). */
+@Composable
+private fun OnitTheme(colors: ColorScheme, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = colors, typography = typography(), shapes = Shapes) {
+        CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+    }
 }

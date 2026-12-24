@@ -22,6 +22,8 @@ class VideoInfo(
     val thumbnail: Bitmap?,
     /** MIME type of the video track, e.g. video/hevc. */
     val videoMime: String = "",
+    /** Whether there is a sound track (the export's size estimate counts one only then). */
+    val hasAudio: Boolean = true,
 ) {
     val isHevc get() = videoMime == "video/hevc"
     val displayWidth get() = if (rotation % 180 == 0) width else height
@@ -50,7 +52,7 @@ class VideoInfo(
                 } catch (_: Exception) {
                     null
                 }
-                return VideoInfo(uri, displayName(context, uri), w, h, rotation, duration, bitrate, hdr, fps, thumb, videoMime(context, uri))
+                return VideoInfo(uri, displayName(context, uri), w, h, rotation, duration, bitrate, hdr, fps, thumb, videoMime(context, uri), hasAudio = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
             } finally {
                 r.release()
             }

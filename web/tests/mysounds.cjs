@@ -3,6 +3,7 @@
 // (here a video without sound gets a sound track for it), and can be deleted.
 // Run: node tests/mysounds.cjs <url> <video without sound> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync, spawnSync } = require('child_process')
 const [, , url, video, out] = process.argv
@@ -27,9 +28,7 @@ const level = (f, a, b) => {
   const open = async () => {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.mine-chip')
   }
@@ -50,7 +49,7 @@ const level = (f, a, b) => {
     if (list[0] !== 'My Tone' || clip[0] !== 'My Tone') throw new Error('import')
 
     // Mixed into the export: silence, then the tone from 2 s.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)

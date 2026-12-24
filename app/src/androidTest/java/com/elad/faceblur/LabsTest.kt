@@ -62,9 +62,12 @@ class LabsTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
-    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
+    @org.junit.Before
+    fun sheetOff() { com.elad.faceblur.ui.SheetFlag.on = false }
+
     @org.junit.After
-    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+    fun sheetBack() { com.elad.faceblur.ui.SheetFlag.on = true }
 
     @get:Rule
     val rule = createComposeRule()
@@ -143,7 +146,7 @@ class LabsTest {
         val session = EditSession(info, settings, analysis, 0)
         val ctrl = EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), ctx.applicationContext)
         // The new phone editor (the tool sheet): a group opens it, "Done" brings it back to peek.
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -154,7 +157,7 @@ class LabsTest {
         rule.waitForIdle()
         Thread.sleep(2500)
         // The main controls can be found by their tags, whatever the language.
-        for (tag in listOf(Tags.BACK, Tags.EXPORT, Tags.PLAY, Tags.UNDO, Tags.REDO, Tags.ZOOM_IN, Tags.ZOOM_OUT) + listOf("PRIVACY", "EDIT", "PICTURE", "SUBTITLES", "SOUND", "BRAND").map { Tags.group(it) }) {
+        for (tag in listOf(Tags.BACK, Tags.EXPORT, Tags.PLAY, Tags.UNDO, Tags.REDO, Tags.ZOOM_IN, Tags.ZOOM_OUT) + listOf("FACES", "EDIT", "PICTURE", "SUBTITLES", "SOUND").map { Tags.group(it) }) {
             rule.onNodeWithTag(tag).assertExists()
         }
         // A group opens its first tool; its tabs switch between the group's tools.
@@ -198,7 +201,7 @@ class LabsTest {
         Thread.sleep(800)
         note("fillers cut: total cuts ${inst.onMain { ctrl.cutCount }}")
         shot("3_fillers_cut.png")
-        rule.runOnIdle { ctrl.soundTab = 1; ctrl.voicePanel = true; ctrl.setDenoise(2); ctrl.setEnhance(true) }
+        rule.runOnIdle { ctrl.soundTab = 2; ctrl.voicePanel = true; ctrl.setDenoise(2); ctrl.setEnhance(true) }
         Thread.sleep(1200)
         shot("4_voice_cleanup.png")
         // Playback jumps over the cut.

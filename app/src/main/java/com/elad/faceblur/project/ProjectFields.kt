@@ -15,6 +15,17 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .put("split", JSONObject().put("words", split.words).put("chars", split.chars))
     .put("audio", audio.toJson())
     .put("frame", frame)
+    // The blurs grouping into people already looked at (never grouped by itself again).
+    .also { o -> if (model.compared.isNotEmpty()) o.put("grouped", org.json.JSONArray(model.compared.sorted())) }
+    // Face detection asked for and not finished: every save says so until one finishes (see [detectMarked]).
+    .put("faceBlurPending", session.faceBlurPending)
+    // The notices to check the faces that were closed (always written: a new detection takes them back).
+    .put("checkDone", session.checkDone)
+    .put("okDone", session.okDone)
+    .put("seenHoles", org.json.JSONArray(session.seenHoles.map { org.json.JSONArray(it) }))
+    .put("lighterNoteClosed", session.lighterNoteClosed)
+    // Faces never looked for (or the first detection was undone): the project never reads as searched.
+    .put("subtitlesOnly", session.subtitlesOnly)
     .put("background", background.toJson())
     .put("stabilize", stabilizeLevel)
     .put("settings", session.settings.let { st -> JSONObject().put("mode", st.mode.name).put("strength", st.strength.toDouble()).put("padding", st.padding.toDouble()).put("sensitive", st.sensitive).put("fast", st.fast).put("sensitivity", st.sensitivity.toDouble()).also { j -> if (st.selfie) j.put("selfie", true) } })
@@ -25,3 +36,8 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .also { o -> translateTo?.let { o.put("translateTo", it) } }
     // The decoded sound's name (a file in the cache with the original voice): kept so deleting the project deletes it, whether or not the video can still be opened.
     .also { o -> soundKey?.let { o.put("soundKey", it) } }
+
+/** The holes seen, as [projectFields] wrote them. */
+fun seenHolesOf(j: JSONObject): List<List<Int>> = j.optJSONArray("seenHoles")?.let { a ->
+    (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { g -> List(g.length()) { g.getInt(it) } } }
+}.orEmpty()

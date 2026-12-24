@@ -6,11 +6,12 @@ import { peopleOf } from '../lib/reid'
 import type { Cue } from '../lib/subtitles'
 import type { Range } from '../lib/cutmap'
 import type { ThumbsMessage, ThumbsRequest } from '../workers/thumbs.worker'
+import { bgBegin, bgEnd, heavyJobs, lowMemory, onQuiet } from '../lib/lowmem'
 
 /**
  * The timeline, as in the app: a fixed playhead in the middle and lanes under it (the video's
  * frames, the faces, the subtitles, the sound effects). Drag it (or swipe) to move through the
- * video, pinch or use −/+ to zoom; drag a sound to move it, tap one to select it, tap a blur to
+ * video, pinch (touch) or Ctrl/⌘ + wheel, or the keyboard's −/+, to zoom; drag a sound to move it, tap one to select it, tap a blur to
  * select it (and drag its ends to shorten or lengthen it), tap a subtitle to select it (and drag its
  * ends to retime it) and move to it. The cut
  * stretches are shaded. Runs left to right in any language.
@@ -19,6 +20,10 @@ type Props = {
   file: File
   duration: number
   time: number
+  /** The editor's clock: the playhead follows every frame through it, straight on the scroller, while [time] (state) is told a few times a second. */
+  /** Playing: the frames move the playhead (follow), the slower `time` must not step it back. */
+  playing?: boolean
+  follow?: { follow: ((t: number) => void) | null }
   times: Float64Array
   tracks: Track[]
   off: Set<number>
@@ -130,32 +135,68 @@ export function Timeline(p: Props) {
   }, [viewW, p.duration])
 
   // The filmstrip, decoded once in a worker.
+  // (On a low-memory device it is a second decoder of the whole video: it waits while a face detection or a speech recognition runs, is ended when one starts, and starts again
+  // from the first frame when they are done. A strip that was made whole stays.)
+  const [quiet, setQuiet] = useState(() => !lowMemory() || heavyJobs() === 0)
   useEffect(() => {
+    if (!lowMemory()) return
+    const sync = () => setQuiet(heavyJobs() === 0)
+    sync()
+    return onQuiet(sync)
+  }, [])
+  const stripDone = useRef('')
+  const stripUrls = useRef<string[]>([])
+  // The strip is for this file's metadata and step (a File object made again for the same file is the same strip).
+  const stripKey = `${p.file.name}|${p.file.size}|${p.file.lastModified}|${step}`
+  const fileNow = useRef(p.file)
+  fileNow.current = p.file
+  const revokeStrip = () => { stripUrls.current.forEach((u) => URL.revokeObjectURL(u)); stripUrls.current = [] }
+  // The frames' addresses are given back when the file or the step changes and when the timeline goes (a strip that was made whole keeps them until then).
+  useEffect(() => () => { revokeStrip(); stripDone.current = '' }, [stripKey])
+  useEffect(() => {
+    if (!quiet || stripDone.current === stripKey) return
+    const low = lowMemory()
+    // (The state may be a render behind a heavy job that has just begun: that job's own workers come first.)
+    if (low && heavyJobs() > 0) return
+    setThumbs([])
+    revokeStrip()
     const w = new Worker(new URL('../workers/thumbs.worker.ts', import.meta.url), { type: 'module' })
-    const urls: string[] = []
+    if (low) bgBegin('thumbs')
+    // (Ended at once, in the same tick a heavy job starts: the re-render that follows comes too late to be ahead of that job's own workers.)
+    const off = low ? onQuiet(() => { if (heavyJobs() > 0) w.terminate() }) : null
+    const end = (done: boolean) => { if (done) stripDone.current = stripKey; off?.(); w.terminate(); if (low) bgEnd('thumbs') }
     w.onmessage = (e: MessageEvent<ThumbsMessage>) => {
-      if (e.data.type !== 'thumb') { w.terminate(); return }
+      if (e.data.type !== 'thumb') { end(true); return }
       const url = URL.createObjectURL(e.data.blob)
-      urls.push(url)
+      stripUrls.current.push(url)
       const item = { t: e.data.t, url }
       setThumbs((list) => [...list, item])
     }
-    const req: ThumbsRequest = { file: p.file, step, height: 64 }
+    // (A worker that fails leaves the strip as it is, and the other background work free to go on. A failed strip counts as finished: it is not tried again for this file and step.)
+    w.onerror = () => end(true)
+    const req: ThumbsRequest = { file: fileNow.current, step, height: 64, ...(low ? { keyframes: true } : {}) }
     w.postMessage(req)
-    return () => { w.terminate(); urls.forEach((u) => URL.revokeObjectURL(u)) }
-  }, [p.file, step])
+    return () => {
+      end(false)
+      // A strip that was stopped half way is shown no more (its frames' addresses are given back, the next run makes it again).
+      if (stripDone.current !== stripKey) { revokeStrip(); setThumbs([]) }
+    }
+  }, [stripKey, quiet])
 
   // Follow the video, unless the user is moving the timeline.
-  useEffect(() => {
+  const followTo = (t: number) => {
     const el = scroller.current
     if (!el || pps === 0 || performance.now() < userUntil.current) return
-    const x = p.time * pps
+    const x = t * pps
     // (A scroller with no width, hidden, cannot scroll: it follows again when it has one.)
     if (Math.abs(el.scrollLeft - x) > 0.5) {
       lastSet.current = Math.round(x)
       el.scrollLeft = x
     }
-  }, [p.time, pps, viewW])
+  }
+  useEffect(() => { if (!p.playing) followTo(p.time) }, [p.time, pps, viewW, p.playing])
+  // A playing video moves the playhead every frame without a render of the editor (the frames' time arrives here directly).
+  if (p.follow) p.follow.follow = followTo
 
   const onScroll = () => {
     const el = scroller.current
@@ -181,7 +222,20 @@ export function Timeline(p: Props) {
   if (p.controls) p.controls.zoom = zoom
 
   // Two fingers pinch; a mouse zooms with Ctrl (or ⌘) and the wheel.
+  // A mouse drags the timeline like a finger does: the playhead stays in the middle and the strip moves under it, so a press on the ruler, the filmstrip or an
+  // empty lane and a drag scrub (the scroll position is the time); a press with no drag seeks to the time under the pointer. (A finger scrolls the strip by itself;
+  // a mouse has no such drag, which is why it did nothing.) A bar, a handle or a button under the pointer keeps its own drag.
+  const mouseDrag = useRef<{ id: number; x: number; scroll: number; moved: boolean } | null>(null)
+  const [dragging, setDragging] = useState(false)
   const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button === 0 && pps > 0 && !(e.target as Element).closest?.('.tl-handle, .tl-cue, .tl-sound, .tl-face, .tl-cut.hit, button, input, a')) {
+      const el = scroller.current
+      if (el) {
+        mouseDrag.current = { id: e.pointerId, x: e.clientX, scroll: el.scrollLeft, moved: false }
+        try { el.setPointerCapture(e.pointerId) } catch {}
+        e.preventDefault()
+      }
+    }
     pointers.current.set(e.pointerId, e.clientX)
     userUntil.current = performance.now() + 400
     p.onScrubStart()
@@ -191,6 +245,16 @@ export function Timeline(p: Props) {
     }
   }
   const onPointerMove = (e: PointerEvent) => {
+    const md = mouseDrag.current
+    if (md && md.id === e.pointerId) {
+      const el = scroller.current
+      if (el && (md.moved || Math.abs(e.clientX - md.x) > 3)) {
+        if (!md.moved) setDragging(true)
+        md.moved = true
+        e.preventDefault()
+        el.scrollLeft = md.scroll - (e.clientX - md.x)
+      }
+    }
     if (!pointers.current.has(e.pointerId)) return
     pointers.current.set(e.pointerId, e.clientX)
     userUntil.current = performance.now() + 400
@@ -203,6 +267,19 @@ export function Timeline(p: Props) {
     }
   }
   const onPointerUp = (e: PointerEvent) => {
+    const md = mouseDrag.current
+    if (md && md.id === e.pointerId) {
+      mouseDrag.current = null
+      setDragging(false)
+      const el = scroller.current
+      // A click (no drag): seeks to the time under the pointer.
+      if (el && !md.moved && e.type === 'pointerup') {
+        const r = el.getBoundingClientRect()
+        const sec = (el.scrollLeft + e.clientX - r.left - viewW / 2) / pps
+        userUntil.current = 0
+        p.onScrub(clamp(sec, 0, dur))
+      }
+    }
     pointers.current.delete(e.pointerId)
     if (pointers.current.size < 2) pinch.current = null
   }
@@ -245,7 +322,7 @@ export function Timeline(p: Props) {
   return (
     <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && !(e.target as Element).closest?.('.tl-cut.hit') && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
       <div
-        class="tl-scroll"
+        class={'tl-scroll' + (dragging ? ' dragging' : '')}
         ref={scroller}
         onScroll={onScroll}
         onPointerDown={onPointerDown}
@@ -261,8 +338,9 @@ export function Timeline(p: Props) {
             ))}
           </div>
           <div class="tl-lane tl-strip">
-            {thumbs.map((th) => (
-              <div class="tl-thumb" style={{ left: `${x(th.t)}px`, width: `${step * pps + 1}px`, backgroundImage: `url(${th.url})` }} />
+            {/* The last tile is cropped at the video's end (the tracks' end and the end line): the strip never runs on past the duration. */}
+            {thumbs.filter((th) => th.t < dur).map((th) => (
+              <div class="tl-thumb" style={{ left: `${x(th.t)}px`, width: `${Math.max(1, Math.min(step * pps + 1, (dur - th.t) * pps))}px`, backgroundImage: `url(${th.url})` }} />
             ))}
           </div>
           {p.cues.length > 0 && (
@@ -331,10 +409,6 @@ export function Timeline(p: Props) {
         </div>
       </div>
       <div class="tl-playhead" />
-      <div class="tl-zoom">
-        <button aria-label="−" title="−" onClick={() => zoom(1 / 1.5)}>−</button>
-        <button aria-label="+" title="+" onClick={() => zoom(1.5)}>+</button>
-      </div>
     </div>
   )
 }

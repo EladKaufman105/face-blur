@@ -7,6 +7,8 @@ import { MAX_SPEAKERS, speakerColor, withSpeakerColor } from '../lib/speakers'
 import { ACCENT_EFFECTS, DEFAULT_SUB_STYLE, loadSubFont, SUB_COLORS, SUB_EFFECTS, SUB_FONTS, type SubStyle } from '../lib/substyle'
 import { SubPresetRow } from './SubPresets'
 import { EffectCards, FontCard } from './StyleCards'
+import { FontIcon } from './icons'
+import { ActionItem, PanelActions } from './PanelButtons'
 
 const BOX_COLORS = ['#000000b8', '#000000e6', '#fffffff2', '#ff2d55e6', '#4d8dffe6', '#34e07ae6']
 const POSITIONS: [number, string][] = [[0.14, 'למעלה'], [0.5, 'באמצע'], [0.7, 'שליש תחתון'], [0.86, 'למטה']]
@@ -25,9 +27,7 @@ function hasHebrew(family: string): boolean {
  * The subtitles' design, as the app's style panel: ready-made looks, the font (bundled or one
  * imported), its weight, the effect, colors, outline, shadow, glow, a box, size and place.
  */
-function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (s: SubStyle) => void; file?: File | null; part?: string }) {
-  // On a phone one tab of it at a time (as the app's style panel); on a wide screen everything.
-  const P = (k: string) => !part || part === k
+function StyleCard({ style, onStyle, file }: { style: SubStyle; onStyle: (s: SubStyle) => void; file?: File | null }) {
   const set = (patch: Partial<SubStyle>) => onStyle({ ...style, ...patch })
   const [custom, setCustom] = useState<string[]>([])
   const [note, setNote] = useState<string | null>(null)
@@ -38,15 +38,15 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
   const outline = style.outline <= 0 ? 0 : style.outline < 0.13 ? 1 : 2
   return (
     <section class="card sub-style">
-      {!part && <h3 class="section-title">{t('עיצוב כתוביות')}</h3>}
+      <h3 class="section-title">{t('עיצוב כתוביות')}</h3>
 
-      {P('looks') && <SubPresetRow style={style} onStyle={onStyle} file={file ?? null} />}
+      <SubPresetRow style={style} onStyle={onStyle} file={file ?? null} />
 
-      {(() => { const Fine = (part ? 'div' : 'details') as 'details'; return (
-      <Fine class="sub-fine">
-      {!part && <summary>{t('כוונון ידני')}</summary>}
+      {/* One row of tabs in the group: the style's parts (font, effect, color, size and place) are sections of a collapsed "more", on every screen. */}
+      <details class="sub-fine">
+      <summary>{t('כוונון ידני')}</summary>
 
-{P('font') && <>
+<>
       <h4 class="caption tab-name">{t('גופן')}</h4>
       {custom.length > 0 && <h4 class="caption">{t('הגופנים שלי')}</h4>}
       {custom.length > 0 && (
@@ -63,7 +63,7 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
           <FontCard key={f.id} choice={{ ...DEFAULT_SUB_STYLE, font: f.id }} label={f.id === 'system' ? t('של המכשיר') : f.label} on={!style.customFont && style.font === f.id} onPick={() => set({ font: f.id, customFont: null, weight: 0, round: undefined })} />
         ))}
       </div>
-      <button class="btn ghost small-btn font-import" onClick={() => input.current?.click()}>{t('ייבוא גופן מהמכשיר (TTF / OTF)')}</button>
+      <PanelActions><ActionItem cls="font-import" icon={<FontIcon size={22} />} label={t('ייבוא גופן מהמכשיר (TTF / OTF)')} onClick={() => input.current?.click()} /></PanelActions>
       <input ref={input} type="file" accept=".ttf,.otf,font/ttf,font/otf" hidden onChange={async (e) => {
         const f = (e.currentTarget as HTMLInputElement).files?.[0]
         ;(e.currentTarget as HTMLInputElement).value = ''
@@ -80,13 +80,13 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
       {note && <p class="small muted" style="margin:0">{note}</p>}
       <FontAxes choice={style} onChange={(weight, round) => set({ weight, round })} />
 
-</>}
-{P('effect') && <>
+</>
+<>
       <h4 class="caption tab-name">{t('אפקט')}</h4>
       <EffectCards style={style} effects={SUB_EFFECTS} onPick={(e) => set({ effect: e })} />
 
-</>}
-{P('color') && <>
+</>
+<>
       <h4 class="caption">{t('צבע הטקסט')}</h4>
       <div class="swatches">
         {SUB_COLORS.map((c) => <button class={'swatch' + (style.color === c ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />)}
@@ -132,8 +132,8 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
         ))}
       </div>
 
-</>}
-{P('layout') && <>
+</>
+<>
       <h4 class="caption tab-name">{t('גודל ומיקום')}</h4>
       <div class="slider-row">
         <label>{t('גודל')}</label>
@@ -148,9 +148,8 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
         <label>{t('גובה מדויק')}</label>
         <input type="range" min={0.05} max={0.95} step={0.01} value={style.position} onInput={(e) => set({ position: Number((e.currentTarget as HTMLInputElement).value) })} />
       </div>
-</>}
-      </Fine>
-      ) })()}
+</>
+      </details>
     </section>
   )
 }

@@ -9,6 +9,7 @@
 //  - privacy: a Fast run shows its notice, a later Normal run with Add keeps it (the stricter wins), with Replace the new run's own flags.
 // Run: node tests/rerun.cjs <url> <video with a face> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -22,7 +23,7 @@ const [, , url, video, out] = process.argv
   const fail = (m) => { throw new Error(m) }
   const list = () => p.evaluate(() => [...document.querySelectorAll('.faces .face')].map((e) => e.title))
   const counts = async () => { const l = await list(); return { manual: l.filter((x) => x.startsWith('טשטוש')).length, auto: l.filter((x) => x.startsWith('פנים')).length, all: l.length } }
-  const toast = () => p.evaluate(() => document.querySelector('.rerun-toast span')?.textContent ?? '')
+  const toast = () => p.evaluate(() => document.querySelector('.rerun-toast .snack-text')?.textContent ?? '')
   const idle = () => p.waitForFunction(() => !document.querySelector('.rerun-progress'), null, { timeout: 600000 })
   const asked = () => p.$('.rerun-ask')
   /** Opens the sheet and runs [mode] at [sens]. Resolves once the progress shows (the question, if any, is answered by the caller). */
@@ -41,11 +42,7 @@ const [, , url, video, out] = process.argv
   }
   try {
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready')
-    await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 600000 })
+    await F.startBlur(p, video)
     await p.waitForSelector('.faces .face', { timeout: 20000 })
     const first = await counts()
     console.log('first detection:', JSON.stringify(first))
@@ -76,7 +73,7 @@ const [, , url, video, out] = process.argv
     await p.click('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     await p.mouse.click(box.x + box.width * 0.06, box.y + box.height * 0.08)
-    await p.waitForFunction(() => !document.querySelector('.ctx-bar .progress'), null, { timeout: 300000 })
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"], .status-strip .ts-card[data-task="follow"]'), null, { timeout: 300000 })
     let c = await counts()
     if (c.manual !== 1) fail('no manual blur: ' + JSON.stringify(c))
     const before = c
@@ -167,7 +164,7 @@ const [, , url, video, out] = process.argv
     if (!/^הוחלף: /.test(await toast())) fail('the remembered replace was not used')
 
     // ---- Settings: the list, in Hebrew and in English; Clear brings the question back
-    await p.click('.top-row .settings-open')
+    await F.tapMenu(p, '.settings-open')
     await p.waitForSelector('.settings-sheet')
     const row = await p.evaluate(() => document.querySelector('.remembered-row')?.textContent.trim())
     console.log('settings row:', row)
@@ -200,7 +197,7 @@ const [, , url, video, out] = process.argv
     await p.keyboard.press('Escape')
     await p.waitForSelector('.settings-sheet', { state: 'detached' })
     await p.evaluate(() => localStorage.setItem('onit.lang', 'he'))
-    await p.click('.top-row .settings-open')
+    await F.tapMenu(p, '.settings-open')
     await p.click('.lang-seg button >> text=עברית')
     await p.keyboard.press('Escape')
     await p.waitForSelector('.settings-sheet', { state: 'detached' })
@@ -210,7 +207,7 @@ const [, , url, video, out] = process.argv
     await run('normal')
     await answer('add', true)
     await idle()
-    await p.click('.top-row .settings-open')
+    await F.tapMenu(p, '.settings-open')
     await p.click('.remembered-row')
     await p.waitForSelector('.remembered-item')
     await p.click('.remembered-clear-all')
@@ -262,7 +259,7 @@ const [, , url, video, out] = process.argv
     await p.waitForSelector('.rerun-ask')
     await p.click('.rerun-ask-go')
     await p.waitForSelector('.rerun-progress')
-    if (!(await p.evaluate(() => document.querySelector('.export-bar .btn.primary, .exp-label')?.closest('button')?.disabled))) fail('export is enabled during a re-run')
+    if (!(await p.evaluate(() => { const b = document.querySelector('.export-bar .btn.primary, .exp-label')?.closest('button'); return b && (b.disabled || b.getAttribute('aria-disabled') === 'true') }))) fail('export is enabled during a re-run')
     await p.click('.rerun-stop')
     await idle()
 

@@ -12,6 +12,7 @@
 // The server is this test's own (a static one over the built folder), so "offline" is real. Hugging Face is a local route.
 // Run: node tests/offline.cjs <built folder> <video with faces> <video with speech> <out dir> [cache prefix: onit-shell- | onit-beta-shell-]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const http = require('http')
 const path = require('path')
@@ -211,9 +212,7 @@ async function makeNext(from, to) {
     if (state2.online || !state2.controlled || state2.iso !== iso1) fail('offline reload: ' + JSON.stringify(state2))
     // The page on screen is what the cache has: its script is the build's.
     if (!(await scriptName()).includes('/assets/index-')) fail('no main script on the offline page')
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, video)
     await p.waitForSelector('.editor, .card.error', { timeout: 300000 })
     if (await p.$('.card.error')) fail('detection offline: ' + (await p.textContent('.card.error')))
     const faces = await p.$$eval('.face', (e) => e.length)
@@ -231,15 +230,15 @@ async function makeNext(from, to) {
     await p.waitForSelector('.subs-error', { timeout: 15000 })
     const err1 = (await p.textContent('.subs-error')).trim()
     if (!err1.includes(OFFLINE)) fail('the error after the tap: ' + err1)
-    if (await p.$('.speech-progress')) fail('a progress bar is still there: the job hangs')
+    // (The strip under the video follows the job one render later than the error text.)
+    await p.waitForSelector('.speech-pointer, .status-strip[data-task="speech"]', { state: 'detached', timeout: 3000 }).catch(() => {})
+    if (await p.$('.speech-pointer, .status-strip[data-task="speech"]')) fail('a progress is still there: the job hangs')
     if (hub !== hubBefore) fail(`the Hub was asked ${hub - hubBefore} times offline`)
 
     // The same with the model that IS downloaded (base, forced): not "not downloaded", and it asks nobody (it opens as no real model, so it ends with that error).
     await p.goto(url + '&subsmodel=base')
     await hero()
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(speech)
+    await F.pickIn(p, speech, 'subs')
     await p.waitForSelector('.editor', { timeout: 60000 })
     await p.waitForSelector('text=צור כתוביות')
     await p.waitForSelector('.speech-note')
@@ -311,7 +310,8 @@ async function makeNext(from, to) {
     const oldIdx = (await old.evaluate(() => [...document.scripts].map((s) => s.src).find((s) => /\/assets\/index-/.test(s)) ?? '')).split('/').pop()
     // (The worker the next build has is in charge of this page too: it was claimed at activation, or loads it from its cache.)
     console.log('an old page open:', oldIdx)
-    await old.click('.licences-link')
+    await old.click('.settings-btn')
+    await old.click('.licences-row')
     await old.waitForSelector('.licences-sheet', { timeout: 30000 })
     console.log('the old page opened its licences chunk (a 404 on the server) from the older cache')
     await old.close()
@@ -327,8 +327,10 @@ async function makeNext(from, to) {
     console.log('offline, next build incomplete: the page is', offScript, 'isolated', offIso)
     if (/NEXT/.test(offScript)) fail('offline, the incomplete next build was used instead of the older complete one')
     if (offIso !== iso1) fail('isolation lost on the older copy')
-    await p.click('.licences-link')
+    await p.click('.settings-btn')
+    await p.click('.licences-row')
     await p.waitForSelector('.licences-sheet', { timeout: 30000 })
+    await p.keyboard.press('Escape')
     await p.keyboard.press('Escape')
 
     // ---- 7. the network back and the cut removed: the next build completes; the older cache stays while a page of the older build is open, then goes

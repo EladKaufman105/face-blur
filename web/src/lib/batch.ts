@@ -8,11 +8,12 @@ import { storageKey } from './channel'
 import { t } from '../i18n'
 import { Aborted, StepError, exportVideo, jobOf, processVideo, type Phase, type Processed } from './templaterun'
 import { hasProcessing, styleOf, type TemplateSettings } from './template'
-import { batchName, createProject, saveProject, deleteProject, summarize, type ProjectPicture, type ProjectState } from './projects'
+import { batchName, createProject, THUMB_STAMP, saveProject, deleteProject, summarize, type ProjectPicture, type ProjectState } from './projects'
 import { keepAwake } from './wakelock'
 import { cutCues, toSrt } from './subtitles'
 import { CutMap } from './cutmap'
 import { prepareTranslation } from './translate'
+import { holes } from './holes'
 import { isLowConfidence } from './lowconf'
 import { detModeOf, learnSpeeds, speedsFor, type DetMode, type Speeds } from './batchspeed'
 import { releaseMedia } from './mediarelease'
@@ -286,7 +287,8 @@ async function processOne(b: Batch, item: BatchItem) {
     }, item.controller.signal)
     mark('export')
     item.notes = p.notes
-    item.lowConfidence = !s.blurOff && isLowConfidence(p.analysis)
+    const an = p.analysis
+    item.lowConfidence = !s.blurOff && isLowConfidence(an, holes(an.tracks, (an.cuts ?? []).filter((c) => !an.softCuts?.includes(c)), an.fps, an.height / an.width, s.look.padding).length)
     const state = stateOf(s, p)
     const picture: ProjectPicture | null = p.picture ? { motion: p.picture.motion, cuts: p.picture.cuts, masks: p.picture.masks } : null
     const meta = (thumb: string | null) => ({ duration: p.analysis.times.length ? p.analysis.times[p.analysis.times.length - 1] : item.duration, thumb, ...summarize(state) })
@@ -323,7 +325,7 @@ async function processOne(b: Batch, item: BatchItem) {
     // (The same cues the video burns in: the cut words taken out, then what shows.)
     const srt = s.saveSrt && p.cues.length ? new Blob([toSrt(cutCues(job.cues, new CutMap(p.cuts)))], { type: 'application/x-subrip' }) : null
     item.output = { name: base + '.mp4', blob: r.blob, url, srt: srt ? { name: base + '.srt', url: URL.createObjectURL(srt) } : null }
-    if (id && thumb) saveProject(id, { thumb }, state).catch(() => {})
+    if (id && thumb) saveProject(id, { thumb, thumbStamp: THUMB_STAMP }, state).catch(() => {})
     // A video saved on its own (a template's "save straight") whose faces are to be checked isn't downloaded unasked: it waits in the list, flagged.
     if (b.autoDownload && !(item.lowConfidence && !b.folder)) download(item.output.url, item.output.name)
     item.progress = 1

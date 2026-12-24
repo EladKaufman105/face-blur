@@ -5,6 +5,7 @@
 // The adapter is made by Chromium's flags (--enable-unsafe-webgpu, SwiftShader); the page is NOT told ?backend=wasm.
 // Run: node tests/softgpu.cjs <url, without ?backend> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
@@ -27,9 +28,9 @@ const skip = (why) => { if (process.env.CI) throw new Error(`no software WebGPU 
     if (!adapter) return skip('this Chromium has no WebGPU adapter at all')
     if (!adapter.fallback && !/swiftshader|llvmpipe|software/i.test(adapter.arch)) return skip(`the adapter is a real one (${adapter.arch})`)
     const cores = await p.evaluate(() => navigator.hardwareConcurrency)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.analyze .stats-toggle', { timeout: 60000 })
+    await F.openEditor(p, video)
+    await F.runDetect(p, { wait: false })
+    await p.waitForSelector('.detect-card .stats-toggle', { timeout: 60000 })
     await p.click('.stats-toggle')
     await p.waitForSelector('[data-testid=stats-panel] .stat[data-cell=detect]', { state: 'visible', timeout: 60000 })
     // The detector started on the CPU at once, with the workers where there are cores for them (no GPU run, no check, no wait).

@@ -1,81 +1,58 @@
-// Face re-identification in the browser, on test-media clips (docs/face-reid.md): the real pipeline (detection, tracking, SFace on the
-// device) groups the stretches of one face into a person, and the editor shows one tile and one row for each person.
-//  - stress_cuts (two men and a woman seen again after cuts): some tracks are grouped (fewer people than blurs); grouping never changes
-//    the blurs (the same stretches, the same times, with the grouping off); a person's stretches share a lane row and never overlap;
-//    a person's tile turns all its stretches off and on; one undo step each for separate and merge; two people on screen together
-//    cannot be merged by hand.
+// Face re-identification in the browser (docs/face-reid.md): the real pipeline (detection, tracking, SFace on the device) groups the
+// stretches of one face into a person as part of the detection itself, and the editor shows one tile and one row for each person.
+//  - stress_cuts (two men and a woman seen again after cuts), the person never asked: the faces come in already grouped (fewer people than
+//    blurs) with no tap, the face model fetched by the detection, no "group" button; the blurs are exactly the same stretches as with
+//    the grouping off (coverage never shrinks); a person's stretches share a lane row and never overlap; a person's tile turns all its
+//    stretches off and on; one undo step each for separate and merge; two people on screen together cannot be merged by hand.
+//  - Grouping turned off (stored 'off': kept off): nothing fetched, nothing grouped, the button says the size and groups by hand.
 //  - classroom (four people on screen together, all the time): nobody is grouped.
+// The export is in reidexport.cjs; Cancel and the Wi-Fi-only rule in reidwifi.cjs.
 // Run: node tests/reidbrowser.cjs <url> <out dir> <stress_cuts.mp4> <classroom.mp4>
-const { chromium } = require('playwright')
 const fs = require('fs')
+const R = require('./reidflow.cjs')
 const [, , url, out, stress, classroom] = process.argv
-
-async function open(b, clip, detect, choice) {
-  const ctx = await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })
-  // The person's choice about the face model (lib/identity.ts): never asked unless given.
-  if (choice) await ctx.addInitScript((c) => { try { localStorage.setItem('onit.identity', c) } catch {} }, choice)
-  const p = await ctx.newPage()
-  const logs = []
-  const requests = []
-  p.on('request', (r) => requests.push(r.url()))
-  p.on('console', (m) => logs.push(m.text()))
-  p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  await p.goto(url + (url.includes('?') ? '&' : '?') + 'detect=' + detect)
-  await p.setInputFiles('.hero input[type=file]', clip)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
-  await p.waitForSelector('.editor, .no-faces, .card.error', { timeout: 900000 })
-  const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent).catch(() => null)
-  if (err) throw new Error('analysis: ' + err)
-  await p.waitForSelector('.faces .face')
-  await p.waitForTimeout(800)
-  return { p, logs, requests }
-}
-const state = (p) => p.evaluate(() => ({
-  tiles: [...document.querySelectorAll('.faces .face')].map((e) => ({ person: Number(e.dataset.person), segments: Number(e.dataset.segments), off: e.classList.contains('off') })),
-  blocks: [...document.querySelectorAll('.tl-face')].map((e) => ({ no: Number(e.dataset.person), a: Number(e.dataset.a), b: Number(e.dataset.b), off: e.classList.contains('off'), multi: e.classList.contains('multi'), row: [...e.parentElement.parentElement.children].indexOf(e.parentElement) })),
-}))
-const reidLine = (logs) => logs.find((l) => /ONIT analyze: reid /.test(l))
-const times = (blocks) => blocks.map((x) => `${x.a.toFixed(3)}-${x.b.toFixed(3)}`).sort()
-const toast = (p) => p.evaluate(() => document.querySelector('.toast')?.textContent ?? '')
+const { chromium, F, open, state, reidLine, times, toast } = R(url, out)
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch()
   try {
-    // ---- stress_cuts, grouped and not
-    const pin = 'yunet:1,side:640,rate:8'
-    const off = await open(b, stress, pin)
+    // ---- stress_cuts, grouping turned off (stored 'off': stays off): nothing fetched, nothing grouped, the button asks by hand
+    const pin = 'yunet:1,side:640,rate:8,reid:1'
+    const off = await open(b, stress, pin, { choice: 'off' })
     const s0 = await state(off.p)
-    // Never asked: no face model is fetched and nothing is grouped; the button says what it downloads.
-    if (reidLine(off.logs)) throw new Error('grouped without being asked')
-    if (off.requests.some((u) => /sface/.test(u))) throw new Error('the face model was fetched unasked')
+    if (reidLine(off.logs)) throw new Error('grouped with the grouping turned off')
+    if (off.requests.some((u) => /sface/.test(u))) throw new Error('the face model was fetched with the grouping turned off')
     const label = await off.p.textContent('.group-people')
     if (!/38|MB/.test(label)) throw new Error('the button shows no size: ' + label)
-    const sOff = s0
+    if (await off.p.$('.group-wifi-note')) throw new Error('the Wi-Fi note with the grouping turned off')
+    if (s0.tiles.length !== s0.blocks.length || s0.tiles.some((t) => t.segments !== 1)) throw new Error('without grouping every blur is a person: ' + JSON.stringify(s0.tiles))
     await off.p.click('.group-people')
     await off.p.waitForFunction(() => !document.querySelector('.group-people') || document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
     await off.p.waitForTimeout(500)
-    if (!off.requests.some((u) => /sface/.test(u))) throw new Error('the face model was not fetched after the yes')
+    if (!off.requests.some((u) => /sface/.test(u))) throw new Error('the face model was not fetched after the tap')
     const sLate = await state(off.p)
+    if (sLate.tiles.length >= s0.tiles.length) throw new Error('grouping by hand grouped nothing: ' + sLate.tiles.length + ' of ' + s0.tiles.length)
+    if (JSON.stringify(times(sLate.blocks)) !== JSON.stringify(times(s0.blocks))) throw new Error('grouping by hand changed the blurs')
+    if ((await off.p.evaluate(() => localStorage.getItem('onit.identity'))) !== 'off') throw new Error('a tap on the button turned the setting back on')
     await off.p.context().close()
-    if (sLate.tiles.length >= sOff.tiles.length) throw new Error('asking later grouped nothing: ' + sLate.tiles.length + ' of ' + sOff.tiles.length)
-    if (JSON.stringify(times(sLate.blocks)) !== JSON.stringify(times(sOff.blocks))) throw new Error('asking later changed the blurs')
-    if (s0.tiles.length !== s0.blocks.length || s0.tiles.some((t) => t.segments !== 1)) throw new Error('without grouping every blur is a person: ' + JSON.stringify(s0.tiles))
 
-    const on = await open(b, stress, pin, 'on')
+    // ---- the person never chose: the faces come in grouped, with no tap
+    const on = await open(b, stress, pin)
     const p = on.p
     const line = reidLine(on.logs)
     if (!line) throw new Error('no grouping line in the log:\n' + on.logs.join('\n'))
     console.log(line.slice(0, 330))
     const m = /reid (\d+) tracks -> (\d+) people.*crops (\d+)\/(\d+)/.exec(line)
     if (!m) throw new Error('grouping line: ' + line)
+    if (!on.requests.some((u) => /sface/.test(u))) throw new Error('the detection did not fetch the face model')
+    if (await p.$('.group-people, .group-wifi-note, .group-later-note')) throw new Error('a group button or note after an automatic grouping')
     const s1 = await state(p)
     await p.screenshot({ path: `${out}/1_grouped.png` })
     // The blurs are the same stretches at the same times: grouping only labels them (coverage never shrinks).
     if (JSON.stringify(times(s0.blocks)) !== JSON.stringify(times(s1.blocks))) throw new Error('grouping changed the blurs:\n' + times(s0.blocks) + '\n' + times(s1.blocks))
     if (s1.blocks.length !== Number(m[1])) throw new Error('blocks ' + s1.blocks.length + ' tracks ' + m[1])
-    if (s1.tiles.length !== sLate.tiles.length) throw new Error(`asking later gave ${sLate.tiles.length} people, the detection ${s1.tiles.length}`)
+    if (s1.tiles.length !== sLate.tiles.length) throw new Error(`grouping by hand gave ${sLate.tiles.length} people, the detection ${s1.tiles.length}`)
     if (s1.tiles.length !== Number(m[2]) || s1.tiles.length >= s1.blocks.length) throw new Error(`people ${s1.tiles.length} of ${s1.blocks.length} blurs (log ${m[2]}): nothing was grouped`)
     if (Number(m[3]) < 20) throw new Error('only ' + m[3] + ' crops were embedded')
     // Each person: its stretches in one row, in time, never overlapping; the tile says how many.
@@ -139,7 +116,7 @@ const toast = (p) => p.evaluate(() => document.querySelector('.toast')?.textCont
     await p.context().close()
 
     // ---- classroom: four people on screen together: none grouped
-    const cr = await open(b, classroom, 'yunet:1,side:640,rate:5', 'on')
+    const cr = await open(b, classroom, 'yunet:1,side:640,rate:5,reid:1')
     const c = await state(cr.p)
     const cl = reidLine(cr.logs)
     console.log((cl ?? 'no grouping line').slice(0, 200))

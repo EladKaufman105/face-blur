@@ -2,6 +2,8 @@ package com.elad.faceblur.batch
 
 import android.content.Context
 import android.os.SystemClock
+import com.elad.faceblur.analysis.HoleTrack
+import com.elad.faceblur.analysis.suspectedHoles
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.pipeline.FaceBlurProcessor
@@ -10,7 +12,9 @@ import com.elad.faceblur.pipeline.Watermark
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.AppPrefs
+import com.elad.faceblur.project.ProjectPicture
 import com.elad.faceblur.project.ProjectStore
+import com.elad.faceblur.project.thumbCover
 import com.elad.faceblur.project.projectFields
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.template.TemplateRunner
@@ -99,7 +103,20 @@ object BatchRunner {
             ctrl = c
             if (s.blurOff) c.previewAvailable = false
             // Fast and selfie detection may miss a face: flagged for a look too, as the web app does.
-            item.lowConfidence = !s.blurOff && (settings.fast || settings.selfie || BatchMath.lowConfidenceTracks(analysis.tracks, analysis.dets) > 0)
+            // A face found and blurred is no reason: a lighter detection, or a face that may have gone unblurred for a moment.
+            item.lowConfidence = !s.blurOff && (settings.fast || settings.selfie ||
+                suspectedHoles(
+                    analysis.tracks.mapIndexed { k, t ->
+                        HoleTrack(t.firstKey(), t.values.toList(), guess = analysis.guesses.getOrNull(k).orEmpty().map { HoleTrack(it.firstKey(), it.values.toList()) })
+                    },
+                    analysis.cuts.filter { it !in analysis.softCuts }.toIntArray(), analysis.fps, analysis.aspect, settings.padding,
+                ).isNotEmpty())
+
+            // The last step of its detection: the faces (blurred whatever comes of it) are grouped into people.
+            if (!s.blurOff) {
+                c.groupPending = true
+                c.groupAsLastStep()
+            }
 
             // The project exists from here on, so a failure later can still be opened in the editor.
             val id = ProjectStore.newId()
@@ -120,7 +137,8 @@ object BatchRunner {
                 .put("batchId", batch.id)
                 .put("batchAt", batch.startedAt)
             val edits0 = c.model.exportState()
-            withContext(Dispatchers.IO) { ProjectStore.create(ctx, id, analysis, info.thumbnail, first, edits0) }
+            val picture = ProjectPicture(info.thumbnail, thumbCover(c.model, sess.settings.padding))
+            withContext(Dispatchers.IO) { ProjectStore.create(ctx, id, analysis, picture, first, edits0) }
             item.projectId = id
 
             // The template's processing.
@@ -208,7 +226,8 @@ object BatchRunner {
     private suspend fun saveProject(ctx: Context, id: String, c: EditorController, batch: Batch, export: com.elad.faceblur.pipeline.ExportOptions) {
         val fields: JSONObject = c.projectFields(batch.settings.subStyle, export)
         val edits = c.model.exportState()
-        withContext(Dispatchers.IO) { ProjectStore.save(ctx, id, fields, edits) }
+        val picture = ProjectPicture(c.session.info.thumbnail, thumbCover(c.model, c.session.settings.padding))
+        withContext(Dispatchers.IO) { ProjectStore.save(ctx, id, fields, edits, picture) }
     }
 
     /**

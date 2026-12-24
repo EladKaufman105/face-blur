@@ -1,6 +1,7 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -84,6 +86,8 @@ import kotlinx.coroutines.withContext
 import com.elad.faceblur.edit.ExportAspect
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
+import com.elad.faceblur.pipeline.QualityCase
+import com.elad.faceblur.pipeline.QualityEstimate
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.prefs.Palette
@@ -94,55 +98,77 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.TextButton
 
 /**
- * Segmented choice: a track with a pill that slides to the selected option. (Material's
+ * Segmented choice: a track with a marker that slides to the selected option. (Material's
  * SegmentedButton mirrored its rounded ends in some layouts, and its check mark cut labels short.)
  */
 @Composable
-internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    val shape = RoundedCornerShape(50)
+internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = SegmentsOf(options, selected, null, onSelect)
+
+/** [Segments]; [under]: a small second line under each option's name (the export's quality: its estimated size). */
+@Composable
+private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)?, onSelect: (T) -> Unit) {
+    val shape = PanelCorners
     val idx = options.indexOfFirst { it.first == selected }
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(
+    Box(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            // Two lines: as tall as they come out at the phone's font size (no sum of sp: large text doesn't scale evenly).
+            .then(if (under == null) Modifier.height(44.dp) else Modifier.heightIn(min = 52.dp))
             .clip(shape)
-            .background(colors.surfaceContainerHighest)
+            .background(colors.surfaceContainerHigh)
             .padding(Space.XS),
+        propagateMinConstraints = true,
     ) {
-        val w = maxWidth / options.size.coerceAtLeast(1)
-        val x by animateDpAsState(w * idx.coerceAtLeast(0), spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "segment")
         if (idx >= 0) {
-            // offset() follows the layout direction, like the row's order.
-            Box(
-                Modifier
-                    .offset(x = x)
-                    .width(w)
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .background(colors.primaryContainer),
-            )
+            // The chosen one's pill: behind the row, at the size the row gives.
+            BoxWithConstraints(Modifier.matchParentSize()) {
+                val w = maxWidth / options.size.coerceAtLeast(1)
+                val x by animateDpAsState(w * idx, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "segment")
+                // offset() follows the layout direction, like the row's order.
+                Box(
+                    Modifier
+                        .offset(x = x)
+                        .width(w)
+                        .fillMaxHeight()
+                        .clip(PanelInnerCorners)
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outline, PanelInnerCorners),
+                )
+            }
         }
-        Row(Modifier.fillMaxSize().selectableGroup()) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup()) {
             options.forEach { (v, label) ->
                 val sel = v == selected
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(shape)
+                        .clip(PanelInnerCorners)
                         .selectable(selected = sel, role = Role.RadioButton, onClick = { onSelect(v) })
-                        .padding(horizontal = Space.S),
+                        .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (sel) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel) colors.onSurface else colors.onSurfaceVariant,
+                        )
+                        if (under != null) {
+                            Text(
+                                under(v),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 16.sp).tnum(),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.testTag("export.optionSize"),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -168,8 +194,77 @@ internal fun Caption(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall)
 }
 
-private fun sizeText(bytes: Long): String =
-    ltr(if (bytes >= 1_000_000_000L) "%.1f GB".format(bytes / 1e9) else "%d MB".format((bytes / 1e6).roundToInt().coerceAtLeast(1)))
+/** A file size as the export sheet says it: GB with one decimal from 1 GB, whole MB from 10, else one decimal. */
+internal fun plainSize(bytes: Long): String = when {
+    bytes >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1e9)
+    bytes >= 9_950_000L -> "${(bytes / 1e6).roundToInt()} MB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", maxOf(0.1, bytes / 1e6))
+}
+
+internal fun qualityChoices() = listOf(
+    ExportQuality.ORIGINAL to t("כמו המקור"),
+    ExportQuality.HIGH to t("גבוהה"),
+    ExportQuality.SAVER to t("חיסכון"),
+)
+
+/** What a quality does, in words that are true for the video at hand (the template editor shows the same, with no numbers). */
+internal fun qualityNoteText(quality: ExportQuality, case: QualityCase, /** It comes out as the original: what it would do is not said. */ same: Boolean): String {
+    val what = when {
+        same -> null
+        case == QualityCase.FLOOR -> t("זה הקצב הנמוך ביותר שמקודדים בו.")
+        case == QualityCase.UNKNOWN && quality == ExportQuality.ORIGINAL -> t("קצב המקור לא ידוע, אז נבחר קצב גבוה.")
+        case == QualityCase.UNKNOWN -> t("קצב המקור לא ידוע, אז נבחר קצב מומלץ.")
+        case == QualityCase.SCALED -> t("קצב המקור, מוקטן לפי הגודל ומספר הפריימים.")
+        case == QualityCase.OTHER_CODEC -> t("דוחס בקצב של המקור.")
+        quality == ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
+        quality == ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
+        else -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
+    }
+    return listOfNotNull(what, t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה.")).joinToString(" ")
+}
+
+@Composable
+internal fun QualityNote(quality: ExportQuality, case: QualityCase = QualityCase.PLAIN, same: Boolean = false) {
+    Text(
+        qualityNoteText(quality, case, same),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag(Tags.EXPORT_QUALITY_NOTE),
+    )
+}
+
+/** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". */
+internal fun qualityLine(info: VideoInfo, options: ExportOptions, chosen: QualityEstimate, durationMs: Long = info.durationMs): String {
+    val (w, h) = options.outputSize(info)
+    val short = minOf(w, h)
+    val source = minOf(info.displayWidth, info.displayHeight)
+    val fps = options.outputFps(info)
+    val size = t("בערך %s").format(ltr(plainSize(chosen.bytes)))
+    val half = chosen.percentOfOriginal in 45..55
+    // "The original" is said only of the source's own file: else it is the "as the original" option, by its name.
+    val ofSource = options.comparesWithSource(info, durationMs)
+    val compared = when {
+        chosen.quality == ExportQuality.ORIGINAL || chosen.sameAsOriginal -> null
+        half -> if (ofSource) t("חצי מהמקור") else t("חצי מ\"כמו המקור\"")
+        else -> (if (ofSource) t("%d%% מהמקור") else t("%d%% מ\"כמו המקור\"")).format(chosen.percentOfOriginal)
+    }
+    return listOfNotNull(
+        when {
+            short < source - 1 -> t("%s (במקור %s)").format(ltr("${short}p"), ltr("${source}p"))
+            // Cropped with the short side kept: not the source's picture.
+            options.aspect != ExportAspect.ORIGINAL && (w < info.displayWidth - 1 || h < info.displayHeight - 1) -> ltr("${short}p")
+            else -> t("%s כמו במקור").format(ltr("${short}p"))
+        },
+        if (fps < info.fps - 0.5f) ltr("${fps.roundToInt()} fps") else null,
+        ltr(String.format(java.util.Locale.US, "%.1f Mbps", chosen.bitrate / 1e6)),
+        // The percentage stays with its next word when the line wraps.
+        if (compared != null) "$size (${compared.replace("% ", "%\u00A0")})" else size,
+    ).joinToString(" · ")
+}
+
+/** Said when a quality comes out as "as the original" does. */
+internal fun sameText(info: VideoInfo, options: ExportOptions, durationMs: Long = info.durationMs): String =
+    if (options.comparesWithSource(info, durationMs)) t("הסרטון כבר דחוס, אז אין הבדל מהמקור") else t("הסרטון כבר דחוס, אז אין הבדל מ\"כמו המקור\"")
 
 /** Resolution, frame rate, quality / compression and codec of the exported video. */
 @Composable
@@ -179,14 +274,19 @@ fun ExportOptionsPanel(
     onChange: (ExportOptions) -> Unit,
     /** In the editor: the watermark is edited in its own panel, opened from here. */
     onEditWatermark: (() -> Unit)? = null,
+    /** How long the exported video is (the source less the cuts): the sizes' estimate. */
+    durationMs: Long = info.durationMs,
 ) {
-    val short = minOf(info.displayWidth, info.displayHeight)
+    // What "as the source" gives in the frame's shape, and the smaller sizes on offer.
+    val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
+    val short = minOf(fullW, fullH)
+    val sizes = ExportOptions.resolutionChoices(info, options.aspect)
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("רזולוציה"))
             Chips(
-                listOf(0 to t("מקור (%s)").format("${short}p")) + ExportOptions.resolutionChoices(info).map { it to "${it}p" },
-                if (options.shortSide in ExportOptions.resolutionChoices(info)) options.shortSide else 0,
+                listOf(0 to t("מקור (%s)").format(ltr("${short}p"))) + sizes.map { it to ltr("${it}p") },
+                if (options.shortSide in sizes) options.shortSide else 0,
             ) { onChange(options.copy(shortSide = it)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -199,7 +299,8 @@ fun ExportOptionsPanel(
                     ExportAspect.PORTRAIT to "4:5",
                 ),
                 options.aspect,
-            ) { onChange(options.copy(aspect = it)) }
+            // Another shape has its own sizes: back to "as the source" (as the web's).
+            ) { onChange(if (it == options.aspect) options else options.copy(aspect = it, shortSide = 0)) }
             if (options.aspect != ExportAspect.ORIGINAL) {
                 Text(
                     t("המסגרת עוקבת אחרי הפנים, כמו צלם. אפשר לראות אותה בעריכה."),
@@ -217,23 +318,28 @@ fun ExportOptionsPanel(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("איכות וגודל קובץ"))
-            Segments(
-                listOf(
-                    ExportQuality.ORIGINAL to t("כמו המקור"),
-                    ExportQuality.HIGH to t("גבוהה"),
-                    ExportQuality.SAVER to t("חיסכון"),
-                ),
+            val estimates = options.qualityEstimates(info, durationMs)
+            SegmentsOf(
+                qualityChoices(),
                 options.quality,
+                under = { q -> ltr("~" + plainSize(estimates.first { it.quality == q }.bytes)) },
             ) { onChange(options.copy(quality = it)) }
+            val chosen = estimates.first { it.quality == options.quality }
             Text(
-                when (options.quality) {
-                    ExportQuality.ORIGINAL -> t("בלי כיווץ: אותה איכות כמו הסרטון המקורי.")
-                    ExportQuality.HIGH -> t("איכות גבוהה בקובץ קטן יותר.")
-                    ExportQuality.SAVER -> t("קובץ קטן לשליחה, באיכות טובה.")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                qualityLine(info, options, chosen, durationMs),
+                style = MaterialTheme.typography.labelLarge.tnum(),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag(Tags.EXPORT_ESTIMATE).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
             )
+            if (chosen.sameAsOriginal) {
+                Text(
+                    sameText(info, options, durationMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(Tags.EXPORT_SAME),
+                )
+            }
+            QualityNote(options.quality, options.qualityCase(info), chosen.sameAsOriginal)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קידוד"))
@@ -283,14 +389,6 @@ fun ExportOptionsPanel(
             }
             WatermarkControls(options.watermark) { onChange(options.copy(watermark = it)) }
         }
-        val (w, h) = options.outputSize(info)
-        Text(
-            t("יוצא: %s · %s · גודל משוער %s").format(
-                ltr("${w}×$h"), ltr("${options.outputFps(info).roundToInt()} fps"), sizeText(options.estimatedBytes(info)),
-            ),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
@@ -317,6 +415,8 @@ fun ExportSheet(
     onAudioOnly: ((Boolean) -> Unit)? = null,
     /** In the editor: no blur is on, so the faces in the video stay as they are. */
     noBlur: Boolean = false,
+    /** In the editor: the faces were never searched; only the blurs placed by hand hide anything. */
+    unsearched: Boolean = false,
     /**
      * How many subtitles may show a bleeped word (the editor passes `ctrl.maskWarned.size`, see [com.elad.faceblur.edit.EditModel.maskWarned]):
      * with any, a box in the footer must be ticked before Export goes. The template, batch and save-straight sheets have no bleeps: 0.
@@ -324,11 +424,21 @@ fun ExportSheet(
     maskWarn: Int = 0,
     /** How many subtitles the automatic .srt files will leave out (they may show a bleeped word); 0: none, or no .srt is saved. */
     srtLeftOut: Int = 0,
+    /** The detection was fast or selfie: faces may be missed, so the footer says so once more before exporting. */
+    fast: Boolean = false,
+    selfie: Boolean = false,
+    /** In the editor: how many words are bleeped, whether the subtitles show them all the same, and the way to the bleep settings. */
+    bleeped: Int = 0,
+    bleepShown: Boolean = false,
+    onOpenBleeps: (() -> Unit)? = null,
+    /** How long the exported video is (less the cuts). */
+    durationMs: Long = info.durationMs,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
-            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut,
+            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie, unsearched = unsearched,
+            bleeped = bleeped, bleepShown = bleepShown, onOpenBleeps = onOpenBleeps, durationMs = durationMs,
         )
     }
 }
@@ -354,9 +464,16 @@ fun ExportSheetBody(
     onAudioOnly: ((Boolean) -> Unit)?,
     noBlur: Boolean,
     modifier: Modifier = Modifier,
+    unsearched: Boolean = false,
     /** Subtitles that may show a bleeped word: the video's export waits for the box below to be ticked (as the web's). */
     maskWarn: Int = 0,
     srtLeftOut: Int = 0,
+    fast: Boolean = false,
+    selfie: Boolean = false,
+    bleeped: Int = 0,
+    bleepShown: Boolean = false,
+    onOpenBleeps: (() -> Unit)? = null,
+    durationMs: Long = info.durationMs,
 ) {
     var maskOk by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
@@ -381,7 +498,7 @@ fun ExportSheetBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                ExportOptionsPanel(info, options, onChange, onEditWatermark)
+                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
                 if (hasSubs) {
                     HorizontalDivider()
                     SubtitleExportOptions(options, onChange, hasTranslation)
@@ -398,6 +515,18 @@ fun ExportSheetBody(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
+                if (bleeped > 0 && onOpenBleeps != null) {
+                    Row(Modifier.fillMaxWidth().testTag(Tags.EXPORT_BLEEPS), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            (if (bleeped == 1) t("מילה אחת מצופצפת") else t("%d מילים מצופצפות").format(bleeped)) +
+                                (if (bleepShown) " · " + t("מוצגות בכתוביות") else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (bleepShown) FontWeight.Bold else null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenBleeps) { Text(t("הגדרות צפצוף")) }
+                    }
+                }
                 if (gated) {
                     Row(
                         Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
@@ -418,6 +547,12 @@ fun ExportSheetBody(
                         modifier = Modifier.testTag(Tags.SRT_LEFT_OUT_NOTE),
                     )
                 }
+                // What a lighter detection may have missed, once more before the video leaves (the web's footer).
+                if (!noBlur && !audioOnly) {
+                    if (fast) ExportDetectionNote(t("זיהוי מהיר"), t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."), "export.fastNote")
+                    if (selfie) ExportDetectionNote(t("מצב סלפי"), t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."), "export.selfieNote")
+                }
+                if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.
                 GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
@@ -464,140 +599,15 @@ internal fun maskWarnText(n: Int, export: Boolean): String = when {
     else -> t("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.").format(n)
 }
 
-/** Language, light / dark mode and color palette. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit, onTemplates: (() -> Unit)? = null, onModels: (() -> Unit)? = null, onRemembered: (() -> Unit)? = null) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.XL)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
-        ) {
-            Text(t("הגדרות"), style = AppType.Title)
-            Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Caption(t("שפה"))
-                Segments(listOf(Lang.HE to "עברית", Lang.EN to "English"), prefs.lang) { prefs.updateLang(it) }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Caption(t("מצב תצוגה"))
-                Segments(
-                    listOf(ThemeMode.DARK to t("כהה"), ThemeMode.LIGHT to t("בהיר"), ThemeMode.SYSTEM to t("לפי המכשיר")),
-                    prefs.themeMode,
-                ) { prefs.updateThemeMode(it) }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Caption(t("ערכת צבעים"))
-                val palettes = listOf(
-                    Palette.ONIT to "ONIT",
-                    Palette.BLUE to t("כחול"),
-                    Palette.PURPLE to t("סגול"),
-                    Palette.GREEN to t("ירוק"),
-                    Palette.ORANGE to t("כתום"),
-                    Palette.ROSE to t("ורוד"),
-                ) + if (dynamicColorAvailable) listOf(Palette.DYNAMIC to t("מהטפט")) else emptyList()
-                Row(Modifier.fillMaxWidth()) {
-                    for ((p, label) in palettes) {
-                        val sel = prefs.palette == p
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { prefs.updatePalette(p) }.padding(vertical = Space.XS),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Space.XS),
-                        ) {
-                            val fill = if (p == Palette.ONIT) {
-                                Modifier.background(Brush.sweepGradient(listOf(Brand.Coral, Brand.Amber, Brand.Cyan, Brand.Violet, Brand.Coral)), CircleShape)
-                            } else if (p == Palette.DYNAMIC) {
-                                Modifier.background(
-                                    Brush.sweepGradient(listOf(Color(0xFF3355E0), Color(0xFF1F7A4D), Color(0xFFC2410C), Color(0xFFC2185B), Color(0xFF3355E0))),
-                                    CircleShape,
-                                )
-                            } else {
-                                Modifier.background(paletteSwatch(p), CircleShape)
-                            }
-                            Box(
-                                Modifier
-                                    .size(38.dp)
-                                    .then(fill)
-                                    .border(
-                                        if (sel) 3.dp else 0.dp,
-                                        if (sel) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                        CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (sel) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
-                            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-            if (onRemembered != null) {
-                HorizontalDivider()
-                Box(Modifier.testTag(Tags.REMEMBERED_ROW)) {
-                    ActionRow(AppIcons.ListLines, t("בחירות שנשמרו"), rememberedChoicesSummary(prefs), onClick = onRemembered)
-                }
-            }
-            if (onTemplates != null) {
-                HorizontalDivider()
-                ActionRow(AppIcons.Tune, t("תבניות"), t("מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), onClick = onTemplates)
-            }
-            if (onModels != null) {
-                if (onTemplates == null && onRemembered == null) HorizontalDivider()
-                Box(Modifier.testTag(Tags.MODELS_SETTINGS)) {
-                    ActionRow(AppIcons.Download, t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), onClick = onModels)
-                }
-            }
-            // The new phone editor (EditorSheet.kt): on by default in ONIT Beta; takes effect the next time an editor opens. A tablet has its
-            // side panel and never the sheet: no switch there.
-            if (!isWide()) {
-                val sheetContext = androidx.compose.ui.platform.LocalContext.current
-                var sheetOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SheetFlag.enabled(sheetContext)) }
-                HorizontalDivider()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .toggleable(sheetOn, role = androidx.compose.ui.semantics.Role.Switch) { sheetOn = it; SheetFlag.set(sheetContext, it) }
-                        .testTag(Tags.SHEET_SWITCH),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t("עורך חדש לטלפון"), style = MaterialTheme.typography.titleSmall)
-                        Text(t("לוח כלים שמשנה גודל: הסרטון והציר תמיד בתצוגה, בלי חפיפות"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    androidx.compose.material3.Switch(checked = sheetOn, onCheckedChange = null)
-                }
-            }
-            // The models', libraries' and fonts' licences (LicencesUi.kt).
-            var licences by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            HorizontalDivider()
-            Box(Modifier.testTag(Tags.LICENCES_SETTINGS)) {
-                ActionRow(AppIcons.Info, t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), onClick = { licences = true })
-            }
-            if (licences) OpenSourceLicencesSheet { licences = false }
-            // The speed test (SpeedTestSheet.kt) is for developers: it opens when the version line is tapped seven times.
-            val aboutCtx = androidx.compose.ui.platform.LocalContext.current
-            var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-            var speedTest by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            val versionName = androidx.compose.runtime.remember { runCatching { aboutCtx.packageManager.getPackageInfo(aboutCtx.packageName, 0).versionName }.getOrNull() ?: "" }
-            Text(
-                ltr("ONIT $versionName"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable { if (++taps >= 7) { taps = 0; speedTest = true } }
-                    .padding(vertical = 14.dp),
-            )
-            if (speedTest) SpeedTestSheet { speedTest = false }
-        }
-    }
+private fun ExportDetectionNote(title: String, text: String, tag: String) {
+    Text(
+        "$title: $text",
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag(tag),
+    )
 }
 
 /** A slider with what its two ends mean under it. */
@@ -609,10 +619,15 @@ internal fun SliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onDone: (() -> Unit)? = null,
+    /** The value in words, at the title's end. */
+    valueText: String? = null,
     onChange: (Float) -> Unit,
 ) {
     Column {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (valueText != null) Text(valueText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Slider(value = value, onValueChange = onChange, valueRange = range, onValueChangeFinished = onDone)
         Row {
             Text(low, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -647,9 +662,9 @@ internal fun BlurLookControls(
             )
         }
         if (mode != com.elad.faceblur.effects.BlurMode.SOLID) {
-            SliderRow(t("עוצמה"), t("עדין"), t("חזק"), strength, 0f..1f, onDone, onStrength)
+            SliderRow(t("עוצמה"), t("עדין"), t("חזק"), strength, 0f..1f, onDone, onChange = onStrength)
         }
-        SliderRow(t("גודל האזור סביב הפנים"), t("צמוד"), t("רחב"), padding, 1.2f..2.0f, onDone, onPadding)
+        SliderRow(t("גודל האזור סביב הפנים"), t("צמוד"), t("רחב"), padding, 1.2f..2.0f, onDone, onChange = onPadding)
     }
 }
 
@@ -672,7 +687,7 @@ internal fun DetectionControls(
                     listOf(
                         com.elad.faceblur.analysis.DetectMode.FAST to t("מהיר"),
                         com.elad.faceblur.analysis.DetectMode.NORMAL to t("רגיל"),
-                        com.elad.faceblur.analysis.DetectMode.EXTENDED to t("מורחב"),
+                        com.elad.faceblur.analysis.DetectMode.EXTENDED to t("מעמיק"),
                         com.elad.faceblur.analysis.DetectMode.SELFIE to t("סלפי"),
                     ),
                     detect,
@@ -688,7 +703,7 @@ internal fun DetectionControls(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 com.elad.faceblur.analysis.DetectMode.EXTENDED -> Text(
-                    t("בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר."),
+                    t("בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר: בסרטון גדול הוא בודק כל פריים גם בחלקים כדי למצוא פנים קטנות ורחוקות, וזה לוקח כמה פעמים יותר זמן."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -696,11 +711,12 @@ internal fun DetectionControls(
         }
         Column(Modifier.testTag(Tags.SENSITIVITY), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
             // Steps of 5%: the same values come back from a template.
-            SliderRow(t("רגישות"), t("רגילה"), t("הכי רגישה"), sensitivity, 0f..1f) {
+            val pct = kotlin.math.round(sensitivity * 100f).toInt()
+            SliderRow(t("מידת זהירות"), t("רגילה"), t("הכי רגישה"), sensitivity, 0f..1f, valueText = if (pct > 0) ltr("$pct%") else t("רגילה")) {
                 onSensitivity(kotlin.math.round(it * 20f) / 20f)
             }
             Text(
-                t("רגישות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."),
+                t("זהירות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -708,11 +724,15 @@ internal fun DetectionControls(
     }
 }
 
+internal fun fastDetectionText(): String = t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.")
+
+internal fun selfieDetectionText(): String = t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.")
+
 /** What fast detection may miss: shown where it is chosen, after the analysis and in the editor. */
 @Composable
 internal fun FastDetectionWarning(modifier: Modifier = Modifier) {
     Text(
-        t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."),
+        fastDetectionText(),
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -729,7 +749,7 @@ internal fun FastDetectionWarning(modifier: Modifier = Modifier) {
 @Composable
 internal fun SelfieDetectionWarning(modifier: Modifier = Modifier) {
     Text(
-        t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."),
+        selfieDetectionText(),
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -748,8 +768,8 @@ internal fun detectionSummary(detect: com.elad.faceblur.analysis.DetectMode, sen
         com.elad.faceblur.analysis.DetectMode.FAST -> t("זיהוי מהיר")
         com.elad.faceblur.analysis.DetectMode.SELFIE -> t("זיהוי סלפי")
         com.elad.faceblur.analysis.DetectMode.NORMAL -> t("זיהוי רגיל")
-        com.elad.faceblur.analysis.DetectMode.EXTENDED -> t("זיהוי מורחב")
+        com.elad.faceblur.analysis.DetectMode.EXTENDED -> t("זיהוי מעמיק")
     }
     val pct = kotlin.math.round(sensitivity * 100f).toInt()
-    return if (pct > 0) name + " · " + t("רגישות %d%%").format(pct) else name
+    return if (pct > 0) name + " · " + t("מידת זהירות %d%%").format(pct) else name
 }

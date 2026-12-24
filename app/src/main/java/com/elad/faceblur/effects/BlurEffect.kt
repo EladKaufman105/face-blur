@@ -11,6 +11,7 @@ import com.elad.faceblur.pipeline.ExportCounters
 import com.elad.faceblur.gl.Quad
 import com.elad.faceblur.gl.Uniforms
 import com.elad.faceblur.track.FaceSource
+import com.elad.faceblur.track.GuardedFaceSource
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.ln
@@ -63,6 +64,8 @@ private class BlurProgram(
     private lateinit var gaussU: Uniforms
     private lateinit var compU: Uniforms
     private var quad: Quad? = null
+    private var coverProg = 0
+    private lateinit var coverU: Uniforms
 
     private var w = 0
     private var h = 0
@@ -130,8 +133,26 @@ private class BlurProgram(
         }
     }
 
+    /** A frame whose faces are not known: dark blocks. The picture is not read at all, so nothing of it can show. */
+    private fun drawCover() {
+        if (coverProg == 0) {
+            coverProg = Gl.program(COVER_FRAGMENT)
+            coverU = Uniforms(coverProg)
+        }
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(coverProg)
+        val cell = max(1f, min(w, h) / 8f)
+        GLES20.glUniform2f(coverU["uGrid"], w / cell, h / cell)
+        quad!!.draw(coverProg)
+        Gl.check("cover")
+    }
+
     private fun drawBlur(inputTexId: Int, presentationTimeUs: Long) {
-        val faces = timeline.facesAt(presentationTimeUs)
+        val faces = if (timeline is GuardedFaceSource) {
+            timeline.guardedFacesAt(presentationTimeUs) ?: return drawCover()
+        } else {
+            timeline.facesAt(presentationTimeUs)
+        }
         val mode = modeOf()
         val strength = strengthOf()
         GLES20.glDisable(GLES20.GL_BLEND)
@@ -320,7 +341,8 @@ private class BlurProgram(
             atlasFbo[i] = 0; atlasTex[i] = 0
         }
         quad?.release()
-        for (p in intArrayOf(copyProg, downProg, roiProg, gaussProg, compProg)) if (p != 0) GLES20.glDeleteProgram(p)
+        for (p in intArrayOf(copyProg, downProg, roiProg, gaussProg, compProg, coverProg)) if (p != 0) GLES20.glDeleteProgram(p)
+        coverProg = 0
         copyProg = 0; downProg = 0; roiProg = 0; gaussProg = 0; compProg = 0
     }
 
@@ -343,6 +365,16 @@ varying vec2 vTex;
 uniform sampler2D uSrc;
 void main() {
     gl_FragColor = texture2D(uSrc, vTex);
+}
+"""
+
+        private const val COVER_FRAGMENT = """
+precision mediump float;
+varying vec2 vTex;
+uniform vec2 uGrid;
+void main() {
+    vec2 b = floor(vTex * uGrid);
+    gl_FragColor = vec4(vec3(mix(0.10, 0.16, mod(b.x + b.y, 2.0))), 1.0);
 }
 """
 

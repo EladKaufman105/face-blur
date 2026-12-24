@@ -3,6 +3,7 @@
 // an agent on the clipboard. Phone width and desktop; Hebrew and English; light and dark.
 // Run: node tests/stats.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
@@ -20,9 +21,9 @@ const [, , url, video, out] = process.argv
       p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       await p.goto(url)
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.click('.blur-faces')
-      await p.waitForSelector('.analyze .stats-toggle', { timeout: 60000 })
+      await F.openEditor(p, video)
+      await F.runDetect(p, { wait: false })
+      await p.waitForSelector('.detect-card .stats-toggle', { timeout: 60000 })
       // Closed to start with: nothing of it is visible.
       if (await p.isVisible('[data-testid=stats-panel] .stat')) throw new Error(`${name}: the panel is open before the tap`)
       await p.click('.stats-toggle')
@@ -51,7 +52,7 @@ const [, , url, video, out] = process.argv
       const box = await p.$eval('.stat-tip', (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth] })
       if (box[0] < -1 || box[1] > box[2] + 1) throw new Error(`${name}: the tip is outside the screen ${box}`)
       await p.screenshot({ path: `${out}/${name}_2_tip.png` })
-      await p.click('.stage')
+      await p.click('.detect-card .section-title')
       await p.waitForSelector('.stat-tip', { state: 'detached', timeout: 3000 })
 
       // More details slide open.

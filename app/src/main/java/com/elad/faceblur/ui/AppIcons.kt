@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -11,6 +13,21 @@ internal object AppIcons {
     private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         .addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black))
         .build()
+
+    /** A group's line icon, as the web's (`line` in web/src/ui/icons.tsx): stroke 1.75 on the 24 grid, round caps and joins. */
+    private fun line(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(pathData = addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        .build()
+
+    /** The status line's marks, as the web's (ShieldLineIcon, ShieldAlertIcon, WarnLineIcon). */
+    val ShieldLine = line("shield_line", "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM9 12l2 2 4-4")
+    val ShieldAlertLine = line("shield_alert_line", "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM12 8v4M12 15h.01")
+    val WarnLine = line("warn_line", "M12 4l9 16H3zM12 10v4M12 17h.01")
+    val FacesLine = line("faces_line", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M8 14c1 1.5 2.4 2 4 2s3-.5 4-2M9 10h.01M15 10h.01")
+    val EditLine = line("edit_line", "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M8.5 8L20 19M8.5 16L20 5")
+    val PictureLine = line("picture_line", "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2zM7.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M21 16l-5-5-9 9")
+    val SubsLine = line("subs_line", "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V7a2 2 0 0 1 2 -2zM7 11h4M13 11h4M7 15h2M12 15h5")
+    val SoundLine = line("sound_line", "M4 9v6h4l5 4V5L8 9H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11")
 
     /** music_note (the chooser's glyph for the vertical-video platform with a sound disc) */
     val MusicNote = icon("music_note", MockGlyphs.NOTE)
@@ -24,10 +41,20 @@ internal object AppIcons {
     /** folder_open */
     val Folder = icon("folder_open", "M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z")
 
+    /** grid_view (filled): the projects as a grid. */
+    val GridView = icon("grid_view", "M3 3h8v8H3V3zm0 10h8v8H3v-8zM13 3h8v8h-8V3zm0 10h8v8h-8v-8z")
+
+    /** menu (three even lines): the projects as a list. */
+    val ListView = icon("list_view", "M3 6h18v2.5H3V6zm0 4.75h18v2.5H3v-2.5zM3 15.5h18V18H3v-2.5z")
+
+    /** gpp_maybe (a shield with a "!"): faces that are not blurred. */
+    val ShieldAlert = icon("shield_alert", "M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 19.92C8.25 19.85 5 15.54 5 11.22V6.3l7-3.11 7 3.11v4.92c0 4.32-3.25 8.63-7 9.7zM11 7h2v6h-2zm0 8h2v2h-2z")
+
     /** video_library */
     val Videos = icon("video_library", "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z")
 
     /** grid_on (the safe area drawn over the picture) */
+    val Template = icon("template", "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z")
     val SafeArea = icon("safe_area", "M3 3v18h18V3H3zm6 16H5v-4h4v4zm0-6H5V9h4v4zm0-6H5V5h4v2zm6 12h-4v-4h4v4zm0-6h-4V9h4v4zm0-6h-4V5h4v2zm4 12h-2v-4h2v4zm0-6h-2V9h2v4zm0-6h-2V5h2v2z")
 
     /** tune */
@@ -103,6 +130,8 @@ internal object AppIcons {
         "content_copy",
         "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z",
     )
+    /** file_upload */
+    val Upload = icon("file_upload", "M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z")
     /** file_download */
     val Download = icon("file_download", "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z")
     /** info (outlined) */

@@ -12,9 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import com.elad.faceblur.subs.FontStore
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Add
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
@@ -53,6 +51,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,33 +89,29 @@ internal val SampleBlocks = listOf("ככה ייראו הכתוביות", "This i
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun SubtitleStylePanel(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit, onDone: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    var fine by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-            PanelHeader(t("עיצוב כתוביות"), Feature.SUBTITLES.color, onDone)
-            val tabs = listOf(t("סגנונות"), t("גופן"), t("צבע"), t("אפקט"), t("גודל ומיקום"))
-            // The tabs wrap (no sideways scroller inside the sheet's page).
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                tabs.forEachIndexed { i, label ->
-                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label) })
-                }
-            }
-            Box(
+            PanelHeader(t("עיצוב כתוביות"), Feature.SUBTITLES.tint, onDone)
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .then(panelBody(232.dp))
+                    .then(panelBody())
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.M),
             ) {
-                when (tab) {
-                    0 -> PresetsTab(style, onChange)
-                    1 -> FontsTab(style, onChange)
-                    2 -> ColorsTab(style, onChange)
-                    3 -> EffectsTab(style, onChange)
-                    else -> LayoutTab(style, onChange)
+                // The ready-made looks first; every part of a look is one section below, closed until it's wanted.
+                PresetsTab(style, onChange)
+                Fold(t("כוונון ידני"), fine, { fine = !fine }, Modifier.testTag(Tags.SUB_FINE)) {
+                    Caption(t("גופן"))
+                    FontsTab(style, onChange)
+                    Caption(t("אפקט"))
+                    EffectsTab(style, onChange)
+                    Caption(t("צבע"))
+                    ColorsTab(style, onChange)
+                    Caption(t("גודל ומיקום"))
+                    LayoutTab(style, onChange)
                 }
             }
         }
@@ -209,10 +205,8 @@ private fun FontsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(t("ייבוא גופן מהמכשיר (TTF / OTF)"))
+        PanelActions {
+            ActionItem(AppIcons.Upload, t("ייבוא גופן מהמכשיר (TTF / OTF)"), { picker.launch(arrayOf("*/*")) }, tint = Feature.SUBTITLES.tint)
         }
         message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         if (imported.isNotEmpty()) {

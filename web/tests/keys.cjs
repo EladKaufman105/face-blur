@@ -1,5 +1,6 @@
 // The editor's keyboard: groups by number, play / pause, undo and redo of a placed sound.
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const [, , url, video, out] = process.argv
 ;(async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -7,16 +8,17 @@ const [, , url, video, out] = process.argv
   try {
     await p.goto(url)
     await p.waitForTimeout(1000)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
     const selected = () => p.evaluate(() => [...document.querySelectorAll('.tabs button')].findIndex((x) => x.classList.contains('on')))
-    await p.keyboard.press('6'); if ((await selected()) !== 5) throw new Error('key 6 -> ' + (await selected()))
+    await p.keyboard.press('5'); if ((await selected()) !== 4) throw new Error('key 5 -> ' + (await selected()))
+    // There are five groups: 6 is no key of the editor.
+    await p.keyboard.press('6'); if ((await selected()) !== 4) throw new Error('key 6 moved the group: ' + (await selected()))
     await p.keyboard.press('3'); if ((await selected()) !== 2) throw new Error('key 3 -> ' + (await selected()))
     // The sound group, for the sound placed below.
     await p.keyboard.press('5'); if ((await selected()) !== 4) throw new Error('key 5 -> ' + (await selected()))
+    await p.evaluate(() => document.querySelector('video').pause()) // (a new video plays by itself)
     await p.keyboard.press('Space'); await p.waitForTimeout(800)
     const playing = await p.evaluate(() => !document.querySelector('video').paused)
     await p.keyboard.press('k'); await p.waitForTimeout(300)

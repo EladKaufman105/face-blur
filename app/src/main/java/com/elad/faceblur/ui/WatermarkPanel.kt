@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -132,14 +131,17 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
                     w.logoFile(context).takeIf { it.exists() && (ownLogo == null || w.logo != null) }?.let { android.graphics.BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF3A3F4B)),
-                    contentAlignment = Alignment.Center,
-                ) { logo?.let { Image(it, null, Modifier.size(48.dp), contentScale = ContentScale.Fit) } }
-                OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    Text(if (logo == null) t("בחר תמונה") else t("החלף תמונה"))
-                }
+            PanelActions {
+                ActionItem(
+                    null, if (logo == null) t("בחר תמונה") else t("החלף תמונה"),
+                    { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, tint = Feature.BACKGROUND.tint,
+                    thumb = {
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(Radius.Control)).background(Color(0xFF3A3F4B)),
+                            contentAlignment = Alignment.Center,
+                        ) { logo?.let { Image(it, null, Modifier.size(34.dp), contentScale = ContentScale.Fit) } }
+                    },
+                )
             }
         }
         if (kind == 0) return@Column
@@ -314,7 +316,7 @@ fun WatermarkPreview(w: Watermark, frame: Bitmap?, aspect: Float, modifier: Modi
 @Composable
 fun WatermarkPanel(w: Watermark, onChange: (Watermark) -> Unit, onDone: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-        PanelHeader(t("סימן מים"), MaterialTheme.colorScheme.onSurface, onDone)
+        PanelHeader(t("סימן מים"), Feature.BACKGROUND.tint, onDone)
         Column(
             Modifier
                 .fillMaxWidth()

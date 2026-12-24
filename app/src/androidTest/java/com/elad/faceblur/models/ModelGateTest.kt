@@ -7,10 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -20,6 +17,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.MainViewModel
 import com.elad.faceblur.UiState
 import com.elad.faceblur.analysis.FaceAnalyzer
+import com.elad.faceblur.edit.BlurStatus
+import com.elad.faceblur.edit.blurStatusOf
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.pipeline.FaceBlurProcessor
@@ -167,9 +166,9 @@ class ModelGateTest {
         keep.deleteRecursively()
     }
 
-    /** The Ready screen without the face pack: its "download to use" card, and no way to start blurring. */
+    /** The editor without the face pack: turning blur on offers its download and detects nothing; once it arrives, detection starts by itself. */
     @Test
-    fun readyScreenAsksForTheModel() {
+    fun editorAsksForTheModel() {
         ModelSeed.install()
         assertTrue(store.delete(PackId.FACES))
         val vm = onMain { MainViewModel(ctx.applicationContext as android.app.Application) }
@@ -182,22 +181,29 @@ class ModelGateTest {
         }
         inst.runOnMainSync { vm.load(Uri.fromFile(sample())) }
         val t0 = System.currentTimeMillis()
-        while (onMain { vm.state !is UiState.Ready } && System.currentTimeMillis() - t0 < 20_000) Thread.sleep(100)
+        while (onMain { vm.state !is UiState.Editing } && System.currentTimeMillis() - t0 < 30_000) Thread.sleep(100)
+        // Stopped before anything waits for Compose: it is never idle while the picked video plays.
+        val ctrl = onMain { (vm.state as UiState.Editing).editor.also { it.autoPlay = false; it.pauser() } }
         rule.waitForIdle()
+        rule.onNodeWithTag(Tags.STATUS_FIX).performClick()
+        rule.waitForIdle()
+        // Asked for and not done: blocked, nothing runs, and the download card is there.
+        assertTrue(onMain { ctrl.findFacesProgress == null && ctrl.session.faceBlurPending && ctrl.awaitingPack == PackId.FACES })
+        assertTrue(onMain { blurStatusOf(ctrl.blurFacts()) is BlurStatus.Blocked })
         rule.onNodeWithTag(Tags.modelCard(PackId.FACES)).performScrollTo()
         // Its download button is there (enabled or not depends on the emulator's network).
         rule.onNodeWithTag(Tags.modelDownload(PackId.FACES)).assertExists()
-        rule.onNodeWithTag(Tags.BLUR_FACES).assertIsNotEnabled()
-        shot("1_ready_needs_model.png")
-        // Starting anyway does nothing.
-        inst.runOnMainSync { vm.start() }
-        assertTrue(onMain { vm.state is UiState.Ready })
+        shot("1_editor_needs_model.png")
 
         ModelSeed.install(listOf(PackId.FACES))
-        rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithTag(Tags.modelCard(PackId.FACES)).fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithTag(Tags.BLUR_FACES).assertIsEnabled()
-        shot("2_ready_with_model.png")
+        val t1 = System.currentTimeMillis()
+        while (onMain { ctrl.session.subtitlesOnly } && System.currentTimeMillis() - t1 < 240_000) {
+            rule.waitForIdle()
+            Thread.sleep(200)
+        }
+        assertTrue("detection started by itself and finished", onMain { !ctrl.session.subtitlesOnly && ctrl.awaitingPack == null })
+        shot("2_editor_with_model.png")
+        inst.runOnMainSync { vm.closeEditor() }
     }
 
     /** The first-launch sheet and Settings › Models (nothing is downloaded: no button that downloads is tapped). */

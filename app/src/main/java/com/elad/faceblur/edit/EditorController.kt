@@ -50,7 +50,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, fps, tracks)
+fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, fps, tracks, guesses, pieceFrom)
 
 /** One video between analysis and export: the analysis data and the user's edits. */
 class EditSession(
@@ -63,23 +63,56 @@ class EditSession(
 ) : Closeable {
     var analysis: AnalysisResult = analysis
         private set
-    var subtitlesOnly: Boolean = subtitlesOnly
-        private set
-    var model = analysis.toEditModel()
-        private set
+    val model = analysis.toEditModel().also { if (subtitlesOnly) it.markUnsearched() }
+
+    /** Faces were not looked for (or the first detection was undone): nothing here may say they are blurred. */
+    val subtitlesOnly: Boolean get() = !model.searched
 
     /**
-     * Face detection was run on a subtitles-only session: its blurs and frames come in, and
-     * everything else edited so far (subtitles, bleeps, sounds, cuts, which are all kept in
-     * milliseconds) stays. The undo history starts again.
+     * Face blur was turned on and not turned off on purpose. Never in the undo history: a failed, stopped or undone detection
+     * leaves it on, so the video is reported as unfinished and never as simply without blur.
      */
-    fun adoptDetection(found: AnalysisResult) {
+    var blurWanted by androidx.compose.runtime.mutableStateOf(!subtitlesOnly)
+
+    /** Face blur was asked for and no detection finished: the faces are NOT blurred (kept in project.json). */
+    val faceBlurPending: Boolean get() = blurWanted && subtitlesOnly
+
+    /** analysis.bin of the project is the analysis in [analysis] (false from a first detection until it is written whole). */
+    @Volatile var analysisOnDisk = true
+
+    /** The last detection ended in an error (this session only). */
+    var detectFailed by androidx.compose.runtime.mutableStateOf(false)
+
+    /**
+     * The first face detection comes into a session opened without one: its blurs and frames come in, and everything else edited so
+     * far (subtitles, bleeps, sounds, cuts, hand-made blurs) stays, as one undo step (see [EditModel.takeDetection]).
+     */
+    fun adoptDetection(found: AnalysisResult, ran: RerunMerge.Detection? = null) {
         val old = analysis
-        model = EditModel.withDetection(model, found.toEditModel())
+        // Not on disk until the project's writer says so: no save may call the faces searched before that.
+        analysisOnDisk = false
+        model.takeDetection(found.toEditModel(), ran)
         analysis = found
-        subtitlesOnly = false
+        blurWanted = true
+        detectFailed = false
+        checkDone = false
+        okDone = false
+        seenHoles = emptyList()
+        lighterNoteClosed = false
         old.close()
     }
+
+    /** The "check these faces" notice of a lighter detection was closed. Never in the undo history; a new detection takes it back. */
+    var checkDone by androidx.compose.runtime.mutableStateOf(false)
+
+    /** The "protected" line was thrown away. Never in the undo history; a new detection takes it back. */
+    var okDone by androidx.compose.runtime.mutableStateOf(false)
+
+    /** The suspected holes gone to, or closed (groups of their keys, see [com.elad.faceblur.analysis.holesStillThere]). A new detection takes them back. */
+    var seenHoles by androidx.compose.runtime.mutableStateOf(emptyList<List<Int>>())
+
+    /** The fast or selfie detection's own notice was closed (the export sheet still says it). A new detection takes it back. */
+    var lighterNoteClosed by androidx.compose.runtime.mutableStateOf(false)
 
     /** The blur's look (style, strength, area): chosen before detection, changeable in the editor. */
     var settings by androidx.compose.runtime.mutableStateOf(initialSettings)
@@ -151,7 +184,7 @@ class EditorController(
     private var fullSnapFrom: Int? = null
     private var fullSnapTo = -1
     var trackingProgress by mutableStateOf<Float?>(null)
-        private set
+        internal set
     private var noticeState by mutableStateOf<String?>(null)
     /** The notice is the one posted when the live blur's effect failed for good (level 2): the full-screen preview says the same itself, so it does not repeat it. */
     var noticeIsEffectFailure by mutableStateOf(false)
@@ -179,6 +212,17 @@ class EditorController(
     var previewAvailable by mutableStateOf(true)
     /** Draw the platform's safe zone over the preview (a view aid for vertical frames; never in the export). */
     var safeZoneOn by mutableStateOf(false)
+    /** The guides' menu (the platforms, mirror, close) is open over the video; closing it keeps the guides on. */
+    var safeMenu by mutableStateOf(false)
+    private var safeMenuSeen = false
+
+    /** The guides button: see [guidesAfterTap]. */
+    fun tapGuides() {
+        val after = guidesAfterTap(safeZoneOn, safeMenuSeen)
+        safeZoneOn = after
+        safeMenu = after
+        safeMenuSeen = true
+    }
     /** The platform whose zone is drawn. */
     var safePlatform by mutableStateOf(
         runCatching { com.elad.faceblur.template.Platform.valueOf(prefs?.safePlatform.orEmpty()) }.getOrDefault(com.elad.faceblur.template.Platform.TIKTOK),
@@ -210,11 +254,17 @@ class EditorController(
      */
     var panel by mutableStateOf<EditorPanel?>(null)
         private set
+
+    /** A newly picked video starts playing once its editor is up (as the web does); a reopened project does not. */
+    var autoPlay = false
     private fun showPanel(p: EditorPanel, open: Boolean) {
         val was = panel
         panel = if (open) p else if (panel == p) null else panel
         if (was != panel) {
-            if (was == EditorPanel.LIST) bleepMode = false
+            // Quick bleep is a mode of one visit to the list.
+            if (was == EditorPanel.LIST) quickBleep = false
+            // Each visit opens the bleeps section again when it holds a word with no subtitle.
+            seenOrphans = emptySet()
             if (was == EditorPanel.VOICE) SfxPlayer.stop()
         }
     }
@@ -284,8 +334,24 @@ class EditorController(
     var voicePanel: Boolean
         get() = panel == EditorPanel.VOICE
         set(v) = showPanel(EditorPanel.VOICE, v)
-    /** The subtitle list shows words to tap and bleep (instead of text to edit). */
-    var bleepMode by mutableStateOf(false)
+    /** The line of the subtitles list that is open for editing (kept here: it stays open over a layout change and a visit elsewhere). */
+    var openLineId by mutableStateOf<Int?>(null)
+    /** The bleep settings at the top of the list are open. */
+    var bleepFoldOpen by mutableStateOf(false)
+    /** The bleep settings are to be opened and scrolled into view (the list or Subtitles > Create takes it). */
+    var bleepReveal by mutableStateOf(false)
+    /** The words with no subtitle the bleep settings have already opened for. */
+    var seenOrphans: Set<Int> = emptySet()
+    /** Counts the requests to scroll the list to the open line (so the same line is scrolled to again). */
+    var lineReveal by mutableIntStateOf(0)
+        private set
+
+    fun showBleeps() {
+        bleepFoldOpen = true
+        bleepReveal = true
+    }
+    /** In the open line every tap on a word bleeps it (or takes its bleep off); it stays on from line to line. */
+    var quickBleep by mutableStateOf(false)
     /** Bleeps and robot sound for the player, rebuilt on changes (read on the audio thread). */
     @Volatile var voiceDsp: VoiceDsp? = null
         private set
@@ -298,10 +364,15 @@ class EditorController(
 
     /** Set by the player UI: shows frame [f]. */
     var seeker: (Int) -> Unit = {}
-    /** Set by the player UI. */
+    /**
+     * Set by the player UI. Whoever pauses (also by opening a panel or the export) means it to stay paused: nothing that was
+     * about to start by itself (after the faces came in, on this player or a new one) does after that.
+     */
     var pauser: () -> Unit = {}
+        get() = { dropAutoStart(); field() }
     /** Set by the player UI. */
     var playToggler: () -> Unit = {}
+        get() = { dropAutoStart(); field() }
     /** Set by the player UI: starts playing (never pauses), from where it is. */
     var starter: () -> Unit = {}
     /** Set by the player UI: re-renders the paused frame (after an edit, for the live blur). */
@@ -315,7 +386,7 @@ class EditorController(
             rebuildPreview()
         }
 
-    private var trackJob: Job? = null
+    internal var trackJob: Job? = null // (tests stand a following in)
     private val main = Handler(Looper.getMainLooper())
     private var sliderGesture = false
     private var rebuildPending = false
@@ -355,7 +426,7 @@ class EditorController(
         if (!playing) refresher()
     }
 
-    private fun rebuildPreview() {
+    fun rebuildPreview() {
         val p = preview ?: return
         val a = session.analysis
         p.timeline = FaceTimeline.build(
@@ -483,6 +554,11 @@ class EditorController(
         seeker(c)
     }
 
+    /** The player draws nothing before [first] (see the player's own skip): a playhead there is at [first]. */
+    fun noFramesBefore(first: Int) {
+        if (!playing && frame < first) frame = first.coerceAtMost(frameCount - 1)
+    }
+
     /** Frame index at a time (µs from the first frame), nearest. */
     fun frameAt(us: Long): Int {
         val t = model.times
@@ -532,7 +608,7 @@ class EditorController(
         if (trackingProgress != null) return
         stopSplit()
         model.undo()
-        model.detection?.let { applyDetection(it) }
+        model.detectionToShow?.let { applyDetection(it) }
         sync()
     }
 
@@ -540,7 +616,7 @@ class EditorController(
         if (trackingProgress != null) return
         stopSplit()
         model.redo()
-        model.detection?.let { applyDetection(it) }
+        model.detectionToShow?.let { applyDetection(it) }
         sync()
     }
 
@@ -728,6 +804,8 @@ class EditorController(
         val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
         if (!mm.isReady(v)) return
         val path = mm.file(v).absolutePath
+        // Speech needs the room a detector made ahead takes.
+        dropPreparedDetector()
         val ctx = appContext ?: return generateSubtitles(m, lang, tier)
         scope.launch {
             val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
@@ -789,10 +867,10 @@ class EditorController(
     val subsBusy get() = subsProgress != null || speakersProgress != null
 
     /**
-     * Anything running in the background: subtitles, speakers, loudness, cuts, finding the
-     * people, measuring the camera's motion.
+     * Work a template waits for: subtitles, speakers, loudness, cuts, finding the people, measuring the camera's motion.
+     * Face detection is not in it (it runs beside the editing and the template's other steps; see [awaitDetection]).
      */
-    val busy get() = findFacesProgress != null || subsBusy || loudnessBusy || cutBusy || splitJob.active || segmentProgress != null || stabilizeProgress != null
+    val busy get() = subsBusy || loudnessBusy || cutBusy || splitJob.active || segmentProgress != null || stabilizeProgress != null
 
     /** Suspends until the background work ([busy]) is done: for a template applied with no editor on screen. */
     suspend fun awaitIdle(timeoutMs: Long = IDLE_TIMEOUT_MS) {
@@ -842,6 +920,24 @@ class EditorController(
         subsJob?.cancel()
         resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
+        if (detectionRunning && lowMemory(ctx)) {
+            // Both would not fit in memory: the speech run starts when the detection is done (stopping the subtitles stops the wait).
+            // (ATOMIC: the finally runs even if the wait is stopped before it starts.)
+            subsJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+                val me = coroutineContext[Job]
+                var handedOver = false
+                try {
+                    awaitDetection()
+                    ensureActive()
+                    handedOver = true
+                    generateSubtitles(modelPath, lang, resume, background)
+                } finally {
+                    // Stopped while it waited: nothing is running, and nothing may go on saying it is.
+                    if (!handedOver && subsJob === me) subsProgress = null
+                }
+            }
+            return
+        }
         // The run is the app's (SubtitleJobs, kept alive by a foreground service): closing or leaving the editor does not stop it.
         val job = SubtitleJobs.start(
             ctx,
@@ -1143,6 +1239,111 @@ class EditorController(
         ).takeIf { it.active }
     }
 
+    // ------------------------------------------------------------------ the strip's tasks
+
+    /** The sound is being read, measured or searched for silences (the strip's "sound" task). */
+    val soundBusy get() = loudnessBusy || cutBusy || levelsBusy
+
+    /** A subtitle run that waits for the face detection (a low-memory phone runs one of them at a time). */
+    val subsWaitForFaces get() = subsProgress?.first == SubtitleEngine.Stage.AUDIO && findFacesProgress != null && watched == null
+
+    /** A detection that waits for a subtitle run to end, on a low-memory phone. */
+    val detectWaitsForSpeech get() = findFacesProgress == 0f && watched?.running == true && appContext?.let { lowMemory(it) } == true
+
+    /** A detection that waits for the people pass to end. */
+    val detectWaitsForPeople get() = findFacesProgress == 0f && segmentProgress != null
+
+    /** A detection that waits for a blur being followed to end. */
+    val detectWaitsForFollow get() = findFacesProgress == 0f && trackingProgress != null
+
+    /** A template's processing, while it runs (the job, and which step it is at). */
+    var templateJob by mutableStateOf<Job?>(null)
+    var templateStep by mutableStateOf<String?>(null)
+
+    /** Undoes what the template's running step started (never what the user started). */
+    private var stepStop: (() -> Unit)? = null
+
+    /**
+     * One step of a template: [block] starts the work and waits for it. If the template is cancelled meanwhile, [stop] undoes what the
+     * step started. The work runs in its own coroutines, so cancelling the waiting alone would let it land afterwards.
+     */
+    internal suspend fun <T> templateStepRun(stop: () -> Unit, block: suspend () -> T): T {
+        stepStop = stop
+        try {
+            return block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (stepStop === stop) stopStep()
+            throw e
+        } finally {
+            if (stepStop === stop) stepStop = null
+        }
+    }
+
+    private fun stopStep() {
+        val stop = stepStop
+        stepStop = null
+        stop?.invoke()
+    }
+
+    /** The template's processing stops, its running step's work too, at once (before that work could land); what earlier steps did stays. */
+    fun endTemplate() {
+        val job = templateJob
+        templateJob = null
+        templateStep = null
+        stopStep()
+        job?.cancel()
+    }
+
+    /** The editor goes: the template ends with it, and what it started is left as closing the editor leaves it (a subtitle run goes on). */
+    fun forgetTemplate() {
+        stepStop = null
+        templateJob = null
+        templateStep = null
+    }
+
+    /** The strip's Cancel on a template. */
+    fun stopTemplate() {
+        if (templateJob == null) return
+        endTemplate()
+        notice = t("התבנית בוטלה")
+    }
+
+    /** The strip's Cancel, per card: each stops its own task and nothing else (the model download is not this video's: see TaskStatus.kt). */
+    internal fun stopTask(stop: TaskStop) {
+        when (stop) {
+            TaskStop.DETECTION -> cancelFindFaces()
+            TaskStop.GROUPING -> cancelGroupFaces()
+            TaskStop.TRACKING -> cancelTracking()
+            TaskStop.TEMPLATE -> stopTemplate()
+            TaskStop.PEOPLE -> cancelFindPeople()
+            // (Choosing "off" stops the pass, as the web's Cancel.)
+            TaskStop.MOTION -> chooseStabilize(0)
+            TaskStop.SUBTITLES -> stopSubtitleRun()
+            TaskStop.SPEAKERS -> cancelSpeakers()
+            TaskStop.DOWNLOAD -> Unit
+        }
+    }
+
+    /** For the tests: [job] stands for the running task that [stop] cancels. */
+    internal fun standIn(stop: TaskStop, job: Job) {
+        when (stop) {
+            TaskStop.DETECTION -> findJob = job
+            TaskStop.GROUPING -> peopleJob = job
+            TaskStop.TRACKING -> trackJob = job
+            TaskStop.TEMPLATE -> templateJob = job
+            TaskStop.PEOPLE -> segmentJob = job
+            TaskStop.MOTION -> motionJob = job
+            TaskStop.SUBTITLES -> subsJob = job
+            TaskStop.SPEAKERS -> speakersJob = job
+            TaskStop.DOWNLOAD -> Unit
+        }
+    }
+
+    /** For the tests: the video's sound, as if it had been decoded. */
+    internal fun holdSound(sound: PcmFile) {
+        soundFile = sound
+    }
+
     // ------------------------------------------------------------------ voice cleanup
 
     /** Measuring the loudness (for "social-media level"). */
@@ -1156,18 +1357,24 @@ class EditorController(
 
     /** Turns the loudness levelling on (measuring the video once) or off. */
     fun setLoud(on: Boolean) {
+        startLoud(on)
+    }
+
+    /** [setLoud]; returns the measurement this call started (null: none, also when one already runs). */
+    internal fun startLoud(on: Boolean): Job? {
         if (!on) {
             changeAudio(audio.copy(loud = false))
-            return
+            return null
         }
         if (audio.gainDb != 0f) {
             changeAudio(audio.copy(loud = true))
-            return
+            return null
         }
-        val ctx = appContext ?: return
-        if (loudnessBusy) return
+        val ctx = appContext ?: return null
+        if (loudnessBusy) return null
         loudnessBusy = true
-        scope.launch {
+        // ATOMIC: the finally runs (the busy flag is cleared) even if cancelled before it starts.
+        return scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val (sound, ch) = try {
                     withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) to channelCount(ctx) }
@@ -1177,6 +1384,8 @@ class EditorController(
                 }
                 // Read from the file in blocks and measured as a stream: no copy of the sound is held.
                 val lufs = sound?.let { withContext(Dispatchers.Default) { com.elad.faceblur.audio.Loudness.measure(it, ch) } }
+                // Cancelled: nothing is applied.
+                ensureActive()
                 if (lufs == null) {
                     notice = t("לא נמצא דיבור למדידה")
                 } else {
@@ -1194,7 +1403,7 @@ class EditorController(
     @Volatile private var soundFile: PcmFile? = null
         set(v) { if (v !== field) levelsFailedFor = null; field = v }
     /** A decode for the beeps' levels is running (only one at a time). */
-    private var levelsBusy = false
+    private var levelsBusy by mutableStateOf(false)
     /** How often that decode failed (a failed one gets one more try). */
     private var levelTries = 0
     /** The video's sound if it is already decoded here (an export reuses it). */
@@ -1210,6 +1419,7 @@ class EditorController(
 
     fun markClosed() {
         closed = true
+        engine.drop()
         splitJob.cancel()
         lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.release(it) }
     }
@@ -1257,13 +1467,14 @@ class EditorController(
     /** The cut stretch at the playhead, if it's in one. */
     val cutHere get() = model.cutAt(nowMs)
 
-    fun toggleCutWord(id: Int, i: Int) {
-        model.toggleCutWord(id, i)
+    /** Cuts the recording's word [k], or brings it back (a chip of an open line). */
+    fun toggleCutRecorded(k: Int) {
+        model.toggleCutRecorded(k)
         sync()
     }
 
-    fun toggleCutCue(id: Int) {
-        model.toggleCutCue(id)
+    fun toggleCutLine(id: Int) {
+        model.toggleCutLine(id)
         sync()
     }
 
@@ -1348,10 +1559,15 @@ class EditorController(
      * sound's level; spoken words (when there are subtitles) are never cut.
      */
     fun cutSilences(minPauseMs: Long) {
-        val ctx = appContext ?: return
-        if (cutBusy) return
+        startCutSilences(minPauseMs)
+    }
+
+    /** [cutSilences]; returns the search this call started (null: none, also when one already runs). */
+    internal fun startCutSilences(minPauseMs: Long): Job? {
+        val ctx = appContext ?: return null
+        if (cutBusy) return null
         cutBusy = true
-        scope.launch {
+        return scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val sound = try {
                     withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) }
@@ -1370,6 +1586,8 @@ class EditorController(
                 val ranges = withContext(Dispatchers.Default) {
                     SilenceFinder.find(sound.envelope(), minPauseMs, words)
                 }
+                // Cancelled: nothing is cut.
+                ensureActive()
                 val n = model.addCuts(ranges)
                 sync()
                 notice = if (n == 0) t("לא נמצאו שתיקות ארוכות") else t("נחתכו %d שתיקות · %.1f שנ׳").format(n, ranges.sumOf { it[1] - it[0] } / 1000f)
@@ -1418,24 +1636,29 @@ class EditorController(
         set(v) = showPanel(EditorPanel.STABILIZE, v)
 
     fun chooseStabilize(level: Int) {
+        startStabilize(level)
+    }
+
+    /** [chooseStabilize]; returns the motion pass this call started (null: none, also when one already runs). */
+    internal fun startStabilize(level: Int): Job? {
         if (level <= 0) {
             motionJob?.cancel()
             stabilizeProgress = null
             stabilizeLevel = 0
             stabilizer = null
             refresher()
-            return
+            return null
         }
         stabilizeLevel = level.coerceAtMost(3)
         val known = motion ?: session.analysis.let { a -> Stabilizer.Motion(a.times, a.motion, a.cuts, a.aspect, a.fps, a.rotation) }.takeIf { it.measured }
         if (known != null) {
             motion = known
             applyStabilizer()
-            return
+            return null
         }
         // No face detection ran: measure the camera's motion first (a quick pass).
-        val ctx = appContext ?: return
-        if (motionJob?.isActive == true) return
+        val ctx = appContext ?: return null
+        if (motionJob?.isActive == true) return null
         stabilizeProgress = 0f
         motionJob = scope.launch {
             try {
@@ -1451,6 +1674,7 @@ class EditorController(
                 stabilizeProgress = null
             }
         }
+        return motionJob
     }
 
     private fun applyStabilizer() {
@@ -1473,81 +1697,506 @@ class EditorController(
 
     /** Face detection run from the editor (a session opened without it): 0..1 while it runs. */
     var findFacesProgress by mutableStateOf<Float?>(null)
-        private set
+        internal set // (tests stand a detection in)
 
-    /** Bumped when the player must be made again (its blur effect only exists once there are faces). */
+    /** Bumped when the player must be made again (the video's frame times changed, or there was no blur effect yet). */
     var playerEpoch by mutableIntStateOf(0)
         private set
 
     /** Called once detection found faces and they were taken in (the project is saved again). */
     var onFacesFound: (() -> Unit)? = null
+    /** Called before "Find faces" starts: returns once the project says detection is not finished. */
+    var onFindFaces: (suspend () -> Unit)? = null
+    /** Called when face blur is turned on or off with no detection starting: the project is saved at once. */
+    var onBlurChanged: (() -> Unit)? = null
     private var findJob: Job? = null
 
+    /** The model pack face blur waits for: the detection starts by itself once it is on the device ([packArrived]). */
+    var awaitingPack by mutableStateOf<com.elad.faceblur.models.PackId?>(null)
+        private set
+
+    /** A detection runs on a video whose faces were never found: what is on screen is not protected. */
+    val firstSearch: Boolean get() = findFacesProgress != null && session.subtitlesOnly
+
+    /** The player failed during the first search: paused until it is done. */
+    var searchPlayerFailed by mutableStateOf(false)
+        private set
+    private var searchRetried = false
+
+    /** Nothing plays: a first search on a low-memory phone (it takes all the room), or one whose player failed. */
+    val playLocked: Boolean get() = firstSearch && (searchPlayerFailed || appContext?.let { lowMemory(it) } == true)
+
     /**
-     * "Find faces" for a session opened without detection (subtitles, sound...): detection runs on
-     * the video, the blurs come in next to what was edited, and the faces list shows them.
+     * The preview player failed during a first search (a second video decoder may not open beside the search's): it is made again
+     * once, then stays paused; the search goes on, and nothing is given up on for later (no effect is turned off). False when no
+     * first search runs.
+     */
+    fun onSearchPlayerError(): Boolean {
+        if (!firstSearch) return false
+        pauser()
+        if (!searchRetried) {
+            searchRetried = true
+            playerEpoch++
+        } else {
+            searchPlayerFailed = true
+        }
+        return true
+    }
+
+    /** Play was asked for while it is locked: it says why. */
+    fun sayPlayLocked() {
+        notice = t("עדיין מחפש פנים · הנגינה תחזור בסיום")
+    }
+
+    /** The player was just replaced after a search: an error now may come from the two overlapping. */
+    private var handover = false
+
+    /** True once, for a player error at that moment: the player is made again with the same effects. */
+    fun retryAfterHandover(): Boolean {
+        if (!handover) return false
+        handover = false
+        playerEpoch++
+        return true
+    }
+
+    /** The player numbered [epoch] has drawn a frame: the one after the search ends the hand-over (the old one's last does not). */
+    fun handoverDone(epoch: Int) {
+        if (findFacesProgress == null && epoch == playerEpoch) handover = false
+    }
+
+    /** The first search is over (done, stopped or failed): a player that failed during it is made again. */
+    private fun endSearchPlayer() {
+        searchRetried = false
+        if (!searchPlayerFailed) return
+        searchPlayerFailed = false
+        handover = true
+        playerEpoch++
+    }
+
+    /** Playback that stopped for the faces to come in goes on once a frame with them is drawn. */
+    private var resumeWhenBlurred = false
+
+    /**
+     * A first detection's faces came in and the preview has not yet drawn a frame with them: the picture stays covered until it
+     * does ([blurredFrameShown]), so no bare frame is ever on screen under "protected". [coverSerial] counts the requests.
+     */
+    var awaitingBlurredFrame by mutableStateOf(false)
+        private set
+    var coverSerial by mutableIntStateOf(0)
+        private set
+
+    /** The editor left the screen (the app was left): nothing starts playing by itself on the way back. */
+    fun leftScreen() = dropAutoStart()
+
+    private fun dropAutoStart() {
+        resumeWhenBlurred = false
+        autoPlay = false
+    }
+
+    fun blurredFrameShown(serial: Int) {
+        if (serial != coverSerial) return
+        awaitingBlurredFrame = false
+        if (resumeWhenBlurred) {
+            resumeWhenBlurred = false
+            starter()
+        }
+    }
+
+    /** How the running detection is doing (for tuning on a device; shown on a tap in the faces panel). */
+    var detectStats by mutableStateOf<com.elad.faceblur.analysis.AnalysisStats?>(null)
+        private set
+    var detectStartedAt = 0L
+        private set
+
+    /** The download the detection waited for finished. */
+    fun packArrived() {
+        if (awaitingPack == null) return
+        awaitingPack = null
+        findFaces()
+    }
+
+    /** How faces will be looked for (before the first detection); a detection waiting for its model waits for the new one's. */
+    fun chooseDetection(detect: DetectMode, sensitivity: Float) {
+        if (!session.subtitlesOnly || findFacesProgress != null) return
+        applyDetection(RerunMerge.Detection(detect, sensitivity))
+        if (awaitingPack != null) {
+            awaitingPack = detectPack(detect)
+            if (detectionReady(detect)) packArrived()
+        }
+    }
+
+    /** "Without face blur": face blur asked for and never finished is turned off, on an explicit tap only. */
+    fun dropFaceBlur() {
+        if (!session.subtitlesOnly) return
+        cancelFindFaces()
+        session.blurWanted = false
+        session.detectFailed = false
+        onBlurChanged?.invoke()
+    }
+
+    /** What the strip, the export and the done screen read of face blur. */
+    fun blurFacts(): BlurFacts {
+        val searched = !session.subtitlesOnly
+        val people = model.people()
+        val open = if (searched) openHoles() else emptyList()
+        return BlurFacts(
+            searched = searched,
+            wanted = session.blurWanted,
+            detecting = findFacesProgress,
+            failed = session.detectFailed,
+            blurs = model.tracks.size,
+            blursOn = model.blursOn,
+            people = people.size,
+            peopleBlurred = people.count { it.allOn },
+            lowConfidence = searched && (session.settings.fast || session.settings.selfie),
+            holes = open.size,
+            places = if (searched) openKeys() else emptyList(),
+            checkDone = session.checkDone,
+            okDone = session.okDone,
+        )
+    }
+
+    private var holesOf: AnalysisResult? = null
+    private var holesAt = -1
+    private var holesPadding = 0f
+    private var foundHoles = emptyList<com.elad.faceblur.analysis.Hole>()
+    /** The place gone to last. */
+    private var holeLast = -1
+
+    /** The suspected holes of the blurs that are on, as they are now (worked out once per change of the blurs). */
+    private fun holeFrames(): List<com.elad.faceblur.analysis.Hole> {
+        val a = session.analysis
+        val at = version
+        val area = padding
+        if (holesOf !== a || holesAt != at || holesPadding != area) {
+            val tracks = model.tracks.filter { !it.off }.map { t ->
+                com.elad.faceblur.analysis.HoleTrack(
+                    t.start, (t.start..t.end).mapNotNull { model.rawBox(t, it) }, t.manual,
+                    model.drawnGuess(t).map { r -> com.elad.faceblur.analysis.HoleTrack(r.firstKey(), r.values.toList()) },
+                    t.scale,
+                )
+            }
+            val soft = a.softCuts.toHashSet()
+            foundHoles = com.elad.faceblur.analysis.suspectedHoles(tracks, a.cuts.filter { it !in soft }.toIntArray(), a.fps, a.aspect, area)
+            holesOf = a
+            holesAt = at
+            holesPadding = area
+            // A hole that is gone is forgotten, with those gone to together with it (see holesStillThere).
+            val kept = com.elad.faceblur.analysis.holesStillThere(session.seenHoles, foundHoles)
+            if (kept.size != session.seenHoles.size) session.seenHoles = kept
+        }
+        return foundHoles
+    }
+
+    private fun openHoles(): List<com.elad.faceblur.analysis.Place> = com.elad.faceblur.analysis.unseenHoles(holeFrames(), session.seenHoles, session.analysis.fps)
+
+    /** Every suspected hole not seen yet (a [com.elad.faceblur.analysis.Place] names only those of its first frame). */
+    private fun openKeys(): List<Int> {
+        val there = holeFrames()
+        val seen = session.seenHoles.flatten().toHashSet()
+        return there.map { it.key }.filter { it !in seen }
+    }
+
+    /** The notice's "check": to the next suspected hole not seen yet; after the last one the notice is done. */
+    fun nextHole() {
+        val to = com.elad.faceblur.analysis.nextHolePlace(openHoles(), holeLast) ?: return
+        pauser()
+        seek(to.frame)
+        holeLast = to.frame
+        session.seenHoles = session.seenHoles + listOf(to.keys)
+    }
+
+    /**
+     * The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. [shown]: the places
+     * the notice on screen was about (none: the lighter detection's line). A place that came since was never said, and stays open.
+     */
+    fun closeCheck(shown: List<Int>? = null) {
+        val open = openKeys()
+        if (shown?.isEmpty() ?: open.isEmpty()) {
+            session.checkDone = true
+            return
+        }
+        val unsaid = if (shown == null) emptySet() else open.toSet() - shown.toSet()
+        session.seenHoles = holeFrames().map { it.key }.filter { it !in unsaid }.map { listOf(it) }
+    }
+
+    /** The "protected" line was swiped away or closed: nothing but that line is hidden by it. */
+    fun closeOk() {
+        session.okDone = true
+    }
+
+    /**
+     * Turns face blur on: the first detection of a video opened without one runs beside the editing. The project is marked
+     * unfinished before anything runs ([detectMarked]); the blurs come in next to what was edited, as one undo step.
      */
     fun findFaces() {
         val ctx = appContext ?: return
         if (!session.subtitlesOnly || findJob?.isActive == true) return
-        // Never without the whole pack of the detection chosen (the selfie pack in selfie mode, else the faces; never a weaker way instead): the panel offers the download.
-        val selfie = session.settings.detect == com.elad.faceblur.analysis.DetectMode.SELFIE
-        val pack = if (selfie) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
-        if (!com.elad.faceblur.models.ModelStore.get(ctx).isUsable(pack)) {
-            notice = if (selfie) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+        session.blurWanted = true
+        session.detectFailed = false
+        // Never without the whole pack of the detection chosen (the selfie pack in selfie mode, else the faces; never a weaker way instead).
+        val pack = detectPack(session.settings.detect)
+        if (!detectionReady(session.settings.detect)) {
+            awaitingPack = pack
+            notice = missingPackText(pack)
+            onBlurChanged?.invoke()
             return
         }
-        if (segmentProgress != null || segmentJob?.isActive == true) {
-            notice = t("אי אפשר לזהות פנים בזמן שהאנשים מזוהים. חכה שהזיהוי יסתיים או בטל אותו.")
-            return
-        }
+        awaitingPack = null
+        if (groupingAuto) endGroupingForNow()
         pauser()
         addMode = false
+        rerunToast = null
         findFacesProgress = 0f
+        detectStats = null
+        detectStartedAt = android.os.SystemClock.elapsedRealtime()
+        val history = com.elad.faceblur.analysis.StatsHistory()
+        val before = findJob
+        // What is asked for now is what runs, and what is recorded.
+        val asked = session.settings
+        running = RerunMerge.Detection(asked.detect, asked.sensitivity)
+        searchRetried = false
+        searchPlayerFailed = false
         // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
         findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            val me = coroutineContext[Job]
+            // What the analysis made and nobody took (stopped as it finished) is closed.
+            var made: AnalysisResult? = null
             try {
-                val found = FaceBlurProcessor(ctx).analyze(session.info, session.settings) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
-                val keep = session.masks != null && MaskPolicy.keepMasks(session.analysis.times, found.times)
-                session.adoptDetection(found)
-                if (!keep) {
-                    // What was made from the old frames goes: the people's masks, and the background's frame times.
-                    val old = session.masks
-                    session.masks = null
-                    bgState.masks = null
-                    old?.close()
-                    session.projectDir?.let { d -> java.io.File(d, "masks.bin").delete(); java.io.File(d, "masks.bin.idx").delete() }
-                    masksReady = false
+                val found = detectMarked(
+                    // (Wanted since above; a tap that turns it off again must not be undone here.)
+                    mark = { },
+                    save = { onFindFaces?.invoke() },
+                ) {
+                    awaitRoomToDetect(ctx, before)
+                    analyze(ctx, asked, { snap -> if (me?.isActive == true) detectStats = history.add(snap) }) { p -> if (me?.isActive == true) findFacesProgress = p }
+                        .also { made = it }
                 }
-                bgState = BackgroundState(background, session.masks, session.analysis.times)
-                previewAvailable = effectsLevel < 2
-                frame = 0
-                selectedId = null
-                sync()
-                rebuildPreview()
-                playerEpoch++
-                onFacesFound?.invoke()
-                notice = if (model.tracks.isEmpty()) t("לא זוהו פנים. אפשר לסמן ידנית עם \"הוסף טשטוש\".") else null
-                if (MaskPolicy.rerunPeople(background, keep)) {
-                    // The people background can't be drawn without masks for these frames: find them again.
-                    findPeople()
-                    notice = t("הפריימים השתנו, אז האנשים מזוהים מחדש בשביל הרקע")
-                }
+                ensureActive()
+                made = null
+                takeIn(found, RerunMerge.Detection(asked.detect, asked.sensitivity))
+                val took = android.os.SystemClock.elapsedRealtime() - detectStartedAt
+                if (session.info.durationMs > 0) prefs?.analysisRatio = took.toFloat() / session.info.durationMs
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
-                notice = t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+                awaitingPack = pack
+                notice = missingPackText(pack)
             } catch (e: Exception) {
                 android.util.Log.w("ONIT", "finding faces failed", e)
+                session.detectFailed = true
                 notice = t("זיהוי הפנים נכשל")
             } finally {
-                findFacesProgress = null
+                made?.close()
+                if (findJob === me) {
+                    endSearchPlayer()
+                    findFacesProgress = null
+                }
+                windDown(before)
             }
         }
     }
 
+    /**
+     * What a detection waits for before its pass: every earlier run winding down, a blur being followed (never cancelled for a
+     * detection: only the person's Cancel or closing the editor ends it, so the blur is whole when the faces come in) and heavy
+     * work that would not fit beside it. The time of the pass counts from here.
+     */
+    private suspend fun awaitRoomToDetect(ctx: android.content.Context, before: Job?) {
+        before?.join()
+        trackJob?.join()
+        while (segmentProgress != null || segmentJob?.isCompleted == false || (lowMemory(ctx) && watched != null)) kotlinx.coroutines.delay(300)
+        detectStartedAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** A run stopped while it waited is not done before the run it waited for is: the next one waits for them all. */
+    private suspend fun windDown(before: Job?) {
+        if (before != null && !before.isCompleted) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { before.join() }
+    }
+
+    /** For tests: stands in for the analysis pass. */
+    internal var analyzeOverride: (suspend (Settings) -> AnalysisResult)? = null
+
+    private suspend fun analyze(
+        ctx: android.content.Context, asked: Settings, onStats: (com.elad.faceblur.analysis.StatsSnapshot) -> Unit,
+        onProgress: (Float) -> Unit,
+    ): AnalysisResult {
+        analyzeOverride?.let { return it(asked) }
+        val processor = FaceBlurProcessor(ctx)
+        try {
+            // The one made ahead, if it was made for these choices (a failure while it is waited for is this detection's failure).
+            processor.prepared = engine.take(engineKey(asked))
+            enginePreparing = processor.prepared == null
+            return processor.analyze(session.info, asked, onPreview = { _, _, _, snap -> main.post { enginePreparing = false; onStats(snap) } }) { p ->
+                main.post { if (p > 0f) enginePreparing = false; onProgress(p) }
+            }
+        } finally {
+            enginePreparing = false
+        }
+    }
+
+    /** The face detector is being made (before a detection's first frame, or ahead of one). */
+    var enginePreparing by mutableStateOf(false)
+        private set
+
+    private data class EngineKey(val mode: DetectMode, val sensitivity: Float, val fps: Float)
+    private val engine = Warmup<EngineKey, com.elad.faceblur.analysis.FaceAnalyzer> { k ->
+        com.elad.faceblur.analysis.FaceAnalyzer(appContext!!, k.mode, k.fps, k.sensitivity).also {
+            try {
+                it.warm()
+            } catch (t: Throwable) {
+                it.close()
+                throw t
+            }
+        }
+    }
+
+    private fun engineKey(st: Settings) = EngineKey(st.detect, st.sensitivity, session.info.fps)
+
+    /**
+     * Face blur is wanted (its tool is open) and nothing was searched: the detector is made ahead, off the main thread, so turning it
+     * on does not wait for it. Never for someone who only edits, on a low-memory phone, or without the whole model pack. A failure
+     * here is silent: turning blur on makes its own, and is blocked if that fails.
+     */
+    fun prepareDetector() {
+        val ctx = appContext ?: return
+        if (closed || !session.subtitlesOnly || findFacesProgress != null || lowMemory(ctx) || !detectionReady(session.settings.detect)) return
+        val job = engine.prepare(engineKey(session.settings)) ?: return
+        enginePreparing = true
+        job.invokeOnCompletion { main.post { if (findFacesProgress == null) enginePreparing = false } }
+    }
+
+    /** The detector made ahead is let go (an export needs the room, or the editor closes). */
+    fun dropPreparedDetector() {
+        engine.drop()
+        if (findFacesProgress == null) enginePreparing = false
+    }
+
+    /** A detection runs, or one that was stopped has not wound down yet. */
+    private val detectionRunning get() = findFacesProgress != null || findJob?.isCompleted == false
+
+    /** The detection running now. */
+    private var running: RerunMerge.Detection? = null
+
+    /**
+     * A template with face blur: its detection starts in the background. One running with another choice starts over with this one
+     * (so what is recorded is what ran); a video whose faces were found is searched again and only gains blurs.
+     */
+    fun detectWith(detect: DetectMode, sensitivity: Float): String? {
+        val now = running
+        if (findFacesProgress != null) {
+            if (now != null && now.mode == detect && now.sensitivity == sensitivity) return null
+            cancelFindFaces()
+        }
+        if (session.subtitlesOnly) {
+            applyDetection(RerunMerge.Detection(detect, sensitivity))
+            findFaces()
+            return awaitingPack?.let { missingPackText(it) }
+        }
+        if (appContext != null && !detectionReady(detect)) {
+            return missingPackText(detectPack(detect)).also { notice = it }
+        }
+        rerunDetection(detect, sensitivity, RerunMode.ADD)
+        return null
+    }
+
+    /** The found faces come in: what was edited while the detection ran stays, and so do the playhead's moment and the selection. */
+    private fun takeIn(found: AnalysisResult, ran: RerunMerge.Detection) {
+        // The editor is gone: nothing of it, or of its project's files, is touched.
+        if (closed) {
+            found.close()
+            return
+        }
+        // The playhead's moment (both lists are read by the frames' own times, as the preview and the export read them).
+        val at = model.times.getOrElse(frame) { 0L }
+        val sameTimes = session.analysis.times.contentEquals(found.times)
+        val keep = session.masks != null && MaskPolicy.keepMasks(session.analysis.times, found.times)
+        session.adoptDetection(found, ran)
+        applyDetection(ran)
+        if (!keep) {
+            // What was made from the old frames goes: the people's masks, and the background's frame times.
+            val old = session.masks
+            session.masks = null
+            bgState.masks = null
+            old?.close()
+            session.projectDir?.let { d -> java.io.File(d, "masks.bin").delete(); java.io.File(d, "masks.bin.idx").delete() }
+            masksReady = false
+        }
+        // The player that stays has its background effect on this very object, so it is kept and filled again; a new one
+        // is made only along with a new player (other frame times).
+        if (sameTimes) {
+            bgState.background = background
+            bgState.masks = session.masks
+        } else {
+            bgState = BackgroundState(background, session.masks, session.analysis.times)
+        }
+        val hadPreview = previewAvailable
+        previewAvailable = effectsLevel < 2
+        if (!sameTimes) frame = (model.times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: (model.frameCount - 1))
+        if (selectedId?.let { model.track(it) } == null) selectedId = null
+        sync()
+        groupPending = true
+        val wasPlaying = playing
+        val newPlayer = !hadPreview || !sameTimes
+        endSearchPlayer()
+        rebuildPreview()
+        if (previewAvailable && model.tracks.any { !it.off }) {
+            awaitingBlurredFrame = true
+            coverSerial++
+            // Playing: held for the moment the cover takes (a frame made before the blurs must not stay on screen), then on.
+            if (wasPlaying && !newPlayer) {
+                pauser()
+                resumeWhenBlurred = true
+            }
+        }
+        if (newPlayer) {
+            // A new player has the blurs from its first frame: it may play at once.
+            if (wasPlaying) autoPlay = true
+            handover = true
+            playerEpoch++
+        } else {
+            refresher()
+        }
+        onFacesFound?.invoke()
+        val count = model.peopleOn
+        rerunToast = if (count > 0) RerunToast(if (count == 1) t("נמצא פנים אחד") else t("נמצאו %d פנים").format(count), model.version) else null
+        if (MaskPolicy.rerunPeople(background, keep)) {
+            // The people background can't be drawn without masks for these frames: find them again.
+            findFacesProgress = null
+            findPeople()
+            notice = t("הפריימים השתנו, אז האנשים מזוהים מחדש בשביל הרקע")
+        }
+    }
+
+    private fun missingPackText(pack: com.elad.faceblur.models.PackId) =
+        if (pack == com.elad.faceblur.models.PackId.SELFIE) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+
+    /** For tests: the phone taken to be low on memory, or not. */
+    internal var lowMemoryOverride: Boolean? = null
+
+    /** A phone sold with 4 GB or less: the speech model and the detection run one after the other. */
+    private fun lowMemory(ctx: android.content.Context): Boolean {
+        lowMemoryOverride?.let { return it }
+        val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return false
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        return am.isLowRamDevice || mi.totalMem in 1 until (5L shl 30)
+    }
+
+    /** Suspends while a face detection runs. */
+    suspend fun awaitDetection() {
+        while (detectionRunning) kotlinx.coroutines.delay(120)
+    }
+
+    /** Stops the detection. Face blur stays wanted: the video is reported as unfinished. */
     fun cancelFindFaces() {
+        awaitingPack = null
         findJob?.cancel()
+        // Said at once: a run asked for right away starts (it waits for this one to wind down).
+        endSearchPlayer()
+        findFacesProgress = null
+        running = null
+        detectStats = null
     }
 
     /** The remembered choices (null in a session made without preferences, as in tests). */
@@ -1558,8 +2207,12 @@ class EditorController(
 
     var rerunToast by mutableStateOf<RerunToast?>(null)
 
+    /** For tests: the pack taken to be on the device, or not. */
+    internal var packReadyOverride: Boolean? = null
+
     /** Whether the whole model pack of [detect] is on the device (the selfie pack for selfie mode, else the faces pack). */
     fun detectionReady(detect: DetectMode): Boolean {
+        packReadyOverride?.let { return it }
         val ctx = appContext ?: return false
         return com.elad.faceblur.models.ModelStore.get(ctx).isUsable(detectPack(detect))
     }
@@ -1584,31 +2237,47 @@ class EditorController(
             notice = t("אי אפשר לזהות פנים בזמן שהאנשים מזוהים. חכה שהזיהוי יסתיים או בטל אותו.")
             return
         }
+        if (groupingAuto) endGroupingForNow()
         pauser()
         addMode = false
         rerunToast = null
         findFacesProgress = 0f
+        detectStats = null
+        detectStartedAt = android.os.SystemClock.elapsedRealtime()
+        val history = com.elad.faceblur.analysis.StatsHistory()
+        running = RerunMerge.Detection(detect, sensitivity)
+        val before = findJob
         val look = session.settings
         val asked = Settings(look.mode, look.strength, look.padding, detect == DetectMode.EXTENDED, detect == DetectMode.FAST, sensitivity, detect == DetectMode.SELFIE)
         // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
         findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            val me = coroutineContext[Job]
             try {
-                val found = FaceBlurProcessor(ctx).analyze(session.info, asked) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
+                awaitRoomToDetect(ctx, before)
+                val found = analyze(ctx, asked, { snap -> if (me?.isActive == true) detectStats = history.add(snap) }) { p -> if (me?.isActive == true) findFacesProgress = p }
                 try {
                     // The blurs are read as they are now (what was edited while it ran stays), on this model's frames.
-                    val before = model.tracks.size
+                    val had = model.tracks.size
                     ensureActive()
                     val faces = found.tracks.map { RerunMerge.remap(it, found.times, model.times) }
+                    val guesses = found.guesses.map { runs -> runs.map { RerunMerge.remap(it, found.times, model.times) } }
                     val now = session.settings
                     val kept = RerunMerge.detectAfter(now.detect, detect, merge)
                     val after = RerunMerge.Detection(kept, RerunMerge.sensitivityAfter(now.sensitivity, sensitivity, merge))
                     // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
                     model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
-                    val r = model.rerun(faces, merge, after)
+                    val r = model.rerun(faces, merge, after, guesses, found.pieceFrom)
+                    if (r.added > 0) groupPending = true
+                    // A new detection: its notices are said again.
+                    session.checkDone = false
+                    session.okDone = false
+                    session.seenHoles = emptyList()
+                    holeLast = -1
+                    session.lighterNoteClosed = false
                     // (With no change in the blurs there is no undo step; the model raised its detection, undo and redo steps too.)
                     applyDetection(after)
                     sync()
-                    if (before == 0 && model.tracks.isNotEmpty()) playerEpoch++
+                    if (had == 0 && model.tracks.isNotEmpty()) playerEpoch++
                     if (r.added == 0 && r.removed == 0) {
                         notice = t("לא נמצאו פנים נוספים")
                     } else {
@@ -1625,7 +2294,8 @@ class EditorController(
                 android.util.Log.w("ONIT", "running detection again failed", e)
                 notice = t("זיהוי הפנים נכשל")
             } finally {
-                findFacesProgress = null
+                if (findJob === me) findFacesProgress = null
+                windDown(before)
             }
         }
     }
@@ -1657,8 +2327,8 @@ class EditorController(
 
     // ------------------------------------------------------------------ sound effects
 
-    /** The sound effects panel tab is showing (else the voice tab). */
-    var soundTab by mutableIntStateOf(0)
+    /** The sound panel's tab: 2 cleanup (the first), 1 voice, 0 sound effects (see ui.SoundTab). */
+    var soundTab by mutableIntStateOf(2)
     var selectedSfxId by mutableStateOf<Int?>(null)
         private set
     val selectedSfx get() = selectedSfxId?.let { model.sfxClip(it) }
@@ -1721,18 +2391,30 @@ class EditorController(
         sync()
     }
 
-    /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
-    fun toggleBleep(id: Int, i: Int) {
-        val was = model.cue(id)?.let { i in model.soundBleepedWords(it) } == true
-        val on = model.toggleBleep(id, i)
+    /** Bleeps the recording's word [k] or puts it back. Returns true when it stays bleeped because a neighbour's bleep covers it. */
+    fun toggleBleepWord(k: Int): Boolean {
+        val was = k in model.bleepedSet()
+        val on = model.toggleBleepWord(k)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
-        if (was && on) { notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."); return }
+        if (was && on) return true
         if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
+        return false
+    }
+
+    /** Restores a bleeped word that has no subtitle; says so when a neighbour's bleep still covers it. */
+    fun restoreBleep(k: Int) {
+        if (toggleBleepWord(k)) notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.")
     }
 
     fun clearBleeps() {
         model.clearBleeps()
+        sync()
+    }
+
+    /** Takes the bleeps of these words off (one undo step). */
+    fun unbleepWords(ks: List<Int>) {
+        model.unbleepWords(ks)
         sync()
     }
 
@@ -1756,18 +2438,24 @@ class EditorController(
         return if (audio.maskWords) model.maskWarned() else emptyList()
     }
 
-    /** Selects the first subtitle that may show a bleeped word and goes to it. */
+    /** Selects the first subtitle that may show a bleeped word and goes to it (with the list open: opens that line). */
     fun goToMaskWarned() {
         val c = maskWarned.minByOrNull { it.startMs } ?: return
-        selectCue(c.id)
+        // With the list open the line opens in it (selecting it would put its properties in the list's place on a tablet);
+        // nothing stays selected over the list, and the list scrolls to the line even when it is the open one already.
+        deselect()
+        if (listEditor) {
+            openLineId = c.id
+            lineReveal++
+        } else selectCue(c.id)
         seek(frameAt(cueRelUs(c.startMs + 10)))
     }
 
     /** Words bleeped in all subtitles. */
     val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
 
-    /** Words hidden in the subtitles (by time, or by the text of a bleeped word). */
-    val hiddenCount get() = model.cues.sumOf { model.bleepedWords(it).size }
+    /** The unmasked copy for editing: every subtitle and word as typed, at its own time (only ever saved after asking). */
+    fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.cues.sortedBy { it.startMs })
 
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
@@ -1779,10 +2467,13 @@ class EditorController(
     }
 
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
-    val srtShowsBleeps get() = !audio.maskWords && hiddenCount > 0
+    val srtShowsBleeps get() = !audio.maskWords && model.bleeps.isNotEmpty()
 
     /** What the .srt files saved now are named by: the video's name. */
     val srtBaseName get() = session.info.name
+
+    /** The name "Save subtitles" uses: a file with the bleeped words in it (hiding switched off) says so. */
+    val srtSaveName get() = if (srtShowsBleeps) "$srtBaseName-unmasked" else srtBaseName
 
     // ------------------------------------------------------------------ background
 
@@ -1820,16 +2511,23 @@ class EditorController(
 
     /** Finds the people in every frame (a pass over the video, on the device). */
     fun findPeople() {
-        val ctx = appContext ?: return
-        if (segmentJob?.isActive == true) return
+        startFindPeople()
+    }
+
+    /** [findPeople]; returns the pass this call started (null: none, also when one already runs). */
+    internal fun startFindPeople(): Job? {
+        // (A closed editor's masks file is never touched.)
+        val ctx = appContext ?: return null
+        if (closed) return null
+        if (segmentJob?.isActive == true) return null
         if (findFacesProgress != null) {
             notice = t("אי אפשר לזהות אנשים בזמן שהפנים מזוהות. חכה שהזיהוי יסתיים או בטל אותו.")
-            return
+            return null
         }
         // Checked before the old masks go: without the people model they stay as they are.
         if (!com.elad.faceblur.models.ModelStore.get(ctx).isUsable(com.elad.faceblur.models.PackId.PEOPLE)) {
             notice = t("כדי להסיר רקע צריך את מודל האנשים")
-            return
+            return null
         }
         pauser()
         // The old index must not outlive the masks it described.
@@ -1848,6 +2546,10 @@ class EditorController(
                 val store = FaceBlurProcessor(ctx).segment(session.info, session.analysis, java.io.File(dir, "masks.bin")) { p ->
                     main.post { if (segmentProgress != null) segmentProgress = p }
                 }
+                if (!isActive) {
+                    store.close()
+                    return@launch
+                }
                 session.masks = store
                 masksLoaded()
                 notice = t("האנשים בסרטון זוהו")
@@ -1863,6 +2565,7 @@ class EditorController(
                 masksReady = session.masks != null
             }
         }
+        return segmentJob
     }
 
     /** Whether a people background could be drawn right now (the masks are there and not being redone). */
@@ -1915,7 +2618,7 @@ class EditorController(
     private var splitApplied = SplitRule()
 
     /** Cancels a regrouping that still waits for the sound, and puts the chips back to the rule the subtitles really have. */
-    private fun stopSplit() {
+    internal fun stopSplit() {
         if (!splitJob.active) return
         splitJob.cancel()
         split = splitApplied
@@ -2014,19 +2717,21 @@ class EditorController(
 
     /** Typing in a subtitle (from the list): its spoken text and translation. */
     fun typeCueText(id: Int, spoken: String, translation: String) {
-        if (pendingTextSnapshot) {
-            model.beginGesture()
-            pendingTextSnapshot = false
-        }
-        model.setCueTexts(id, spoken, translation)
+        model.typeCueTexts(id, spoken, translation, fresh = pendingTextSnapshot)
+        pendingTextSnapshot = false
         sync()
     }
 
-    /** Stops the subtitle run (what it finished is kept in its journal, to continue), the speakers and the cutting out of people. */
-    fun cancelSubtitles() {
+    /** Stops the subtitle run (or its translation) alone: what it finished is kept in its journal, to continue. */
+    fun stopSubtitleRun() {
         // The run of this video, watched here or not (a batch skip or cancel must not leave one behind).
         val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
         if (w != null && w.running) SubtitleJobs.stop(w) else subsJob?.cancel()
+    }
+
+    /** Everything heavy at once (closing, a batch, a timeout): the subtitle run, the speakers and the cutting out of people. */
+    fun cancelSubtitles() {
+        stopSubtitleRun()
         speakersJob?.cancel()
         segmentJob?.cancel()
     }
@@ -2063,63 +2768,152 @@ class EditorController(
      * timeline show one person once. Only labels: no blur gains or loses a frame. Not an undo step.
      */
     fun groupFaces() {
-        val ctx = appContext ?: return
         if (peopleJob?.isActive == true || model.tracks.size < 2) return
         if (!identityReady) {
             notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
             return
         }
         pauser()
-        val store = com.elad.faceblur.models.ModelStore.get(ctx)
-        peopleJob = scope.launch {
+        startGrouping(auto = false)
+    }
+
+    /** A template is being applied: nothing is grouped by itself meanwhile (the template's own step does it, [groupAsLastStep]). */
+    var templateRunning by mutableStateOf(false)
+    /**
+     * A detection ended and its faces are not grouped yet. A project that is only opened never is: grouping by itself belongs to
+     * the detection, later it is the button.
+     */
+    var groupPending by mutableStateOf(false)
+        internal set
+    /** Called when the record of what was grouped or stopped changed: the project is saved at once. */
+    var onCompared: (() -> Unit)? = null
+    /** The running grouping started by itself (not a tap). */
+    private var groupingAuto = false
+    /** For tests: stands in for the face comparison (the groups it finds). */
+    internal var groupOverride: (suspend () -> List<List<Int>>)? = null
+    /** For tests: automatic grouping wanted and its model here, or not. */
+    internal var identityOverride: Boolean? = null
+
+    /** Automatic grouping is on (Settings, Models; on unless it was turned off) and can run here. */
+    private val groupsByItself: Boolean
+        get() = identityOverride ?: (appContext != null && com.elad.faceblur.models.ModelDownloads.get(appContext).prefs.identityWanted && identityReady)
+
+    /** Blurs found by detection that are in no person yet and that no grouping has looked at. */
+    private fun ungrouped(): Boolean {
+        val found = model.tracks.filter { !it.manual }
+        return found.size > 1 && found.any { it.person < 0 && !it.off && it.id !in model.compared }
+    }
+
+    private fun mayGroupByItself(): Boolean = !closed && !session.subtitlesOnly && groupPending && findFacesProgress == null && !detectionRunning &&
+        trackJob?.isActive != true && trackingProgress == null && !model.canRedo && ungrouped() && groupsByItself
+
+    /**
+     * Grouping as part of face detection: the faces are blurred already, this only says which blurs are one person. Asked again
+     * whenever something it waits for changes (the detection ending, the model arriving, redo steps ending); it never brings back
+     * a grouping that was undone, and never runs while a template is applied.
+     */
+    fun groupByItself() {
+        if (templateRunning || peopleJob?.isActive == true || !mayGroupByItself()) return
+        startGrouping(auto = true)
+    }
+
+    /** The grouping as the last step of a detection that something waits for (a template, a batch); returns when it is done. */
+    suspend fun groupAsLastStep() {
+        peopleJob?.join()
+        if (mayGroupByItself()) {
+            startGrouping(auto = true)
+            peopleJob?.join()
+        }
+    }
+
+    /** An export or a new detection begins: a grouping that runs is ended, nothing of it is applied and it is not counted as tried. */
+    fun endGroupingForNow() {
+        groupingAuto = false
+        peopleJob?.cancel()
+        peopleProgress = null
+    }
+
+    private fun startGrouping(auto: Boolean) {
+        groupingAuto = auto
+        peopleJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            val me = coroutineContext[Job]
             peopleProgress = 0f
             var heldFaces = false
             var heldId = false
+            val store = appContext?.let { com.elad.faceblur.models.ModelStore.get(it) }
             try {
-                val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val f = store.acquire(com.elad.faceblur.models.PackId.FACES).also { heldFaces = true }
-                    val i = store.acquire(com.elad.faceblur.models.PackId.IDENTITY).also { heldId = true }
-                    (f[com.elad.faceblur.analysis.FaceDetector.YUNET_MODEL]?.path to i["face_recognition_sface_2021dec.onnx"]?.path)
-                }
-                val yunet = files.first ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.FACES)
-                val sface = files.second ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.IDENTITY)
-                val rot = session.info.rotation
-                val upW = if (rot == 90 || rot == 270) session.info.height else session.info.width
-                val upH = if (rot == 90 || rot == 270) session.info.width else session.info.height
+                ensureActive()
                 // Read here, on the main thread: the edit may change while the crops are taken.
-                val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(model, upW, upH)
-                val groups = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.elad.faceblur.analysis.FaceEmbedder.group(ctx, session.info.uri, plan, yunet, sface, { peopleJob?.isActive == true }) { p ->
-                        main.post { if (peopleProgress != null) peopleProgress = p }
+                val prints = model.tracks.associate { it.id to model.fingerprint(it.id) }
+                val groups = groupOverride?.invoke() ?: run {
+                    val ctx = appContext ?: return@launch
+                    val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val f = store!!.acquire(com.elad.faceblur.models.PackId.FACES).also { heldFaces = true }
+                        val i = store.acquire(com.elad.faceblur.models.PackId.IDENTITY).also { heldId = true }
+                        (f[com.elad.faceblur.analysis.FaceDetector.YUNET_MODEL]?.path to i["face_recognition_sface_2021dec.onnx"]?.path)
+                    }
+                    val yunet = files.first ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.FACES)
+                    val sface = files.second ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.IDENTITY)
+                    val rot = session.info.rotation
+                    val upW = if (rot == 90 || rot == 270) session.info.height else session.info.width
+                    val upH = if (rot == 90 || rot == 270) session.info.width else session.info.height
+                    val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(model, upW, upH)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.elad.faceblur.analysis.FaceEmbedder.group(ctx, session.info.uri, plan, yunet, sface, { me?.isActive == true }) { p ->
+                            main.post { if (peopleProgress != null && peopleJob === me) peopleProgress = p }
+                        }
                     }
                 }
+                ensureActive()
+                // By itself: an Undo came meanwhile, and a grouping step would clear the redo. Dropped, to be tried again after.
+                if (auto && model.canRedo) return@launch
                 // Hand edits stay: people already made are kept, and pairs separated by hand are never joined again. The blurs may have been
                 // edited meanwhile: only blurs still there are joined, and never two on screen together.
                 // Only blurs exactly as they were when the run began, and the rest of a group when some of it was edited or deleted.
-                val unchanged = groups.map { g -> g.filter { id -> plan.prints[id] != null && model.fingerprint(id) == plan.prints[id] } }.filter { it.size > 1 }
+                val unchanged = groups.map { g -> g.filter { id -> prints[id] != null && model.fingerprint(id) == prints[id] } }.filter { it.size > 1 }
                 // The count is taken at the moment of the join, and the notice goes by what addPeople says it did (blurs deleted meanwhile are no merge).
                 val before = model.people().size
-                val joined = model.addPeople(unchanged)
+                val joined = model.addPeople(unchanged, auto)
+                noteCompared(prints.keys.filter { model.fingerprint(it) == prints[it] })
+                groupPending = false
                 sync()
                 val after = model.people().size
-                notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+                if (auto) {
+                    if (joined && after < before) notice = t("פנים אוחדו לאנשים. אפשר לבטל.")
+                } else {
+                    notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
-                notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+                if (!auto) notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה") else gaveUpGrouping()
             } catch (e: Throwable) {
                 android.util.Log.w("ONIT", "grouping faces failed", e)
-                notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
+                // By itself a failure says nothing and is not retried in a loop: the blurs stay as they are, the button stays.
+                if (auto) gaveUpGrouping()
+                else notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
-                if (heldFaces) store.release(com.elad.faceblur.models.PackId.FACES)
-                if (heldId) store.release(com.elad.faceblur.models.PackId.IDENTITY)
-                peopleProgress = null
+                if (heldFaces) store?.release(com.elad.faceblur.models.PackId.FACES)
+                if (heldId) store?.release(com.elad.faceblur.models.PackId.IDENTITY)
+                if (peopleJob === me) peopleProgress = null
             }
         }
     }
 
+    private fun noteCompared(ids: Collection<Int>) {
+        if (model.compared.addAll(ids)) onCompared?.invoke()
+    }
+
+    private fun gaveUpGrouping() {
+        groupPending = false
+        noteCompared(model.tracks.map { it.id })
+    }
+
+    /** The person's Cancel: the faces stay blurred and ungrouped, and are not grouped by themselves again. */
     fun cancelGroupFaces() {
+        gaveUpGrouping()
         peopleJob?.cancel()
+        peopleProgress = null
     }
 
     /** Turns a person's blurs (every stretch) off, or back on (one undo step). */
@@ -2266,6 +3060,8 @@ class EditorController(
     }
 
     private fun track(id: Int, dir: Int, fresh: Boolean) {
+        // Never beside a detection (a blur placed by hand meanwhile stays where it was put).
+        if (findFacesProgress != null) return
         val store = session.analysis.frames
         if (store == null) {
             notice = t("מעקב אוטומטי לא זמין לסרטון הזה")
@@ -2278,11 +3074,13 @@ class EditorController(
         if (playing) pauser()
         trackJob?.cancel()
         trackingProgress = 0f
-        trackJob = scope.launch {
+        // ATOMIC: the finally runs even if stopped before it starts.
+        trackJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            val me = coroutineContext[Job]
             try {
                 val result = withContext(Dispatchers.Default) {
                     ManualTracker(store, model).track(from, init, dir, { isActive }) { p ->
-                        main.post { if (trackingProgress != null) trackingProgress = p }
+                        main.post { if (me?.isActive == true) trackingProgress = p }
                     }
                 }
                 if (result.size <= 1) {
@@ -2299,7 +3097,7 @@ class EditorController(
                     }
                 }
             } finally {
-                trackingProgress = null
+                if (trackJob === me) trackingProgress = null
                 sync()
             }
         }
@@ -2307,6 +3105,7 @@ class EditorController(
 
     fun cancelTracking() {
         trackJob?.cancel()
+        trackingProgress = null
     }
 
     companion object {
@@ -2331,3 +3130,10 @@ enum class EditorPanel { BLUR, SUBTITLES, LIST, STYLE, VOICE, BACKGROUND, WATERM
 
 /** Whether the live blur is what the player shows: available, and its GPU effect has not failed here (effects level 2 is the plain video). */
 internal fun liveBlurRunning(previewAvailable: Boolean, effectsLevel: Int) = previewAvailable && effectsLevel < 2
+
+
+/**
+ * Whether the guides are on after a tap on their button (their menu opens with them). Turning them off is this button's alone; but guides
+ * that came on with the project, their menu not yet seen, get the menu first.
+ */
+internal fun guidesAfterTap(on: Boolean, menuSeen: Boolean): Boolean = !on || !menuSeen

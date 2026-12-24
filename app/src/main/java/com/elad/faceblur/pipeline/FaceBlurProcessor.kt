@@ -114,6 +114,11 @@ sealed interface Outcome {
         val srtLeftOut: Int = 0,
         /** The automatic .srt files had subtitles to save and saving them failed: the done screen says so. */
         val srtFailed: Boolean = false,
+        /** The saved video's file name and size, for the done screen ("" and 0 when not known). */
+        val name: String = "",
+        val bytes: Long = 0,
+        /** The short side the device's encoder gave instead of the one asked for (its fallback); 0: as asked. */
+        val resizedTo: Int = 0,
     ) : Outcome
     data object NoFaces : Outcome
 }
@@ -166,6 +171,9 @@ class FaceBlurProcessor(private val context: Context) {
         onProgress: (Float) -> Unit,
     ): AnalysisResult = analyze(info, settings, onPreview, null, onProgress)
 
+    /** A detector made ahead for exactly [analyze]'s settings; it takes it over (and closes it). */
+    var prepared: FaceAnalyzer? = null
+
     /** As above; [onStats] gets the pass's final counters (also logged), for comparing runs. */
     suspend fun analyze(
         info: VideoInfo,
@@ -175,7 +183,7 @@ class FaceBlurProcessor(private val context: Context) {
         onProgress: (Float) -> Unit,
     ): AnalysisResult {
         val analysisFile = temp("analysis")
-        val analyzer = withContext(Dispatchers.IO) { FaceAnalyzer(context, settings.detect, info.fps, settings.sensitivity) }
+        val analyzer = prepared?.also { prepared = null } ?: withContext(Dispatchers.IO) { FaceAnalyzer(context, settings.detect, info.fps, settings.sensitivity) }
         analyzer.onPreview = onPreview
         try {
             val detect = DetectEffect(
@@ -204,7 +212,14 @@ class FaceBlurProcessor(private val context: Context) {
             }
             // Interruptible: a cancelled analysis stops between the sensitivity's tracker steps (an
             // InterruptedException there becomes the coroutine's CancellationException, a cancel).
-            return kotlinx.coroutines.runInterruptible(Dispatchers.Default) { analyzer.result() }
+            var made: AnalysisResult? = null
+            return try {
+                kotlinx.coroutines.runInterruptible(Dispatchers.Default) { analyzer.result().also { made = it } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancelled as it finished: what was made is closed, not dropped.
+                made?.close()
+                throw e
+            }
         } finally {
             analyzer.close()
             analysisFile.delete()
@@ -478,6 +493,9 @@ class FaceBlurProcessor(private val context: Context) {
             else -> listOf(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         }
         var keptHdr = info.isHdr
+        var savedName = ""
+        var savedBytes = 0L
+        var resizedTo = 0
         val base = "${info.name}_blur_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         // The temporary file goes whatever happens (each pass has its own, so a failed or
         // cancelled one isn't overwritten by the next any more).
@@ -486,12 +504,16 @@ class FaceBlurProcessor(private val context: Context) {
                 keptHdr = info.isHdr && hdrMode == Composition.HDR_MODE_KEEP_HDR
                 counters?.reset()
                 // A video without sound still gets one for its sound effects.
-                export(composition(item, hdrMode, forceAudio = sfx.isNotEmpty()), out, bitrate, mime = export.mimeType(), renderProgress)
+                val made = export(composition(item, hdrMode, forceAudio = sfx.isNotEmpty()), out, bitrate, mime = export.mimeType(), renderProgress)
+                // The encoder may not take the size asked for and give another: the done screen says so.
+                val (askedW, askedH) = export.outputSize(info)
+                resizedTo = encoderResizedTo(askedW, askedH, made.width, made.height)
             }
             withContext(Dispatchers.IO) {
                 // No location or phone details in what's shared: if they can't be taken out, nothing is saved (the temp file goes below).
                 lastScrubbed = Mp4Privacy.scrubOrFail(out)
-                saveToGallery(out, base)
+                savedBytes = out.length()
+                saveToGallery(out, base).also { savedName = galleryName(it) ?: "$base.mp4" }
             }
         } finally {
             out.delete()
@@ -503,7 +525,7 @@ class FaceBlurProcessor(private val context: Context) {
             Srt.saveAll(context, base, srtCues)
         } else 0
         val renderMs = SystemClock.elapsedRealtime() - t1
-        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srts == 0 && Srt.files(srtCues).isNotEmpty())
+        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srts == 0 && Srt.files(srtCues).isNotEmpty(), name = savedName, bytes = savedBytes, resizedTo = resizedTo)
     }
 
     private suspend fun runWithHdrFallback(modes: List<Int>, block: suspend (Int) -> Unit) {
@@ -587,6 +609,12 @@ class FaceBlurProcessor(private val context: Context) {
             }
         }
     }
+
+    /** The name the gallery gave the file (it may add a number to keep it apart from another). */
+    private fun galleryName(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
 
     private fun saveToGallery(file: File, baseName: String): Uri {
         val values = ContentValues().apply {

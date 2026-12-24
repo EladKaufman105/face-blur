@@ -1,7 +1,7 @@
 // The analysis pass, off the main thread: decodes every frame (small), finds cuts, detects faces
 // on a regular subset of frames, then builds the face tracks and a thumbnail of each face.
-import { ALL_FORMATS, BlobSource, CanvasSink, Input, type InputVideoTrack } from 'mediabunny'
-import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, type DetectStats } from '../lib/detector'
+import { ALL_FORMATS, BlobSource, CanvasSink, EncodedPacketSink, Input, type InputVideoTrack } from 'mediabunny'
+import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, startup, type DetectStats } from '../lib/detector'
 import { DetectGate, FrameRate, Pacer, follow, fullRate, leaveGpuForSpeed, needRate, pace, runSide, type Timing } from '../lib/pace'
 import { CoverageMeter, type Coverage } from '../lib/coverage'
 import { YunetWorker } from '../lib/yunet-worker'
@@ -12,24 +12,38 @@ import { SELFIE_NO_GPU, StatsHistory, summary, type AnalysisStats, type StatsSna
 import { DetectorPool } from '../lib/detector-pool'
 import { fallbackPoolSize, poolSize as wantedPool, wasmSimd, type DeviceDiag, type GpuDiag } from '../lib/devicediag'
 import { CutDetector } from '../lib/cuts'
-import { track } from '../lib/tracker'
+import { trackBoxes } from '../lib/boxes'
+import { finalTracks, trackFps } from '../lib/finaltracks'
 import { planOf, reidentify } from '../lib/reid-run'
 import { lowConfidenceTracks } from '../lib/lowconf'
-import { combineTracks, modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
+import { modeOf, quantize, type DetectMode } from '../lib/sensitivity'
 import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
+import { lean } from '../lib/ort-lean'
+import { profileOf, type LowLevel } from '../lib/lowmem'
+import { reducedBy, type ReducedBy } from '../lib/reducedby'
+import { installLeakCount, leakText } from '../lib/leakcount'
 
-export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The person agreed to the face-grouping model (38.7 MB, fetched once): the faces are grouped into people after the detection. Without it they are not, and no model is fetched. */ reid?: boolean }
+export type AnalyzeRequest = { file: File; /** A first search: the faces are posted as soon as they are found, before they are grouped. */ early?: boolean; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The low-memory profile's level (lib/lowmem.ts; absent: 0, a normal device): one detector, no spare set of workers, a lighter pass after a kill. */ low?: LowLevel; /** For tests on localhost only (?leakcount=1): counts the bitmaps and video frames this worker leaves open. */ leak?: boolean; /** The faces are grouped into people as the last step of the detection (the model, 38.7 MB, is fetched once). Without it they are not, and no model is fetched: the page leaves it out when the person turned grouping off or the mobile-data rule says wait for Wi-Fi. */ reid?: boolean }
+/** Prepare the detector ahead of a run (the models, the runtime, the workers, the sessions): the run that follows with the same settings starts from it. */
+export type AnalyzeWarm = { type: 'warm'; base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean; low?: LowLevel }
 export type AnalyzeMessage =
+  | { type: 'warmed' }
+  /** Where the engine's preparation is: 1 loading its files, 2 starting it (the runtime and its sessions; the long step) (of 2). The strip says it, so a long preparation is not a 0% that does not move. */
+  | { type: 'step'; n: 1 | 2 }
+  /** Where the run is, for the breadcrumb the page keeps (lib/breadcrumb.ts): numbers and words only. */
+  | { type: 'crumb'; c: { phase: string; backend?: string; frame?: number; t?: number; side?: number; rate?: number; workers?: number; chk?: number; ver?: number; til?: number } }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
-  | { type: 'done'; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
+  | { type: 'done'; /** Why it was reduced (lib/lowmem.ts). */ reducedBy?: ReducedBy; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; /** Those of the cuts that are soft (lib/cuts.ts). */ softCuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
+  /** The result's tracks, before the faces are grouped. */
+  | { type: 'found'; times: Float64Array; tracks: Track[] }
   | { type: 'reid'; done: number; total: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Waits this many ms after every frame (a test that must act while the detection runs, tests/playdet.cjs). */ delay?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean; /** The verify batch always at its biggest size (true) or at the size it needs (false), whatever the session: the test of tests/lowmem.cjs that the padding changes nothing. */ padverify?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -39,13 +53,155 @@ const measuredText = (c: Coverage) =>
 
 const post = (m: AnalyzeMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer)
 const log = (message: string) => post({ type: 'log', message })
+const step = (n: 1 | 2) => post({ type: 'step', n })
+const crumb = (c: Extract<AnalyzeMessage, { type: 'crumb' }>['c']) => post({ type: 'crumb', c })
 
 /** The device report's placement probe (FaceDetector.probePlacement), asked for when the stats panel opens. */
 let probe: (() => void) | null = null
 let probeWanted = false
 
-self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' }>) => {
+/** Grouping the faces into people runs inside the detection; this stops it (the person skipping it, or its time budget) and the tracks come back ungrouped. */
+const reidStop = new AbortController()
+/** The page's answer to "grouping begins": go (the rule lets the model be fetched now), or skip (which aborts [reidStop]). */
+let reidGo: (() => void) | null = null
+/** The most grouping may take after the faces are found (the model's download and the comparing): blur must never wait longer for an optional step. */
+const REID_BUDGET_MS = 120_000
+
+/** The result's own tracks to the page while the faces are grouped (copies: the result keeps its own). The grouping only says who is who; it never changes a box. */
+function postFinalTracks(times: number[], tracks: Track[]) {
+  const ft = Float64Array.from(times)
+  const copy = tracks.map((x) => ({ ...x, boxes: Float32Array.from(x.boxes) }))
+  post({ type: 'found', times: ft, tracks: copy }, [ft.buffer, ...copy.map((x) => x.boxes.buffer)])
+}
+
+/**
+ * The frame rate the result tracks with, from the container's own frame times. It runs beside the detection, never in front of it.
+ * Null when the packets can't be listed (or take over 8 s): the result takes the decoded frames' median.
+ */
+async function containerFps(video: InputVideoTrack, nominal: number): Promise<number | null> {
+  try {
+    const ts: number[] = []
+    let stop = false
+    const list = (async () => { for await (const p of new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })) { if (stop) return; ts.push(p.timestamp) } })()
+    // (The time limit is a timer of its own: a packet that never comes does not hold the answer back.)
+    let timer = 0
+    const slow = new Promise<'slow'>((res) => { timer = setTimeout(() => res('slow'), 8000) as unknown as number })
+    list.catch(() => {})
+    const r = await Promise.race([list.then(() => 'done' as const), slow])
+    clearTimeout(timer)
+    if (r === 'slow') { stop = true; return null }
+    return ts.length > 1 ? trackFps(ts, ts.length, nominal) : null
+  } catch { return null }
+}
+
+/** What the detection needs before the video matters: the models' bytes, the runtime, the workers and sessions. */
+type BootOpts = { base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean; low?: LowLevel }
+type Boot = {
+  cores: number
+  memory: number | undefined
+  poolWanted: number
+  cpuOnly: boolean
+  poolSize: number
+  fallbackPool: number
+  yunet: Uint8Array | null
+  startPool: (model: Uint8Array) => Promise<DetectorPool | null>
+  pool: DetectorPool | null
+  poolTried: boolean
+  ynWorker: YunetWorker | null
+  detector: FaceDetector | null
+}
+const bootKey = (o: BootOpts) => JSON.stringify([o.base, o.backend ?? null, o.workers ?? null, o.touch, o.yunet, o.low ?? 0])
+
+/**
+ * The detector as the first frame needs it: on the GPU one detector in this thread; on the CPU, where a detection is a long single-thread
+ * WebAssembly run, a few detectors in workers of their own, each with a frame at a time. Everything that does not wait for something else
+ * runs side by side: the models' files and the GPU adapter start together, the runtime (a worker's script and its WebAssembly) loads while
+ * the bytes come, YuNet's worker starts while RetinaFace's session is made.
+ */
+async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
+  const { base, backend, workers, touch } = o
+  const cores = (self.navigator?.hardwareConcurrency ?? 2)
+  // Detectors side by side on the CPU: one per core but two (see devicediag.ts' poolSize: memory, phones).
+  const memory = (self.navigator as any)?.deviceMemory as number | undefined
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(self.navigator?.userAgent ?? '') || (self.navigator as any)?.userAgentData?.mobile === true || touch === true
+  const prof = profileOf(o.low ?? 0)
+  lean.on = !!prof
+  // The low-memory profile: one detector (each worker holds a runtime and a heap of 140 to 350 MB), and never a second set started beside the GPU's.
+  const poolWanted = prof ? prof.workers : wantedPool(cores, memory, mobile)
+  const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : prof ? prof.workers : undefined
+  const poolSize = asked ?? poolWanted
+  // When detection leaves the GPU the workers take over only with cores for them (4 or more): on two cores a detector with
+  // YuNet in a worker of its own (the two overlap) measured faster than two workers (each runs YuNet after RetinaFace).
+  const fallbackPool = asked ?? fallbackPoolSize(cores, poolWanted)
+  const bytesOf = (name: string) => fetch(base + 'models/' + name).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
+  // YuNet's bytes (null: it couldn't be had, and detection says so; or a test's tune turned it off), RetinaFace's float32 file (the CPU's, and the GPU's fallback and check).
+  const yunetP = o.yunet ? bytesOf('yunet.onnx') : Promise.resolve(null)
+  const rfP = bytesOf('retinaface_fp32.onnx').then((b) => { if (!b) throw new Error('retinaface_fp32.onnx: not found'); return b })
+  rfP.catch(() => {})
+  // No GPU also where the browser has WebGPU but no adapter for it (common on Android and Linux).
+  const gpu = (self.navigator as any)?.gpu
+  const cpuOnly = backend === 'wasm' || !gpu || !(await gpu.requestAdapter().catch(() => null))
+  lap('adapter')
+  const yunet = await yunetP
+  lap('yunet bytes')
+  // Both files are here (the RetinaFace's may still be on its way: the workers start while it comes): the engine starts.
+  rfP.then(() => step(2), () => {})
+  const startPool = async (model: Uint8Array) => {
+    try {
+      return await DetectorPool.create(model, yunet, poolSize)
+    } catch (err) {
+      log(`detector pool failed, one detector: ${String((err as Error)?.message ?? err)}`)
+      return null
+    }
+  }
+  let pool: DetectorPool | null = null
+  let poolTried = false
+  if (cpuOnly && poolSize > 1) {
+    poolTried = true
+    try {
+      pool = await DetectorPool.create(rfP, yunet, poolSize)
+    } catch (err) {
+      log(`detector pool failed, one detector: ${String((err as Error)?.message ?? err)}`)
+    }
+    lap('pool ready')
+  }
+  let ynWorker: YunetWorker | null = null
+  let ynStart: Promise<YunetWorker | null> | null = null
+  // (The low-memory profile runs YuNet in this thread: a worker of its own is a second WebAssembly runtime and heap.)
+  const ynMake = prof ? null : () => (ynStart ??= (async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null))())
+  // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
+  const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried, !prof).catch((e) => { ynWorker?.close(); throw e })
+  return { cores, memory, poolWanted, cpuOnly, poolSize, fallbackPool, yunet, startPool, pool, poolTried, ynWorker, detector }
+}
+
+/** A detector prepared ahead (the editor opened: the person is about to turn blur on): the first run with the same settings takes it. */
+let warm: { key: string; ready: Promise<Boot> } | null = null
+
+function bootFor(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
+  const w = warm
+  warm = null
+  if (w && w.key === bootKey(o)) {
+    return w.ready.then((b) => { lap('prepared detector taken'); return b }, () => boot(o, lap))
+  }
+  return boot(o, lap)
+}
+
+const t00 = performance.now()
+const warmLap = (what: string) => log(`t+${(performance.now() - t00).toFixed(0)} warm: ${what}`)
+
+
+self.onmessage = async (e: MessageEvent<AnalyzeRequest | AnalyzeWarm | { type: 'probe' } | { type: 'skipreid' } | { type: 'goreid' }>) => {
   if ('type' in e.data) {
+    if (e.data.type === 'warm') {
+      const { base, backend, workers, touch, yunet, low } = e.data
+      const o: BootOpts = { base, backend, workers, touch, yunet, low }
+      const ready = boot(o, warmLap)
+      ready.then(() => { warmLap('ready'); post({ type: 'warmed' }) }, () => {})
+      warm = { key: bootKey(o), ready }
+      return
+    }
+    if (e.data.type === 'skipreid') { reidStop.abort(); return }
+    if (e.data.type === 'goreid') { reidGo?.(); return }
     probeWanted = true
     probe?.()
     return
@@ -57,8 +213,10 @@ self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' }>) => 
   }
 }
 
-async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid }: AnalyzeRequest) {
-  // Grouping needs the person's yes (the model is 38.7 MB) and a test's tune can still turn it off.
+async function analyze({ file, early, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid, low, leak }: AnalyzeRequest) {
+  if (leak) installLeakCount()
+  const prof = profileOf(low ?? 0)
+  // Grouping runs when the page asked for it (on by default unless the person turned it off, and the mobile-data rule lets the 38.7 MB model be fetched) and a test's tune can still turn it off.
   const wantReid = reid === true && tune?.reid !== false
   const t0 = performance.now()
   // Normal, extended, fast or selfie (extended wins); the sensitivity on its 5% steps.
@@ -66,65 +224,53 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const fast = mode === 'fast'
   const sensitivity = quantize(sensAsked ?? 0)
   log('start')
+  step(1)
+  /** Start-up timing marks: "t+<ms since start> <step>" (the log shows them; tests/startup.cjs prints them). */
+  const lap = (what: string) => { log(`t+${(performance.now() - t0).toFixed(0)} ${what}`); if (!looping) crumb({ phase: what.slice(0, 40) }) }
+  let looping = false
+  startup.lap = lap
   // Selfie: BlazeFace alone on every frame, its own (much simpler) pass.
-  if (mode === 'selfie') return analyzeSelfie(file, sensitivity, base, t0, wantReid)
+  if (mode === 'selfie') return analyzeSelfie(file, sensitivity, base, t0, wantReid, early === true)
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
   const video = await input.getPrimaryVideoTrack()
+  lap('track')
   if (!video) return post({ type: 'error', code: 'no-video', message: 'no video track' })
   if (!(await video.canDecode())) return post({ type: 'error', code: 'codec', message: `can't decode ${video.codec}` })
   const width = video.displayWidth, height = video.displayHeight
   const duration = await input.computeDuration()
   log(`video ${width}x${height} ${duration}s ${video.codec}`)
+  lap('duration')
   const stats = await video.computePacketStats(120)
   const nominalFps = stats.averagePacketRate > 0 ? stats.averagePacketRate : 30
+  const knownDone = containerFps(video, nominalFps)
   const total = Math.max(1, Math.round(duration * nominalFps))
 
   log(`stats ${nominalFps} fps; isolated ${(self as any).crossOriginIsolated}`)
-  // On the GPU one detector in this thread. On the CPU, where a detection is a long single-thread
-  // WebAssembly run, a few detectors in workers of their own, each with a frame at a time.
-  const cores = (self.navigator?.hardwareConcurrency ?? 2)
-  // Detectors side by side on the CPU: one per core but two (see devicediag.ts' poolSize: memory, phones).
-  const memory = (self.navigator as any)?.deviceMemory as number | undefined
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(self.navigator?.userAgent ?? '') || (self.navigator as any)?.userAgentData?.mobile === true || touch === true
-  const poolWanted = wantedPool(cores, memory, mobile)
-  const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : undefined
-  const poolSize = asked ?? poolWanted
-  // When detection leaves the GPU the workers take over only with cores for them (4 or more): on two cores a detector with
-  // YuNet in a worker of its own (the two overlap) measured faster than two workers (each runs YuNet after RetinaFace).
-  const fallbackPool = asked ?? fallbackPoolSize(cores, poolWanted)
-  // No GPU also where the browser has WebGPU but no adapter for it (common on Android and Linux).
+  lap('packet stats')
+  // The detector, as far as it can be had before the video matters (it may have been prepared when the editor opened, see boot).
+  FaceDetector.padVerifyTest = tune?.padverify ?? null
+  const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false, low }, lap)
+  step(2) // (a detector prepared ahead was made before this run listened: its steps are over)
+  const { cores, memory, poolWanted, cpuOnly, fallbackPool, yunet, startPool } = boo
   const gpu = (self.navigator as any)?.gpu
-  const cpuOnly = backend === 'wasm' || !gpu || !(await gpu.requestAdapter().catch(() => null))
-  // YuNet's bytes (null: it couldn't be had, and detection says so; or a test's tune turned it off).
-  const yunet = tune?.yunet === false ? null : await fetch(base + 'models/yunet.onnx').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
   // Fast detection's stream: YuNet at the frame's full size (the same weights, input left open: models/yunet_full.onnx).
   const yunetFull = fast && tune?.yunet !== false && tune?.stream !== false ? await fetch(base + 'models/yunet_full.onnx').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null) : null
-  // If the workers can't start (memory, a module that won't load), one detector here, as before.
-  let pool: DetectorPool | null = null
-  const fp32 = async () => new Uint8Array(await (await fetch(base + 'models/retinaface_fp32.onnx')).arrayBuffer())
-  const startPool = async (model: Uint8Array) => {
-    try {
-      return await DetectorPool.create(model, yunet, poolSize)
-    } catch (err) {
-      log(`detector pool failed, one detector: ${String((err as Error)?.message ?? err)}`)
-      return null
-    }
-  }
+  lap('yunet full bytes')
+  let pool: DetectorPool | null = boo.pool
   // The workers are tried once: a device that can't start them goes on with one detector.
-  let poolTried = false
+  let poolTried = boo.poolTried
   // Workers started ahead of the move off the GPU (see FaceDetector.preparePool).
   let spare: DetectorPool | null = null
-  if (cpuOnly && poolSize > 1) {
-    poolTried = true
-    pool = await startPool(await fp32())
-  }
   // One detector here (the GPU's, or one on the CPU): YuNet in a worker of its own, so that it runs
   // while RetinaFace does (else, or if that worker fails, in this thread, after it). The pool's
   // detectors (all the cores busy already) run it in theirs.
-  let ynWorker: YunetWorker | null = null
-  const ynMake = async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
-  // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
-  let detector: FaceDetector | null = pool ? null : await FaceDetector.create(base + 'models/', backend, undefined, yunet, ynMake, fallbackPool > 1 && !poolTried).catch((e) => { ynWorker?.close(); throw e })
+  let ynWorker: YunetWorker | null = boo.ynWorker
+  const ynMake = prof ? null : async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
+  let detector: FaceDetector | null = boo.detector
+  lap('detector created')
+  crumb({ phase: 'detector created', backend: boo.detector?.backend ?? (boo.pool ? 'wasm' : '?') })
+  if (prof) log(`low-memory profile: level ${low}, ${pool?.size ?? 1} detector(s), no spare workers ${prof.noSpare}, side cap ${prof.capSide || 'none'}, tiles ${prof.noTiles ? 'off' : 'as asked'}`)
+  if (prof?.freeCheck && detector) detector.freeCheck = true
   // The GPU-vs-CPU check compares the GPU with the detectors the CPU would run side by side (speedGate decides).
   if (detector) {
     const gpuDet = detector
@@ -173,25 +319,30 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   await toPool()
   // Still one detector on the CPU (no workers wanted or started): its own session and YuNet worker.
   await detector?.settleCpu(ynMake)
+  lap('cpu session / yunet')
   if (tune?.side && detector) detector.side = tune.side
+  else if (prof?.capSide && detector) detector.side = Math.min(detector.side, prof.capSide)
   // Fast detection on the CPU: the fine pass at 640 px from the start (the app's LOW_SIDE), on frames decoded at 960 (crops see those).
   else if (fast && detector && detector.backend === 'wasm') detector.side = LOW_SIDE
   if (sensitivity > 0) detector?.setSensitivity(sensitivity)
   // Extended detection's tiles (lib/tiles.ts): wanted unless a test pins the side or turns them off; dropped for the clip if the device can't keep up or they fail.
-  let tilingOn = sensitive && !tune?.side && tune?.tiles !== false
+  let tilingOn = sensitive && !tune?.side && tune?.tiles !== false && !prof?.noTiles
   if (detector) detector.tiling = tilingOn
   const backendNow = () => detector?.backend ?? 'wasm'
   // Why detection isn't on the GPU, for the stats panel.
   const noGpu = () => detector?.fellBack ?? leftGpu ?? (backend === 'wasm' ? 'forced with ?backend=wasm' : !gpu ? 'no WebGPU in this browser' : 'no WebGPU adapter')
   // Fast detection's YuNet stream, in a worker of its own (else here). None: Fast goes back to its old 5 a second and says reduced.
-  let stream: YunetStream | null = yunetFull ? await YunetStream.create(yunetFull) : null
+  let stream: YunetStream | null = yunetFull ? await YunetStream.create(yunetFull, !!prof) : null
   log(`detector ${backendNow()} ${precision}${pool ? ' x' + pool.size : ''}${ynWorker ? ', YuNet in a worker' : ''}${stream ? ', YuNet stream' : ''} ${(performance.now() - t0).toFixed(0)} ms`)
+  lap('ready')
   post({ type: 'ready', backend: backendNow(), width, height, duration, fps: nominalFps })
+  looping = true
+  crumb({ phase: 'detect loop', backend: backendNow() })
 
   // Frames are decoded at the detector's starting size (it may lower it later): the app's 1280 px
   // on the GPU, 960 px on the CPU.
   // Fast detection: the frames' full size is the app's 1280 px (the YuNet stream runs on them as they are; the fused pass shrinks them to its own side).
-  const startSide = tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE)
+  const startSide = Math.min(prof?.capSide || Infinity, tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE))
   const side = Math.min(Math.max(width, height), startSide)
   const s = side / Math.max(width, height)
   const iw = Math.max(32, Math.round(width * s / 32) * 32)
@@ -224,7 +375,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   let reduced = false
   // `reduced`: lighter than the app's (the notice, the flag). Then the score thresholds drop too, except in a test's pinned tune.
   let lowThr = false
-  const reduce = (why: string) => {
+  // Why it was reduced: the low-memory profile after a kill (memory), or the pace and the rest (slow).
+  let byMemory = false, bySlow = false
+  const reduce = (why: string, memory = false) => {
+    if (memory) byMemory = true; else bySlow = true
     if (!reduced) log(`detection reduced: ${why}`)
     reduced = true
     if (!tune || tune.reduced) {
@@ -244,6 +398,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     reduce('no YuNet stream')
   }
   if (tune?.reduced) reduce('forced for a test')
+  // After the browser closed the page under a detection: the lighter pass is said on the video (never silently).
+  if (prof?.capSide) reduce(`low-memory profile after the browser closed the page: ${prof.capSide} px`, true)
+  if (prof?.noTiles && sensitive) reduce('low-memory profile after the browser closed the page: no tiles', true)
   // The YuNet stream's stride: a whole number of frames (see lib/hybrid.ts), judged against the target's; a test's pin only ever weaker.
   const streamPace = new StreamPace(nominalFps)
   const streamTimer = new StreamTimer()
@@ -256,7 +413,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   if (tune && (Math.min(long, tune.side ?? startSide) < Math.min(long, defaultSide) || (tune.rate ?? maxRate) < Math.min(maxRate, nominalFps))) reduce('a weaker tune')
   const spent: number[] = []
 
-  const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: 3 })
+  const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: prof ? 2 : 3 })
   // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
   // always were; the tiles read a second decode of the same video at the frame's own size (at most TILE_DECODE_SIDE), beside it, and nothing else does. A pinned side
   // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
@@ -265,7 +422,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // The second decode only when the tiles will need it: a frame bigger than the main one, and a plan that cuts tiles from it at the fine pass's side now. A clip that fits the fine pass
   // keeps the tiles on with no second decode: the plan decides each frame from the detector's side then (empty while the GPU runs it whole; if the GPU is left for the CPU's
   // smaller side, the tiles are cut from the main frame).
-  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) && tilePlan(nw, nh, fineSide).length > 0 ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
+  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) && tilePlan(nw, nh, fineSide).length > 0 ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: prof ? 2 : 3 }) : null
   // The second decode, pulled frame by frame beside the first. A failure or a hang of it (no answer in NATIVE_WAIT_MS) ends the tiles for the clip, said once: the default
   // detection goes on as it is. A frame of it is matched to the main frame by its time (behind: skipped, ahead: held for the next main frame).
   const NATIVE_WAIT_MS = 5000, NATIVE_FIRST_WAIT_MS = 15000
@@ -330,10 +487,12 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const cuts = new CutDetector()
   const times: number[] = []
   const cutList: number[] = []
+  const softList: number[] = []
   const dets = new Map<number, Det[]>()
   // A sensitivity above 0: the faces only the lower thresholds find, per frame (lib/sensitivity.ts).
   const extraDets = new Map<number, Det[]>()
   let lastPost = 0
+  let lastCrumb = 0
   let lastDets: Det[] = []
   // Which frames get a detection: the rate a second on a fixed schedule (lib/pace.ts), and every
   // frame develop's gate (at most 15 a second, or the nominal rate when sensitive) would have taken
@@ -442,7 +601,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   let speedDecided = false
   const speedGate = async () => {
     const d = detector
-    if (speedDecided || !d || d.backend !== 'webgpu' || !d.speed || !speedWin || tune) return
+    // (The low-memory profile never starts a second set of detectors beside the GPU: the pace's own reduced mode says it if the GPU is too slow.)
+    if (speedDecided || !d || d.backend !== 'webgpu' || !d.speed || !speedWin || tune || prof?.noSpare) return
     speedDecided = true
     const { w, side, rate: r } = speedWin
     speedWin = null
@@ -523,6 +683,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const cut = cuts.isCut(canvas)
       cutMs += performance.now() - tc
       if (cut) cutList.push(i)
+      if (cuts.soft) softList.push(i)
       frameRate.add(wc.timestamp)
       streamPace.setFps(frameRate.fps)
       if (sensitive) ({ maxRate, rate, all } = follow(frameRate.fps, maxRate, rate, !!tune?.rate))
@@ -556,8 +717,15 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
           await toPool()
         }
       }
+      if (tune?.delay) await new Promise((r) => setTimeout(r, tune.delay))
       const now = performance.now()
+      if (now - lastCrumb > 500) {
+        lastCrumb = now
+        const st = allStats()
+        crumb({ phase: 'detect loop', backend: backendNow(), frame: i, t: wc.timestamp, side: fineSide, rate, workers: (pool?.size ?? 1) + (ynWorker ? 1 : 0) + (stream && !stream.dead ? 1 : 0), chk: st.check, ver: st.verify, til: st.tileMs })
+      }
       if (now - lastPost > 250) {
+        if (lastPost === 0) lap('first frame detected')
         lastPost = now
         const ps = Math.min(1, 480 / Math.max(iw, ih))
         const preview = await createImageBitmap(canvas, { resizeWidth: Math.round(iw * ps), resizeHeight: Math.round(ih * ps) })
@@ -569,6 +737,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     await closeNative()
     throw err
   }
+  crumb({ phase: 'drain', backend: backendNow() })
   try {
     await closeNative()
     if (pool) await pool.drain()
@@ -584,29 +753,16 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   for (const [i, y] of pendingStream) dets.set(i, y)
   cover = meter.result(true)
   if (cover.short && !reduced) reduce(measuredText(cover))
+  if (leak) log(leakText())
   log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
   log(`stats ${summary(statsNow())}`)
+  if (detector && prof) log(`input shapes ${detector.shapesRun.size}: ${[...detector.shapesRun].map(([k, v]) => `${k} x${v}`).join(', ')}`)
   let faces50 = 0
   for (const ds of dets.values()) faces50 += ds.filter((d) => d.score >= 0.5).length
   const n = times.length
-  const diffs: number[] = []
-  for (let i = 1; i < n; i++) if (times[i] > times[i - 1]) diffs.push(times[i] - times[i - 1])
-  diffs.sort((a, b) => a - b)
-  const fps = Math.min(240, Math.max(5, diffs.length ? 1 / diffs[diffs.length >> 1] : nominalFps))
-  let tracks = track(n, dets, cutList, fps, height / width, sensitive)
-  // A sensitivity above 0: the default tracks as they are, and step by step the faces the lower thresholds add (lib/sensitivity.ts).
-  const withExtras = (level: number) => {
-    const thr = thresholds(level)
-    const all = new Map(dets)
-    for (const [i, extra] of extraDets) {
-      const more = extra.filter((d) => d.score >= thr.cut)
-      if (more.length) all.set(i, [...(all.get(i) ?? []), ...more])
-    }
-    return track(n, all, cutList, fps, height / width, sensitive, thr)
-  }
-  if (sensitivity > 0 && extraDets.size > 0) tracks = widen(tracks, sensitivity, withExtras)
-  // Extended detection at sensitivity 0: the tiles' faces (the only extras there) are added at the default thresholds, to the default tracks as they are.
-  else if (sensitive && extraDets.size > 0) tracks = combineTracks(tracks, withExtras(0))
+  const fps = (await knownDone) ?? trackFps(times, n, nominalFps)
+  // The result's tracks (lib/finaltracks.ts).
+  let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, softCuts: softList, fps, aspect: height / width, sensitive, sensitivity })
   // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
   if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}, ${streamOn ? 'on' : 'off'}`)
   // The result, and what detection really covered: D (detections a second within shots, and the
@@ -615,11 +771,20 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   log(`result detections ${dets.size}, faces ${faces50}, tracks ${tracks.length}, reduced ${reduced}, yunet ${allStats().yunetFaces}; ${coverageText(cover, ranSide(), yunetOn)}; mode ${mode}, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
 
   // A test's tune: every frame's final boxes (cx, cy, w, h as fractions of the frame), and the size detection really ran at.
-  if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.filter((t) => f >= t.first && f < t.first + t.boxes.length / 4).map((t) => Array.from(t.boxes.subarray((f - t.first) * 4, (f - t.first) * 4 + 4)).map((v) => Math.round(v * 1e5) / 1e5))) })}`)
+  if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.flatMap((t) => trackBoxes(t, f)).map((b) => b.map((v) => Math.round(v * 1e5) / 1e5))) })}`)
   const reidPlan = planOf(tracks, dets, width, height)
+  if (wantReid && early) postFinalTracks(times, tracks)
+  // What the result says of the detector, taken before it is let go.
+  const finalBackend = backendNow()
+  // The low-memory profile: the detector's sessions are given back before the grouping loads SFace and YuNet (WebAssembly's memory never shrinks: the next step reuses what the detector held, instead of adding to it).
+  crumb({ phase: 'release detector', backend: finalBackend })
+  if (prof) await detector?.releaseAll()
+  crumb({ phase: 'grouping', backend: finalBackend })
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
+  crumb({ phase: 'thumbs', backend: finalBackend })
   const thumbs = await makeThumbs(video, tracks, times, width, height)
-  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: backendNow(), ms: performance.now() - t0 }
+  crumb({ phase: 'done', backend: finalBackend })
+  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, softCuts: softList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: finalBackend, ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }
 
@@ -628,13 +793,28 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
  * back as they were (each its own person), as before this step existed.
  */
 async function groupPeople(video: InputVideoTrack, tracks: Track[], dets: Map<number, Det[]>, times: number[], width: number, height: number, base: string): Promise<Track[]> {
+  const budget = setTimeout(() => reidStop.abort(), REID_BUDGET_MS)
   try {
-    const r = await reidentify(video, tracks, dets, times, width, height, base, (done, total) => post({ type: 'reid', done, total }))
+    // The first message says the grouping has begun (the model may still be coming): the strip shows it, and Cancel then skips only this step.
+    // The mobile-data rule is asked again now, not when the detection began: the page answers go or skip for this very moment (the model
+    // is fetched minutes after the start, and the person may have left Wi-Fi since). No answer in time is a skip (the budget).
+    if (tracks.length > 1) {
+      // (Already stopped, e.g. the rule said wait during the detection: no waiting, no fetching.)
+      if (!reidStop.signal.aborted) {
+        const go = new Promise<void>((res) => { reidGo = res; reidStop.signal.addEventListener('abort', () => res()) })
+        post({ type: 'reid', done: 0, total: 0 })
+        await go
+      }
+      reidGo = null
+    }
+    const r = await reidentify(video, tracks, dets, times, width, height, base, (done, total) => post({ type: 'reid', done, total }), reidStop.signal)
     log(r.line)
     return r.tracks
   } catch (err) {
     log(`reid failed: ${String((err as Error)?.message ?? err)}`)
     return tracks
+  } finally {
+    clearTimeout(budget)
   }
 }
 
@@ -677,7 +857,7 @@ const SELFIE_FRAME_SIDE = 640
  * detector here, WebAssembly: no pace to keep, no second detector, nothing to adapt), then the
  * same tracks and thumbnails. The app's selfie pass is the same (FaceAnalyzer, BlazeFaceDetector).
  */
-async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: number, wantReid: boolean) {
+async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: number, wantReid: boolean, early: boolean) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
   const video = await input.getPrimaryVideoTrack()
   if (!video) return post({ type: 'error', code: 'no-video', message: 'no video track' })
@@ -687,6 +867,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   log(`video ${width}x${height} ${duration}s ${video.codec}`)
   const stats = await video.computePacketStats(120)
   const nominalFps = stats.averagePacketRate > 0 ? stats.averagePacketRate : 30
+  const knownDone = containerFps(video, nominalFps)
   const total = Math.max(1, Math.round(duration * nominalFps))
   const r = await fetch(base + 'models/' + BLAZEFACE_MODEL)
   if (!r.ok) return post({ type: 'error', code: 'model', message: `${BLAZEFACE_MODEL}: ${r.status}` })
@@ -702,6 +883,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   const cuts = new CutDetector()
   const times: number[] = []
   const cutList: number[] = []
+  const softList: number[] = []
   const dets = new Map<number, Det[]>()
   // A sensitivity above 0: the faces only the lower threshold finds, per frame (lib/sensitivity.ts).
   const extraDets = new Map<number, Det[]>()
@@ -737,6 +919,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
     times.push(wc.timestamp)
     const tc = performance.now()
     if (cuts.isCut(canvas)) cutList.push(i)
+    if (cuts.soft) softList.push(i)
     cutMs += performance.now() - tc
     const td = performance.now()
     const got = await detector.detect(canvas)
@@ -756,32 +939,16 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   }
   detector.release()
   const n = times.length
-  const diffs: number[] = []
-  for (let i = 1; i < n; i++) if (times[i] > times[i - 1]) diffs.push(times[i] - times[i - 1])
-  diffs.sort((a, b) => a - b)
-  const fps = Math.min(240, Math.max(5, diffs.length ? 1 / diffs[diffs.length >> 1] : nominalFps))
-  let tracks = track(n, dets, cutList, fps, height / width, false)
-  // A sensitivity above 0: the default tracks as they are, and step by step the faces the lower thresholds add (lib/sensitivity.ts).
-  if (sensitivity > 0 && extraDets.size > 0) {
-    tracks = widen(tracks, sensitivity, (level) => {
-      const thr = thresholds(level)
-      // BlazeFace's extras come from a fixed pool: each step takes those over its own threshold.
-      const min = selfieThreshold(level)
-      const all = new Map(dets)
-      for (const [i, extra] of extraDets) {
-        const more = extra.filter((d) => d.score >= min)
-        if (more.length) all.set(i, [...(all.get(i) ?? []), ...more])
-      }
-      return track(n, all, cutList, fps, height / width, false, thr)
-    })
-  }
+  const fps = (await knownDone) ?? trackFps(times, n, nominalFps)
+  let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, softCuts: softList, fps, aspect: height / width, sensitive: false, sensitivity, selfie: true })
   const rate = n / Math.max(1e-3, (times[n - 1] ?? 0) - (times[0] ?? 0) + 1 / fps)
   log(`selfie frames ${n}, with a face ${withFace}, most faces on a frame ${found}, detect avg ${(detectMs / Math.max(1, n)).toFixed(1)} ms, decode wait ${decodeWait.toFixed(0)} ms`)
   log(`stats ${summary(history.add(snapshot()))}`)
   log(`result detections ${dets.size}, faces ${[...dets.values()].reduce((a, d) => a + d.length, 0)}, tracks ${tracks.length}, reduced false, yunet 0; D ${rate.toFixed(2)}/s, S 192 px; mode selfie, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
   const reidPlan = planOf(tracks, dets, width, height)
+  if (wantReid && early) postFinalTracks(times, tracks)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
-  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced: false, fast: false, selfie: true, reidPlan, sensitive: false, sensitivity, thumbs, backend: 'wasm', ms: performance.now() - t0 }
+  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, softCuts: softList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced: false, fast: false, selfie: true, reidPlan, sensitive: false, sensitivity, thumbs, backend: 'wasm', ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }

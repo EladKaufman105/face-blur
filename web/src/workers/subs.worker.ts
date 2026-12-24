@@ -20,6 +20,8 @@ export type SubsRequest = {
   encDtype: Dtype; dtype: Dtype
   /** WebAssembly threads (the page asks for more than one only when it is cross-origin isolated). */
   threads: number
+  /** An iPhone or iPad (the low-memory profile): the CPU sessions without a memory arena or pattern (WebAssembly's memory never shrinks). */
+  lean?: boolean
 }
 /** Settings > Models: only load the model (its files come into the browser's cache), then let it go. */
 export type PreloadRequest = { preload: true; repo: string; revision: string | null; device: 'webgpu' | 'wasm'; encDtype: Dtype; dtype: Dtype; threads: number }
@@ -175,9 +177,10 @@ function configure(revision: string | null, device: 'webgpu' | 'wasm', threads: 
 }
 
 /** The same pipeline a job opens, so the files it reads are the files that come into the cache. */
-function openAsr(repo: string, device: 'webgpu' | 'wasm', encDtype: Dtype, dtype: Dtype, progress_callback: (p: any) => void) {
+function openAsr(repo: string, device: 'webgpu' | 'wasm', encDtype: Dtype, dtype: Dtype, progress_callback: (p: any) => void, lean = false) {
   return pipeline('automatic-speech-recognition', repo, {
     device,
+    ...(lean && device === 'wasm' ? { session_options: { enableCpuMemArena: false, enableMemPattern: false } } : {}),
     // `model` too: Transformers.js 4.3.2's file listing for the download total (get_model_files -> selectDtype)
     // looks the encoder's dtype up by its session key `model`, not `encoder_model` (a bug of the library), and
     // without it falls back to the device's default (wasm: q8, encoder_model_quantized.onnx). That file is
@@ -205,7 +208,7 @@ async function preload({ repo, revision, device, encDtype, dtype, threads }: Pre
 /** The model kept from the last job (the page keeps this worker for a while): the next job with the same model skips loading it. */
 let loaded: { key: string; asr: any } | null = null
 
-async function run({ file, language, repo, revision, device, encDtype, dtype, threads }: SubsRequest) {
+async function run({ file, language, repo, revision, device, encDtype, dtype, threads, lean }: SubsRequest) {
   // The sound is read at once and beside the model's download and load (before: first, alone, with
   // the model not even asked for yet, so a long video sat at 0% for as long as its sound took).
   let failed = false
@@ -225,7 +228,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
   })
 
   const wasm = configure(revision, device, threads)
-  const key = `${repo}|${revision ?? ''}|${device}|${encDtype}|${dtype}|${wasm?.numThreads}`
+  const key = `${repo}|${revision ?? ''}|${device}|${encDtype}|${dtype}|${wasm?.numThreads}|${lean ? 'lean' : ''}`
   // Phase: loading (or starting to download). The files' bytes come as 'download'; when they are all
   // here the sessions are created, which has no percent: 'load' says so.
   post({ type: 'load' })
@@ -260,7 +263,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
         lastPost = now
         post({ type: 'tick' })
       }
-    }) } catch (e) {
+    }, lean) } catch (e) {
     clearTimeout(loadTimer)
     // Threads that would not start (not a download that failed): the page tries once more with one.
     const message = String((e as Error)?.message ?? e)

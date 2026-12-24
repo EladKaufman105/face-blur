@@ -40,7 +40,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.elad.faceblur.pipeline.ExportQuality
-import com.elad.faceblur.prefs.Palette
 import com.elad.faceblur.prefs.ThemeMode
 import com.elad.faceblur.ui.FaceBlurTheme
 import com.elad.faceblur.ui.MainScreen
@@ -101,9 +100,12 @@ class EditorScreenTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
-    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
+    @org.junit.Before
+    fun sheetOff() { com.elad.faceblur.ui.SheetFlag.on = false }
+
     @org.junit.After
-    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+    fun sheetBack() { com.elad.faceblur.ui.SheetFlag.on = true }
 
     @get:Rule
     val rule = createComposeRule()
@@ -113,7 +115,7 @@ class EditorScreenTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         // The new phone editor: the pinned stage and the tool sheet.
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         // Not cleared: the other test in this class writes here too (test order isn't fixed).
         val outDir = File(ctx.getExternalFilesDir(null), "editor").apply { mkdirs() }
         val log = StringBuilder()
@@ -200,7 +202,7 @@ class EditorScreenTest {
         shot(outDir, "2_selected.png")
         // Selected: its bar floats over the timeline; the groups stay.
         rule.onNodeWithTag(Tags.DESELECT).assertExists()
-        rule.onNodeWithTag(Tags.group("PRIVACY")).assertExists()
+        rule.onNodeWithTag(Tags.group("FACES")).assertExists()
         sheetBoxes(::note)
 
         // Trim the clip's end by dragging its edge, then undo.
@@ -271,6 +273,7 @@ class EditorScreenTest {
         // The platform's safe zone over a vertical frame (preview only).
         rule.runOnIdle {
             ctrl.safeZoneOn = true
+            ctrl.safeMenu = true
             export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL)
         }
         Thread.sleep(1500)
@@ -338,7 +341,7 @@ class EditorScreenTest {
     fun cutBarOnlyFromATapAndFullScreenPreview() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         val info = probeSample()
         val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
         val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
@@ -583,7 +586,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
             val id = ctrl.model.cues[0].id
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.selectCue(id)
             ctrl.editSelectedCueTexts("x y z w", "")
         }
@@ -655,7 +658,7 @@ class EditorScreenTest {
         if ((notice.right - notice.left) < 300.dp) fail("the fast notice is not a full-width strip: $notice")
 
         // The safe zone's chooser (a vertical frame, the zone on): the notice is under the video, not over the chooser.
-        rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true }
+        rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true; ctrl.safeMenu = true }
         rule.waitForIdle()
         Thread.sleep(800)
         val chooser = rule.onNodeWithTag(Tags.SAFE_ZONE + ".chooser").getBoundsInRoot()
@@ -693,7 +696,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
             val id = ctrl.model.cues[0].id
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.selectCue(id)
             ctrl.editSelectedCueTexts("x y z w", "")
         }
@@ -741,7 +744,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
             val id = ctrl.model.cues[0].id
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.selectCue(id)
             ctrl.editSelectedCueTexts("x y z w", "")
         }
@@ -848,7 +851,7 @@ class EditorScreenTest {
         if (went != 1) fail("the export did not go after the box was ticked")
     }
 
-    /** Settings screen with the export card, then English with another palette, then app settings. */
+    /** Settings screen with the export card, then English in the light theme, then app settings. */
     /**
      * A tall video on a landscape tablet: the video at full height, the panel and the timeline
      * beside it; tools switch the panel (never two at once), subtitles included.
@@ -896,7 +899,7 @@ class EditorScreenTest {
         rule.runOnIdle { ctrl.subsSheet = false }
     }
 
-    /** The home, ready and settings screens (he / en, light / dark, phone / tablet): screenshots, weekly. */
+    /** The home, editor and settings screens (he / en, light / dark, phone / tablet): screenshots, weekly. */
     @Test
     @Weekly
     fun mainScreen() {
@@ -923,46 +926,13 @@ class EditorScreenTest {
         Thread.sleep(1200)
         tabletShot(outDir, "9t_tablet_home.png")
         rule.runOnIdle { tablet = false }
-        inst.runOnMainSync { vm.load(Uri.fromFile(src)) }
-        val t0 = System.currentTimeMillis()
-        while (inst.onMain { vm.state !is UiState.Ready } && System.currentTimeMillis() - t0 < 20_000) Thread.sleep(100)
-        rule.waitForIdle()
-        Thread.sleep(800)
-        shot(outDir, "9_settings_he.png")
-        // A look chosen: the picker's selected card and its summary.
-        rule.runOnIdle { vm.chooseTemplates(com.elad.faceblur.template.TemplateChoice(BuiltInTemplates.BOLD.id)) }
-        Thread.sleep(1500)
-        shot(outDir, "9c_ready_template.png")
-        rule.runOnIdle { vm.chooseTemplates(com.elad.faceblur.template.TemplateChoice()) }
-        Thread.sleep(600)
-        // The blur's settings are folded away; open them.
-        rule.onNodeWithTag(Tags.BLUR_SETTINGS).performScrollTo().performClick()
-        rule.waitForIdle()
-        Thread.sleep(700)
-        shot(outDir, "9b_ready_settings_open.png")
-        rule.runOnIdle { tablet = true }
-        Thread.sleep(1200)
-        tabletShot(outDir, "9u_tablet_ready.png")
-        rule.runOnIdle { tablet = false }
-        Thread.sleep(600)
+        // The settings page, in English and light, from the home screen.
         rule.runOnIdle {
             vm.prefs.updateLang(Lang.EN)
-            vm.prefs.updatePalette(Palette.GREEN)
-            // Dark is the default: show the light theme here.
             vm.prefs.updateThemeMode(ThemeMode.LIGHT)
-            vm.prefs.updateExport(ExportOptions(shortSide = 720, fps = 30, quality = ExportQuality.SAVER))
         }
         Thread.sleep(800)
-        shot(outDir, "10_settings_en.png")
-        rule.runOnIdle {
-            vm.prefs.updateExport(
-                ExportOptions(shortSide = 720, fps = 30, quality = ExportQuality.SAVER, watermark = Watermark(text = "@onit", position = WatermarkPosition.TOP_CENTER, look = WatermarkLook.OUTLINE)),
-            )
-        }
-        repeat(2) { rule.onRoot().performTouchInput { swipeUp() } }
-        rule.waitForIdle()
-        Thread.sleep(600)
-        shot(outDir, "10b_export_card.png")
+        shot(outDir, "10_home_en.png")
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.waitForIdle()
         runCatching { rule.waitUntil(5000) { rule.onAllNodes(isRoot()).fetchSemanticsNodes().size > 1 } }
@@ -971,43 +941,44 @@ class EditorScreenTest {
         // Leave the defaults for other runs.
         rule.runOnIdle {
             vm.prefs.updateLang(Lang.HE)
-            vm.prefs.updatePalette(Palette.ONIT)
             vm.prefs.updateThemeMode(ThemeMode.DARK)
-            vm.prefs.updateExport(ExportOptions())
         }
-        // Close the settings sheet, then watch the analysis: the live frame with faces found.
         for (attempt in 0 until 4) {
-            if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1) break
+            if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1 &&
+                rule.onAllNodes(androidx.compose.ui.test.hasTestTag(Tags.SETTINGS_PAGE)).fetchSemanticsNodes().isEmpty()
+            ) break
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             rule.waitForIdle()
             Thread.sleep(500)
         }
-        // The progress screen never idles (its animations run until the work ends): stop the test
-        // clock and step it by hand, a frame at a time, while the real work goes on.
-        rule.mainClock.autoAdvance = false
-        inst.runOnMainSync { vm.start() }
-        val t1 = System.currentTimeMillis()
-        // Until the live frame shows faces found (the first detections take a moment).
-        while (inst.onMain { vm.livePreview?.faces.isNullOrEmpty() || vm.state !is UiState.Working } && System.currentTimeMillis() - t1 < 30_000) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(40)
-        }
-        repeat(60) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(30)
-        }
-        screen(outDir, "12_working.png")
-        val st = inst.onMain { vm.state::class.simpleName }
-        File(outDir, "main_log.txt").writeText(
-            "state at the screenshot: $st\nlive preview during analysis: ${inst.onMain { vm.livePreview?.let { "${it.frame.width}x${it.frame.height}, ${it.faces.size} faces" } }}\n",
-        )
-        inst.runOnMainSync { vm.cancel() }
-        val t2 = System.currentTimeMillis()
-        while (inst.onMain { vm.state is UiState.Working } && System.currentTimeMillis() - t2 < 10_000) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(40)
-        }
-        rule.mainClock.autoAdvance = true
+        // A picked video opens the editor at once, with blur off; the folded detection choice; the template sheet.
+        inst.runOnMainSync { vm.load(Uri.fromFile(src)) }
+        val t0 = System.currentTimeMillis()
+        while (inst.onMain { vm.state !is UiState.Editing } && System.currentTimeMillis() - t0 < 30_000) Thread.sleep(100)
+        // A picked video starts playing, and Compose is never idle while it does: stopped before anything waits for it.
+        inst.runOnMainSync { (vm.state as UiState.Editing).editor.let { it.autoPlay = false; it.pauser() } }
+        rule.waitForIdle()
+        Thread.sleep(600)
+        shot(outDir, "9_editor_off_he.png")
+        rule.runOnIdle { tablet = true }
+        Thread.sleep(1500)
+        tabletShot(outDir, "9u_tablet_editor_off.png")
+        rule.onNodeWithTag(Tags.BLUR_SETTINGS).performScrollTo().performClick()
+        rule.waitForIdle()
+        Thread.sleep(700)
+        tabletShot(outDir, "9b_tablet_detection_open.png")
+        rule.runOnIdle { tablet = false }
+        Thread.sleep(800)
+        rule.onNodeWithTag(Tags.TOP_MORE).performClick()
+        rule.onNodeWithTag(Tags.TOP_TEMPLATE).performClick()
+        rule.waitForIdle()
+        Thread.sleep(1200)
+        screen(outDir, "9c_template_sheet.png")
+        rule.onNodeWithTag(Tags.templateRow(BuiltInTemplates.BOLD.id)).performScrollTo().performClick()
+        rule.waitForIdle()
+        Thread.sleep(700)
+        screen(outDir, "9d_template_chosen.png")
+        inst.runOnMainSync { vm.closeEditor() }
     }
 
     /**
@@ -1041,7 +1012,7 @@ class EditorScreenTest {
                 check(g, "snap$it")
                 runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
             }
-            // The sheet reopens with the last group (not Privacy): step down to peek and up again.
+            // The sheet reopens with the last group (not Faces): step down to peek and up again.
             repeat(3) { runCatching { rule.onNodeWithTag("sheet.smaller").performClick(); rule.waitForIdle() } }
             runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
             Thread.sleep(300)
@@ -1610,7 +1581,7 @@ class EditorScreenTest {
             if (ctrl.model.people().size != people0 - 1) fail("merge: ${ctrl.model.people().size} people, expected ${people0 - 1}")
             if (ctrl.model.track(a)!!.personKey != ctrl.model.track(b)!!.personKey) fail("merge: the two stretches are not one person")
             // Done editing, then the merged person's tile is a privacy toggle for both stretches.
-            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום")).performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום מיזוג")).performScrollTo().performClick(); rule.waitForIdle()
             tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
             if (!off(a) || !off(b)) fail("turning the merged person off must un-blur both stretches (a=${off(a)}, b=${off(b)})")
             othersUntouched()
@@ -1637,7 +1608,7 @@ class EditorScreenTest {
     fun closingSheetKeepsItsPanelTakesNoTouchAndADragUpShowsNone() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         val info = probeSample()
         val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
         val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
@@ -1658,7 +1629,7 @@ class EditorScreenTest {
                 for (y in 0 until bmp.height step 3) for (x in 0 until bmp.width step 3) seen += bmp.getPixel(x, y)
                 return seen.size
             }
-            rule.onNodeWithTag(Tags.group("PRIVACY")).performClick()
+            rule.onNodeWithTag(Tags.group("FACES")).performClick()
             rule.waitForIdle()
             Thread.sleep(600)
             if (ctrl.panel == null) fail("the panel did not open")

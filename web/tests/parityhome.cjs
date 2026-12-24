@@ -1,5 +1,5 @@
 // The home screen, settings and templates as the Android app's: the language starts in Hebrew whatever the
-// browser says; the quick tools are subtitles, remove background, sound and effects, MP3 (no watermark tool);
+// browser says; the quick tools are subtitles, face blur, sound and effects, remove background, cut, MP3 (no watermark tool);
 // "Remove background" opens the editor on the picture tab; the settings sheet has an Open-source licences row;
 // restoring an original template asks first, in the template's own editor too; the template editor's export
 // choices are the app's (1080 / 720 / 480, 60 / 30 / 24 fps, pauses of 0.5 / 0.8 / 1.2 s) and its watermark
@@ -7,6 +7,7 @@
 // screen's face count are in templates.cjs and e2e.cjs.)
 // Run: node tests/parityhome.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -21,15 +22,16 @@ const [, , url, video, out] = process.argv
     const errors = []
     p.on('pageerror', (e) => errors.push(e.message))
     await p.goto(url)
-    await p.waitForSelector('.tools')
-    const root = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, hero: document.querySelector('.hero h2').textContent }))
+    await p.waitForSelector('.hero .pick')
+    const root = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, hero: document.querySelector('.hero h2').textContent, lead: document.querySelector('.hero p').textContent }))
     console.log('first start in an English browser:', JSON.stringify(root))
-    if (root.dir !== 'rtl' || root.hero !== 'טשטוש פנים בסרטון') fail('the app did not start in Hebrew: ' + JSON.stringify(root))
+    if (root.dir !== 'rtl' || root.hero !== 'עורך וידאו פרטי') fail('the app did not start in Hebrew: ' + JSON.stringify(root))
 
-    // The quick tools: the app's four, in its order.
-    const tools = await p.$$eval('.tool', (e) => e.map((x) => [x.dataset.tool, x.textContent.trim()]))
-    console.log('tools:', JSON.stringify(tools))
-    if (JSON.stringify(tools) !== JSON.stringify([['subs', 'כתוביות'], ['picture', 'הסרת רקע'], ['sound', 'קול ואפקטים'], ['mp3', 'המרה ל-MP3']])) fail('the quick tools: ' + JSON.stringify(tools))
+    // The home does not promise automatic face blur: ONIT is an editor and face blur is one tool of it.
+    if (/אוטומטית/.test(root.lead) || /טשטוש פנים בסרטון/.test(root.hero)) fail('the home promises automatic blur: ' + JSON.stringify(root))
+
+    // The home has no row of quick tools: the one way in is the pick button (the tools are in the editor).
+    if (await p.$('.tool, .tools, .tools-sec')) fail('the quick tools row is back on the home screen')
     if (!(await p.$('.batch-entry'))) fail('no batch entry with no batch running')
 
     // Settings: the licences row opens the licences over the settings.
@@ -93,17 +95,12 @@ const [, , url, video, out] = process.argv
     await p.keyboard.press('Escape')
     await p.click('.settings-btn').catch(() => {})
     await p.goto(url)
-    await p.waitForSelector('.tools')
-    const tools2 = await p.$$eval('.tool', (e) => e.map((x) => x.textContent.trim()))
-    console.log('tools in English:', JSON.stringify(tools2))
-    if (!tools2.includes('Remove background')) fail('Remove background in English: ' + tools2)
+    await p.waitForSelector('.hero .pick')
+    if (await p.$('.tool, .tools')) fail('the quick tools row on the English home')
 
-    // Remove background opens the editor on the picture tab, without face detection.
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=picture]')
-    await (await chooser).setFiles(video)
-    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-    if ((await p.getAttribute('.tabs button[data-g=picture]', 'aria-selected')) !== 'true') fail('the editor did not open on the picture tab')
+    // The groups are in the editor (a video picked with the one button): the picture group, without face detection.
+    await F.pickIn(p, video, 'picture')
+    if ((await p.getAttribute('.tabs button[data-g=picture]', 'aria-selected')) !== 'true') fail('the picture group did not open')
     await p.screenshot({ path: `${out}/3_remove_background.png` })
     if (errors.length) fail('page errors: ' + errors.join(' | '))
     console.log('PASS')

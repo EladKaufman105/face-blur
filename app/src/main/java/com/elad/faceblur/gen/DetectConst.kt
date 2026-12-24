@@ -122,11 +122,65 @@ object DetectConst {
     /** The smoothing of the size (s). */
     const val TRACK_SIGMA_SIZE_S = 0.2f
 
+    // The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are both given guessed boxes over it (lib/cover.ts): a slide from one to the other, larger than the face. The pieces stay two blurs.
+    /** The longest hole that is covered (s). */
+    const val TRACK_BRIDGE_S = 3.0f
+    /** The two ends are at most this far apart (in face sizes)... */
+    const val TRACK_BRIDGE_DIST = 1.5f
+    /** ...plus this much for each second of the hole... */
+    const val TRACK_BRIDGE_DIST_PER_S = 2.5f
+    /** ...and never more than this. */
+    const val TRACK_BRIDGE_DIST_MAX = 5.0f
+    /** A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged. */
+    const val TRACK_BRIDGE_EDGE = 0.01f
+    /** Another accepted face this close (in face sizes) to the way between the ends, during the hole, explains it: not bridged. */
+    const val TRACK_BRIDGE_NEAR = 1.0f
+    /** A candidate's cost: the distance in face sizes plus this much for each second. */
+    const val TRACK_BRIDGE_GAP_COST = 0.5f
+    /** The most likely continuations of one end that each get the guessed boxes (the same at a start): guesses only add blur, so a second candidate needs no choosing between them. */
+    const val TRACK_BRIDGE_TRIES = 3
+    /** The blur in a bridged hole grows by at most this share of its size... */
+    const val TRACK_BRIDGE_GROW_MAX = 1.0f
+    /** ...by this much for each face size between the ends... */
+    const val TRACK_BRIDGE_GROW_DIST = 0.3f
+    /** ...and this much for each second of the hole. */
+    const val TRACK_BRIDGE_GROW_PER_S = 0.3f
+    /** The growth comes in over this long from each end (s). */
+    const val TRACK_BRIDGE_RAMP_S = 0.15f
+
+    // Suspected holes, told to the person after the detection (Holes.kt, lib/holes.ts): a face track stops inside the picture and a like face starts near there a little later, in the same shot.
+    /** Both blurs last at least this long (s): a flicker of clutter in a crowd is no hole. */
+    const val HOLE_MIN_TRACK_S = 0.5f
+    /** At least this long with no blur (s). */
+    const val HOLE_MIN_GAP_S = 0.15f
+    /** A face that starts later than this (s) is not taken to be the same one coming back. */
+    const val HOLE_MAX_GAP_S = 4.0f
+    /** The two ends are at most this many face sizes apart. */
+    const val HOLE_DIST = 2.0f
+    /** The two ends' sizes differ by less than this ratio. */
+    const val HOLE_SIZE_RATIO = 1.5f
+    /** The face is at least this wide, of the picture's longer side. */
+    const val HOLE_MIN_SIZE = 0.022f
+    /** Half of that is enough when one of the two blurs lasts at least this long (s): a face followed that long is one, however small. */
+    const val HOLE_LONG_TRACK_S = 3.0f
+    /** A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too. */
+    const val HOLE_GUESS_S = 1.0f
+    /** Holes that start within this (s) of a place's first hole are that one place, wherever they are. */
+    const val HOLE_TOGETHER_S = 0.15f
+    /** ...and so are those that start within this (s) of it and at the same spot (HOLE_SAME_SPOT). */
+    const val HOLE_MERGE_S = 1.0f
+    /** The same spot: the two faces' centres are closer than this many face sizes. */
+    const val HOLE_SAME_SPOT = 0.5f
+    /** A frame without its own blur counts as covered only when the other blurs, as drawn, cover at least this share of the box the lost face is expected in. */
+    const val HOLE_COVERED = 0.75f
+
     // Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts.
     /** A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)... */
     const val CUT_DIFF = 25f
     /** ...whose histogram correlates less than this with the one before is a cut... */
     const val CUT_CORR = 0.75f
-    /** ...and one this different is a cut whatever the histogram. */
+    /** ...and one this different is a cut whatever the histogram... */
     const val CUT_DIFF_HARD = 45f
+    /** A cut is soft when the correlation of the two thumbnails (brightness and contrast taken out) is at least this: the shapes are the same, as with stage lights, a fast zoom, or a cut within one set. A soft cut splits the blurs like any cut; coverage may run over it (lib/cover.ts). */
+    const val CUT_STRUCT = 0.5f
 }

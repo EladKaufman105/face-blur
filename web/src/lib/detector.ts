@@ -7,7 +7,8 @@
 // with YuNet (OpenCV Zoo, 2023mar), the same models, decoding and fusion as the Android app, run
 // with ONNX Runtime Web (RetinaFace on WebGPU when the browser has it, else WebAssembly; YuNet,
 // a 230 KB model, on WebAssembly, in a worker of its own when it has one).
-import * as ort from 'onnxruntime-web/webgpu'
+import { cpuOpts, lean } from './ort-lean'
+import { loadOrt, ort, type InferenceSession } from './ort-api'
 import type { Det } from './types'
 import { CLEAR, RF_THRESHOLD, RF_THRESHOLD_REDUCED, YUNET_THRESHOLD, YUNET_THRESHOLD_REDUCED, fuse, iou, nmsIou } from './fusion'
 import { DET_THRESHOLD } from './tracker'
@@ -51,7 +52,10 @@ export interface DetectStats {
   tileMs: number
 }
 
-type Session = ort.InferenceSession
+type Session = InferenceSession
+
+/** Start-up timing marks (the analysis worker sets it: its log shows "t+<ms> <step>"). */
+export const startup: { lap: (what: string) => void } = { lap: () => {} }
 
 
 export class FaceDetector {
@@ -112,6 +116,9 @@ export class FaceDetector {
   private extraMs = 0
   readonly stats: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0, tiles: 0, tileMs: 0 }
 
+  /** The GPU-vs-CPU check gives its CPU session back when it ends (the low-memory profile). */
+  freeCheck = false
+
   /** The float32 model's bytes (the analysis' CPU workers start from them when detection moves off the GPU). */
   get fp32Bytes(): Uint8Array {
     return this.model32
@@ -146,11 +153,16 @@ export class FaceDetector {
 
   /**
    * [base]: the folder with retinaface_fp32.onnx, retinaface_fp16.onnx and yunet.onnx; [fp32], [yunet]: those models' bytes if already loaded.
+   * [warmCheck]: the GPU check's CPU session is started at once (false on the low-memory profile: it is made when the first frame needs it, as before, and given back when the check ends).
    * [ynMake]: starts YuNet in a worker of its own (from [yunet]); this thread's YuNet is then made only if that fails (one YuNet runtime, not two, on a phone short of memory). [poolNext]: the CPU workers take over if detection ends up on the CPU (no CPU session or YuNet worker is made for that case).
    */
-  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false): Promise<FaceDetector> {
+  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false, warmCheck = true): Promise<FaceDetector> {
     // One thread: ORT's thread pool can't start from inside a bundled module worker (WebGPU is
     // the fast path anyway).
+    // Only a thread that may use the GPU takes the bigger runtime (one with no WebGPU, no adapter or a forced CPU never needs it).
+    startup.lap('create: begin')
+    await loadOrt(force !== 'wasm' && (navigator as any).gpu ? 'webgpu' : 'wasm')
+    startup.lap('create: ort module loaded')
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
     const load = async (name: string) => {
@@ -159,8 +171,10 @@ export class FaceDetector {
       return new Uint8Array(await r.arrayBuffer())
     }
     const model32 = fp32 ?? await load('retinaface_fp32.onnx')
+    startup.lap('create: retinaface bytes')
     // yunet === null: the caller tried and failed. Without it detection goes on (RetinaFace alone) and says so.
     const ynBytes = yunet !== undefined ? yunet : await load('yunet.onnx').catch((e) => { console.warn('ONIT: no YuNet', e); return null })
+    startup.lap('create: yunet bytes')
     const gpuApi = (navigator as any).gpu
     let diag: GpuDiag | null = null
     let why: string | null = null
@@ -176,11 +190,18 @@ export class FaceDetector {
           if (diag.software) why = 'software WebGPU adapter (a slower CPU path)'
           else {
             const model = half ? await load('retinaface_fp16.onnx') : model32
+            startup.lap('create: webgpu model bytes')
+            // YuNet's worker starts while RetinaFace's session is made (it runs beside it on every frame).
+            const ynStart = ynMake?.() ?? null
+            ynStart?.catch(() => {})
             const s = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' })
+            startup.lap('create: webgpu session')
             const g = new FaceDetector(s, model32, half ? 'fp16' : 'fp32', ynBytes)
             g.gpuDiag = diag
             g.gpuModel = model
-            await g.startYunet(await ynMake?.() ?? null)
+            // The check's CPU session (the first frames are compared with it) is made now, beside the GPU's first run and the video's first frame, not in front of the first result.
+            if (warmCheck) g.warmCpu()
+            await g.startYunet(await ynStart)
             return g
           }
         }
@@ -201,8 +222,13 @@ export class FaceDetector {
   /** The CPU path's own session and YuNet (in a worker of its own, from [ynMake], or here), made now: for a detector that stays on the CPU. */
   async settleCpu(ynMake?: (() => Promise<YunetWorker | null>) | null) {
     if (this.gpu) return
+    // YuNet's worker starts while the CPU session is made.
+    const ynStart = !this.ynWorker && !this.yn ? (ynMake?.() ?? null) : null
+    ynStart?.catch(() => {})
     await this.cpuSession()
-    if (!this.ynWorker && !this.yn) await this.startYunet(await ynMake?.() ?? null)
+    startup.lap('settleCpu: wasm session')
+    if (!this.ynWorker && !this.yn) await this.startYunet(await ynStart)
+    startup.lap('settleCpu: yunet')
   }
 
   /** The GPU session's model (fp16 or fp32), for the placement probe. */
@@ -243,13 +269,42 @@ export class FaceDetector {
   release() {
     this.cpu?.release().catch(() => {})
     this.cpu = null
+    this.cpuMaking = null
     this.yn?.release()
     this.yn = null
   }
 
-  private async cpuSession(): Promise<Session> {
-    this.cpu ??= await ort.InferenceSession.create(this.model32, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
-    return this.cpu
+  /** Everything this detector holds (the GPU session too): the faces are all found and the memory goes to the next step (the people grouping). It runs nothing after this. */
+  async releaseAll() {
+    this.release()
+    const g = this.gpu
+    this.gpu = null
+    await g?.release().catch(() => {})
+  }
+
+  /** The CPU session being made (one at a time: a second caller waits for it). */
+  private cpuMaking: Promise<Session> | null = null
+
+  /** Starts the CPU session without waiting for it (a failure shows when it is used). */
+  warmCpu() {
+    this.cpuSession().catch(() => {})
+  }
+
+  private cpuSession(): Promise<Session> {
+    if (this.cpu) return Promise.resolve(this.cpu)
+    if (this.cpuMaking) return this.cpuMaking
+    let p!: Promise<Session>
+    p = (async () => {
+      const s = await ort.InferenceSession.create(this.model32, cpuOpts({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' as const }))
+      // Given back while it was being made (the workers took over, the check ended): the session is not kept.
+      if (this.cpuMaking !== p) { s.release().catch(() => {}); throw new Error('the CPU session was released') }
+      this.cpu = s
+      this.cpuMaking = null
+      return s
+    })()
+    p.catch(() => { if (this.cpuMaking === p) this.cpuMaking = null })
+    this.cpuMaking = p
+    return p
   }
 
   /** YuNet in this thread (always WebAssembly: the model is tiny); null if it can't be had. */
@@ -522,6 +577,12 @@ export class FaceDetector {
   /** The check is over (the faces agreed and were timed, or the GPU is left). */
   private endCheck() {
     this.checking = false
+    // The low-memory profile: the check's CPU session (a second copy of the model and its heap beside the GPU's) is given back once the GPU is trusted.
+    if (this.freeCheck && this.gpu && (this.cpu || this.cpuMaking)) {
+      this.cpu?.release().catch(() => {})
+      this.cpu = null
+      this.cpuMaking = null
+    }
     if (this.probeLater) {
       this.probeLater = false
       this.probePlacement()
@@ -536,10 +597,14 @@ export class FaceDetector {
   /** Sets [dets]' verify scores: each re-detected on a square crop twice its size, 192 px. */
   private async verify(frame: OffscreenCanvas, dets: Det[], direct = false) {
     if (dets.length === 0) return
-    // Batch sizes rounded up, so the GPU compiles a handful of shapes, not one per face count.
-    const n = [1, 2, 4, 8, 12].find((b) => b >= dets.length)!
+    // Batch sizes rounded up, so the GPU compiles a handful of shapes, not one per face count. The low-memory profile on the GPU always runs the biggest batch (the empty slots are
+    // black crops, their answers are never read): one shape, so the session makes its buffers and shaders once instead of once per size it meets.
+    const sizes = [1, 2, 4, 8, 12]
+    const pad = (FaceDetector.padVerifyTest ?? (lean.on && !!this.gpu)) && dets.length <= sizes[sizes.length - 1]
+    const n = pad ? sizes[sizes.length - 1] : sizes.find((b) => b >= dets.length)!
     const S = VERIFY_SIDE, px = S * S
-    const input = new Float32Array(n * 3 * px)
+    const lend = this.lend('verify', n * 3 * px, true)
+    const input = lend.buf
     const w = frame.width, h = frame.height
     const ctx = this.crop.getContext('2d', { willReadFrequently: true })!
     dets.forEach((d, k) => {
@@ -550,7 +615,12 @@ export class FaceDetector {
       ctx.drawImage(frame, cx - r, cy - r, 2 * r, 2 * r, 0, 0, S, S)
       fill(input, k * 3 * px, ctx.getImageData(0, 0, S, S).data, px)
     })
-    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S]) : await this.infer(input, [n, 3, S, S])
+    let loc: Float32Array, conf: Float32Array
+    try {
+      ;[loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S]) : await this.infer(input, [n, 3, S, S])
+    } finally {
+      lend.done()
+    }
     const per = loc.length / n
     dets.forEach((d, k) => {
       let best = 0
@@ -571,10 +641,16 @@ export class FaceDetector {
     const t0 = performance.now()
     // A tile's pixels were read for its flat check already ([tilePx]); a tile's run never moves the default detection off the GPU (a failure ends the tiles, see tilePass).
     const px = tilePx ?? c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
-    const input = new Float32Array(3 * w * h)
+    const lend = this.lend('main', 3 * w * h)
+    const input = lend.buf
     fill(input, 0, px, w * h)
     const t1 = performance.now()
-    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w]) : await this.infer(input, [1, 3, h, w])
+    let loc: Float32Array, conf: Float32Array
+    try {
+      ;[loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w]) : await this.infer(input, [1, 3, h, w])
+    } finally {
+      lend.done()
+    }
     const t2 = performance.now()
     const dets = this.decode(loc, conf, w, h, threshold, minBox)
     if (pool) {
@@ -593,9 +669,16 @@ export class FaceDetector {
   private async runOn(session: Session, c: OffscreenCanvas, threshold: number, minBox: number): Promise<Det[]> {
     const w = c.width, h = c.height
     const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
-    const input = new Float32Array(3 * w * h)
+    // (The check's own run: its buffer is its own, so it can overlap the GPU's run of the same frame.)
+    const lend = this.lend('check', 3 * w * h)
+    const input = lend.buf
     fill(input, 0, px, w * h)
-    const [loc, conf] = await this.inferOn(session, input, [1, 3, h, w])
+    let loc: Float32Array, conf: Float32Array
+    try {
+      ;[loc, conf] = await this.inferOn(session, input, [1, 3, h, w])
+    } finally {
+      lend.done()
+    }
     return this.decode(loc, conf, w, h, threshold, minBox)
   }
 
@@ -611,8 +694,27 @@ export class FaceDetector {
     return this.inferOn(await this.cpuSession(), input, dims)
   }
 
+  /** Test only (?detect=padverify:1|0): the verify batch is padded to its biggest size whatever the session; null: by the profile and the GPU. */
+  static padVerifyTest: boolean | null = null
+  /** Every input shape this detector ran (on any session), with how many runs: the report's "input shapes" line. */
+  readonly shapesRun = new Map<string, number>()
+  /** The input buffers a low-memory profile reuses, one per use (the main run, the check's CPU run, the verify batch): a buffer lent out is never lent again before it is given back (then a new one is made for that use). */
+  private lent = new Map<string, { buf: Float32Array; busy: boolean }>()
+  /** [len] floats for [use]: a new array on a normal device; on the profile the use's own array, reused (zeroed only when [zero]); [done] gives it back. Always exactly [len] long (a tensor's data must be). */
+  private lend(use: string, len: number, zero = false): { buf: Float32Array; done: () => void } {
+    if (!lean.on) return { buf: new Float32Array(len), done() {} }
+    let slot = this.lent.get(use)
+    if (slot?.busy) return { buf: new Float32Array(len), done() {} }
+    if (!slot || slot.buf.length < len) { slot = { buf: new Float32Array(len), busy: false }; this.lent.set(use, slot) }
+    else if (zero) slot.buf.fill(0, 0, len)
+    const mine = slot
+    mine.busy = true
+    return { buf: mine.buf.length === len ? mine.buf : mine.buf.subarray(0, len), done() { mine.busy = false } }
+  }
+
   private async inferOn(session: Session, input: Float32Array, dims: number[]): Promise<[Float32Array, Float32Array]> {
     const t = new ort.Tensor('float32', input, dims)
+    this.shapesRun.set(dims.join('x'), (this.shapesRun.get(dims.join('x')) ?? 0) + 1)
     // A WebGPU session compiles its shaders for each shape it sees: that first run is far slower than the next ones.
     if (session === this.gpu) {
       const key = dims.join('x')

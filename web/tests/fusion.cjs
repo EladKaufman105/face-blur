@@ -856,7 +856,9 @@ if (F.fuse([], []).length !== 0) fail('empty')
 }
 
 // ---- the flag: low-confidence faces, or detection that ran reduced, or fast detection
-if (!L.isLowConfidence({ reduced: true }) || !L.isLowConfidence({ lowConfidence: 2 }) || L.isLowConfidence({}) || L.isLowConfidence({ lowConfidence: 0, reduced: false })) fail('isLowConfidence')
+if (!L.isLowConfidence({ reduced: true }) || L.isLowConfidence({}) || L.isLowConfidence({ reduced: false }) || !L.isLowConfidence({}, 1) || L.isLowConfidence({}, 0)) fail('isLowConfidence')
+// A face found and blurred, however weakly, is no reason for the notice: only holes and a lighter detection are.
+if (L.isLowConfidence({ lowConfidence: 2 }) || !L.isPartial({ selfie: true }) || L.isPartial({ lowConfidence: 2 })) fail('a weak face is flagged')
 if (!L.isLowConfidence({ fast: true }) || L.isLowConfidence({ fast: false })) fail('a fast run is flagged for a look')
 // A re-check of a detection under 0.4 (only made with a sensitivity above 0) never makes a track clear.
 {

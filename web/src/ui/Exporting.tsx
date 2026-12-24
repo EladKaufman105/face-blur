@@ -2,15 +2,16 @@ import { peopleOf } from '../lib/reid'
 import '../lib/exportparity-en'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
-import { canKeepAwake, useWakeLock } from '../lib/wakelock'
+import { useWakeLock } from '../lib/wakelock'
 import type { ExportMessage } from '../workers/export.worker'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { exportRequest, type ExportJob } from '../lib/exportjob'
-import { BackIcon, CheckIcon, SaveIcon, ShareIcon, SubtitlesIcon } from './icons'
+import { BackIcon, CheckIcon, SaveIcon, ShareIcon, SubtitlesIcon, WarnLineIcon } from './icons'
 import { CutMap } from '../lib/cutmap'
 import { DEFAULT_EXPORT } from '../lib/exportopts'
 import { cutCues, toSrt } from '../lib/subtitles'
 import { releaseSpeechForExport } from '../lib/speech'
+import { dropDetector } from '../lib/templaterun'
 import { friendlyExport, technical } from '../lib/errors'
 import { ErrorDetails } from './ErrorReport'
 import { ExportHistory, type ExportStats } from '../lib/export-stats'
@@ -35,6 +36,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
 
   useEffect(() => {
     releaseSpeechForExport()
+    dropDetector() // a detector prepared ahead and never used gives its memory back before the export
     const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' })
     // The stats' last minute: new for each export.
     let history: ExportHistory | null = null
@@ -87,6 +89,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   }, [job])
   useEffect(() => () => { if (srt) URL.revokeObjectURL(srt) }, [srt])
   const [srtAsk, setSrtAsk] = useState(false)
+  // The file was downloaded from here (a browser cannot save to a folder by itself: the file goes to its downloads).
+  const [downloaded, setDownloaded] = useState(false)
+  /** Face blur was on for this video: only then does this screen speak of faces (a video made with no blur says nothing about them, as no warning is due). */
+  const blurred = job.blur ?? (job.tracks.length > 0 || !!job.twoSteps)
   /** Subtitles that may show a bleeped word when the video was exported (its export asked, and the file asks too). */
   const maskWarnedN = job.showsBleeps ? 0 : job.maskWarned ?? 0
   const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
@@ -121,15 +127,18 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
             <div class="face-icon"><SaveIcon /></div>
             <div class="grow">
               <strong>{job.twoSteps ? t('שלב 2 מתוך 2 · מטשטש ושומר') : t('מייצא')}</strong>
-              <div class="small muted">{[t('עברו %s', duration(elapsed)), left !== null ? t('נותרו כ-%s', duration(left)) : ''].filter(Boolean).join(' · ')}</div>
+              <div class="small muted export-time">{left !== null ? t('%s · עוד כ-%s', duration(elapsed), duration(left)) : t('עברו %s', duration(elapsed))}</div>
             </div>
             {mp3 ? <div class="big-num">{pct}%</div> : <button type="button" class="big-num stats-toggle" aria-expanded={debug} onClick={() => setDebug((d) => !d)}>{pct}%</button>}
           </div>
-          <div class="progress" style="margin:14px 0 12px"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
-          {!mp3 && <ExportStatsPanel open={debug && !!stats} stats={stats} percent={pct} elapsedSec={elapsed} leftSec={left} />}
-          <div class="row">
-            <div class="small muted grow">{canKeepAwake() ? t('השאר את הלשונית פתוחה עד הסוף. המסך יישאר דלוק.') : t('אל תסגור את הלשונית עד הסיום.')}</div>
-            <button class="btn tonal" onClick={onBack}>{t('ביטול')}</button>
+          <div class="export-stats-slot">{!mp3 && <ExportStatsPanel open={debug && !!stats} stats={stats} percent={pct} elapsedSec={elapsed} leftSec={left} />}</div>
+          {/* The bar and Cancel stay at the screen's foot however tall the card grows (the stats scroll above them). */}
+          <div class="progress-foot">
+            <div class="progress"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
+            <div class="row">
+              <div class="small muted grow export-keep">{t('השאירו את הלשונית פתוחה')}</div>
+              <button class="btn tonal export-cancel" onClick={onBack}>{t('ביטול')}</button>
+            </div>
           </div>
         </div>
       </main>
@@ -138,30 +147,35 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
 
   return (
     <main class={'result' + (mp3 ? ' audio' : '')}>
+      {/* A slim top bar, not the site's header: the way back to the editing. */}
+      <div class="done-bar">{!job.standalone && <button class="btn ghost done-back" onClick={onBack}><span class="flip"><BackIcon /></span> {t('חזרה לעריכה')}</button>}</div>
       {mp3 ? <audio src={url} controls /> : <video src={url} controls playsInline />}
       <div class="side">
       <div class="row" style="gap:10px">
-        <div class="face-icon"><CheckIcon /></div>
         <div class="grow">
-          <strong style="font-size:20px">{mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
-          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB{!mp3 && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
+          <strong class="done-title"><span class="done-check" aria-hidden="true"><CheckIcon size={22} /></span>{downloaded ? t('הקובץ הורד') : mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
+          <div class="small muted done-file"><bdi dir="ltr">{name}</bdi> · <bdi dir="ltr">{(result.blob.size / 1e6).toFixed(1)} MB</bdi>{!mp3 && blurred && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
         </div>
       </div>
       {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
-      {!mp3 && (job.tracks.length > 0 || job.twoSteps) && <p class="small muted review-note">{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</p>}
-      {!mp3 && job.tracks.length === 0 && !job.twoSteps && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
+      {!mp3 && blurred && <p class="small muted review-note"><WarnLineIcon size={16} /><span>{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</span></p>}
+      {!mp3 && !blurred && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
+      {downloaded && <p class="small muted downloaded-note" role="status" style="margin:0">{t('הקובץ נשמר בתיקיית ההורדות של הדפדפן. אם לא מצאת אותו, חפש בהיסטוריית ההורדות.')}</p>}
+      {!downloaded && !mp3 && !blurred && !((job.words?.length ?? 0) > 0) && <p class="small muted review-note">{t('כדאי לצפות בסרטון לפני שמפרסמים.')}</p>}
       <div class="actions">
-        <a class="btn primary" href={url} download={name} style="text-decoration:none"><SaveIcon /> {t('שמור')}</a>
-        {canShare && (
-          <button class="btn tonal" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
-        )}
+        <a class={'btn ' + (downloaded ? 'tonal' : 'primary') + ' download-btn'} href={url} download={name} style="text-decoration:none" onClick={() => setDownloaded(true)}><SaveIcon /> {downloaded ? t('הורד שוב') : t('הורד')}</a>
       </div>
-      {srt && !job.showsBleeps && !maskWarnedN && <a class="btn tonal srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
+      <div class="done-secondary">
+        {canShare && (
+          <button class="btn sec share-btn" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
+        )}
+      {srt && !job.showsBleeps && !maskWarnedN && <a class="btn sec srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
       {/* Hiding the bleeped words is off, or a subtitle may show one: the file would show it, so it asks first (as the subtitles panel). */}
       {srt && (job.showsBleeps || maskWarnedN > 0) && (
-        <>
-          <button class="btn tonal srt-link srt-shows" onClick={() => setSrtAsk(true)} title={job.showsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')}><SubtitlesIcon /> {job.showsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')}</button>
-          {srtAsk && (
+        <button class="btn sec srt-link srt-shows" onClick={() => setSrtAsk(true)} title={job.showsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')}><SubtitlesIcon /> {job.showsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')}</button>
+      )}
+      </div>
+      {srt && (job.showsBleeps || maskWarnedN > 0) && srtAsk && (
             <div class="confirm srt-ask" role="alertdialog" aria-label={job.showsBleeps ? t('לשמור SRT בלי הסתרה?') : t('לשמור SRT שאולי חושף מילה מצופצפת?')}>
               <span class="small">{job.showsBleeps ? t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.') : maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)}</span>
               <div class="row">
@@ -169,13 +183,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
                 <button class="btn ghost small-btn srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
               </div>
             </div>
-          )}
-        </>
       )}
-      <div class="actions">
-        {!job.standalone && <button class="btn ghost" onClick={onBack}><span class="flip"><BackIcon /></span> {t('חזרה לעריכה')}</button>}
+      <div class="done-tertiary">
         {onEdit && <button class="btn ghost edit-saved" onClick={onEdit}>{t('ערוך')}</button>}
-        <button class="btn ghost" onClick={onNew}>{t('סרטון חדש')}</button>
+        <button class="btn ghost new-video" onClick={onNew}>{t('סרטון חדש')}</button>
       </div>
       </div>
     </main>

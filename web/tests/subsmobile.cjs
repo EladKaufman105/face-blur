@@ -7,6 +7,7 @@
 // The editor is the app's: the video on top, the open group's panel (its sub-tools as chips, one tool's controls) over the bar of groups.
 // Run: node tests/subsmobile.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n\n3\n00:00:05,100 --> 00:00:08,000\nעם כתוביות בעברית\n`
@@ -29,9 +30,7 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
     await p.waitForSelector('.subs-create')
 
@@ -112,10 +111,10 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
     if (await p.$('.cue-split')) fail('actions shown before a subtitle is tapped')
     await seek(3)
     const before = await frame()
-    await p.click('.cue-list .cue-text >> nth=1')
+    await p.click('.cue-list .line-row >> nth=1')
     await p.waitForSelector('.cue-split')
     if ((await p.$$('.cue-split')).length !== 1) fail('actions on more than the tapped subtitle')
-    await p.fill('.cue-list .cue-text >> nth=1', 'טקסט חדש')
+    await p.fill('.clip.open .cue-text', 'טקסט חדש')
     const t1 = await p.evaluate(() => document.querySelector('video').currentTime)
     if (t1 < 2.5 || t1 > 5) fail('tapping a subtitle did not bring the video to it: ' + t1)
     await seek(3)
@@ -138,7 +137,7 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
     await p.click('.panel-head [data-sub=make]')
     await p.waitForSelector('.panel-body .translate-go, .panel-body .translate-unsupported', { state: 'visible' })
     await p.click('.panel-head [data-sub=style]')
-    await p.click('.subtabs.inner [data-sub=font]')
+    await p.evaluate(() => { const d = document.querySelector('.sub-fine'); if (d) d.open = true })
     await p.waitForSelector('.sub-fine .fonts', { state: 'visible' })
 
     // ---- taps: every button and chip on the screen at least 44 px tall

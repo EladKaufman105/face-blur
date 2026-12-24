@@ -2,6 +2,8 @@ package com.elad.faceblur.edit
 
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.Det
+import com.elad.faceblur.analysis.Geometry
+import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
 import com.elad.faceblur.subs.Align
 import com.elad.faceblur.subs.SpokenWord
@@ -40,12 +42,26 @@ class EditTrack(
      * -1: its own person. Only a label: it never changes the frames a blur covers.
      */
     var person: Int = NO_PERSON,
+    /**
+     * Guessed coverage of stretches in which the face was not seen (see [com.elad.faceblur.analysis.HoleCover]): runs of more boxes,
+     * blurred and turned off with this blur, moved and resized with it. They are no evidence of where the face was, so they are not
+     * part of [path] or of [start]..[end]: grouping, joining and thumbnails ignore them.
+     */
+    var guess: List<TreeMap<Int, Box>> = emptyList(),
+    /** A short piece the extra coverage added: the grouping into people puts it with a person after the others are grouped. */
+    var piece: Boolean = false,
 ) {
     fun copy() = EditTrack(
         id, manual, TreeMap(path), start, end, scale,
         TreeMap<Int, FloatArray>().also { m -> keys.forEach { (k, v) -> m[k] = v.copyOf() } },
-        off, edited, person,
+        off, edited, person, guess.map { TreeMap(it) }, piece,
     )
+
+    /** Keeps only the guessed boxes whose frame passes [keep]. */
+    fun keepGuess(keep: (Int) -> Boolean) {
+        if (guess.isEmpty()) return
+        guess = guess.map { run -> TreeMap<Int, Box>().also { m -> run.forEach { (k, b) -> if (keep(k)) m[k] = b } } }.filter { it.isNotEmpty() }
+    }
 
     /** The key the blurs of one person share: [person], or (a blur by hand, an old project) one of its own that no assigned person can equal. */
     val personKey: Int get() = if (person >= 0) person else -(id + 1)
@@ -229,7 +245,14 @@ class EditState(
     val words: List<SpokenWord>? = null,
     /** Pairs of blurs (ids) the person separated by hand: a later grouping never joins them again. */
     val apart: List<IntArray> = emptyList(),
-)
+    /**
+     * The frame times the blurs' frame numbers are of, kept only while the analysis on disk may be another one (faces not searched
+     * yet, or a detection's result not written whole): read back against other times, the blurs move to their moments.
+     */
+    val times: LongArray? = null,
+) {
+    fun withTimes(t: LongArray) = EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart, t)
+}
 
 /** Which subtitle text to show / burn in: as spoken, its translation, both, or none. */
 enum class SubLang { NONE, ORIGINAL, TRANSLATED, BOTH }
@@ -250,20 +273,46 @@ class EditShape(val id: Int, val cx: Float, val cy: Float, val rx: Float, val ry
  * and observes [version].
  */
 class EditModel(
-    val times: LongArray,
-    val cuts: IntArray,
+    times: LongArray,
+    cuts: IntArray,
     motion: FloatArray,
-    /** frame height / width */
-    val aspect: Float,
-    val dets: Map<Int, List<Det>>,
-    val fps: Float,
+    aspect: Float,
+    dets: Map<Int, List<Det>>,
+    fps: Float,
     autoTracks: List<TreeMap<Int, Box>>,
+    autoGuesses: List<List<TreeMap<Int, Box>>> = emptyList(),
+    autoPieceFrom: Int = Int.MAX_VALUE,
 ) {
-    val frameCount = times.size
-    private val offX: FloatArray
-    private val offY: FloatArray
-    private val shot = IntArray(frameCount)
-    private val shotStarts: IntArray
+    // What the analysis found of the video. It changes only when a first face detection comes into a session opened without one
+    // ([takeDetection]): the model stays the same object, so whoever holds it (a subtitle run, a drag) goes on working on the video's edits.
+    var times: LongArray = times
+        private set
+    var cuts: IntArray = cuts
+        private set
+    /** frame height / width */
+    var aspect: Float = aspect
+        private set
+    var dets: Map<Int, List<Det>> = dets
+        private set
+    var fps: Float = fps
+        private set
+    val frameCount get() = times.size
+    private var offX = FloatArray(0)
+    private var offY = FloatArray(0)
+    private var shot = IntArray(0)
+    private var shotStarts = IntArray(0)
+
+    /**
+     * Faces were looked for in this state of the edits. False in a video opened without a detection, and again after the first detection
+     * is undone: such a state is never shown or saved as one whose faces are blurred.
+     */
+    var searched = true
+        private set
+
+    /** The video was opened without a face detection (said once, before any edit). */
+    fun markUnsearched() {
+        searched = false
+    }
 
     val tracks = ArrayList<EditTrack>()
     /** Subtitles, sorted by start. */
@@ -279,7 +328,7 @@ class EditModel(
     private var nextSfxId = 1
     /** Stretches cut out of the video: start ms -> end ms (see [CutMap]). */
     val removed = TreeMap<Long, Long>()
-    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val words: List<SpokenWord>, val apart: Set<Long> = emptySet())
+    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val words: List<SpokenWord>, val apart: Set<Long> = emptySet(), val searched: Boolean = true)
     private val undo = ArrayDeque<Snap>()
     /** Undone changes, to redo (cleared by any new change). */
     private val redo = ArrayDeque<Snap>()
@@ -294,14 +343,15 @@ class EditModel(
         offY = y
         val starts = (listOf(0) + cuts.filter { it in 1 until frameCount }.sorted().distinct())
         shotStarts = starts.toIntArray()
+        shot = IntArray(frameCount)
         var s = 0
         for (i in 0 until frameCount) {
             while (s + 1 < shotStarts.size && shotStarts[s + 1] <= i) s++
             shot[i] = s
         }
-        for (t in autoTracks) {
+        for ((k, t) in autoTracks.withIndex()) {
             if (t.isEmpty()) continue
-            tracks += EditTrack(nextId++, false, TreeMap(t), t.firstKey(), t.lastKey())
+            tracks += EditTrack(nextId++, false, TreeMap(t), t.firstKey(), t.lastKey(), guess = autoGuesses.getOrNull(k).orEmpty(), piece = k >= autoPieceFrom)
         }
     }
 
@@ -379,11 +429,32 @@ class EditModel(
         return Box(b.cx, b.cy, b.w * t.scale, b.h * t.scale)
     }
 
-    /** Shapes as rendered (same geometry as the render pass), for the editor overlay. */
-    fun shapesAt(i: Int, padding: Float): List<EditShape> = tracks.mapNotNull { t ->
-        val b = boxAt(t, i) ?: return@mapNotNull null
-        EditShape(t.id, b.cx, b.cy - 0.06f * b.h, b.w / 2f * padding, b.h / 2f * padding * 1.18f, t.manual)
+    /** The guessed boxes of [t] at frame [i], as shown (moved and sized with the blur); none while it is turned off. */
+    fun guessAt(t: EditTrack, i: Int): List<Box> {
+        if (t.off || t.guess.isEmpty() || trimmedOff(t, i)) return emptyList()
+        return t.guess.mapNotNull { run -> run[i]?.let { sized(t, i, it) } }
     }
+
+    /**
+     * Whether frame [i] is past a start or an end the person cut short (a trim, a split): no guessed box is drawn there. Read from
+     * the range as it is, so a trim dragged back brings them back.
+     */
+    private fun trimmedOff(t: EditTrack, i: Int): Boolean =
+        t.path.isNotEmpty() && ((t.end < t.path.lastKey() && i > t.end) || (t.start > t.path.firstKey() && i < t.start))
+
+    private fun sized(t: EditTrack, i: Int, b: Box): Box {
+        val c = correction(t, i) ?: floatArrayOf(0f, 0f)
+        return Box(b.cx + c[0], b.cy + c[1], b.w * t.scale, b.h * t.scale)
+    }
+
+    /** Every box the blur [t] covers at frame [i]: its own and its guessed ones. */
+    private fun boxesAt(t: EditTrack, i: Int): List<Box> = listOfNotNull(boxAt(t, i)) + guessAt(t, i)
+
+    /** Shapes as rendered (same geometry as the render pass), for the editor overlay. */
+    fun shapesAt(i: Int, padding: Float): List<EditShape> = tracks.flatMap { t -> boxesAt(t, i).map { shape(t, it, padding) } }
+
+    private fun shape(t: EditTrack, b: Box, padding: Float) =
+        EditShape(t.id, b.cx, b.cy - 0.06f * b.h, b.w / 2f * padding, b.h / 2f * padding * 1.18f, t.manual)
 
     /**
      * Blur under the point (normalized), smallest first; [minR] is the minimum hit radius in
@@ -417,7 +488,8 @@ class EditModel(
         val faces = ArrayList<List<FloatArray>>(frameCount)
         val ids = ArrayList<List<Int>>(frameCount)
         for (i in 0 until frameCount) {
-            val sh = shapesAt(i, padding)
+            // (The crop follows the faces where they were seen, not the guesses.)
+            val sh = tracks.mapNotNull { t -> boxAt(t, i)?.let { shape(t, it, padding) } }
             faces += sh.map { floatArrayOf(it.cx, it.cy, it.rx * it.ry) }
             ids += sh.map { it.id }
         }
@@ -425,9 +497,19 @@ class EditModel(
     }
 
     /** Final boxes of every blur, frame by frame, for the render pass. */
-    fun renderTracks(): List<TreeMap<Int, Box>> = tracks.mapNotNull { t -> shownBoxes(t).takeIf { it.isNotEmpty() } }
+    fun renderTracks(): List<TreeMap<Int, Box>> = tracks.flatMap { t -> (listOf(shownBoxes(t)) + shownGuess(t)).filter { it.isNotEmpty() } }
 
-    /** The boxes the blur [t] really covers, frame by frame (what the export draws; empty while it is turned off). */
+    /** The guessed boxes [t] draws, run by run, before the blur's size is applied (the suspected holes apply it themselves). */
+    fun drawnGuess(t: EditTrack): List<TreeMap<Int, Box>> = shownGuess(t).filter { it.isNotEmpty() }.map { run ->
+        TreeMap<Int, Box>().also { m -> for ((i, b) in run) m[i] = Box(b.cx, b.cy, b.w / t.scale, b.h / t.scale) }
+    }
+
+    /** The guessed boxes [t] draws, run by run. */
+    private fun shownGuess(t: EditTrack): List<TreeMap<Int, Box>> = if (t.off) emptyList() else t.guess.map { run ->
+        TreeMap<Int, Box>().also { m -> for ((i, b) in run) if (i >= 0 && i < frameCount && !trimmedOff(t, i)) m[i] = sized(t, i, b) }
+    }
+
+    /** The boxes of the blur [t] itself, frame by frame (what the export draws; empty while it is turned off). */
     fun shownBoxes(t: EditTrack): TreeMap<Int, Box> {
         val m = TreeMap<Int, Box>()
         for (i in max(0, t.start)..min(frameCount - 1, t.end)) boxAt(t, i)?.let { m[i] = it }
@@ -438,7 +520,7 @@ class EditModel(
      * "Run detection again": the faces [found] (on this model's frames) come in as one undo step, by [RerunMerge]'s rules. A blur
      * turned off still counts as there, so a face found again is not added beside it. Returns how many blurs came in and went out.
      */
-    fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null): RerunMerge.Result {
+    fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null, foundGuess: List<List<TreeMap<Int, Box>>> = emptyList(), foundPieceFrom: Int = Int.MAX_VALUE): RerunMerge.Result {
         val there = tracks.map { t ->
             // (A blur turned off has no shown boxes: its frames are what its path covers.)
             val shown = if (t.off) TreeMap<Int, Box>().also { m -> for (i in max(0, t.start)..min(frameCount - 1, t.end)) rawBox(t, i)?.let { m[i] = Box(it.cx, it.cy, it.w * t.scale, it.h * t.scale) } } else shownBoxes(t)
@@ -451,12 +533,76 @@ class EditModel(
             return RerunMerge.Result(0, 0)
         }
         snapshot()
+        // What is taken out, as it was: its person, and whether a grouping looked at it.
+        val gone = there.filter { it.id in plan.removeIds }
+        // Every box a blur that was on covered, among those taken out.
+        val wasOn = tracks.filter { it.id in plan.removeIds && !it.off }.flatMap { t -> listOf(shownBoxes(t)) + shownGuess(t) }
+        val goneTracks = tracks.filter { it.id in plan.removeIds }.associateBy { it.id }
+        val grouped = tracks.groupBy { it.personKey }.filterValues { it.size > 1 }.keys
+        val heirs = HashMap<Int, MutableList<Int>>()
         tracks.removeAll { it.id in plan.removeIds }
-        plan.add.forEachIndexed { i, p -> tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff) }
+        plan.add.forEachIndexed { i, p ->
+            val off = i in plan.addOff
+            val id = nextId++
+            val k = found.indexOfFirst { it === p }.takeIf { it >= 0 } ?: found.indexOfFirst { f -> p.all { (i, b) -> f[i] === b } }
+            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off, guess = foundGuess.getOrNull(k).orEmpty().map { TreeMap(it) }, piece = k >= foundPieceFrom)
+            val same = gone.filter { it.shown.isNotEmpty() && DetectTuning.sameFace(it.shown, p) }
+            for (o in same) heirs.getOrPut(o.id) { ArrayList() }.add(id)
+            // The person goes over when all it replaces were that one person's; else nothing says whose it is, and a run by
+            // itself must not say either where one of them was looked at (an undone grouping would come back).
+            val persons = same.map { goneTracks.getValue(it.id).personKey.takeIf { k -> k in grouped } }.distinct()
+            val person = persons.singleOrNull()
+            if (person != null && same.all { it.off == off }) {
+                track.person = person
+            } else if (gone.any { o -> o.id in compared && p.any { (f, b) -> o.shown[f]?.let { meet(it, b) } == true } }) {
+                compared += id
+            }
+            tracks += track
+        }
+        val brought = keepOn(wasOn)
+        // Pairs kept apart by hand stay apart.
+        for (pr in apart.toList()) {
+            val x = (pr shr 32).toInt()
+            val y = pr.toInt()
+            for (a in heirs[x] ?: listOf(x)) for (b in heirs[y] ?: listOf(y)) if (a != b) apart += pair(a, b)
+        }
         if (after != null) detection = after
         changed()
-        return RerunMerge.Result(plan.add.size, plan.removeIds.size)
+        return RerunMerge.Result(plan.add.size + brought, plan.removeIds.size)
     }
+
+    /**
+     * A frame a blur that was on covered never comes back turned off: where only a turned-off blur is there now, the old box
+     * stays, on, as a blur of its own. Returns how many came back.
+     */
+    private fun keepOn(wasOn: List<TreeMap<Int, Box>>): Int {
+        fun own(t: EditTrack, i: Int): Box? = if (i < t.start || i > t.end) null else rawBox(t, i)?.let { Box(it.cx, it.cy, it.w * t.scale, it.h * t.scale) }
+        fun covers(t: EditTrack, i: Int, b: Box) = (listOfNotNull(own(t, i)) + (if (trimmedOff(t, i)) emptyList() else t.guess.mapNotNull { r -> r[i]?.let { sized(t, i, it) } }))
+            .any { Geometry.iou(it, b) > DetectTuning.SAME_FACE_IOU }
+        var count = 0
+        for (old in wasOn) {
+            var run = TreeMap<Int, Box>()
+            var prev = Int.MIN_VALUE
+            fun close() {
+                if (run.isEmpty()) return
+                tracks += EditTrack(nextId++, false, run, run.firstKey(), run.lastKey())
+                count++
+                run = TreeMap()
+            }
+            for ((i, b) in old) {
+                val back = tracks.none { !it.off && covers(it, i, b) } && tracks.any { it.off && covers(it, i, b) }
+                if (!back || i != prev + 1) close()
+                if (back) {
+                    run[i] = b
+                    prev = i
+                }
+            }
+            close()
+        }
+        return count
+    }
+
+    private fun meet(a: Box, b: Box) = abs(a.cx - b.cx) * 2 < a.w + b.w && abs(a.cy - b.cy) * 2 < a.h + b.h
 
     /**
      * The detection becomes [after] with no undo step (an Add that changed no blurs). For Add it goes into every undo and redo step too
@@ -474,6 +620,47 @@ class EditModel(
     /** How many undo steps there are (a message with "Undo" stays only while this is what it was). */
     val undoDepth get() = undo.size
 
+    /**
+     * The first face detection of a video opened without one comes in: [fresh] is the model of what it found. Everything edited so far
+     * stays, as it is now (subtitles, bleeps, sounds, cuts and the blurs placed by hand, which keep their numbers), next to the faces
+     * found. With the same frames as before it is one undo step: undoing it goes back to "faces not searched". With other frames (the
+     * video decodes differently) the hand-made blurs are moved to their moments and the history starts again.
+     */
+    fun takeDetection(fresh: EditModel, ran: RerunMerge.Detection? = null) {
+        val same = sameFrames(times, fresh.times, fps)
+        val before = current()
+        // (A blur the person changed, followed again for one, stays too: a detection only ever adds to the person's work.)
+        val own = tracks.filter { it.manual || it.edited }
+        val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
+        var next = nextId
+        val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end, guess = t.guess, piece = t.piece) }
+        times = fresh.times
+        cuts = fresh.cuts
+        aspect = fresh.aspect
+        dets = fresh.dets
+        fps = fresh.fps
+        offX = fresh.offX
+        offY = fresh.offY
+        shot = fresh.shot
+        shotStarts = fresh.shotStarts
+        tracks.clear()
+        tracks += found
+        tracks += manual
+        nextId = next
+        if (same) {
+            undo.addLast(before)
+            while (undo.size > MAX_UNDO) undo.removeFirst()
+        } else {
+            undo.clear()
+        }
+        redo.clear()
+        searched = true
+        // What ran is part of this state from now on: every later step, undo and redo carries it, so a fast or selfie
+        // detection's faces never come back without their notice.
+        if (ran != null) detection = ran
+        changed()
+    }
+
     // ------------------------------------------------------------------ edits
 
     /**
@@ -482,10 +669,19 @@ class EditModel(
      */
     var detection: RerunMerge.Detection? = null
 
-    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet())
+    /**
+     * The detection the settings must say after an undo or a redo: none where faces were not searched (the person's choice for
+     * the next detection stands).
+     */
+    val detectionToShow: RerunMerge.Detection? get() = if (searched) detection else null
 
-    private fun snapshot() {
-        undo.addLast(current())
+    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet(), searched)
+
+    private fun snapshot() = push(current())
+
+    /** One undo step back to [was] (taken before the change). */
+    private fun push(was: Snap) {
+        undo.addLast(was)
         while (undo.size > MAX_UNDO) undo.removeFirst()
         redo.clear()
     }
@@ -608,6 +804,7 @@ class EditModel(
         removed.clear()
         removed.putAll(u.removed)
         if (u.detection != null) detection = u.detection
+        searched = u.searched
         apart.clear()
         apart += u.apart
         changed()
@@ -730,51 +927,84 @@ class EditModel(
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
         val k = wordOfToken(c, i) ?: return false
+        return toggleBleepWord(k)
+    }
+
+    /**
+     * Bleeps the recording's word [k] out of the sound, or puts it back (one undo step). Returns whether it's bleeped now:
+     * a word that a neighbour's bleep covers stays bleeped.
+     */
+    fun toggleBleepWord(k: Int): Boolean {
         val w = words.getOrNull(k)?.t ?: return false
         // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMsOf]).
         val (a, b) = Subtitles.bleepSpanMsOf(w)
         if (b <= a) return false
-        snapshot()
-        val on = !Subtitles.judgeCoversWord(bleeps, w)
-        if (on) {
-            // Merge with stretches it touches (or nearly: one beep over neighbouring words).
-            var s = a
-            var e = b
-            val hit = bleeps.entries.filter { (x, y) -> x <= e + BLEEP_JOIN_MS && y >= s - BLEEP_JOIN_MS }
-            for ((x, y) in hit) {
-                s = min(s, x)
-                e = max(e, y)
-                bleeps.remove(x)
-            }
-            bleeps[s] = e
-        } else {
-            // What comes out is the word's bleep span and the time the old bleep was made from (a bleep kept across a re-run with DTW times starts before the DTW span).
-            val wa = w.startMs
-            val wb = max(w.endMs, w.startMs + 80)
-            val ua = min(a, wa)
-            val ub = max(b, wb)
-            // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
-            // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCoversWord).
-            val old = bleeps.entries.map { it.key to it.value }
-            fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
-            val keep = words.indices.filter { it != k }.map { words[it].t }
-                // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
-                .filter { t -> if (t.dtwTrusted && t.dtwStartMs >= 0 && t.dtwEndMs > t.dtwStartMs) Subtitles.judgeCoversWord(bleeps, t) else Subtitles.bleepSpanMsOf(t).let { (x, y) -> under(x, y) } }
-                .map { Subtitles.bleepSpanMsOf(it) }
-            // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
-            // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
-            // neighbour's bleep covers it stays so, and the tap does not change it.
-            val hit = bleeps.entries.filter { (x, y) -> x < ub && y > ua }.map { it.key to it.value }
-            for ((x, y) in hit) {
-                bleeps.remove(x)
-                if (x < ua) bleeps[x] = ua
-                if (y > ub) bleeps[ub] = y
-            }
-            for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
-        }
+        val was = current()
+        if (!Subtitles.judgeCoversWord(bleeps, w)) addBleepOf(a, b) else removeBleepOf(k)
+        // A word only a neighbour's bleep covers: the tap changes nothing, so it makes no undo step and keeps the redo.
+        if (bleeps == was.bleeps) return Subtitles.judgeCoversWord(bleeps, w)
+        push(was)
         changed()
         // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
         return Subtitles.judgeCoversWord(bleeps, w)
+    }
+
+    /** Takes the bleeps of the words [ks] off in one undo step (the bleeped words that no subtitle holds: "remove these bleeps"). */
+    fun unbleepWords(ks: List<Int>) {
+        val on = ks.filter { k -> words.getOrNull(k)?.let { Subtitles.judgeCoversWord(bleeps, it.t) } == true }
+        if (on.isEmpty()) return
+        val was = current()
+        for (k in on) if (Subtitles.judgeCoversWord(bleeps, words[k].t)) removeBleepOf(k)
+        if (bleeps == was.bleeps) return
+        push(was)
+        changed()
+    }
+
+    /** The bleeped words that no subtitle holds (their places in [words]): they stay bleeped in the sound. */
+    fun orphanWords(): List<Int> = if (bleeps.isEmpty()) emptyList() else ctx().orphans.sorted()
+
+    private fun addBleepOf(a: Long, b: Long) {
+        // Merge with stretches it touches (or nearly: one beep over neighbouring words).
+        var s = a
+        var e = b
+        val hit = bleeps.entries.filter { (x, y) -> x <= e + BLEEP_JOIN_MS && y >= s - BLEEP_JOIN_MS }
+        for ((x, y) in hit) {
+            s = min(s, x)
+            e = max(e, y)
+            bleeps.remove(x)
+        }
+        bleeps[s] = e
+    }
+
+    private fun removeBleepOf(k: Int) {
+        val w = words[k].t
+        val (a, b) = Subtitles.bleepSpanMsOf(w)
+        // What comes out is the word's bleep span and the time the old bleep was made from (a bleep kept across a re-run with DTW times starts before the DTW span).
+        val wa = w.startMs
+        val wb = max(w.endMs, w.startMs + 80)
+        val ua = min(a, wa)
+        val ub = max(b, wb)
+        // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
+        // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCoversWord).
+        val old = bleeps.entries.map { it.key to it.value }
+        fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
+        // Words in no subtitle with the very same stretch are the same sound: they don't keep each other (none could ever be restored).
+        val orphans = ctx().orphans
+        val twins = if (k in orphans) orphans.filter { Subtitles.bleepSpanMsOf(words[it].t) == (a to b) }.toSet() else emptySet()
+        val keep = words.indices.filter { it != k && it !in twins }.map { words[it].t }
+            // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
+            .filter { t -> if (t.dtwTrusted && t.dtwStartMs >= 0 && t.dtwEndMs > t.dtwStartMs) Subtitles.judgeCoversWord(bleeps, t) else Subtitles.bleepSpanMsOf(t).let { (x, y) -> under(x, y) } }
+            .map { Subtitles.bleepSpanMsOf(it) }
+        // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
+        // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
+        // neighbour's bleep covers it stays so, and the tap does not change it.
+        val hit = bleeps.entries.filter { (x, y) -> x < ub && y > ua }.map { it.key to it.value }
+        for ((x, y) in hit) {
+            bleeps.remove(x)
+            if (x < ua) bleeps[x] = ua
+            if (y > ub) bleeps[ub] = y
+        }
+        for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
     }
 
     /** Adds the stretch [a, b) to the bleeps, joined with those it overlaps or touches. */
@@ -952,18 +1182,6 @@ class EditModel(
         }
     }
 
-    /** Spoken words of [c] cut out of the video (indices). */
-    fun cutWords(c: Cue): Set<Int> {
-        if (removed.isEmpty()) return emptySet()
-        val n = Subtitles.words(c.srcText).size
-        val out = HashSet<Int>()
-        for (i in 0 until n) {
-            val (a, b) = Subtitles.rawSpanMs(c, i)
-            if (cutCovers(a, b)) out += i
-        }
-        return out
-    }
-
     /** Cuts spoken word [i] of subtitle [id] out of the video, or puts it back. Returns whether it's cut now. */
     fun toggleCutWord(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
@@ -976,12 +1194,50 @@ class EditModel(
         return on
     }
 
-    /** Cuts the whole of subtitle [id] (from its first word to its last), or puts it back. */
-    fun toggleCutCue(id: Int): Boolean {
+    /** The recording's word [k] as cutting takes it out: the times the recognizer gave it (the web's `wordSpan`); null: no such word. */
+    fun recordedSpanMs(k: Int): Pair<Long, Long>? = words.getOrNull(k)?.t?.let { it.rawStartMs to max(it.rawEndMs, it.rawStartMs + 80) }
+
+    /** Whether the recording's word [k] is cut out of the video. */
+    fun wordCut(k: Int): Boolean {
+        val (a, b) = recordedSpanMs(k) ?: return false
+        return cutCovers(a, b)
+    }
+
+    /** Cuts the recording's word [k] out of the video, or puts it back (one undo step). Returns whether it's cut now. */
+    fun toggleCutRecorded(k: Int): Boolean {
+        val (a, b) = recordedSpanMs(k) ?: return false
+        snapshot()
+        val on = !cutCovers(a, b)
+        if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)
+        changed()
+        return on
+    }
+
+    /** A subtitle's stretch: from its first spoken word to the end of its last (its own times when it has no words). */
+    private fun lineSpanMs(c: Cue): Pair<Long, Long> {
+        val spans = c.wi.orEmpty().mapNotNull { recordedSpanMs(it) }
+        val a = spans.firstOrNull()?.first ?: c.startMs
+        return a to max(spans.lastOrNull()?.second ?: c.endMs, a + 1)
+    }
+
+    /** The whole line is cut out: every word of it (a line with no recognized words: its own stretch). */
+    fun lineGone(c: Cue): Boolean {
+        if (removed.isEmpty()) return false
+        val ws = c.wi.orEmpty().filter { it in words.indices }
+        if (ws.isNotEmpty()) return ws.all { wordCut(it) }
+        return cutCovers(c.startMs, c.endMs)
+    }
+
+    /** Whether the line's whole stretch is cut: what "cut the whole line" turns into "bring back the whole line". */
+    fun lineCut(c: Cue): Boolean {
+        val (a, b) = lineSpanMs(c)
+        return cutCovers(a, b)
+    }
+
+    /** "Cut the whole line", or bring it back (one undo step). Returns whether it's cut now. */
+    fun toggleCutLine(id: Int): Boolean {
         val c = cue(id) ?: return false
-        val n = Subtitles.words(c.srcText).size
-        val a = if (n > 0) Subtitles.rawSpanMs(c, 0).first else c.startMs
-        val b = if (n > 0) max(Subtitles.rawSpanMs(c, n - 1).second, a + 1) else c.endMs
+        val (a, b) = lineSpanMs(c)
         snapshot()
         val on = !cutCovers(a, b)
         if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)
@@ -1280,7 +1536,27 @@ class EditModel(
         changed()
     }
 
-    /** Same without an undo step (typing; see [beginGesture]). */
+    /** The last typing: its subtitle, the model's [version] right after it and when. */
+    private var typedId = -1
+    private var typedVersion = -1
+    private var typedAtMs = 0L
+
+    /**
+     * Typing in a subtitle: keystrokes are one undo step, and a new step starts with [fresh] (the field got focus), in another
+     * subtitle, after anything else changed (a bleep, a cut, an undo or a redo: so undoing the typing never takes that with it,
+     * and no stale redo is left) and after a pause of [TYPING_PAUSE_MS] (the web's `record(true)`).
+     */
+    fun typeCueTexts(id: Int, spoken: String, translation: String, fresh: Boolean, nowMs: Long = System.nanoTime() / 1_000_000) {
+        val c = cue(id) ?: return
+        if (fresh || id != typedId || version != typedVersion || nowMs - typedAtMs > TYPING_PAUSE_MS) snapshot()
+        c.setTexts(spoken, translation)
+        changed()
+        typedId = id
+        typedVersion = version
+        typedAtMs = nowMs
+    }
+
+    /** Same without an undo step (see [beginGesture]). */
     fun setCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
         c.setTexts(spoken, translation)
@@ -1338,7 +1614,16 @@ class EditModel(
         val t = track(id) ?: return null
         if (frame <= t.start || frame > t.end) return null
         snapshot()
-        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person) }
+        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person, it.guess, it.piece) }
+        // Halves made by hand (to show or hide one of them) are never joined by a run by itself, and keep what was kept apart.
+        compared += t.id
+        compared += b.id
+        for (p in apart.toList()) {
+            val x = (p shr 32).toInt()
+            val y = p.toInt()
+            if (x == t.id) apart += pair(b.id, y)
+            if (y == t.id) apart += pair(x, b.id)
+        }
         t.end = frame - 1
         t.edited = true
         tracks.add(tracks.indexOf(t) + 1, b)
@@ -1405,6 +1690,12 @@ class EditModel(
 
     /** Pairs of blurs (by id) the person separated by hand: a later grouping never joins them again. */
     private val apart = HashSet<Long>()
+    /**
+     * Blurs (ids) a grouping already looked at, the person stopped it on, or made by a split: no run by itself joins two of them, so
+     * an undone or stopped grouping stays so and two halves stay apart. The button still can. Saved with the project; not part of
+     * the undo steps.
+     */
+    val compared = HashSet<Int>()
     private fun pair(a: Int, b: Int): Long = (min(a, b).toLong() shl 32) or max(a, b).toLong()
 
     /**
@@ -1412,7 +1703,7 @@ class EditModel(
      * together and never a pair separated by hand (those stay apart); every person already made, by the first run or by hand, stays.
      * One undo step; false (and no step) when nothing joins.
      */
-    fun addPeople(groups: List<List<Int>>): Boolean {
+    fun addPeople(groups: List<List<Int>>, auto: Boolean = false): Boolean {
         val lab = HashMap<Int, Int>()
         for (t in tracks) lab[t.id] = t.personKey
         var fresh = nextPersonKey()
@@ -1421,13 +1712,17 @@ class EditModel(
         for (g in groups) {
             val ts = g.mapNotNull { id -> track(id) }.filter { !it.manual }
             // Only blurs that are a person of their own join (as on the web); two people already made are never joined by a run.
-            val free = ts.filter { members(lab.getValue(it.id)).size == 1 }
+            // A blur that is turned off stays on its own: an off face and a blurred one are never one person by a run.
+            val free = ts.filter { members(lab.getValue(it.id)).size == 1 && !it.off }
             if (free.isEmpty()) continue
             val multi = ts.map { lab.getValue(it.id) }.filter { members(it).size > 1 }.distinct()
-            var target: Int? = if (multi.size == 1) multi[0] else null
+            // Nor is a person with a stretch turned off joined by one: the free ones make a person of their own.
+            var target: Int? = if (multi.size == 1 && members(multi[0]).none { it.off }) multi[0] else null
             val placed = ArrayList<EditTrack>(if (target != null) members(target) else emptyList())
             for (t in free.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) {
                 if (sameTime(listOf(t), placed) || placed.any { pair(t.id, it.id) in apart }) continue
+                // By itself a run never joins two blurs a grouping already looked at: an undone or stopped one stays so.
+                if (auto && t.id in compared && placed.any { it.id in compared }) continue
                 if (target == null) {
                     if (placed.isEmpty()) { placed += t; continue }
                     target = fresh++
@@ -1591,6 +1886,8 @@ class EditModel(
         if (undoable) snapshot()
         bake(t)
         if (!fresh) t.edited = true
+        // Following found the face there: its guessed boxes over those frames go.
+        t.keepGuess { it < result.firstKey() || it > result.lastKey() }
         t.path.putAll(result)
         if (fresh) {
             t.start = result.firstKey()
@@ -1606,6 +1903,15 @@ class EditModel(
         if (t.keys.isEmpty()) return
         val m = TreeMap<Int, Box>()
         for (i in t.start..t.end) rawBox(t, i)?.let { m[i] = it }
+        // The corrections go into the guessed boxes too, before the keyframes go.
+        t.guess = t.guess.map { run ->
+            TreeMap<Int, Box>().also { g ->
+                for ((i, b) in run) {
+                    val c = correction(t, i) ?: floatArrayOf(0f, 0f)
+                    g[i] = Box(b.cx + c[0], b.cy + c[1], b.w, b.h)
+                }
+            }
+        }
         t.keys.clear()
         t.path.putAll(m)
     }
@@ -1616,21 +1922,11 @@ class EditModel(
     }
 
     companion object {
-        /**
-         * The model of a new detection ([fresh], from the found analysis) carrying over everything
-         * [old] had that doesn't depend on the analysis: subtitles, bleeps, sounds and cuts (all in
-         * milliseconds), and the blurs placed by hand (moved to the same moments in the new frames,
-         * and numbered after the new ones). The undo history starts again; the version goes on
-         * above the old one so nothing watching it misses the swap.
-         */
-        fun withDetection(old: EditModel, fresh: EditModel): EditModel {
-            val kept = old.exportState()
-            val blurs = fresh.exportState()
-            var next = blurs.nextId
-            val manual = kept.tracks.filter { it.manual }.map { remapTrack(it, old.times, fresh.times, next++) }
-            fresh.restore(EditState(blurs.tracks + manual, kept.cues, kept.bleeps, next, kept.nextCueId, kept.sfx, kept.removed, kept.words))
-            fresh.raiseVersionTo(old.version + 1)
-            return fresh
+        /** The same frames: as many, each within half a frame of the other's, both counted from their first. */
+        fun sameFrames(a: LongArray, b: LongArray, fps: Float): Boolean {
+            if (a.size != b.size || a.isEmpty()) return false
+            val half = (500_000f / max(1f, fps)).toLong()
+            return a.indices.all { abs((a[it] - a[0]) - (b[it] - b[0])) <= half }
         }
 
         private fun nearest(times: LongArray, us: Long): Int {
@@ -1652,15 +1948,17 @@ class EditModel(
             val keys = TreeMap<Int, FloatArray>()
             for ((k, v) in t.keys) keys[f(k)] = v.copyOf()
             val last = max(0, to.size - 1)
-            return EditTrack(id, true, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off)
+            return EditTrack(id, t.manual, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off, t.edited, t.person, t.guess.map { RerunMerge.remap(it, from, to) }, t.piece)
         }
 
         /** Bleeped words closer than this sound as one beep. */
         const val BLEEP_JOIN_MS = 250L
         /** Cut words closer than this are cut as one stretch (no blip of sound between them). */
         const val CUT_JOIN_MS = 160L
+        /** A pause in typing that starts a new undo step. */
+        const val TYPING_PAUSE_MS = 800L
         const val MIN_SCALE = 0.4f
         const val MAX_SCALE = 3f
-        private const val MAX_UNDO = 60
+        private const val MAX_UNDO = 100
     }
 }

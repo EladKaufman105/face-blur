@@ -65,9 +65,12 @@ class SubtitlesTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
-    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
+    @org.junit.Before
+    fun sheetOff() { com.elad.faceblur.ui.SheetFlag.on = false }
+
     @org.junit.After
-    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+    fun sheetBack() { com.elad.faceblur.ui.SheetFlag.on = true }
 
     @get:Rule
     val rule = createComposeRule()
@@ -77,7 +80,7 @@ class SubtitlesTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         // The new phone editor: the subtitle panels are pages of the tool sheet.
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         val assets = inst.context.assets
         val outDir = File(ctx.getExternalFilesDir(null), "subs").apply { mkdirs() } // not cleared: other tests here write too
         val log = StringBuilder()

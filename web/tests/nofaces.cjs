@@ -1,8 +1,9 @@
-// No faces found, as the app says it: wider detection offered (once), a blur marked by hand in
-// the editor; when saving straight away, no editor to offer.
+// No faces found, with the editor first: blur is never on by itself (a neutral strip and a calm export), and once it is turned on and finds nothing the strip
+// says so and stays, the export warns, and a blur can be added by hand from the strip.
 // Run: node tests/nofaces.cjs <url> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const { execFileSync } = require('child_process')
 const [, , url, out] = process.argv
 
@@ -16,36 +17,35 @@ const [, , url, out] = process.argv
     const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })).newPage()
     p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-    const buttons = () => p.evaluate(() => [...document.querySelectorAll('.no-faces .actions .btn')].map((e) => e.textContent.trim()))
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.no-faces, .editor', { timeout: 300000 })
-    const first = await buttons()
+    await F.openEditor(p, video)
+    // Blur was never turned on: the strip is neutral, and the export is calm (no warning about faces).
+    if ((await F.state(p)) !== 'off') throw new Error('the strip with blur never turned on: ' + (await F.state(p)))
+    await p.click('.export-bar .btn.primary')
+    await p.waitForSelector('.export-go')
+    if (await p.$('.no-blur-warning')) throw new Error('the export warns about faces although blur was never turned on')
+    await F.closeSheet(p)
+    await p.waitForSelector('.export-go', { state: 'detached' })
+    // Turned on, and no face found: the strip says so (and stays), the panel too, and the export warns.
+    await F.runDetect(p)
+    const strip = await p.textContent('.status-strip')
+    if ((await F.state(p)) !== 'blocked' || !strip.includes('לא נמצאו פנים')) throw new Error('the strip after a detection with no faces: ' + strip)
+    if (!(await p.textContent('.faces-card, .card:has(.rerun-open)').catch(() => '')).includes('לא נמצאו פנים בסרטון')) throw new Error('the Faces panel does not say no faces were found')
     await p.screenshot({ path: `${out}/1_no_faces.png` })
-    await p.click('.retry-wide')
-    await p.waitForSelector('.analyze', { timeout: 10000 })
-    await p.waitForSelector('.no-faces', { timeout: 300000 })
-    const wide = await buttons()
-    await p.click('.mark-by-hand')
-    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-    console.log('no faces:', JSON.stringify(first), '→ after wider detection:', JSON.stringify(wide), '→ the editor')
-    if (first.join('|') !== 'סמן טשטוש ידנית|נסה עם זיהוי מורחב|חזרה' || wide.join('|') !== 'סמן טשטוש ידנית|חזרה') throw new Error('no faces, reviewing')
-
-    // Saving straight away: no editor to offer.
-    const q = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })).newPage()
-    await q.goto(url)
-    await q.setInputFiles('.hero input[type=file]', video)
-    await q.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-    await q.click('.blur-save')
-    await q.click('.export-go')
-    const step = await q.waitForSelector('.analyze strong', { timeout: 30000 }).then(() => q.waitForFunction(() => document.querySelector('.analyze strong')?.textContent.includes('שלב 1'), null, { timeout: 60000 })).then(() => true).catch(() => false)
-    await q.waitForSelector('.no-faces', { timeout: 300000 })
-    const save = await q.evaluate(() => [...document.querySelectorAll('.no-faces .actions .btn')].map((e) => e.textContent.trim()))
-    await q.click('.no-faces .btn.ghost')
-    await q.waitForSelector('.ready:not(.no-faces)')
-    console.log('saving straight away: step 1 of 2 shown', step, '· buttons', JSON.stringify(save), '→ back to the video')
-    if (!step || save.join('|') !== 'נסה עם זיהוי מורחב|חזרה') throw new Error('no faces, saving')
+    await p.click('.export-bar .btn.primary')
+    await p.waitForSelector('.no-blur-warning', { timeout: 5000 })
+    await F.closeSheet(p)
+    await p.waitForSelector('.sheet-back', { state: 'detached', timeout: 5000 })
+    // A wider detection from the panel: still none, and the strip stays.
+    await p.click('.rerun-open')
+    await p.click('.rerun-sheet .mode-extended')
+    await p.click('.rerun-run')
+    await F.waitDetected(p, 300000)
+    if ((await F.state(p)) !== 'blocked') throw new Error('the strip after a thorough detection with no faces: ' + (await F.state(p)))
+    // The strip's button: add a blur by hand.
+    await p.click('.status-fix')
+    await p.waitForSelector('.add-blur:has-text("ביטול")', { timeout: 5000 })
+    console.log('no faces: the strip says so, the export warns, a blur is added by hand from the strip')
     console.log('PASS')
   } finally {
     fs.writeFileSync(`${out}/console.txt`, logs.join('\n'))

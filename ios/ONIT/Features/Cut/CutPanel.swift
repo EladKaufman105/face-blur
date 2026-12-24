@@ -1,0 +1,241 @@
+// The Edit group's panels: Cut (silences, filler words, a stretch by hand, words by text through the subtitles list, the bar of
+// the selected cut) and Stabilize (off / light / medium / strong). web/src/ui/CutTab.tsx, CutBar.tsx, PictureTab.tsx StabilizeCard.
+import SwiftUI
+
+/// What EditorPanels shows for the Edit group: the tab's panel.
+struct CutPanels: View {
+    @ObservedObject var model: EditorModel
+    let tab: EditorTab
+
+    var body: some View {
+        if tab == .steady {
+            StabilizePanel(model: model, engine: SteadyEngine.shared)
+        } else {
+            CutPanel(model: model, player: model.player, session: CutSession.shared)
+        }
+    }
+}
+
+struct CutPanel: View {
+    /// "1:05": minutes and seconds, to the nearest second (A/ui/Format.kt `mmss` with half a second added).
+    static func length(_ seconds: Double) -> String {
+        let s = Int(max(0, seconds) + 0.5)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    @ObservedObject var model: EditorModel
+    @ObservedObject var player: PlayerController
+    @ObservedObject var session: CutSession
+
+    private var total: Double { CutRanges.total(model.edit.cutRanges) }
+    private var hasWords: Bool { !FeatureBridge.spokenWords(model.edit).isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            summaryCard
+            automaticCard
+            manualCard
+            Rectangle().fill(Pal.outlineSoft).frame(height: 1)
+            textCard
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { session.attach(model) }
+        .onChange(of: player.isPlaying) { playing in
+            // Playing closes the cut's bar (the video never changes by a pass over a cut).
+            if playing, model.selection?.lane == CutFeature.laneID { model.selection = nil }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cut-panel")
+    }
+
+    private var summaryCard: some View {
+        let n = model.edit.cutRanges.count
+        return Text(n == 0
+             ? L.s("עדיין לא נחתך כלום. חיתוך לא מוחק מהמקור, ואפשר להחזיר כל קטע.")
+             : L.s("נחתכו %d קטעים · הסרטון %@ במקום %@", n, CutPanel.length(model.sourceDuration - total), CutPanel.length(model.sourceDuration)))
+            .font(.allo(14))
+            .accessibilityIdentifier("cut-summary")
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.allo(14, .semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private var automaticCard: some View {
+        caption(L.s("אוטומטי"))
+        FlowChips(spacing: 6) {
+            Text(L.s("שתיקה מעל"))
+                .font(.allo(12))
+                .frame(minHeight: 36)
+            ForEach([0.5, 0.8, 1.2], id: \.self) { s in
+                OnitChip(title: String(format: "%.1f", s) + " " + L.s("שנ׳"), on: session.pause == s,
+                         identifier: "cut-pause-\(Int(s * 10))") { session.pause = s }
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        FlowChips(spacing: 8) {
+            Button { session.cutSilences(model) } label: {
+                Text(L.s("הסר שתיקות"))
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .fixedSize()
+            .disabled(session.busy)
+            .opacity(session.busy ? 0.4 : 1)
+            .accessibilityIdentifier("cut-silences")
+            Button { session.cutFillers(model) } label: {
+                Text(L.s("הסר \"אממ\" ו\"אה\""))
+            }
+            .buttonStyle(SoftButtonStyle())
+            .disabled(session.busy || !hasWords)
+            .accessibilityIdentifier("cut-fillers")
+        }
+        // The strip under the video draws the progress and has its Cancel (A/ui/TaskStack.kt `TaskPointer`).
+        if session.busy { CutTaskPointer() }
+    }
+
+    @ViewBuilder
+    private var manualCard: some View {
+        caption(L.s("ידני"))
+        if let start = session.cutStart {
+            HStack(spacing: 8) {
+                Button { session.endCut(model) } label: {
+                    Text(L.s("סיים כאן (%@ שנ׳)", String(format: "%.1f", abs(model.sourceTime - start))))
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .fixedSize()
+                .accessibilityIdentifier("cut-end")
+                Button(L.s("ביטול")) { session.cutStart = nil }
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("cut-cancel")
+            }
+            Text(L.s("הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\"."))
+                .font(.allo(12))
+                .foregroundColor(Pal.muted)
+        } else {
+            Button { session.startCut(model) } label: {
+                Text(L.s("התחל חיתוך כאן"))
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("cut-start")
+        }
+        let here = CutRanges.cutAt(model.edit.cutRanges, model.sourceTime)
+        if here != nil || !model.edit.cutRanges.isEmpty {
+            FlowChips(spacing: 4) {
+                if let h = here {
+                    Button(L.s("החזר את הקטע כאן")) {
+                        model.mutate(L.s("החזר")) { CutOps.restore(&$0, h) }
+                    }
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("cut-restore-here")
+                }
+                if !model.edit.cutRanges.isEmpty {
+                    Button(L.s("החזר הכל")) {
+                        model.mutate(L.s("החזר")) { CutOps.restoreAll(&$0) }
+                    }
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("cut-clear")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var textCard: some View {
+        caption(L.s("לפי הטקסט"))
+        if !hasWords {
+            Text(L.s("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."))
+                .font(.allo(14))
+                .foregroundColor(Pal.muted)
+            Button(L.s("צור כתוביות")) {
+                model.open(.subs)
+                model.setTab(.make, for: .subs)
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("cut-make-subs")
+        } else {
+            Text(L.s("לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה."))
+                .font(.allo(12))
+                .foregroundColor(Pal.muted)
+            Button(L.s("פתח את רשימת הכתוביות")) {
+                model.open(.subs)
+                model.setTab(.list, for: .subs)
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("cut-lines")
+        }
+    }
+}
+
+/// "Progress is shown under the video", where a panel used to draw its own bar.
+struct CutTaskPointer: View {
+    var body: some View {
+        Text(L.s("ההתקדמות מוצגת מתחת לסרטון"))
+            .font(.allo(13))
+            .foregroundColor(Pal.muted)
+            .accessibilityIdentifier("task-pointer")
+    }
+}
+
+struct StabilizePanel: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var engine: SteadyEngine
+
+    private var level: Int { model.edit.steadyLevel }
+
+    private func choose(_ l: Int) {
+        if l == level { return }
+        model.mutate(L.s("ייצוב")) { e in
+            var c = e.cut ?? CutEdit()
+            c.steady = l
+            e.cut = c
+        }
+        if l > 0 { engine.ensure(model) }
+    }
+
+    var body: some View {
+        let labels = [L.s("כבוי"), L.s("קל"), L.s("בינוני"), L.s("חזק")]
+        VStack(alignment: .leading, spacing: 10) {
+            OnitSegmented(items: (0..<4).map { ($0, labels[$0]) }, selected: level, identifier: "steady") { choose($0) }
+            info
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { if level > 0 { engine.ensure(model) } }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("steady-panel")
+    }
+
+    @ViewBuilder
+    private var info: some View {
+        if level > 0, engine.phase(for: model.projectID) == .measuring {
+            CutTaskPointer()
+        } else if level > 0, engine.phase(for: model.projectID) == .failed {
+            Text(L.s("מעקב תנועת המצלמה נכשל, הייצוב לא הופעל"))
+                .font(.allo(13, .medium))
+                .foregroundColor(Pal.danger)
+            Button(L.s("נסה שוב")) { engine.retry(model) }
+                .buttonStyle(SoftButtonStyle())
+                .accessibilityIdentifier("steady-retry")
+        } else if level > 0, let r = engine.result(level: level, for: model.projectID) {
+            switch r {
+            case .path(let p):
+                Text(L.s("התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.", Int(((p.zoom - 1) * 100).rounded())))
+                    .font(.allo(14))
+                    .accessibilityIdentifier("steady-info")
+            case .nothing:
+                Text(L.s("המצלמה כמעט לא זזה: אין מה לייצב."))
+                    .font(.allo(13))
+                    .foregroundColor(Pal.muted)
+                    .accessibilityIdentifier("steady-nothing")
+            }
+        } else if level > 0 {
+            OnitSpinner(color: EditorGroup.edit.color)
+        } else {
+            Text(L.s("קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים."))
+                .font(.allo(12))
+                .foregroundColor(Pal.muted)
+        }
+    }
+}

@@ -2,14 +2,15 @@
 // is copied as is when the container allows it. Or only the sound, as MP3.
 import { ALL_FORMATS, AudioSample, AudioSampleSource, BlobSource, BufferTarget, Conversion, Input, Mp3OutputFormat, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample, canEncodeAudio, canEncodeVideo, getFirstEncodableAudioCodec, type VideoCodec } from 'mediabunny'
 import { registerMp3Encoder } from '@mediabunny/mp3-encoder'
-import { DEFAULT_EXPORT, outputSize, videoBitrate, type ExportOptions } from '../lib/exportopts'
+import { DEFAULT_EXPORT, outputSize, videoBitrate, type ExportOptions, chooseCodec, outputFps } from '../lib/exportopts'
 import { maskAt, maskIndex, type Background, type PeopleMasks } from '../lib/background'
 import { ASPECT_RATIO, cropFraction, viewRect, type Steady } from '../lib/camera'
 
 /** The picture tools: the background, the steadying and the frame that follows the faces (per frame of [times]). */
 export type ExportPicture = { background: Background | null; masks: PeopleMasks | null; image: ImageBitmap | null; steady: Steady | null; path: { x: Float32Array; y: Float32Array } | null }
 import { BlurRenderer, ellipseFor } from '../lib/renderer'
-import { frameAt, trackBox, type Look, type Track } from '../lib/types'
+import { trackBoxes } from '../lib/boxes'
+import { frameAt, type Look, type Track } from '../lib/types'
 import { mixInto, type SfxSamples } from '../lib/sfx'
 import { cueAt, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { cueWordTimes, drawCue } from '../lib/subrender'
@@ -160,9 +161,7 @@ async function run(req: ExportRequest) {
   const resized = !camera && (w !== sw + (sw & 1) || h !== sh + (sh & 1))
   const stats = await video.computePacketStats(240).catch(() => null)
   const srcFps = stats && stats.averagePacketRate > 0 ? stats.averagePacketRate : 30
-  const wanted: VideoCodec = o.codec === 'hevc' || (o.codec === 'same' && video.codec === 'hevc') ? 'hevc' : 'avc'
-  const other: VideoCodec = wanted === 'hevc' ? 'avc' : 'hevc'
-  const codec = (await canEncodeVideo(wanted, { width: w, height: h })) ? wanted : (await canEncodeVideo(other, { width: w, height: h })) ? other : null
+  const codec: VideoCodec | null = await chooseCodec(o.codec, video.codec === 'hevc', w, h, (c, size) => canEncodeVideo(c, size))
   if (!codec) return post({ type: 'error', code: 'encoder', message: 'no H.264/HEVC encoder' })
   const bitrate = videoBitrate(o, sw, sh, srcFps, stats?.averageBitrate ?? 0, codec === 'hevc')
 
@@ -216,7 +215,7 @@ async function run(req: ExportRequest) {
   if (sfx.length > 0 && !audioSteps.includes('none')) audioSteps.push('sfx')
   if (!cuts.empty && !audioSteps.includes('none')) audioSteps.push('cuts')
   const dur = await video.computeDuration().catch(() => 0)
-  post({ type: 'facts', facts: { srcWidth: sw, srcHeight: sh, width: w, height: h, codec, encoder: await encoderKind(codec, w, h, bitrate), bitrate, fps: srcFps, totalFrames: Math.max(1, Math.round(dur * srcFps)), audio: audioSteps } })
+  post({ type: 'facts', facts: { srcWidth: sw, srcHeight: sh, width: w, height: h, codec, encoder: await encoderKind(codec, w, h, bitrate), bitrate, fps: srcFps, totalFrames: Math.max(1, Math.round(dur * outputFps(srcFps, o.fps))), audio: audioSteps } })
   let frames = 0, blurFrames = 0, blurMs = 0, statsAt = -1e9
   const tick = (force = false) => {
     const now = performance.now()
@@ -242,8 +241,7 @@ async function run(req: ExportRequest) {
         const i = frameAt(times, sample.timestamp)
         const faces = []
         for (const t of tracks) {
-          const b = trackBox(t, i)
-          if (b) faces.push(ellipseFor(b, rw, rh, look.padding * (t.scale ?? 1)))
+          for (const b of trackBoxes(t, i)) faces.push(ellipseFor(b, rw, rh, look.padding * (t.scale ?? 1)))
         }
         const m = pic?.masks
         if (m && pic?.background?.key === 'person') {

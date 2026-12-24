@@ -92,6 +92,9 @@ data class Template(
     val stabilize: Int? = null,
     val export: ExportPart? = null,
 ) {
+    /** Applying it turns face blur on (a part that says "no blur" does not). */
+    val blursFaces: Boolean get() = blur != null && blur.none != true
+
     fun includes(c: TemplateCategory): Boolean = when (c) {
         TemplateCategory.BLUR -> blur != null
         TemplateCategory.SUBTITLES -> subs != null

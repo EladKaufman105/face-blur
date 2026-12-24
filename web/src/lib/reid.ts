@@ -113,7 +113,7 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
 }
 
 /** What the grouping needs of a track: its frames and the embeddings of its crops. */
-export interface ReidItem { id: number; first: number; last: number; samples: ArrayLike<number>[] }
+export interface ReidItem { id: number; first: number; last: number; samples: ArrayLike<number>[]; /** A short piece the extra coverage added ([Track.piece]): grouped after the others, never changing who they are. */ piece?: boolean }
 
 /** Two frame ranges [a0, a1] and [b0, b1] (inclusive) share a frame: both faces are on screen together, so they are two people. */
 export const overlaps = (a0: number, a1: number, b0: number, b1: number): boolean => !(a1 < b0 || b1 < a0)
@@ -124,10 +124,46 @@ export const overlaps = (a0: number, a1: number, b0: number, b1: number): boolea
  *  - their average cosine is at least [merge];
  *  - every pair of tracks across them is at least [link] alike (no chain of look-alikes);
  *  - no track of one shares a frame with a track of the other (two faces on screen together are never one person).
- * A track with fewer than [minSamples] crops is never grouped. Deterministic: the same embeddings give the same groups on every
+ * The pieces ([ReidItem.piece]) come second, so that the others' groups are the ones there would be without them: each joins the group
+ * (or the lone track) it is most like, by the same two thresholds against its tracks that are not pieces and sharing a frame with none
+ * of it; the pieces that join none are grouped among themselves. A track with fewer than [minSamples] crops is never grouped. Deterministic: the same embeddings give the same groups on every
  * platform (the arithmetic is double, in the same order as the app's FaceReid.groupTracks).
  */
 export function groupTracks(items: ReidItem[], merge = REID_MERGE, link = REID_LINK, minSamples = REID_MIN_SAMPLES): number[][] {
+  const base = items.filter((it) => !it.piece)
+  const groups = cluster(base, merge, link, minSamples)
+  if (base.length === items.length) return groups
+  const byTime = (a: ReidItem, b: ReidItem) => a.first - b.first || a.id - b.id
+  const by = new Map(items.map((it) => [it.id, it]))
+  const emb = new Map(items.map((it) => [it.id, trackEmbedding(it.samples, minSamples)]))
+  const grouped = new Set(groups.flat())
+  // Every group and every lone track with an embedding, in time order: [known] the tracks a piece is compared with, [ids] all of it.
+  const sets = [...groups, ...base.filter((it) => !grouped.has(it.id) && emb.get(it.id)).map((it) => [it.id])]
+    .map((ids) => ({ known: ids, ids: [...ids] }))
+    .sort((a, b) => byTime(by.get(a.ids[0])!, by.get(b.ids[0])!))
+  const left: ReidItem[] = []
+  for (const p of items.filter((it) => it.piece).sort(byTime)) {
+    const e = emb.get(p.id)
+    let best: { ids: number[] } | null = null, bs = -Infinity
+    for (const s of e ? sets : []) {
+      if (s.ids.some((id) => overlaps(p.first, p.last, by.get(id)!.first, by.get(id)!.last))) continue
+      let sum = 0, ok = true
+      for (const id of s.known) {
+        const v = cosine(e!, emb.get(id)!)
+        if (v < link) { ok = false; break }
+        sum += v
+      }
+      const avg = sum / s.known.length
+      if (ok && avg >= merge && avg > bs) { bs = avg; best = s }
+    }
+    if (best) best.ids.push(p.id)
+    else left.push(p)
+  }
+  return [...sets.filter((s) => s.ids.length > 1).map((s) => s.ids), ...cluster(left, merge, link, minSamples)]
+    .sort((a, b) => a[0] - b[0])
+}
+
+function cluster(items: ReidItem[], merge: number, link: number, minSamples: number): number[][] {
   const order = [...items].sort((a, b) => a.first - b.first || a.id - b.id)
   const emb: (Float64Array | null)[] = order.map((it) => trackEmbedding(it.samples, minSamples))
   const idx: number[] = []
@@ -308,10 +344,10 @@ export function keepPick(t: { first: number; boxes: ArrayLike<number> }, frame: 
 /**
  * [groups] (lists of track ids, found among the tracks) applied to [tracks] that may have people already (a first grouping, hand merges,
  * a re-run's new blurs): only blurs with no person yet are labelled, an existing person is never changed, never joined to another, and
- * never given a blur that shares a frame with one of its own. A group with one person already adds its free blurs to it; a group with none
+ * never given a blur that shares a frame with one of its own, and (with [locked]: the blurs turned off) never one that has a stretch turned off. A group with one person already adds its free blurs to it; a group with none
  * (or with several) makes one new person of its free blurs that never share a frame. Only labels change.
  */
-export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[]): Track[] {
+export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[], locked?: ReadonlySet<number>): Track[] {
   const label = new Map<number, number>()
   let fresh = nextPerson(tracks)
   const live = (id: number) => (label.has(id) ? label.get(id)! : tracks.find((t) => t.id === id)?.person)
@@ -319,10 +355,12 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
   const clash = (t: Track, others: readonly Track[]) => others.some((o) => overlaps(t.first, trackLast(t), o.first, trackLast(o)))
   for (const g of groups) {
     const ts = g.map((id) => tracks.find((t) => t.id === id)).filter((t): t is Track => !!t && !t.manual)
-    const free = ts.filter((t) => live(t.id) === undefined)
+    // (A blur that is turned off is never given a person here: it stays on its own, so an off and a blurred face are never one person by this grouping.)
+    const free = ts.filter((t) => live(t.id) === undefined && !locked?.has(t.id))
     if (!free.length) continue
     const keys = [...new Set(ts.map((t) => live(t.id)).filter((k): k is number => k !== undefined))]
-    let key = keys.length === 1 ? keys[0] : undefined
+    // A person with a stretch turned off is not joined by a free blur (a wrong join would show as a face going unblurred with it): the free ones make a new person.
+    let key = keys.length === 1 && !members(keys[0]).some((t) => locked?.has(t.id)) ? keys[0] : undefined
     const placed: Track[] = key === undefined ? [] : members(key)
     for (const t of [...free].sort((a, b) => a.first - b.first || a.id - b.id)) {
       if (clash(t, placed)) continue
@@ -332,6 +370,31 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
     }
   }
   return tracks.map((t) => (label.has(t.id) ? { ...t, person: label.get(t.id)! } : t))
+}
+
+/**
+ * [tracks] where a person made only of the blurs [ids] (a re-run's new ones) holds both blurs turned off and blurs that are on: each of the
+ * off ones is taken out into a person of its own (a wrong match must never let one tap unblur a face that is blurred). Labels only.
+ */
+export function separateOff(tracks: readonly Track[], off: ReadonlySet<number>, ids: ReadonlySet<number>): Track[] {
+  let fresh = nextPerson(tracks)
+  const byPerson = new Map<number, Track[]>()
+  for (const t of tracks) if (t.person !== undefined) byPerson.set(t.person, [...(byPerson.get(t.person) ?? []), t])
+  const move = new Set<number>()
+  for (const ms of byPerson.values()) {
+    if (!ms.every((t) => ids.has(t.id)) || !ms.some((t) => off.has(t.id)) || !ms.some((t) => !off.has(t.id))) continue
+    for (const t of ms) if (off.has(t.id)) move.add(t.id)
+  }
+  return tracks.map((t) => (move.has(t.id) ? { ...t, person: fresh++ } : t))
+}
+
+/**
+ * The blurs [ids] that were compared and found alone (no person yet) are each given their own person, so they are not offered for grouping
+ * again. The label `undefined` already means "its own person": nothing about which faces are blurred changes.
+ */
+export function settleAlone(tracks: readonly Track[], ids: ReadonlySet<number>): Track[] {
+  let fresh = nextPerson(tracks)
+  return tracks.map((t) => (ids.has(t.id) && !t.manual && t.person === undefined ? { ...t, person: fresh++ } : t))
 }
 
 /**

@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import android.content.Context
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,20 +48,11 @@ internal fun rememberSrtSave(ctrl: EditorController): () -> Unit {
             result = false to t("אין טקסט בכתוביות לשמירה.")
             return@save
         }
-        val base = ctrl.srtBaseName
+        val base = ctrl.srtSaveName
         saving = true
         scope.launch {
-            val names = withContext(Dispatchers.IO) {
-                files.mapNotNull { f ->
-                    runCatching { Srt.save(context, base, f) }.getOrNull()?.let { uri -> Srt.savedName(context, uri) ?: "$base.${f.tag}.srt" }
-                }
-            }
+            result = writeSrt(context, base, files)
             saving = false
-            result = if (names.isEmpty()) {
-                false to t("לא ניתן לשמור את קובצי ה-SRT.")
-            } else {
-                true to t("נשמר ב-Download/ONIT:") + "\n" + names.joinToString("\n") { ltr(it) }
-            }
         }
     }
 
@@ -77,20 +69,79 @@ internal fun rememberSrtSave(ctrl: EditorController): () -> Unit {
             dismissButton = { TextButton(onClick = { ask = false }) { Text(t("ביטול")) } },
         )
     }
-    result?.let { (ok, text) ->
-        AlertDialog(
-            onDismissRequest = { result = null },
-            title = { Text(if (ok) t("קובצי ה-SRT נשמרו") else t("ה-SRT לא נשמר")) },
-            text = { Text(text, modifier = Modifier.testTag(Tags.SRT_SAVE_RESULT)) },
-            confirmButton = { TextButton(onClick = { result = null }) { Text(t("סגור")) } },
-        )
-    }
+    result?.let { SrtResultDialog(it) { result = null } }
     return {
         if (!saving) {
             val warned = ctrl.maskWarned.size
             if (warned > 0) { askMask = warned; ask = true } else if (ctrl.srtShowsBleeps) { askMask = 0; ask = true } else save()
         }
     }
+}
+
+/**
+ * "Download SRT (unmasked, for editing)": every word as typed, at its own time. Offered quietly beside the masked file when words are
+ * bleeped, and it always asks first. Its name says what it is.
+ */
+@Composable
+internal fun rememberSrtEditCopy(ctrl: EditorController): () -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var ask by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    if (ask) {
+        AlertDialog(
+            onDismissRequest = { ask = false },
+            title = { Text(t("לשמור SRT בלי הסתרה?")) },
+            text = { Text(t("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.")) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        ask = false
+                        val files = ctrl.srtEditFiles()
+                        if (files.isEmpty()) {
+                            result = false to t("אין טקסט בכתוביות לשמירה.")
+                        } else {
+                            val base = ctrl.srtBaseName + "-unmasked"
+                            saving = true
+                            scope.launch {
+                                result = writeSrt(context, base, files)
+                                saving = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag(Tags.SRT_SAVE_YES),
+                ) { Text(t("שמור"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { ask = false }) { Text(t("ביטול")) } },
+        )
+    }
+    result?.let { SrtResultDialog(it) { result = null } }
+    return { if (!saving) ask = true }
+}
+
+/** Writes the files; what to say after. */
+private suspend fun writeSrt(context: Context, base: String, files: List<Srt.SrtFile>): Pair<Boolean, String> {
+    val names = withContext(Dispatchers.IO) {
+        files.mapNotNull { f ->
+            runCatching { Srt.save(context, base, f) }.getOrNull()?.let { uri -> Srt.savedName(context, uri) ?: "$base.${f.tag}.srt" }
+        }
+    }
+    return if (names.isEmpty()) {
+        false to t("לא ניתן לשמור את קובצי ה-SRT.")
+    } else {
+        true to t("נשמר ב-Download/ONIT:") + "\n" + names.joinToString("\n") { ltr(it) }
+    }
+}
+
+@Composable
+private fun SrtResultDialog(result: Pair<Boolean, String>, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (result.first) t("קובצי ה-SRT נשמרו") else t("ה-SRT לא נשמר")) },
+        text = { Text(result.second, modifier = Modifier.testTag(Tags.SRT_SAVE_RESULT)) },
+        confirmButton = { TextButton(onClick = onClose) { Text(t("סגור")) } },
+    )
 }
 
 /** What the question before saving the SRT says when subtitles may show a bleeped word. */

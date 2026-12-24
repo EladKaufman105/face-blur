@@ -18,6 +18,40 @@ enum class ExportQuality { ORIGINAL, HIGH, SAVER }
 enum class ExportCodec { SAME, H264, HEVC }
 
 /**
+ * One quality's result: the video bitrate asked for, the estimated size, that size as a percentage of "as the original"'s, and
+ * whether it comes out the same as "as the original" (the source is already compressed below the recommended rate).
+ */
+data class QualityEstimate(
+    val quality: ExportQuality,
+    val bitrate: Int,
+    val bytes: Long,
+    val percentOfOriginal: Int,
+    val sameAsOriginal: Boolean,
+)
+
+/** Which sentence about the chosen quality is true for this video. */
+enum class QualityCase {
+    /** The usual one. */
+    PLAIN,
+    /** "As the original" with the source's bitrate scaled down to a smaller picture or fewer frames. */
+    SCALED,
+    /** "As the original" of an HEVC source written as H.264: the source's bitrate, without a promise about the look. */
+    OTHER_CODEC,
+    /** The source's bitrate isn't known. */
+    UNKNOWN,
+    /** The bitrate is the lowest the app asks for. */
+    FLOOR,
+}
+
+/** The short side the encoder really gave, when the device's encoder changed the size asked for (its fallback); 0: as asked. */
+fun encoderResizedTo(askedW: Int, askedH: Int, gotW: Int, gotH: Int): Int {
+    if (gotW <= 0 || gotH <= 0) return 0
+    // By the short side (the encoder may turn a portrait picture on its side); a few px is its alignment, not another size.
+    val got = min(gotW, gotH)
+    return if (kotlin.math.abs(got - min(askedW, askedH)) > 16) got else 0
+}
+
+/**
  * How the blurred video is encoded.
  *
  * @param shortSide target short side in pixels (0 = as the source), e.g. 1080 for 1080p.
@@ -61,15 +95,47 @@ data class ExportOptions(
     fun outputFps(info: VideoInfo): Float =
         if (fps <= 0 || fps >= info.fps - 0.5f) info.fps else fps.toFloat()
 
+    private fun hevcOut(info: VideoInfo) = when (codec) {
+        ExportCodec.HEVC -> true
+        ExportCodec.H264 -> false
+        ExportCodec.SAME -> info.isHevc
+    }
+
+    /**
+     * Whether what comes out differs from the source in more than its compression: a smaller picture, fewer frames, another frame
+     * shape, cuts (the result, [durationMs], is shorter) or another codec. Its size is then not compared with "the original".
+     */
+    fun changesTheSource(info: VideoInfo, durationMs: Long = info.durationMs): Boolean =
+        min(outputSize(info).first, outputSize(info).second) < min(info.displayWidth, info.displayHeight) - 1 ||
+            outputFps(info) < info.fps - 0.5f || aspect != ExportAspect.ORIGINAL || durationMs < info.durationMs ||
+            hevcOut(info) != info.isHevc
+
+    /** Whether "as the original" is the source's own file in all but name, so the others may be compared with "the original". */
+    fun comparesWithSource(info: VideoInfo, durationMs: Long = info.durationMs): Boolean {
+        val source = sourceVideoBitrate(info)
+        return !changesTheSource(info, durationMs) && source > 0 &&
+            kotlin.math.abs(copy(quality = ExportQuality.ORIGINAL).videoBitrate(info) - source) <= source * (1 - SAME_RATE)
+    }
+
+    fun qualityCase(info: VideoInfo): QualityCase {
+        val source = sourceVideoBitrate(info)
+        return when {
+            rawBitrate(info) < MIN_BITRATE -> QualityCase.FLOOR
+            source <= 0 && quality != ExportQuality.SAVER -> QualityCase.UNKNOWN
+            quality != ExportQuality.ORIGINAL -> QualityCase.PLAIN
+            videoBitrate(info) < source * SAME_RATE -> QualityCase.SCALED
+            info.isHevc && !hevcOut(info) -> QualityCase.OTHER_CODEC
+            else -> QualityCase.PLAIN
+        }
+    }
+
     /** Video bitrate to ask the encoder for (bits per second). */
-    fun videoBitrate(info: VideoInfo): Int {
+    fun videoBitrate(info: VideoInfo): Int = rawBitrate(info).roundToInt().coerceIn(MIN_BITRATE, MAX_BITRATE)
+
+    private fun rawBitrate(info: VideoInfo): Double {
         val (w, h) = outputSize(info)
         val f = outputFps(info)
-        val hevc = when (codec) {
-            ExportCodec.HEVC -> true
-            ExportCodec.H264 -> false
-            ExportCodec.SAME -> info.isHevc
-        }
+        val hevc = hevcOut(info)
         // ~YouTube's recommended H.264 rates: 1080p30 ≈ 8 Mbps, 1080p60 ≈ 12 Mbps.
         val recommended = w.toDouble() * h * 30 * 0.13 * (f / 30.0).pow(0.6) * (if (hevc) 0.65 else 1.0)
         val source = sourceVideoBitrate(info)
@@ -80,12 +146,32 @@ data class ExportOptions(
             ExportQuality.HIGH -> if (source > 0) min(recommended, scaledSource) else recommended
             ExportQuality.SAVER -> (if (source > 0) min(recommended, scaledSource) else recommended) * 0.5
         }
-        return b.roundToInt().coerceIn(500_000, 150_000_000)
+        return b
     }
 
-    /** Estimated output file size in bytes. */
-    fun estimatedBytes(info: VideoInfo): Long =
-        ((videoBitrate(info) + AUDIO_BITRATE).toLong() * info.durationMs / 8000L)
+    /** Estimated output file size in bytes; [durationMs]: how long the result is (the source less the cuts). */
+    fun estimatedBytes(info: VideoInfo, durationMs: Long = info.durationMs): Long =
+        ((videoBitrate(info) + if (info.hasAudio) AUDIO_BITRATE else 0).toLong() * durationMs.coerceAtLeast(0L) / 8000L)
+
+    /** What each quality really gives with everything else as chosen, in the order of the choices. */
+    fun qualityEstimates(info: VideoInfo, durationMs: Long = info.durationMs): List<QualityEstimate> {
+        val original = copy(quality = ExportQuality.ORIGINAL)
+        val originalRate = original.videoBitrate(info)
+        val originalBytes = original.estimatedBytes(info, durationMs)
+        return ExportQuality.entries.map { q ->
+            val o = copy(quality = q)
+            val rate = o.videoBitrate(info)
+            val bytes = o.estimatedBytes(info, durationMs)
+            QualityEstimate(
+                quality = q,
+                bitrate = rate,
+                bytes = bytes,
+                percentOfOriginal = if (originalBytes > 0) (bytes * 100.0 / originalBytes).roundToInt() else 100,
+                // Within a few percent of "as the original": no smaller file is promised.
+                sameAsOriginal = q != ExportQuality.ORIGINAL && rate >= originalRate * SAME_RATE,
+            )
+        }
+    }
 
     /** Output MIME type, or null to keep the source's. */
     fun mimeType(): String? = when (codec) {
@@ -121,6 +207,9 @@ data class ExportOptions(
 
     companion object {
         private const val AUDIO_BITRATE = 128_000
+        private const val SAME_RATE = 0.97
+        private const val MIN_BITRATE = 500_000
+        private const val MAX_BITRATE = 150_000_000
 
         fun fromJson(o: JSONObject?): ExportOptions {
             if (o == null) return ExportOptions()
@@ -141,9 +230,10 @@ data class ExportOptions(
         private fun sourceVideoBitrate(info: VideoInfo): Double =
             if (info.bitrate > AUDIO_BITRATE * 2) (info.bitrate - AUDIO_BITRATE).toDouble() else 0.0
 
-        /** Short sides offered for this source, largest first (all below the source's). */
-        fun resolutionChoices(info: VideoInfo): List<Int> {
-            val short = min(info.displayWidth, info.displayHeight)
+        /** Short sides offered for this source in the frame's shape, largest first (all below what "as the source" gives). */
+        fun resolutionChoices(info: VideoInfo, aspect: ExportAspect = ExportAspect.ORIGINAL): List<Int> {
+            val (w, h) = ExportOptions(aspect = aspect).outputSize(info)
+            val short = min(w, h)
             return listOf(2160, 1440, 1080, 720, 480).filter { it < short - 8 }
         }
 

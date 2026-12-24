@@ -405,6 +405,27 @@ Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tile
 Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats
 line; the default detection's boxes unchanged).
 
+## Playing while the faces are searched for
+
+The video plays (and seeks) while a first search runs, on a phone too, and the preview shows it as it was before the search: the original frames, with the blurs placed by hand, the subtitles,
+cuts, background and watermark. Nothing of the search is drawn until it is over; the faces found then come in all at once. This is the owner's decision (22 Dec 2026): during the search the
+editor shows the original, labelled; nothing unblurred can be exported (the export is blocked until the search ends). `W/ui/Editor.tsx`:
+
+- **The label.** "Faces aren't blurred yet · the blur appears when it's done" is on the picture for the whole of a first search, playing and full screen too (`.not-yet`: a polite status at the
+  top of the player box, at its foot when the subtitles are at the top; it takes no touches). It goes only once a frame has been drawn with what was found (`bare`), so there is no moment of
+  an original frame without it. The "original" label of the eye's view never shows beside it.
+- **The faces come in.** While the faces are grouped into people (after detection, still the same run) the worker's `found` message carries the result's own tracks (`lib/finaltracks.ts`,
+  the one function that makes them) and they are drawn at once, as the app shows its blurs before it groups. A video that was playing goes on playing. Without grouping they come with the result.
+- **Nothing kept.** No project picture is made from an unfinished search (`snapshot`).
+- **A low-memory device** (an iPhone, `lib/lowmem.ts`): the player is locked while the faces are searched for; the still picture is the original under the same label, with "Playback resumes
+  when detection finishes" as a line of the same pill.
+- **A run on a searched video** (Run detection again) keeps the blurs it has until the result replaces them; no label.
+- **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The player has no picture-in-picture.
+  A phone whose decoder cannot decode twice stalls the player: the "playback stopped while faces were searched for" notice with Try again says so.
+
+Tests: `web/tests/playdet.cjs` (a phone: Play on, the picture the video's own frame under the label, paused, playing, after seeks and in full screen; a hand blur kept; playing on into the blurs; no
+moment without the label and without the blurs; the same blur as a run with no playback; a stopped search), `web/tests/detectlabel.cjs` (the label's layout).
+
 ## Offline
 
 Detection needs no network: the face, selfie, people and speaker models are files of the site, and the runtime (WebAssembly, workers) too. With "Keep the app for offline" on (Settings > Models; also set by "Download all for offline"), the service worker (`web/public/sw.js`) keeps the app's files, so a page loaded once opens with the network off and finds faces as usual. `web/tests/offline.cjs` checks it against its own server, which it stops: the page reloads from the cache and detects on `walk.mp4`.

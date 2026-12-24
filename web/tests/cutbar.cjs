@@ -3,6 +3,7 @@
 // Phone tool sheet (390x844) and the desktop editor, a 9:16 clip.
 // Run: node tests/cutbar.cjs <url> <9:16 video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -17,9 +18,7 @@ async function open(b, view, sheet) {
   const p = await ctx.newPage()
   await p.goto(q(sheet ? '&sheet=1' : '&sheet=0'))
   await p.waitForTimeout(800)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })

@@ -212,7 +212,7 @@ private fun Cell.value(s: AnalysisStats, small: SpanStyle): AnnotatedString = bu
                 when (l.mode) {
                     "fast" -> t("מהיר")
                     "selfie" -> t("סלפי")
-                    "extended" -> t("מורחב")
+                    "extended" -> t("מעמיק")
                     else -> t("רגיל")
                 },
             )
@@ -431,9 +431,8 @@ private class AboveAnchor(private val gap: Int) : PopupPositionProvider {
 }
 
 /**
- * The last samples of [series] (about a second apart) as an area under a line, newest at the
- * right edge (a full chart is [KEEP] samples wide), redrawn as values come. Times as a smooth
- * curve that never overshoots a sample (monotone cubic); [step]: the value holds until it jumps.
+ * The samples of [series] as an area under a line across the whole width, oldest at the left, redrawn as values come. Times as a
+ * smooth curve that never overshoots a sample (monotone cubic); [step]: the value holds until it jumps.
  */
 @Composable
 internal fun Sparkline(series: Series, color: Color, step: Boolean, modifier: Modifier) {
@@ -454,8 +453,9 @@ internal fun Sparkline(series: Series, color: Color, step: Boolean, modifier: Mo
                 else -> bottom - (v[i] - lo) / span * (bottom - top)
             }
         }
-        val dx = size.width / (KEEP - 1)
-        val x0 = size.width - (v.size - 1) * dx
+        // The samples there are span the whole width, from two on.
+        val dx = size.width / (v.size - 1)
+        val x0 = 0f
         val slopes = if (step) null else monotoneSlopes(ys, dx)
         fun trace(p: Path) {
             for (i in 1 until ys.size) {
@@ -512,9 +512,6 @@ private fun monotoneSlopes(y: FloatArray, dx: Float): FloatArray {
     }
     return m
 }
-
-/** Samples a chart spans (as many as [com.elad.faceblur.analysis.StatsHistory] keeps). */
-internal const val KEEP = 60
 
 /**
  * The stats as plain text to paste to an AI agent: keys in English in every language, values as

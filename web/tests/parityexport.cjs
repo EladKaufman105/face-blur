@@ -3,6 +3,7 @@
 // "like the source", the .srt saved), and the HDR note (the web exports in SDR and says so, before and after).
 // Run: node tests/parityexport.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv
@@ -29,9 +30,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
     if (init) await p.addInitScript(init)
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', file)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, file)
     await p.waitForSelector('.editor .tabs, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
     if (err) throw new Error('analysis: ' + err)
@@ -56,7 +55,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     await closeSheet(p)
 
     // 2. Every blur off: the warning, in the app's words; not for the sound only.
-    await p.click('.actions .btn:has-text("אף אחד")')
+    await p.click('.faces-all .btn:has-text("אף אחד")')
     await sheet(p)
     check((await p.textContent('.no-blur-warning')).trim() === HE_NOBLUR, 'warning shown when every blur is off')
     await p.screenshot({ path: `${out}/1_no_blur.png` })
@@ -64,7 +63,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     check((await p.locator('.no-blur-warning').count()) === 0, 'no warning for MP3')
     await p.click('.export-format button >> nth=0')
     await closeSheet(p)
-    await p.click('.actions .btn:has-text("הכל")')
+    await p.click('.faces-all .btn:has-text("הכל")')
     await sheet(p)
     check((await p.locator('.no-blur-warning').count()) === 0, 'warning gone when the blurs are back')
     await closeSheet(p)

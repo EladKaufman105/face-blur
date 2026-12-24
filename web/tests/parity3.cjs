@@ -3,12 +3,14 @@
 // - a tablet's side panel showing the selected subtitle's properties (text, times, start / end here, split, merge, delete),
 //   "Properties" in the top bar when the panel is closed, and the tool panel back when nothing is selected;
 // - the blur view: the real blur or outlines only (the blur gone from the picture, an outline drawn), back again;
-// - the export sheet's "Output: W×H · fps · about X MB", smaller for a lower resolution and for "saver", not for MP3;
+// - the export sheet's line of the chosen quality and the size under each of the three, smaller for a lower resolution, not for MP3
+//   (classroom.mp4, beside the video given, for a quality that really is smaller);
 // - a failed export: a message to act on, its technical details folded under it, copied to the clipboard;
 // - an error nothing caught: the report dialog with its details, Copy, Close (a cancelled job's AbortError never shows it).
 // Run: node tests/parity3.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:04,000 --> 00:00:06,000\nהיום נדבר\n\n3\n00:00:08,000 --> 00:00:09,000\nתודה רבה\n`
@@ -19,7 +21,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
   const b = await chromium.launch()
   const logs = []
   const fail = (m) => { throw new Error(m) }
-  const open = async (viewport, tool = 0) => {
+  const open = async (viewport, tool = 0, file = video) => {
     const ctx = await b.newContext({ viewport, locale: 'en-US' })
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin })
     const p = await ctx.newPage()
@@ -27,15 +29,13 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click(`.tool >> nth=${tool}`)
-    await (await chooser).setFiles(video)
-    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    await F.pickIn(p, file, ['subs', 'faces'][tool])
     await p.waitForTimeout(1000)
     return p
   }
   const cues = (p) => p.evaluate(() => [...document.querySelectorAll('.tl-cue')].map((e) => ({ a: Number(e.dataset.a), b: Number(e.dataset.b), text: e.textContent, on: e.classList.contains('on') })))
   const undo = (p) => p.keyboard.press('Control+z')
+  const clean = (s) => s.replace(/[\u2066-\u2069]/g, '')
   try {
     // ---- a subtitle merged with the one before or after it (desktop)
     let p = await open({ width: 1366, height: 860 })
@@ -73,28 +73,36 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-sheet')
     await p.waitForSelector('.export-estimate', { timeout: 20000 })
+    // The chosen quality's line and the size under each of the three names.
     const est = async () => {
-      const s = (await p.textContent('.export-estimate')).replace(/[⁦-⁩]/g, '')
-      const m = s.match(/^Output: (\d+)×(\d+) · (\d+) fps · about (\d+(?:\.\d)?) (MB|GB)$/)
+      const s = clean(await p.textContent('.export-estimate'))
+      const m = s.match(/^(\d+)p (?:as the source|\(source (\d+)p\)) · (?:(\d+) fps · )?(\d+\.\d) Mbps · about (\d+(?:\.\d)?) (MB|GB)(?: \((.+)\))?$/)
       if (!m) fail('the estimate reads: ' + s)
-      return { w: +m[1], h: +m[2], fps: +m[3], mb: +m[4] * (m[5] === 'GB' ? 1000 : 1), s }
+      return { short: +m[1], mbps: +m[4], mb: +m[5] * (m[6] === 'GB' ? 1000 : 1), size: `${m[5]} ${m[6]}`, compared: m[7], s }
     }
-    const e0 = await est()
-    console.log('estimate:', e0.s)
-    const quality = p.locator('.export-sheet .seg', { hasText: 'Saver' }).locator('button')
+    const under = async () => (await p.locator('.export-quality .seg-under').allTextContents()).map(clean)
+    const quality = p.locator('.export-quality button')
+    const first = await est()
+    console.log('estimate:', first.s, await under())
     await quality.nth(0).click()
     const eo = await est()
     // As the source (its own bitrate over its length): about the file's size.
     const srcMb = fs.statSync(video).size / 1e6
     if (eo.mb < srcMb * 0.4 || eo.mb > srcMb * 2.5 + 1) fail(`the estimate as the original (${eo.mb} MB) is far from the source (${srcMb.toFixed(1)} MB)`)
+    if (eo.compared) fail('"as the original" is compared with itself: ' + eo.s)
+    // This clip is compressed past what any quality would go under: the three are one, and the sheet says so instead of promising less.
     await quality.nth(2).click()
     const es = await est()
-    if (!(es.mb <= eo.mb)) fail(`saver is not smaller: ${es.mb} > ${eo.mb}`)
+    if (es.short !== eo.short) fail('saver changed the resolution: ' + es.s)
+    if (es.mbps !== eo.mbps || es.compared || !(await p.$('.export-same'))) fail('no difference is not said: ' + es.s)
+    const sizes = await under()
+    if (sizes.length !== 3 || sizes[0] !== `~${eo.size}` || sizes[2] !== `~${es.size}`) fail(`the sizes under the names: ${sizes}`)
+    if (!/resolution doesn't change/.test(await p.textContent('.quality-note'))) fail('the note does not say the resolution stays')
     const lower = p.locator('.export-size .chip >> nth=1')
     if (await lower.count()) {
       await lower.click()
       const el = await est()
-      if (!(el.w * el.h < es.w * es.h) || !(el.mb <= es.mb)) fail('a lower resolution: ' + el.s + ' after ' + es.s)
+      if (!(el.short < es.short) || !(el.mb <= es.mb)) fail('a lower resolution: ' + el.s + ' after ' + es.s)
     }
     await p.click('.export-format button >> nth=1')
     await p.waitForTimeout(200)
@@ -102,6 +110,32 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.click('.export-format button >> nth=0')
     await p.screenshot({ path: `${out}/2_estimate.png` })
     await p.keyboard.press('Escape')
+
+    // ---- a video with room to compress: the line follows the chosen quality
+    const rich = video.replace(/[^/]+$/, 'classroom.mp4')
+    const q = await open({ width: 390, height: 844 }, 1, rich)
+    await q.click('.export-bar .btn.primary')
+    await q.waitForSelector('.export-estimate', { timeout: 60000 })
+    const line = async (i) => {
+      await q.locator('.export-quality button').nth(i).click()
+      return clean(await q.textContent('.export-estimate'))
+    }
+    const full = await line(0), saver = await line(2)
+    if (!/^1080p as the source · \d+\.\d Mbps · about [\d.]+ MB$/.test(full)) fail('as the original: ' + full)
+    if (!/^1080p as the source · .* \(half the original\)$/.test(saver)) fail('saver: ' + saver)
+    if (await q.$('.export-same')) fail('"no difference" on a video saver does make smaller')
+    await q.screenshot({ path: `${out}/3_saver.png` })
+    // HEVC asked for: where this browser can't encode it, the sheet says so and counts the H.264 that will be written.
+    const codec = q.locator('.export-sheet .seg:has(+ .codec-note) button')
+    await codec.nth(2).click()
+    await q.waitForSelector('.export-estimate')
+    const able = await q.evaluate(async () => !!(await VideoEncoder.isConfigSupported({ codec: 'hvc1.1.6.L153.B0', width: 1920, height: 1080, bitrate: 2e6 })).supported)
+    const asked = clean(await q.textContent('.export-estimate')), note = clean(await q.textContent('.codec-note'))
+    console.log('HEVC encodable', able, '·', asked, '·', note)
+    if (able === /isn't available/.test(note)) fail(`the HEVC note (encodable ${able}): ${note}`)
+    if (!able && asked !== saver) fail(`HEVC that can't be encoded is counted: ${asked}, H.264 gives ${saver}`)
+    await codec.nth(0).click()
+    await q.context().close()
 
     // ---- an error nothing caught: the report dialog (an AbortError is not one)
     await p.evaluate(() => { Promise.reject(new DOMException('parity3 stopped', 'AbortError')) })
@@ -129,8 +163,8 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.click('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     await p.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.4)
-    await p.waitForSelector('.ctx-bar .progress', { timeout: 20000 }).catch(() => {})
-    await p.waitForFunction(() => !document.querySelector('.ctx-bar .progress'), null, { timeout: 300000 })
+    await p.waitForSelector('.status-strip[data-task="follow"]', { timeout: 20000 }).catch(() => {})
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"], .status-strip .ts-card[data-task="follow"]'), null, { timeout: 300000 })
     if ((await p.$$('.tl-face')).length !== 1) fail('no blur added')
     await p.keyboard.press('Escape')
     await p.evaluate(() => { const v = document.querySelector('video'); v.pause(); v.currentTime = 5.04 })
@@ -140,14 +174,14 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     if ((await p.getAttribute('.blur-view', 'aria-pressed')) !== 'true') fail('the blur view does not start on the blur')
     const blurred = await p.screenshot({ clip: clipBox })
     if ((await ink()) !== 0) fail('outlines drawn with the blur view on and nothing selected')
-    await p.click('.blur-view')
+    await F.tapMenu(p, '.blur-view')
     await p.waitForTimeout(500)
     if ((await p.getAttribute('.blur-view', 'aria-pressed')) !== 'false') fail('the toggle did not switch')
     const outlined = await p.screenshot({ clip: clipBox })
     if (blurred.equals(outlined)) fail('the picture did not change with outlines only')
     if ((await ink()) < 50) fail('no outline drawn with outlines only')
     await p.screenshot({ path: `${out}/4_outlines.png` })
-    await p.click('.blur-view')
+    await F.tapMenu(p, '.blur-view')
     await p.waitForTimeout(500)
     if ((await ink()) !== 0) fail('the outline stayed with the blur back on')
     const again = await p.screenshot({ clip: clipBox })
@@ -167,11 +201,11 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     }, [x, y])
     await bump()
     const thumbOn = await readThumb()
-    await p.click('.blur-view')
+    await F.tapMenu(p, '.blur-view')
     await p.waitForTimeout(400)
     await bump()
     const thumbOutlines = await readThumb()
-    await p.click('.blur-view')
+    await F.tapMenu(p, '.blur-view')
     await p.waitForTimeout(400)
     await bump()
     const thumbAgain = await readThumb()
@@ -180,7 +214,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     console.log('project picture: blur vs outlines', dOut.toFixed(2), 'blur vs blur again', dAgain.toFixed(2))
     if (dOut > Math.max(3, dAgain * 3)) fail(`the project's picture shows the face with outlines on (${dOut.toFixed(2)} against ${dAgain.toFixed(2)})`)
     if ((await p.getAttribute('.blur-view', 'aria-pressed')) !== 'true') fail('the blur view is not back on')
-    // A phone with the safe zone's switch too (a 9:16 frame): the top bar still fits (Export keeps only its icon).
+    // A phone with the safe zone's switch too (a 9:16 frame): the top bar still fits (Export keeps its word, the quiet actions are in the ⋮ menu).
     await p.click('.tabs button[data-g=picture]')
     await p.click('.frame-aspect button >> nth=1')
     await p.waitForSelector('.safe-toggle')
@@ -188,7 +222,10 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.waitForTimeout(600)
     if (await p.$('.panel:not([hidden]) .panel-close')) await p.click('.panel-close')
     const bar = await p.evaluate(() => [...document.querySelectorAll('.top-row button')].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)] }))
-    if (!(await p.$('.top-row .blur-view')) || bar.some(([l, r]) => l < -1 || r > 394)) fail('the phone\'s top bar overflows with the blur view and the safe zone: ' + JSON.stringify(bar))
+    await p.click('.top-more')
+    const hasBoth = !!(await p.$('.top-menu .blur-view')) && !!(await p.$('.top-menu .safe-toggle'))
+    await p.keyboard.press('Escape')
+    if (!hasBoth || bar.length !== 5 || bar.some(([l, r]) => l < -1 || r > 394)) fail('the phone\'s top bar overflows, or its menu lacks the blur view and the safe zone: ' + JSON.stringify(bar))
     await p.screenshot({ path: `${out}/4b_phone_bar.png` })
     await p.setViewportSize({ width: 1366, height: 860 })
     await p.waitForTimeout(400)

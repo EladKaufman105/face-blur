@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -58,8 +59,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
-import com.elad.faceblur.subs.SubtitleEngine
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -77,6 +76,8 @@ internal class StripAlert(
     val severe: Boolean = false,
     /** The action's button sits in the headline's row (Stop, Undo, Cancel: a short word that acts), not under the text. */
     val actionInline: Boolean = false,
+    /** Closes the alert: an X at the end of the headline's row, drawn over the card's own padding, so that it hardly takes height or width from the headline (a short screen at a large font keeps its timeline). */
+    val onClose: (() -> Unit)? = null,
     /** What the alert is, for what has come in: by default its tag and its headline (a replaced message is a new alert); a progress alert whose headline changes with each tick is its tag. */
     val ident: String? = null,
     /** A gate (the mask warning, a plain message): never left out of view by an arrival that is not a gate; a plain message is a gate, but only a [privacy] gate is kept in view against another gate's arrival. */
@@ -230,6 +231,22 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
                 }
                 // A short room: the action is an icon at the end of the headline row (its label is the description), never inside the scrolling text.
                 if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.ArrowForward, a.action) }
+                if (a.onClose != null) {
+                    // The button reaches over the card's own padding: a full touch target (48 dp) that is the whole height of a one-line card, and leaves the headline the most width.
+                    val over = if (short) Space.XS else Space.S
+                    IconButton(
+                        onClick = a.onClose,
+                        modifier = Modifier
+                            .layout { m, c ->
+                                val p = m.measure(c.copy(minHeight = 0))
+                                val o = over.roundToPx()
+                                // (Relative: past the row's end, which is its left side in Hebrew.)
+                                layout((p.width - Space.M.roundToPx()).coerceAtLeast(0), (p.height - 2 * o).coerceAtLeast(0)) { p.placeRelative(0, -o) }
+                            }
+                            .size(MinTouch)
+                            .testTag(a.tag + ".close"),
+                    ) { Icon(Icons.Filled.Close, t("סגור"), Modifier.size(20.dp)) }
+                }
                 if (expandable) {
                     Spacer(Modifier.width(Space.S))
                     Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
@@ -268,7 +285,15 @@ internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (400
  * (As the web app's `DetectionNotice` and mask alert.)
  */
 @Composable
-internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modifier, sheet: Boolean = false) {
+internal fun EditorAlertStrip(
+    ctrl: EditorController,
+    modifier: Modifier = Modifier,
+    sheet: Boolean = false,
+    /** What face blur's status line says, while it has no room of its own (the sheet with the keyboard up). */
+    blur: StripAlert? = null,
+    /** The running tasks' Cancel, while the strip under the video has no room (the same). */
+    tasks: List<StripAlert> = emptyList(),
+) {
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
     val warned = ctrl.maskWarned
@@ -278,10 +303,15 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
         if (warned.isNotEmpty()) {
             add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true, gate = true, privacy = true))
         }
+        if (blur != null) add(blur)
         if (sheet) addAll(sheetGateAlerts(ctrl))
-        if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
-        if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
+        // Said once: closed, they stay closed until a new detection (the export sheet still says them).
+        val closed = ctrl.session.lighterNoteClosed
+        val close = { ctrl.session.lighterNoteClosed = true }
+        if (fast && !closed) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק"), onClose = close))
+        if (selfie && !closed) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש"), onClose = close))
         if (sheet) addAll(sheetAlerts(ctrl))
+        addAll(tasks)
     }
     AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
 }
@@ -318,42 +348,15 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     return items
 }
 
-private val PROGRESS_TAGS = setOf("alert.find", "alert.subs", "alert.tracking", "alert.speakers", "alert.people")
-
 /** What [EditorMessages] floats over the video, as strip cards: one line each, the button that acts in the line. */
 @Composable
 private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
     val items = mutableListOf<StripAlert>()
-    // (The progress alerts say their percent or stage in the headline: they are told by their tag, so a tick is not an alert that came in.)
+    // (Running tasks and the faces notice are not alerts: the strip under the video and the notice at the bottom say them.)
     fun inline(tag: String, headline: String, label: String, act: () -> Unit) =
-        StripAlert(tag, headline, action = label, onAction = act, actionInline = true, ident = if (tag in PROGRESS_TAGS) tag else null)
+        StripAlert(tag, headline, action = label, onAction = act, actionInline = true)
     if (ctrl.addMode) {
         items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
-    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && shownNotice(ctrl) == null && ctrl.panel == null) {
-        items += inline("alert.nofaces", t("לא זוהו פנים"), t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
-    }
-    ctrl.rerunToast?.let { toast ->
-        @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-        if (ctrl.model.version == toast.token) {
-            LaunchedEffect(toast) {
-                delay(6000)
-                if (ctrl.rerunToast === toast) ctrl.rerunToast = null
-            }
-            items += StripAlert(Tags.RERUN_UNDO, toast.text, action = t("בטל"), onAction = { ctrl.rerunToast = null; ctrl.undo() }, actionInline = true)
-        }
-    }
-    ctrl.trackingProgress?.let { items += inline("alert.tracking", t("עוקב אחרי הפנים…"), t("עצור"), ctrl::cancelTracking) }
-    ctrl.findFacesProgress?.let { p -> items += inline("alert.find", t("מזהה פנים… %d%%").format((p * 100).roundToInt()), t("עצור"), ctrl::cancelFindFaces) }
-    if (!ctrl.subsSheet) ctrl.speakersProgress?.let { items += inline("alert.speakers", t("מזהה דוברים…"), t("עצור"), ctrl::cancelSpeakers) }
-    if (!ctrl.bgPanel) ctrl.segmentProgress?.let { items += inline("alert.people", t("מזהה אנשים…"), t("עצור"), ctrl::cancelFindPeople) }
-    if (!ctrl.subsSheet) {
-        val sp = ctrl.subsProgress
-        val eta = rememberEta()
-        if (sp != null) {
-            val determinate = sp.first != SubtitleEngine.Stage.PACK
-            val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
-            items += inline("alert.subs", subsStageText(sp.first, sp.second, ctrl.subsChunks) + (left?.let { " · $it" } ?: ""), t("עצור"), ctrl::cancelSubtitles)
-        }
     }
     return items
 }

@@ -1,8 +1,14 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,35 +17,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,11 +54,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.edit.Speakers
-import com.elad.faceblur.edit.Subtitles
 import com.elad.faceblur.subs.SubtitleStyle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -72,7 +68,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.elad.faceblur.i18n.t
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
+
+/** The items above the first line in the list. */
+private const val LIST_HEAD = 1
 
 private val WordChoices = listOf(1, 2, 3, 4, 5, 6, 8)
 private val CharChoices = listOf(10, 15, 20, 25, 32, 42)
@@ -121,75 +121,275 @@ fun SplitControls(split: SplitRule, onChange: (SplitRule) -> Unit) {
 }
 
 /**
- * Every subtitle in a list under the video, to fix them quickly: type straight into the Hebrew
- * and English text, tap the time to jump there, join with the next one, delete, add, find and
- * replace, and choose how many words each subtitle has.
+ * The one page that edits subtitle words (Subtitles > Text, the web's list): a lazy list of compact lines; a tap opens one line alone,
+ * to edit its text, cut and bleep its words, split, merge or delete it. The bleep settings and saving the SRT are at its top.
+ * Each line reads only what it shows, so typing and playing draw again only the lines that change.
  */
 @Composable
 fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, style: SubtitleStyle = SubtitleStyle()) {
-    @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-    val cues = ctrl.model.cues.sortedBy { it.startMs }
+    val ids by remember(ctrl) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            ctrl.version
+            ctrl.model.cues.sortedBy { it.startMs }.map { it.id }
+        }
+    }
+    val nowId = remember(ctrl) {
+        derivedStateOf {
+            ctrl.version
+            val ms = ctrl.nowMs
+            ctrl.model.cues.firstOrNull { ms >= it.startMs && ms < it.endMs }?.id
+        }
+    }
+    val speakers by remember(ctrl) {
+        derivedStateOf {
+            ctrl.version
+            ctrl.model.cues.maxOfOrNull { it.speaker } ?: 0
+        }
+    }
+    val openWarned by remember(ctrl) {
+        derivedStateOf {
+            ctrl.version
+            val c = ctrl.openLineId?.let { ctrl.model.cue(it) }
+            if (c != null && ctrl.audio.maskWords && ctrl.model.analysis(c).warn) c.id else null
+        }
+    }
     var findOpen by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val nowMs = ctrl.nowMs
-    val current = cues.indexOfFirst { nowMs >= it.startMs && nowMs < it.endMs }
-    val translated = ctrl.hasTranslation
+    val reduced = reducedMotion()
     val saveSrt = rememberSrtSave(ctrl)
-    // Follow the playback.
-    LaunchedEffect(current, ctrl.playing) {
-        if (ctrl.playing && current >= 0) list.animateScrollToItem(current)
+    val saveEditCopy = rememberSrtEditCopy(ctrl)
+    suspend fun show(index: Int) {
+        if (reduced) list.scrollToItem(index + LIST_HEAD) else list.animateScrollToItem(index + LIST_HEAD)
+    }
+    // Bleeped words with no subtitle are never out of view; a request for the bleep settings scrolls to the top, where they are.
+    BleepWatch(ctrl)
+    LaunchedEffect(ctrl.bleepReveal) {
+        if (ctrl.bleepReveal) {
+            try {
+                list.scrollToItem(0)
+            } finally {
+                ctrl.bleepReveal = false
+            }
+        }
+    }
+    // Back closes the open line first, then the panel.
+    BackHandler(enabled = ctrl.openLineId != null) { ctrl.openLineId = null }
+    // The header already says the list's name, unless it shows the group's tabs instead.
+    val titled = (LocalPanelTabs.current?.tabs?.size ?: 0) > 1
+    // The open line is gone (deleted, undone): nothing stays open. No line left at all: the panel that makes them.
+    LaunchedEffect(ids) {
+        ctrl.openLineId?.let { if (it !in ids) ctrl.openLineId = null }
+        if (ids.isEmpty()) ctrl.subsSheet = true
+    }
+    // An opened line comes into view (when it opens or is asked for again: not as the text is typed).
+    LaunchedEffect(ctrl.openLineId, ctrl.lineReveal) {
+        val i = ids.indexOf(ctrl.openLineId)
+        if (i >= 0) show(i)
+    }
+    // Follow the playback (not away from a line being edited).
+    LaunchedEffect(nowId.value, ctrl.playing) {
+        val i = ids.indexOf(nowId.value)
+        if (ctrl.playing && i >= 0 && ctrl.openLineId == null) show(i)
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
-            PanelHeader(t("כל הכתוביות (%d)").format(cues.size), Feature.SUBTITLES.color, { ctrl.listEditor = false; ctrl.bleepMode = false }) {
-                IconButton(onClick = { ctrl.bleepMode = !ctrl.bleepMode }) {
-                    Icon(
-                        AppIcons.Mute, t("צפצוף מילים"),
-                        tint = if (ctrl.bleepMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            PanelHeader(t("הטקסט"), Feature.SUBTITLES.tint, { ctrl.listEditor = false })
+            openWarned?.let { OpenLineWarning(it, Modifier.padding(horizontal = Space.L, vertical = Space.XS)) }
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f).testTag(Tags.LINE_LIST),
+                state = list,
+                contentPadding = PaddingValues(start = Space.L, end = Space.L, bottom = Space.L),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) {
+                // One item above the lines, so the list's own actions scroll away with them (LIST_HEAD).
+                item(key = "head") {
+                    ListHead(ctrl, ids.size, titled, saveSrt, saveEditCopy)
                 }
-                IconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Filled.Search, t("חפש והחלף")) }
-                // The subtitles as .srt files now, without exporting.
-                if (cues.isNotEmpty()) {
-                    IconButton(onClick = saveSrt, enabled = !ctrl.subsBusy, modifier = Modifier.testTag(Tags.SRT_SAVE)) { Icon(AppIcons.Download, t("שמור כתוביות (SRT)")) }
+                items(ids, key = { it }, contentType = { "line" }) { id ->
+                    if (ctrl.openLineId == id) OpenLineItem(ctrl, id, style, speakers) else LineItem(ctrl, id, style, speakers, nowId)
                 }
-            }
-            if (ctrl.bleepMode) {
-                Text(
-                    t("הקש על מילה כדי לצפצף אותה בסאונד, ושוב כדי להחזיר."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            } else {
-                Box(Modifier.padding(horizontal = 16.dp)) { SplitControls(ctrl) }
-            }
-            if (findOpen) FindReplace(ctrl)
-            if (!ctrl.subsBusy) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { SrtImportButton(ctrl) }
-            HorizontalDivider(Modifier.padding(top = 6.dp))
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
-                items(cues, key = { it.id }) { c ->
-                    CueRow(ctrl, c, cues.indexOf(c) == current, translated, style)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                item {
-                    TextButton(
-                        onClick = {
-                            val id = ctrl.addCueHere(dialog = false)
-                            val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
-                            if (i >= 0) scope.launch { list.animateScrollToItem(i) }
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(4.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(t("הוסף כתובית במיקום הנוכחי"))
+                item(key = "tools") {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                        PanelActions {
+                            ActionItem(
+                                Icons.Filled.Add, t("הוסף כתובית כאן"),
+                                {
+                                    val id = ctrl.addCueHere(dialog = false)
+                                    // The new line is not selected on the timeline: the list is where it is edited.
+                                    ctrl.selectCue(null)
+                                    val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
+                                    if (i >= 0) scope.launch { show(i) }
+                                },
+                                Modifier.testTag(Tags.LINE_ADD), tint = Feature.SUBTITLES.tint,
+                            )
+                            ActionItem(Icons.Filled.Search, t("חפש והחלף"), { findOpen = !findOpen }, opens = !findOpen, on = findOpen, tint = Feature.SUBTITLES.tint)
+                        }
+                        if (findOpen) FindReplace(ctrl)
+                        SplitControls(ctrl)
+                        if (!ctrl.subsBusy) SrtImportButton(ctrl)
                     }
                 }
             }
         }
     }
+}
+
+/** The list's top: its name and count, what a tap does, the bleep settings and saving the SRT. */
+@Composable
+private fun ListHead(ctrl: EditorController, count: Int, titled: Boolean, saveSrt: () -> Unit, saveEditCopy: () -> Unit) {
+    val anyWords by remember(ctrl) {
+        derivedStateOf {
+            ctrl.version
+            ctrl.model.words.isNotEmpty() || ctrl.model.bleeps.isNotEmpty()
+        }
+    }
+    val bleeped by remember(ctrl) {
+        derivedStateOf {
+            ctrl.version
+            ctrl.model.bleeps.isNotEmpty()
+        }
+    }
+    val shows by remember(ctrl) {
+        derivedStateOf {
+            ctrl.version
+            ctrl.srtShowsBleeps
+        }
+    }
+    ListTop(count, titled, shows, bleeped, ctrl.subsBusy, saveSrt, saveEditCopy) { if (anyWords) BleepSettings(ctrl) }
+}
+
+/**
+ * [ListHead] on plain values. [shows]: the SRT shows the bleeped words (said on its button); [bleeped]: words are bleeped, so a masked
+ * file has stars and a copy for editing is offered.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ListTop(
+    count: Int,
+    /** The list's name is shown here (the panel's header shows tabs instead). */
+    titled: Boolean,
+    shows: Boolean,
+    bleeped: Boolean,
+    busy: Boolean,
+    saveSrt: () -> Unit,
+    saveEditCopy: () -> Unit,
+    bleeps: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        if (titled) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("הטקסט"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
+                Text(ltr("$count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+            Text(t("הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            if (!titled) Text(ltr("$count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        bleeps()
+        // The subtitles as .srt files now, without exporting: the masked file, and quietly (when words are bleeped) a copy for editing.
+        PanelActions {
+            ActionItem(
+                AppIcons.Download, if (shows) t("שמור כתוביות (SRT, בלי הסתרה)") else t("שמור כתוביות (SRT)"), saveSrt,
+                Modifier.testTag(Tags.SRT_SAVE), enabled = !busy, tint = Feature.SUBTITLES.tint,
+            )
+            if (bleeped && !shows) {
+                ActionItem(
+                    AppIcons.Download, t("הורד SRT"), saveEditCopy, Modifier.testTag(Tags.SRT_EDIT),
+                    note = t("(בלי הסתרה, לעריכה)"), enabled = !busy, tint = Feature.SUBTITLES.tint,
+                )
+            }
+        }
+    }
+}
+
+/** What [LineRow] shows of subtitle [id] (null: it is gone). */
+internal fun lineData(ctrl: EditorController, id: Int): LineData? {
+    ctrl.version
+    val m = ctrl.model
+    val c = m.cue(id) ?: return null
+    val bleeped = m.bleepedSet()
+    val words = c.wi.orEmpty()
+    return LineData(
+        id = c.id,
+        startMs = c.startMs,
+        text = c.srcText.trim(),
+        translation = c.otherText,
+        cutN = words.count { m.wordCut(it) },
+        beepN = words.count { it in bleeped },
+        gone = m.lineGone(c),
+        warn = ctrl.audio.maskWords && m.analysis(c).warn,
+        translationHidden = ctrl.translationHidden(c),
+        speaker = c.speaker,
+    )
+}
+
+/** The open line [id] (null: it is gone). */
+internal fun openLineData(ctrl: EditorController, id: Int): OpenLineData? {
+    val line = lineData(ctrl, id) ?: return null
+    val m = ctrl.model
+    val c = m.cue(id) ?: return null
+    val bleeped = m.bleepedSet()
+    val english = c.src == "en" || (c.src == "" && c.he.isBlank() && c.en.isNotBlank())
+    return OpenLineData(
+        line = line,
+        spoken = c.srcText,
+        translation = c.otherText,
+        showTranslation = ctrl.hasTranslation,
+        english = english,
+        words = c.wi.orEmpty().filter { it in m.words.indices }.map { WordData(it, m.words[it].text.trim(), m.wordCut(it), it in bleeped) },
+        allCut = m.lineCut(c),
+    )
+}
+
+private fun seekToLine(ctrl: EditorController, startMs: Long) = ctrl.seek(ctrl.frameAt(ctrl.cueRelUs(startMs + 10)))
+
+@Composable
+private fun LineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, speakers: Int, nowId: State<Int?>) {
+    val data by remember(ctrl, id) { derivedStateOf(structuralEqualityPolicy()) { lineData(ctrl, id) } }
+    val now by remember(nowId, id) { derivedStateOf { nowId.value == id } }
+    val c = data ?: return
+    LineRow(
+        c,
+        now,
+        onOpen = {
+            ctrl.openLineId = id
+            if (!now) seekToLine(ctrl, c.startMs)
+        },
+        // Who says it, once there is more than one.
+        speaker = if (speakers > 1) ({ SpeakerButton(c.speaker, style) { ctrl.setSpeaker(id, it) } }) else null,
+    )
+}
+
+@Composable
+private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, speakers: Int) {
+    val data by remember(ctrl, id) { derivedStateOf(structuralEqualityPolicy()) { openLineData(ctrl, id) } }
+    val d = data ?: return
+    val actions = remember(ctrl, id) {
+        LineActions(
+            onClose = { ctrl.openLineId = null },
+            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, it.startMs) } },
+            onCutLine = { ctrl.toggleCutLine(id) },
+            onTextFocus = ctrl::beginTextEdit,
+            onText = { spoken, translation -> ctrl.typeCueText(id, spoken, translation) },
+            onCutWord = ctrl::toggleCutRecorded,
+            onBleepWord = { ctrl.toggleBleepWord(it) },
+            onQuick = { ctrl.quickBleep = it },
+            onSplit = { ctrl.splitCueAtCaret(id, it) },
+            onMerge = { ctrl.mergeCueWithNext(id) },
+            onDelete = {
+                ctrl.openLineId = null
+                ctrl.deleteCue(id)
+            },
+        )
+    }
+    OpenLine(
+        d,
+        ctrl.quickBleep,
+        actions,
+        speaker = if (speakers > 1) ({ SpeakerButton(d.line.speaker, style) { ctrl.setSpeaker(id, it) } }) else null,
+    )
 }
 
 @Composable
@@ -197,97 +397,16 @@ private fun FindReplace(ctrl: EditorController) {
     var find by remember { mutableStateOf("") }
     var repl by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { CueField(find, t("חפש"), rtl = null) { find = it; result = null } }
             Box(Modifier.weight(1f)) { CueField(repl, t("החלף ב…"), rtl = null) { repl = it; result = null } }
-            FilledTonalButton(onClick = {
-                val n = ctrl.replaceInSubtitles(find, repl)
-                result = if (n == 0) t("לא נמצא") else t("הוחלפו %d").format(n)
-            }, enabled = find.isNotEmpty()) { Text(t("החלף הכל")) }
         }
+        PanelButton(t("החלף הכל"), {
+            val n = ctrl.replaceInSubtitles(find, repl)
+            result = if (n == 0) t("לא נמצא") else t("הוחלפו %d").format(n)
+        }, Modifier.fillMaxWidth(), enabled = find.isNotEmpty())
         result?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
-    }
-}
-
-@Composable
-private fun CueRow(ctrl: EditorController, c: Cue, current: Boolean, translated: Boolean, style: SubtitleStyle) {
-    // Where the cursor is in the spoken text, to split there.
-    var caret by remember(c.id) { mutableIntStateOf(-1) }
-    val bg = if (current) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainer
-    Row(
-        Modifier.fillMaxWidth().background(bg).padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            Modifier
-                .width(58.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { ctrl.focusCue(c.id) }
-                .padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(ltr(timecode(c.startMs * 1000)), style = MaterialTheme.typography.labelMedium.tnum(), color = MaterialTheme.colorScheme.primary)
-            Text(
-                ltr("%.1fs".format((c.endMs - c.startMs) / 1000f)),
-                style = MaterialTheme.typography.labelSmall.tnum(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        SpeakerButton(c.speaker, style) { ctrl.setSpeaker(c.id, it) }
-        val englishSpoken = c.src == "en" || (c.src == "" && c.he.isBlank() && c.en.isNotBlank())
-        if (ctrl.bleepMode) {
-            BleepWords(ctrl, c, rtl = !englishSpoken, Modifier.weight(1f).padding(vertical = 4.dp))
-        } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CueField(c.srcText, t("טקסט"), rtl = !englishSpoken, onFocus = ctrl::beginTextEdit, onCaret = { caret = it }) {
-                ctrl.typeCueText(c.id, it, c.otherText)
-            }
-            if (translated) {
-                CueField(c.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(c.id, c.srcText, it) }
-                HiddenTranslationNote(ctrl, c)
-            }
-        }
-        if (!ctrl.bleepMode) Column {
-            IconButton(onClick = { ctrl.splitCueAtCaret(c.id, caret) }, modifier = Modifier.size(36.dp)) {
-                Icon(AppIcons.Cut, t("פצל במקום הסמן"), Modifier.size(19.dp))
-            }
-            IconButton(onClick = { ctrl.mergeCueWithNext(c.id) }, modifier = Modifier.size(36.dp)) {
-                Icon(AppIcons.MergeDown, t("חבר עם הבאה"), Modifier.size(19.dp))
-            }
-            IconButton(onClick = { ctrl.deleteCue(c.id) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.Delete, t("מחק"), Modifier.size(19.dp))
-            }
-        }
-    }
-}
-
-/** The spoken words as chips: tap one to bleep it out of the sound (red), again to bring it back. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun BleepWords(ctrl: EditorController, c: Cue, rtl: Boolean, modifier: Modifier = Modifier) {
-    val words = Subtitles.words(c.srcText)
-    val bleeped = ctrl.model.soundBleepedWords(c)
-    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            words.forEachIndexed { i, w ->
-                val on = i in bleeped
-                Surface(
-                    onClick = { ctrl.toggleBleep(c.id, i) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (on) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = if (on) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface,
-                ) {
-                    Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (on) {
-                            Icon(AppIcons.Mute, null, Modifier.size(14.dp))
-                            Spacer(Modifier.width(3.dp))
-                        }
-                        Text(w, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            if (words.isEmpty()) Text(t("אין טקסט"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 
@@ -348,8 +467,12 @@ internal fun CueField(
     text: String,
     hint: String,
     rtl: Boolean?,
+    modifier: Modifier = Modifier,
     onFocus: () -> Unit = {},
     onCaret: (Int) -> Unit = {},
+    onFocusState: (Boolean) -> Unit = {},
+    textStyle: TextStyle? = null,
+    background: Color? = null,
     onChange: (String) -> Unit,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
@@ -363,6 +486,7 @@ internal fun CueField(
         null -> LocalLayoutDirection.current
     }
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
+        val style = textStyle ?: MaterialTheme.typography.bodyMedium
         BasicTextField(
             value = value,
             onValueChange = { nv ->
@@ -370,21 +494,24 @@ internal fun CueField(
                 onCaret(nv.selection.start)
                 if (nv.text != text) onChange(nv.text)
             },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
+            textStyle = style.copy(
                 color = colors.onSurface,
                 textDirection = if (rtl == null) TextDirection.Content else if (rtl) TextDirection.Rtl else TextDirection.Ltr,
             ),
             cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainerHigh)
-                .onFocusChanged { if (it.isFocused) onFocus() }
+                .clip(RoundedCornerShape(Radius.Control))
+                .background(background ?: colors.surfaceContainerHigh)
+                .onFocusChanged {
+                    onFocusState(it.isFocused)
+                    if (it.isFocused) onFocus()
+                }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             decorationBox = { inner ->
                 Box {
                     if (value.text.isEmpty()) {
-                        Text(hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant.copy(alpha = 0.6f))
+                        Text(hint, style = style, color = colors.onSurfaceVariant.copy(alpha = 0.6f))
                     }
                     inner()
                 }

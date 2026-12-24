@@ -47,3 +47,35 @@ export const EyeOffIcon = svg('M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2
 export const TuneIcon = svg('M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z')
 export const FullscreenIcon = svg('M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z')
 export const FullscreenExitIcon = svg('M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z')
+
+/** The editor's five groups: outlined icons, stroke 1.75 on the 24 grid (round caps and joins), drawn in the group's color. */
+const line = (body: any) => ({ size = 24 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{body}</svg>
+)
+export const FacesLineIcon = line(<><circle cx="12" cy="12" r="9" /><path d="M8 14c1 1.5 2.4 2 4 2s3-.5 4-2M9 10h.01M15 10h.01" /></>)
+export const EditLineIcon = line(<><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.5 8L20 19M8.5 16L20 5" /></>)
+export const PictureLineIcon = line(<><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="M21 16l-5-5-9 9" /></>)
+export const SubsLineIcon = line(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11h4M13 11h4M7 15h2M12 15h5" /></>)
+export const SoundLineIcon = line(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11" /></>)
+// A changed voice and sound effects, apart at a glance where a project's edits are icons alone (as the app's mic and note).
+export const MicLineIcon = line(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M6 11a6 6 0 0012 0M12 17v4" /></>)
+export const MusicLineIcon = line(<><path d="M10 17V5h7v3h-7" /><circle cx="7" cy="17" r="3" /></>)
+export const ShieldLineIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>)
+export const ShieldAlertIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M12 8v4M12 15h.01" /></>)
+export const WarnLineIcon = line(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>)
+export const SpinnerLineIcon = line(<path d="M21 12a9 9 0 11-6.2-8.55" />)
+export const BatchLineIcon = line(<><rect x="3" y="8" width="13" height="11" rx="2" /><path d="M8 5h11a2 2 0 012 2v9" /></>)
+
+export const MoreIcon = svg('M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z')
+
+export const GridViewIcon = svg('M4 4h6.5v6.5H4V4zm9.5 0H20v6.5h-6.5V4zM4 13.5h6.5V20H4v-6.5zm9.5 0H20V20h-6.5v-6.5z')
+export const ListViewIcon = svg('M4 5.5h16v3.2H4V5.5zm0 5.9h16v3.2H4v-3.2zm0 5.9h16v3.2H4v-3.2z')
+
+export const RefreshIcon = svg('M17.65 6.35A7.96 7.96 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z')
+export const PeopleIcon = svg('M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z')
+/** A line of speech (the filler sounds). */
+export const SpeechIcon = svg('M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6zm8 5H6v-2h8zm4-6H6V6h12z')
+export const SearchIcon = svg('M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z')
+export const UploadIcon = svg('M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z')
+export const TranslateIcon = svg('M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0 0 14.07 6H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z')
+export const FontIcon = svg('M9 4v3h5v12h3V7h5V4H9zm-6 8h3v7h3v-7h3V9H3v3z')
