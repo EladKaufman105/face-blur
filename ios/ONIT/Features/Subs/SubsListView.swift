@@ -148,35 +148,46 @@ struct SubsListView: View {
 struct SubsSplitControls: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
-    @State private var byChars = false
 
     var body: some View {
         if !model.edit.subsValue.words.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(L.s("חלוקת הכתוביות")).font(.allo(13)).foregroundColor(Pal.muted)
-                    Spacer()
-                    OnitSegmented(items: [(false, L.s("מילים")), (true, L.s("תווים"))], selected: byChars,
-                                  identifier: "subs-split", ids: ["subs-split-words", "subs-split-chars"]) { byChars = $0 }
-                        .frame(width: 180)
-                }
-                FlowChips {
-                    ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
-                        let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
-                        SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
-                                 identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
-                    }
-                    SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
-                }
-            }
+            SubsSplitRuleControls(words: model.edit.subsValue.splitWords, chars: model.edit.subsValue.splitChars) { regroup($0, $1) }
         }
     }
 
     private func regroup(_ words: Int, _ chars: Int) {
-        session.splitRule = (words, chars)
         let dur = model.sourceDuration
         session.openCueID = nil
         session.apply(model, L.s("חלוקת הכתוביות")) { SubsOps.regroup(&$0, maxWords: words, maxChars: chars, duration: dur) }
+    }
+}
+
+/// "How the lines are cut" (Android `SplitControls`): by words or by characters.
+struct SubsSplitRuleControls: View {
+    let words: Int
+    let chars: Int
+    let choose: (Int, Int) -> Void
+    @State private var byChars = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(L.s("חלוקת הכתוביות")).font(.allo(13)).foregroundColor(Pal.muted)
+                Spacer()
+                OnitSegmented(items: [(false, L.s("מילים")), (true, L.s("תווים"))], selected: byChars,
+                              identifier: "subs-split", ids: ["subs-split-words", "subs-split-chars"]) { byChars = $0 }
+                    .frame(width: 180)
+            }
+            FlowChips {
+                ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
+                    let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
+                    SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: words == rule.words && chars == rule.chars,
+                             identifier: "subs-rule-\(n)") { choose(rule.words, rule.chars) }
+                }
+                SubsChip(title: L.s("משפט שלם"), on: words == 0 && chars == 0, identifier: "subs-rule-all") { choose(0, 0) }
+            }
+        }
+        .onAppear { if chars > 0 { byChars = true } }
     }
 }
 

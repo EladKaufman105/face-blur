@@ -65,11 +65,12 @@ enum SubsLongVideo {
 
     // MARK: speed
 
-    /// Android's guess until a run has measured its own, times the file's size factor.
-    static func guessedSpeed(_ tier: SubsTier) -> Double {
+    /// Android's guess until a run has measured its own, times the file's size factor (on i8mm, Accurate reads faster:
+    /// Android's `TierRules.I8MM_ACCURATE_FACTOR`).
+    static func guessedSpeed(_ tier: SubsTier, i8mm: Bool = false) -> Double {
         switch tier {
         case .standard: return 0.6
-        case .accurate: return 0.6 * 1.3
+        case .accurate: return 0.6 * (i8mm ? 0.48 : 1.3)
         case .fast: return 0.6 * 0.35
         }
     }
@@ -81,7 +82,7 @@ enum SubsLongVideo {
         return s > 0 ? s : nil
     }
 
-    static func speed(_ v: SubsVariant) -> Double { learnedSpeed(v) ?? guessedSpeed(v.tier) }
+    static func speed(_ v: SubsVariant) -> Double { learnedSpeed(v) ?? guessedSpeed(v.tier, i8mm: SubsCpu.i8mm) }
 
     static func learn(_ v: SubsVariant, seconds: Double, audioSec: Double) {
         guard audioSec > 20, seconds > 1 else { return }

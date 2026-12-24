@@ -1,7 +1,6 @@
 // The template editor (web TemplateEditor.tsx): every property of a built-in or own template, a switch per category
 // (a category that is off changes nothing when the template is applied), and a small preview. Leaving with changes asks.
 // Laid out as the Android app's TemplateEditor.kt.
-// Not editable here: the subtitle style's details, the watermark's picture and the background picture (they are kept as they are).
 import SwiftUI
 import PhotosUI
 
@@ -16,8 +15,9 @@ struct TemplateEditorView: View {
     @State private var askRestore = false
     @State private var saveFailed = false
     @State private var picked: PhotosPickerItem?
+    @State private var styleOpen = false
+    @State private var picking = false
     @FocusState private var typing: Bool
-    @FocusState private var typingMark: Bool
     @ObservedObject private var store = TemplateStore.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -43,8 +43,6 @@ struct TemplateEditorView: View {
                     TextField(L.s("שם התבנית"), text: $nameText)
                         .focused($typing)
                         .onitField(focused: typing)
-                        // A built-in keeps its name (the store writes it so).
-                        .disabled(builtIn)
                         .accessibilityIdentifier("template-editor-name")
                     if builtIn {
                         note(store.isEdited(draft.id)
@@ -105,6 +103,7 @@ struct TemplateEditorView: View {
                     buttons: [OnitDialogButton(title: L.s("סגור"), role: .cancel)])
         .interactiveDismissDisabled(changed)
         .accessibilityIdentifier("template-editor")
+        .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
         .onChange(of: picked) { item in
             guard let item = item else { return }
             picked = nil
@@ -118,7 +117,9 @@ struct TemplateEditorView: View {
 
     private func save() {
         var t = draft
-        if !builtIn { t.name = String(nameText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) }
+        let typed = String(nameText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        // A built-in keeps its Hebrew name (shown translated) unless the person typed another.
+        if !(builtIn && typed == TemplateText.label(draft)) { t.name = typed }
         store.save(t)
         if store.saveFailed { saveFailed = true } else { dismiss() }
     }
@@ -154,8 +155,9 @@ struct TemplateEditorView: View {
             set: { on in
                 if !on { remember() }
                 switch c {
-                case .blur: draft.blur = on ? (stash.blur ?? TemplateBlur()) : nil
-                case .subs: draft.subs = on ? (stash.subs ?? TemplateSubs()) : nil
+                case .blur:
+                    draft.blur = on ? (stash.blur ?? TemplateBlur(none: false, mode: .blur, strength: 0.6, padding: 1.6, sensitive: false)) : nil
+                case .subs: draft.subs = on ? (stash.subs ?? TemplateEditorView.newSubs()) : nil
                 case .voice: draft.voice = on ? (stash.voice ?? TemplateVoice()) : nil
                 case .cuts: draft.cuts = on ? (stash.cuts ?? TemplateCuts(silences: true)) : nil
                 case .background:
@@ -163,10 +165,31 @@ struct TemplateEditorView: View {
                     bg.fill = .blur
                     draft.background = on ? (stash.background ?? bg) : nil
                 case .stabilize: draft.stabilize = on ? (stash.stabilize ?? 2) : nil
-                case .export: draft.export = on ? (stash.export ?? TemplateExport()) : nil
+                case .export: draft.export = on ? (stash.export ?? TemplateEditorView.newExport()) : nil
                 }
             }
         )
+    }
+
+    static func newSubs() -> TemplateSubs {
+        var p = TemplateSubs()
+        p.create = false
+        p.translate = false
+        p.burn = .original
+        p.saveSrt = true
+        p.splitWords = 0
+        p.splitChars = 0
+        return p
+    }
+
+    static func newExport() -> TemplateExport {
+        var e = TemplateExport()
+        e.aspect = .original
+        e.shortSide = 0
+        e.fps = 0
+        e.quality = .original
+        e.codec = .same
+        return e
     }
 
     private func remember() {
@@ -179,10 +202,26 @@ struct TemplateEditorView: View {
         stash.export = draft.export ?? stash.export
     }
 
+    private func glyph(_ c: TemplateCategory) -> OnitGlyph {
+        switch c {
+        case .blur: return .face
+        case .subs: return .subtitles
+        case .voice: return .voice
+        case .cuts: return .cut
+        case .background: return .background
+        case .stabilize: return .steady
+        case .export: return .exportIcon
+        }
+    }
+
     private func head(_ c: TemplateCategory) -> some View {
-        Toggle(TemplateText.what(c), isOn: include(c))
-            .font(.allo(15, .semibold))
-            .accessibilityIdentifier("template-include-\(c.rawValue)")
+        Toggle(isOn: include(c)) {
+            HStack(spacing: 12) {
+                OnitIcon(glyph(c), size: 22).foregroundColor(Pal.primary).accessibilityHidden(true)
+                Text(TemplateText.what(c)).font(.allo(15, .semibold))
+            }
+        }
+        .accessibilityIdentifier("template-include-\(c.rawValue)")
     }
 
     private func flag(_ title: String, _ id: String, _ helper: String? = nil, get: @escaping () -> Bool, set: @escaping (Bool) -> Void) -> some View {
@@ -270,6 +309,39 @@ struct TemplateEditorView: View {
 
     // MARK: Subtitles
 
+    /// The model the controls show: the template's, else the one a run takes for its language (with both installed; no
+    /// language: the app's, as in a batch).
+    private func shownModel(_ s: TemplateSubs) -> String {
+        if let m = s.model { return m }
+        let code = s.language ?? (L.current == .he ? SubsLang.hebrew : SubsLang.auto)
+        let family = SubsTemplateSpeech.choose(model: nil, code: code, hebrewReady: true, multilingualReady: true).family
+        return family == .hebrew ? "HEBREW" : "MULTILINGUAL"
+    }
+
+    /// nil: "by the model". The Hebrew model speaks Hebrew only.
+    static func languageChoices(model: String) -> [(String?, String)] {
+        var list: [(String?, String)] = [(nil, L.s("לפי המודל")), ("he", L.s("עברית"))]
+        if model == "MULTILINGUAL" {
+            list += [("ar", L.s("ערבית")), ("en", L.s("אנגלית")), ("fa", L.s("פרסית")), ("auto", L.s("זיהוי אוטומטי"))]
+        }
+        return list
+    }
+
+    private var styleBinding: Binding<SubsStyle> {
+        return Binding<SubsStyle>(
+            get: { (draft.subs?.style ?? .standard).subsStyle(over: SubsStyle(), show: .src) },
+            set: { v in
+                let old = draft.subs?.style ?? .standard
+                var n = TemplateSubStyle(v)
+                // What the panel doesn't edit stays the template's.
+                n.speakerColors = old.speakerColors
+                n.maskBleeped = old.maskBleeped
+                n.show = old.show
+                draft.subs?.style = n
+            }
+        )
+    }
+
     @ViewBuilder
     private var subsSection: some View {
         PanelCard {
@@ -277,7 +349,13 @@ struct TemplateEditorView: View {
             if let s = draft.subs {
                 flag(L.s("ליצור כתוביות אוטומטית"), "template-subs-create", L.s("זיהוי הדיבור במכשיר, לכל סרטון"), get: { s.create ?? false }, set: { draft.subs?.create = $0 })
                 if s.create == true {
-                    choice(L.s("שפת הדיבור"), "template-subs-language", languageChoices(), s.language ?? "auto", chips: true) { draft.subs?.language = $0 }
+                    choice(L.s("מודל זיהוי דיבור"), "template-subs-model", [("HEBREW", L.s("עברית (ivrit.ai)")), ("MULTILINGUAL", L.s("רב-לשוני"))], shownModel(s)) {
+                        draft.subs?.model = $0
+                        draft.subs?.language = nil
+                    }
+                    choice(L.s("שפת הדיבור"), "template-subs-language", TemplateEditorView.languageChoices(model: shownModel(s)), s.language, chips: true) {
+                        draft.subs?.language = $0
+                    }
                     Toggle(isOn: Binding<Bool>(get: { s.translate ?? false }, set: { on in
                         draft.subs?.translate = on
                         // Without a translation there is none to show (web TemplateEditor).
@@ -285,46 +363,57 @@ struct TemplateEditorView: View {
                     })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L.s("הוסף תרגום"))
-                            note(SubsTranslateJob.platformSupported ? L.s("אוטומטי: לאנגלית, ודיבור באנגלית לעברית.") : L.s("תרגום זמין מ-iOS 18"))
+                            note(SubsTranslateJob.platformSupported ? L.s("עברית, אנגלית, ערבית ופרסית, במכשיר") : L.s("תרגום זמין מ-iOS 18"))
                         }
                     }
                     .accessibilityIdentifier("template-subs-translate")
                 }
-                choice(L.s("כתוביות בסרטון"), "template-subs-burn", burnChoices(s), s.burn ?? .original) { draft.subs?.burn = $0 }
-                flag(L.s("שמור גם קובץ כתוביות SRT"), "template-subs-srt", get: { s.saveSrt ?? true }, set: { draft.subs?.saveSrt = $0 })
+                Button {
+                    styleOpen.toggle()
+                } label: {
+                    HStack {
+                        Text(L.s("עיצוב הכתוביות")).font(.allo(15, .semibold))
+                        Spacer()
+                        OnitIcon(styleOpen ? .keyboardArrowUp : .keyboardArrowDown).foregroundColor(Pal.muted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("template-subs-style")
+                if styleOpen { SubsStyleView(style: styleBinding) }
+                SubsSplitRuleControls(words: s.splitWords ?? 0, chars: s.splitChars ?? 0) {
+                    draft.subs?.splitWords = $0
+                    draft.subs?.splitChars = $1
+                }
+                exportOfSubs(s)
             }
         }
     }
 
-    /// With a translation (or in a file that already says so): what the video shows of it.
-    private func burnChoices(_ s: TemplateSubs) -> [(TemplateBurn, String)] {
-        var list: [(TemplateBurn, String)] = [(TemplateBurn.none, L.s("בלי כתוביות")), (TemplateBurn.original, L.s("מקור"))]
-        if (s.create == true && s.translate == true) || s.burn == .translated || s.burn == .both {
-            list.append((TemplateBurn.translated, L.s("תרגום")))
-            list.append((TemplateBurn.both, L.s("שניהם")))
+    /// Android `SubtitleExportOptions` with the .srt switch.
+    @ViewBuilder
+    private func exportOfSubs(_ s: TemplateSubs) -> some View {
+        let burn = s.burn ?? .original
+        VStack(alignment: .leading, spacing: 6) {
+            if s.translate == true {
+                choice(L.s("כתוביות בסרטון המיוצא"), "template-subs-burn",
+                       [(TemplateBurn.original, L.s("כמו שנאמר")), (.translated, L.s("תרגום")), (.both, L.s("שתיהן")), (.none, L.s("בלי"))],
+                       burn) { draft.subs?.burn = $0 }
+            } else {
+                choice(L.s("כתוביות בסרטון המיוצא"), "template-subs-burn",
+                       [(TemplateBurn.original, L.s("לצרוב בסרטון")), (.none, L.s("לא לצרוב"))],
+                       burn == .none ? .none : .original) { draft.subs?.burn = $0 }
+            }
+            note(burn == .none ? L.s("הכתוביות לא ייצרבו בסרטון.") : L.s("הכתוביות ייצרבו בתמונה ויופיעו בכל נגן."))
         }
-        return list
-    }
-
-    private func languageChoices() -> [(String, String)] {
-        var list: [(String, String)] = [("auto", L.s("אוטומטי"))]
-        for code in ["he", "en", "ar", "fa"] {
-            list.append((code, L.s(TemplateEditorView.languageLabel(code))))
-        }
-        return list
+        // Kept for templates shared with Android: on iPhone the .srt files are saved from the export's screen,
+        // so Android's "In Download/ONIT" line is not shown.
+        flag(L.s("שמור גם קובצי SRT"), "template-subs-srt", get: { s.saveSrt ?? true }, set: { draft.subs?.saveSrt = $0 })
     }
 
     private func fillChoices() -> [(PictureBgFill, String)] {
         return [(PictureBgFill.none, L.s("ללא")), (PictureBgFill.blur, L.s("טשטוש")), (PictureBgFill.color, L.s("צבע")), (PictureBgFill.image, L.s("תמונה"))]
-    }
-
-    static func languageLabel(_ code: String) -> String {
-        switch code {
-        case "he": return "עברית"
-        case "en": return "אנגלית"
-        case "ar": return "ערבית"
-        default: return "פרסית"
-        }
     }
 
     // MARK: Voice
@@ -359,11 +448,6 @@ struct TemplateEditorView: View {
                     }
                 }
                 flag(L.s("הסר \"אממ\" ו\"אה\""), "template-cuts-fillers", L.s("דורש כתוביות עם זמני מילים"), get: { c.fillers }, set: { draft.cuts?.fillers = $0 })
-                if c.fillers && !(draft.subs?.create ?? false) {
-                    Text(L.s("מילות מילוי נמצאות לפי הכתוביות: בלי כתוביות בתבנית הן לא יוסרו."))
-                        .font(.allo(12))
-                        .foregroundColor(Pal.amber)
-                }
             }
         }
     }
@@ -385,33 +469,32 @@ struct TemplateEditorView: View {
                     }
                 }
                 choice(L.s("מה מאחור"), "template-bg-fill", fillChoices(), b.fill) { fill in
-                    if fill == .image && b.image == nil { return }
+                    if fill == .image && b.image == nil {
+                        picking = true
+                        return
+                    }
                     draft.background?.fill = fill
                 }
                 if b.fill == .color {
-                    ColorPicker(L.s("צבע"), selection: Binding<Color>(
-                        get: { TemplateColor.color(b.color) },
-                        set: { draft.background?.color = TemplateEditorView.hex($0) }
-                    ))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(["#00b140", "#0f1115"] + SubsPresets.colors, id: \.self) { hex in
+                                PictureSwatch(hex: hex, selected: b.color.lowercased() == hex) { draft.background?.color = hex }
+                            }
+                        }
+                    }
                     .accessibilityIdentifier("template-bg-color")
                 }
-                PhotosPicker(selection: $picked, matching: .images) {
-                    Text(b.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"))
+                if b.fill == .image {
+                    Button(b.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה")) { picking = true }
+                        .buttonStyle(SoftButtonStyle())
+                        .accessibilityIdentifier("template-bg-image")
                 }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("template-bg-image")
                 if b.fill != .none && b.key == .person {
                     note(L.s("הרקע מוחלף אחרי שהאנשים בסרטון מזוהים (שלב נוסף בעיבוד)."))
                 }
             }
         }
-    }
-
-    static func hex(_ c: Color) -> String {
-        let u = UIColor(c)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        u.getRed(&r, green: &g, blue: &b, alpha: &a)
-        return String(format: "#%02x%02x%02x", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
     }
 
     // MARK: Stabilize
@@ -435,27 +518,35 @@ struct TemplateEditorView: View {
             head(.export)
             if let e = draft.export {
                 choice(L.s("פורמט"), "template-export-aspect", PictureAspect.allCases.map { ($0, $0 == .original ? L.s("מקור") : "\u{2066}\($0.rawValue)\u{2069}") }, e.aspect ?? .original) { draft.export?.aspect = $0 }
-                choice(L.s("רזולוציה"), "template-export-resolution", [(0, L.s("מקור")), (1080, "1080p"), (720, "720p"), (480, "480p")], e.shortSide ?? 0, chips: true) { draft.export?.shortSide = $0 == 0 ? nil : $0 }
+                choice(L.s("רזולוציה"), "template-export-resolution", [(0, L.s("מקור")), (1080, "1080p"), (720, "720p"), (480, "480p")], e.shortSide ?? 0, chips: true) { draft.export?.shortSide = $0 }
                 choice(L.s("קצב פריימים"), "template-export-fps", [(0, L.s("מקור")), (60, "\u{2066}60 fps\u{2069}"), (30, "\u{2066}30 fps\u{2069}"), (24, "\u{2066}24 fps\u{2069}")], e.fps ?? 0, chips: true) { draft.export?.fps = $0 }
+                choice(L.s("איכות וגודל קובץ"), "template-export-quality",
+                       [(TemplateQuality.original, L.s("כמו המקור")), (.high, L.s("גבוהה")), (.saver, L.s("חיסכון"))],
+                       e.quality ?? .original) { draft.export?.quality = $0 }
+                note(TemplateEditorView.qualityNote(e))
                 choice(L.s("קידוד"), "template-export-codec", [(TemplateVideoCodec.same, L.s("כמו המקור")), (TemplateVideoCodec.avc, "H.264"), (TemplateVideoCodec.hevc, "HEVC")], e.codec ?? .same) { draft.export?.codec = $0 }
                 flag(L.s("סימן מים"), "template-export-watermark", L.s("כבוי: סימן המים נשאר כמו שהוא"), get: { e.watermark != nil }, set: { on in
                     draft.export?.watermark = on ? (stash.export?.watermark ?? TemplateWatermark()) : nil
                 })
-                if let wm = e.watermark { watermarkControls(wm) }
+                if e.watermark != nil {
+                    TemplateWatermarkControls(mark: Binding<TemplateWatermark>(get: { draft.export?.watermark ?? TemplateWatermark() },
+                                                                              set: { draft.export?.watermark = $0 }))
+                        .id(draft.id)
+                }
             }
         }
     }
 
-    /// The watermark's text and look (a logo is kept as it is).
-    @ViewBuilder
-    private func watermarkControls(_ wm: TemplateWatermark) -> some View {
-        if wm.image == nil {
-            TextField(L.s("טקסט"), text: Binding<String>(get: { wm.text }, set: { draft.export?.watermark?.text = $0 }))
-                .focused($typingMark)
-                .onitField(focused: typingMark)
-                .accessibilityIdentifier("template-wm-text")
+    /// What the chosen quality does (Android `qualityNoteText`, without the video's numbers).
+    static func qualityNote(_ e: TemplateExport) -> String {
+        let scaled = (e.shortSide ?? 0) > 0 || (e.fps ?? 0) > 0 || (e.aspect ?? .original) != .original
+        let what: String
+        switch e.quality ?? .original {
+        case .original:
+            what = scaled ? L.s("קצב המקור, מוקטן לפי הגודל ומספר הפריימים.") : L.s("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
+        case .high: what = L.s("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
+        case .saver: what = L.s("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
         }
-        slider(L.s("גודל"), "template-wm-size", 0.5...3, step: 0.1, get: { wm.size }, set: { draft.export?.watermark?.size = $0 })
-        slider(L.s("שקיפות"), "template-wm-opacity", 0.2...1, step: 0.05, get: { wm.opacity }, set: { draft.export?.watermark?.opacity = $0 })
+        return what + " " + L.s("הרזולוציה לא משתנה כאן, היא נבחרת למעלה.")
     }
 }

@@ -104,7 +104,8 @@ final class TemplateStore: ObservableObject {
         if t.builtIn || TemplateBuiltIn.byID(t.id) != nil {
             guard let base = TemplateBuiltIn.byID(t.id) else { return }
             var e = t
-            e.name = base.name
+            // A built-in keeps its Hebrew name (shown translated) unless the person typed another (Android).
+            if e.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { e.name = base.name }
             e.group = .look
             e.builtIn = true
             edits[e.id] = e
