@@ -185,6 +185,17 @@ enum SubsTranslate {
         return !trVisible(c, masked: d.masked[c.id] ?? c.text)
     }
 
+    /// What "add / complete the translation" translates (Android `translationJobs`): the lines with no translation yet, and
+    /// those whose translation is hidden over a bleeped word (they are made again from the masked text). A line that has
+    /// a translation that shows is left as it is.
+    static func todo(_ s: SubsEdit, cutRanges: [TimeSpan]) -> (missing: Set<Int>, again: Set<Int>) {
+        var missing = Set<Int>(), again = Set<Int>()
+        for c in s.cues where !SubsM.jsTrim(c.text).isEmpty {
+            if SubsM.jsTrim(c.tr ?? "").isEmpty { missing.insert(c.id) } else if hidden(s, c, cutRanges: cutRanges) { again.insert(c.id) }
+        }
+        return (missing, again)
+    }
+
     /// Whether any line has a translation (maybe empty, waiting to be typed).
     static func has(_ s: SubsEdit) -> Bool { s.cues.contains { $0.tr != nil } }
 }

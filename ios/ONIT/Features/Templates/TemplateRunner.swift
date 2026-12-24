@@ -204,21 +204,16 @@ final class TemplateRunner {
     private func subsStep(_ r: inout TemplateRunResult) async {
         let session = SubsSessions.shared.session(for: model.projectID)
         session.touch(model)
-        session.setLangForRun(SubsLang.speechCode(TemplateSettings.languageCode(settings.language)))
-        // A template's language decides the model, as the batch does (BatchSpeech).
-        session.pickedNow = session.lang == SubsLang.hebrew ? .hebrew : .multilingual
-        session.translateAfter = false
-        let store = SubsModelStore.shared
+        let store = session.store
         store.refresh()
-        guard let v = session.variant else {
-            r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("משהו השתבש")))
-            return
-        }
+        // The model and language by Android's rule; the panel's own choices are not touched.
+        let speech = SubsTemplateSpeech.of(settings, store: store)
+        let v = SubsTemplateSpeech.variant(speech.family, store: store)
         if session.recognition == nil && store.readyURL(v) == nil && !interactive {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
             return
         }
-        session.start(model)
+        session.startForTemplate(model, variant: v, lang: speech.lang, translate: settings.translate)
         if session.consentFor != nil {
             // A model whose terms must be accepted: the person does that in the Subtitles tab.
             model.open(.subs)

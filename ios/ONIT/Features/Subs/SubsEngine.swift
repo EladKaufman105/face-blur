@@ -15,6 +15,8 @@ struct SubsJournal: Codable {
     var plan: [SubsChunkPlan.Chunk]
     var locked: String
     var chunks: [String: [SubsRawWord]]
+    /// A template asked for a translation of this run: "Continue" still makes it.
+    var translateAfter: Bool?
 
     static func directory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -94,6 +96,7 @@ enum SubsEngine {
         videoDuration: Double,
         firstCueID: Int,
         resume: Bool,
+        translateAfter: Bool = false,
         recognizer: @escaping (_ gpu: Bool) throws -> SubsRecognizer,
         isActive: @escaping () -> Bool,
         onStage: @escaping (Stage, Double) -> Void,
@@ -118,7 +121,8 @@ enum SubsEngine {
                 journal = old
             } else {
                 journal = SubsJournal(key: key, model: modelURL.lastPathComponent, modelSize: modelSize, lang: lang, totalMs: totalMs,
-                                      constants: SubsChunkPlan.constants, plan: plan, locked: "", chunks: [:])
+                                      constants: SubsChunkPlan.constants, plan: plan, locked: "", chunks: [:],
+                                      translateAfter: translateAfter)
                 journal.write()
             }
             let rec = SubsRecognizerSwitch(make: recognizer)

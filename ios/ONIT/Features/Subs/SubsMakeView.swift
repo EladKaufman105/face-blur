@@ -18,6 +18,15 @@ struct SubsMakeView: View {
     @State private var longWarn: SubsLongVideo.Verdict?
 
     private var subs: SubsEdit { model.edit.subsValue }
+    @ObservedObject private var speakers: SubsSpeakJob
+    @AppStorage("subs.fasterOfferUntil") private var fasterOfferUntil = 0.0
+
+    init(model: EditorModel, session: SubsSession) {
+        self.model = model
+        self.session = session
+        _speakers = ObservedObject(wrappedValue: SubsSpeakJobs.shared.job(for: model.projectID))
+    }
+
     private var busy: Bool { session.isRunning }
 
     var body: some View {
@@ -27,9 +36,16 @@ struct SubsMakeView: View {
                  : L.s("יש %d כתוביות. הקש על כתובית בסרטון או בציר הזמן כדי לערוך.", subs.cues.count))
                 .font(.allo(14))
                 .foregroundColor(Pal.muted)
-            if busy {
-                runningBlock
-            } else {
+            // (The progress and "Cancel" are on the task's card under the video, as Android.)
+            if session.stage == .running || speakers.running {
+                Text(L.s("ההתקדמות מוצגת מתחת לסרטון"))
+                    .font(.allo(13)).foregroundColor(Pal.muted)
+                    .accessibilityIdentifier("subs-running")
+            }
+            if session.stage == .downloading, let v = session.downloadingVariant {
+                SubsModelStatus(variant: v, tasks: model.tasks)
+            }
+            if !busy {
                 if case .failed(let why) = session.stage {
                     Text(why).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-error")
                 }
@@ -64,6 +80,8 @@ struct SubsMakeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { store.refresh() }
+        // A model deleted or downloaded changes what can be continued.
+        .onChange(of: store.ready) { _, _ in session.refreshResumable() }
         .onChange(of: store.progress.isEmpty) { _ in
             if hebrewWish && SubsVariant.all.contains(where: { $0.family == .hebrew && store.isReady($0) }) {
                 hebrewWish = false
@@ -152,15 +170,19 @@ struct SubsMakeView: View {
         if speakersOpen { SubsSpeakCard(model: model, session: session) }
     }
 
+    /// Android `addCueHere`: a new line at the playhead, opened in its dialog.
     private func addHere() {
         var id: Int?
         let ok = session.tryApply(model, L.s("הוסף כתובית כאן")) { s in
             id = SubsOps.add(&s, at: model.sourceTime)
             return id != nil
         }
-        session.listNote = ok ? nil : L.s("אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.")
-        if ok { session.openCueID = id }
-        model.setTab(.list, for: .subs)
+        guard ok else {
+            model.notice = L.s("אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.")
+            return
+        }
+        session.openCueID = id
+        session.editorCueID = id
     }
 
     // MARK: create
@@ -191,7 +213,7 @@ struct SubsMakeView: View {
                 }
             }
             tierBlock(family)
-            if let v = session.variant { modelStatus(v) }
+            if let v = session.variant { SubsModelStatus(variant: v, tasks: model.tasks, consent: { session.consentFor = $0 }) }
         }
         Toggle(isOn: $translateOnCreate) {
             VStack(alignment: .leading, spacing: 2) {
@@ -204,8 +226,13 @@ struct SubsMakeView: View {
         .accessibilityIdentifier("subs-translate-on-create")
         if !SubsTranslateJob.platformSupported {
             Text(L.s("תרגום זמין מ-iOS 18")).font(.allo(12)).foregroundColor(Pal.muted)
+        } else if translateOnCreate {
+            SubsTranslateToPicker(job: SubsTranslateJobs.shared.job(for: model.projectID), from: nil)
         }
-        hebrewOffer
+        if !busy {
+            hebrewOffer
+            fasterOffer
+        }
         if !subs.bleeped.isEmpty {
             Text(subs.bleeped.count == 1
                  ? L.s("מילה אחת מצופצפת. בכתוביות חדשות יצופצפו המילים שבאותו זמן.")
@@ -242,7 +269,6 @@ struct SubsMakeView: View {
         }
         longWarn = nil
         createOpen = false
-        session.translateAfter = translateOnCreate
         session.start(model)
     }
 
@@ -277,7 +303,7 @@ struct SubsMakeView: View {
             PanelCard {
                 Text(L.s("מודל העברית מדויק הרבה יותר בעברית")).font(.allo(15, .semibold))
                 if hebrewWish {
-                    modelStatus(v)
+                    SubsModelStatus(variant: v, tasks: model.tasks, consent: { session.consentFor = $0 })
                     Text(L.s("אפשר ליצור כתוביות כבר עכשיו עם המודל הרב-לשוני. כשההורדה תסתיים, מודל העברית ישמש בעברית."))
                         .font(.allo(13)).foregroundColor(Pal.muted)
                 } else {
@@ -333,15 +359,59 @@ struct SubsMakeView: View {
         }
     }
 
+    // MARK: the faster model
+
+    /// Android `FasterModelOfferCard`: the default is the more accurate file but only another one is on the phone. It runs
+    /// now; the faster one is offered, "Not now" hides the offer for two weeks.
+    @ViewBuilder
+    private var fasterOffer: some View {
+        if session.family == .hebrew, let v = session.pick(of: .hebrew).offerFaster {
+            let live = store.progress[v.packID] != nil || store.waiting[v.packID] != nil || store.question == v
+            let failed = store.failed[v.packID] != nil
+            if live || failed || fasterOfferUntil <= Date().timeIntervalSince1970 {
+                PanelCard {
+                    Text(L.s("יש מודל עברית מהיר ומדויק יותר")).font(.allo(15, .semibold))
+                    if live || failed {
+                        SubsModelStatus(variant: v, tasks: model.tasks, consent: { session.consentFor = $0 })
+                        Text(failed ? L.s("ממשיכים עם המודל שכבר במכשיר.")
+                             : L.s("אפשר ליצור כתוביות כבר עכשיו עם המודל שכבר במכשיר. כשההורדה תסתיים, המודל המהיר ישמש."))
+                            .font(.allo(13)).foregroundColor(Pal.muted)
+                        if failed {
+                            Button(L.s("לא עכשיו")) { snoozeFaster() }.buttonStyle(OnitTextButtonStyle())
+                        }
+                    } else {
+                        Text(L.s("מהיר ומדויק יותר, %@. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר.",
+                                 "\u{2066}" + SubsFormat.megabytes(store.expectedSize(v)) + "\u{2069}"))
+                            .font(.allo(13))
+                        HStack(spacing: 8) {
+                            Button(L.s("הורד את המודל המהיר")) { fetch(v) }
+                                .buttonStyle(SoftButtonStyle())
+                                .accessibilityIdentifier("subs-faster-use")
+                            Button(L.s("לא עכשיו")) { snoozeFaster() }
+                                .buttonStyle(OnitTextButtonStyle())
+                                .accessibilityIdentifier("subs-faster-later")
+                        }
+                    }
+                }
+                .accessibilityIdentifier("subs-faster-offer")
+            }
+        }
+    }
+
+    private func snoozeFaster() {
+        fasterOfferUntil = Date().timeIntervalSince1970 + Double(SubsHebrewOffer.snoozeDays) * 86_400
+        if let v = session.pick(of: .hebrew).offerFaster { store.dismissFailure(v) }
+    }
+
     // MARK: the model
 
     /// The download, asking about the model's terms first.
-    private func fetch(_ v: SubsVariant, mobileOk: Bool = false) {
+    private func fetch(_ v: SubsVariant) {
         if store.pendingAcceptance(v) != nil {
             session.consentFor = v
             return
         }
-        store.download(v, tasks: model.tasks, mobileOk: mobileOk)
+        store.download(v, tasks: model.tasks)
     }
 
     private func accept() {
@@ -349,75 +419,6 @@ struct SubsMakeView: View {
         store.accept(v)
         session.consentFor = nil
         store.download(v, tasks: model.tasks)
-    }
-
-    @ViewBuilder
-    private func modelStatus(_ v: SubsVariant) -> some View {
-        if store.isReady(v) {
-            HStack {
-                Text(L.s("המודל מוכן במכשיר")).font(.allo(13, .semibold))
-                Spacer()
-                Button(L.s("מחק מודל")) { store.delete(v) }
-                    .buttonStyle(OnitTextButtonStyle()).accessibilityIdentifier("subs-model-delete")
-            }
-        } else if let p = store.progress[v.packID] {
-            VStack(alignment: .leading, spacing: 4) {
-                OnitProgressBar(value: p)
-                HStack {
-                    Text(L.s("מוריד את המודל…")).font(.allo(12)).foregroundColor(Pal.muted)
-                    Spacer()
-                    Button(L.s("ביטול")) { store.cancel(v) }.buttonStyle(OnitTextButtonStyle()).accessibilityIdentifier("subs-model-cancel")
-                }
-            }
-        } else if let wifi = store.waiting[v.packID] {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(wifi ? L.s("ממתין ל-Wi-Fi") : L.s("ממתין לרשת")).font(.allo(13, .semibold))
-                Text(wifi ? L.s("ההורדה תתחיל כשתתחבר ל-Wi-Fi.") : L.s("אין חיבור לאינטרנט. ההורדה תתחיל כשתהיה רשת."))
-                    .font(.allo(12)).foregroundColor(Pal.muted)
-                HStack {
-                    if wifi {
-                        Button(L.s("הורד עכשיו")) { fetch(v, mobileOk: true) }.buttonStyle(SoftButtonStyle())
-                            .accessibilityIdentifier("subs-model-now")
-                    }
-                    Button(L.s("ביטול")) { store.cancel(v) }.buttonStyle(OnitTextButtonStyle()).accessibilityIdentifier("subs-model-cancel")
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L.s("המודל יורד פעם אחת: %@", SubsFormat.megabytes(store.expectedSize(v))))
-                    .font(.allo(12)).foregroundColor(Pal.muted)
-                if let why = store.failed[v.packID] {
-                    Text(why).font(.allo(12)).foregroundColor(Pal.danger)
-                }
-                Button(L.s("הורד את המודל")) { fetch(v) }
-                    .buttonStyle(SoftButtonStyle())
-                    .accessibilityIdentifier("subs-model-download")
-            }
-        }
-    }
-
-    private var runningBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text(session.stageText).font(.allo(14, .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                if session.stage == .running || session.progress > 0 {
-                    Text("\(min(99, Int((session.progress * 100).rounded())))%")
-                        .font(.allo(14, .semibold)).monospacedDigit()
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                Button(L.s("ביטול")) { session.cancel() }
-                    .buttonStyle(SoftButtonStyle())
-                    .accessibilityIdentifier("subs-cancel")
-            }
-            OnitProgressBar(value: session.progress)
-            if session.stage == .running {
-                Text(BackgroundWork.isAsked
-                     ? L.s("אפשר להמשיך לערוך, וגם לצאת מהאפליקציה: הזיהוי ממשיך ברקע. אם iOS עוצרת אותו, אפשר להמשיך אותו כשחוזרים.")
-                     : L.s("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר. השאר את האפליקציה פתוחה עד שהוא מסתיים."))
-                    .font(.allo(12)).foregroundColor(Pal.muted)
-            }
-        }
-        .accessibilityIdentifier("subs-running")
     }
 
     @ViewBuilder

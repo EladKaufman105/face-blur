@@ -38,11 +38,6 @@ enum SubsOps {
         s.touch()
     }
 
-    static func deleteAllCues(_ s: inout SubsEdit) {
-        s.cues = []
-        s.touch()
-    }
-
     static func sorted(_ s: SubsEdit) -> [SubsCue] { s.cues.sorted { $0.start < $1.start } }
 
     /// Splits at character `at` of the text. False when it cannot be split (too short, one word, or a bleeped word
@@ -84,6 +79,30 @@ enum SubsOps {
         s.cues = s.cues.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 }
         s.touch()
         return true
+    }
+
+    /// The line joined to the one before it (Android `mergeWithPrevious`: the previous one merged with its next).
+    @discardableResult
+    static func mergePrevious(_ s: inout SubsEdit, cue id: Int) -> Bool {
+        let list = sorted(s)
+        guard let k = list.firstIndex(where: { $0.id == id }), k > 0 else { return false }
+        return mergeNext(&s, cue: list[k - 1].id)
+    }
+
+    /// The dialog's "Save": the text and the translation as one change. A translation that was not touched is left as it
+    /// is, with what it was made from (else a translation hidden over a bleeped word would count as typed by hand).
+    static func setTexts(_ s: inout SubsEdit, cue id: Int, text: String, translation: String) -> Bool {
+        guard let c = s.cues.first(where: { $0.id == id }) else { return false }
+        var changed = false
+        if c.text != text {
+            setText(&s, cue: id, text: text)
+            changed = true
+        }
+        if translation != (c.tr ?? "").trimmingCharacters(in: .whitespacesAndNewlines) {
+            setTranslation(&s, cue: id, text: translation)
+            changed = true
+        }
+        return changed
     }
 
     /// A new, empty line at `time` taking the free words there. Nil when there is no room (as the web's).

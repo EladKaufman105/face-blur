@@ -28,7 +28,7 @@ struct GroupBar: View {
 
     private var buttons: some View {
         ForEach(EditorGroup.allCases) { g in
-            GroupButton(group: g, on: !folded && model.group == g, count: count(g), dot: inUse(g)) {
+            GroupButton(group: g, on: !folded && model.group == g, count: count(g), dot: inUse(g), projectID: model.projectID) {
                 if let f = onTap { f(g) } else { model.open(g) }
             }
         }
@@ -62,6 +62,7 @@ struct GroupButton: View {
     let on: Bool
     var count = 0
     var dot = false
+    var projectID: UUID? = nil
     let action: () -> Void
 
     var body: some View {
@@ -74,7 +75,9 @@ struct GroupButton: View {
                 }
                 .frame(width: 56, height: 30)
                 .overlay(alignment: .topTrailing) {
-                    if dot {
+                    if group == .subs, let p = projectID {
+                        SubsBusyDot(projectID: p, color: group.color, inUse: dot)   // blinks while subtitles are made
+                    } else if dot {
                         Circle()
                             .fill(group.color)
                             .frame(width: 6, height: 6)

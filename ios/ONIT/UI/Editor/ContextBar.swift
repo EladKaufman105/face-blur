@@ -127,7 +127,7 @@ struct EditorContextBar: View {
                 Action(id: "edit", title: L.s("ערוך טקסט"), glyph: .edit) {
                     session.touch(model)
                     session.openCueID = id
-                    show(.subs, .list)
+                    session.editorCueID = id   // the dialog (Features/Subs/SubsCueDialog.swift)
                 },
                 Action(id: "split", title: L.s("פצל כאן"), glyph: .cut) {
                     model.player.pause()

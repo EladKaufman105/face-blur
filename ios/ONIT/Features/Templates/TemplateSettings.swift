@@ -19,6 +19,10 @@ struct TemplateSettings: Equatable {
     var createSubs = false
     /// The speech's language as Whisper names it ("hebrew", "english", "arabic", "persian"); nil: it finds it.
     var language: String? = nil
+    /// The speech model the template (or the project) names: "HEBREW" or "MULTILINGUAL"; nil: by the language.
+    var speechModel: String?
+    /// A template that names a model and no language: the model's own ("he" or "auto").
+    var speechModelLanguage: String?
     var translate = false
     var subStyle = TemplateSubStyle.standard
     var splitWords = 0
@@ -109,7 +113,13 @@ struct TemplateSettings: Equatable {
         }
         if let p = t.subs {
             s.createSubs = p.create ?? s.createSubs
-            if let l = p.language { s.language = languageName(l) }
+            if let m = p.model { s.speechModel = m }
+            if let l = p.language {
+                s.language = languageName(l)
+                s.speechModelLanguage = nil
+            } else if let m = p.model {
+                s.speechModelLanguage = m == "HEBREW" ? SubsLang.hebrew : SubsLang.auto
+            }
             s.translate = p.translate ?? s.translate
             if var st = p.style {
                 st.show = s.subStyle.show
@@ -161,6 +171,7 @@ struct TemplateSettings: Equatable {
         t.blur = b
         var p = TemplateSubs()
         p.create = createSubs
+        p.model = speechModel
         p.language = TemplateSettings.languageCode(language)
         p.translate = translate
         var st = subStyle
@@ -189,6 +200,13 @@ struct TemplateSettings: Equatable {
     /// A template with every category at the neutral values (a new one to edit).
     static func blank(id: String, name: String) -> Template {
         return neutral(hebrewUI: true).template(id: id, name: name, keep: Set(TemplateCategory.allCases))
+    }
+
+    /// "New template" in the manager (Android `blankTemplate`): face blur and subtitles, with the Hebrew model.
+    static func newTemplate(id: String, name: String) -> Template {
+        var t = blank(id: id, name: name).only([.blur, .subs])
+        t.subs?.model = "HEBREW"
+        return t
     }
 
     // MARK: A readable form for tests

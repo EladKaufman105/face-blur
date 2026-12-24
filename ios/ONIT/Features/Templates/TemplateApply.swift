@@ -70,6 +70,13 @@ enum TemplateApply {
         var notes: [String] = []
     }
 
+    /// Whether a speech model of the family is on the phone.
+    static func speechReady(_ family: SubsModelFamily) -> Bool {
+        let store = SubsModelStore.shared
+        if Thread.isMainThread { store.refresh() }
+        return SubsTierDefault.anyReady(family) { store.isReady($0) }
+    }
+
     static func detectChoice(_ s: TemplateSettings) -> FacesDetectChoice {
         return FacesDetectChoice(mode: s.detect, sensitivity: Int((s.sensitivity * 100).rounded()))
     }
@@ -154,6 +161,7 @@ enum TemplateApply {
             }
             prefs.fps = max(0, s.fps)
             if s.codec == .avc { prefs.codec = .h264 } else if s.codec == .hevc { prefs.codec = .hevc }
+            // HOOK(export quality): `s.quality` goes into the export settings here.
         }
         return out
     }
@@ -175,7 +183,8 @@ enum TemplateApply {
     // MARK: The project's settings, as a template would hold them ("Save as template")
 
     /// The settings the project has now (the base for applying a template in the editor, and what "Save as template" keeps).
-    static func current(of edit: EditModel, export prefs: ExportPrefs, hebrewUI: Bool) -> TemplateSettings {
+    static func current(of edit: EditModel, export prefs: ExportPrefs, hebrewUI: Bool,
+                        ready: (SubsModelFamily) -> Bool = TemplateApply.speechReady) -> TemplateSettings {
         var s = TemplateSettings.neutral(hebrewUI: hebrewUI)
         s.blurOff = !edit.faces.blurOn
         s.blurMode = edit.faces.look.mode
@@ -187,8 +196,17 @@ enum TemplateApply {
         s.selfie = d.mode == .selfie
         s.sensitivity = Double(d.sensitivity) / 100
         s.createSubs = edit.subs != nil && !(edit.subs?.cues.isEmpty ?? true)
-        let code = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang"))
+        // The language the subtitles were made with; with none yet, the panel's last pick.
+        var code = SubsLang.speechCode(edit.subs?.language)
+        if code == SubsLang.auto { code = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang")) }
         s.language = TemplateSettings.languageName(code)
+        // Android `settingsOf`: the Hebrew model, unless only the multilingual one is here (or it can't write the language).
+        let hebrew = !SubsHebrewOffer.needsMultilingual(code) && (ready(.hebrew) || !ready(.multilingual))
+        s.speechModel = hebrew ? "HEBREW" : "MULTILINGUAL"
+        // Android: a project with cuts saves "remove pauses" (and the filler words, when there are subtitles).
+        s.cutSilences = !edit.cutRanges.isEmpty
+        s.cutFillers = !edit.cutRanges.isEmpty && !(edit.subs?.cues.isEmpty ?? true)
+        s.translate = UserDefaults.standard.bool(forKey: "subs.translateOnCreate")
         if let sub = edit.subs {
             s.subStyle = TemplateSubStyle(sub.style)
             switch sub.style.show {
@@ -225,6 +243,8 @@ enum TemplateApply {
         s.shortSide = prefs.resolution.shortSide
         s.fps = prefs.fps
         s.codec = prefs.codec == .hevc ? .hevc : .avc
+        // HOOK(export quality): once ExportPrefs holds the export's quality, set `s.quality` from it here, and write
+        // `s.quality` to it in `apply` below (under `on(.export)`). Until then a template keeps its quality, unused.
         return s
     }
 }
