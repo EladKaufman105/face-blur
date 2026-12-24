@@ -126,7 +126,8 @@ final class SensitivityTests: XCTestCase {
         a.mode = "selfie"; XCTAssertTrue(a.needsFaceCheck); XCTAssertTrue(a.ranSelfie)
         a.mode = "extended"; XCTAssertFalse(a.needsFaceCheck); XCTAssertTrue(a.ranExtended)
         a.mode = "normal"; a.reduced = true; XCTAssertTrue(a.needsFaceCheck)
-        a.reduced = nil; a.lowConfidence = 2; XCTAssertTrue(a.needsFaceCheck)
+        // A blurred face with weak detections is no reason to check (suspected holes are told apart).
+        a.reduced = nil; a.lowConfidence = 2; XCTAssertFalse(a.needsFaceCheck)
         XCTAssertEqual(DetectMode.allCases.map { $0.rawValue }, ["normal", "extended", "fast", "selfie"])
     }
 
