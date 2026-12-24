@@ -112,7 +112,7 @@ struct TemplateManagerView: View {
     }
 
     private func blank() -> Template {
-        return TemplateSettings.blank(id: TemplateStore.newID(), name: L.s("תבנית חדשה"))
+        return TemplateSettings.newTemplate(id: TemplateStore.newID(), name: L.s("תבנית חדשה"))
     }
 
     private func row(_ t: Template) -> some View {

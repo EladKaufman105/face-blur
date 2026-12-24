@@ -174,6 +174,22 @@ class DetectionHistoryTest {
     }
 
     @Test
+    fun closingTheNoticeClosesOnlyThePlacesItWasAbout() {
+        val (s, c) = unsearched()
+        // Two people lost 3 frames apart: one place, two keys.
+        s.adoptDetection(spans(listOf(Triple(0, 30, 0.2f), Triple(0, 33, 0.8f), Triple(60, 30, 0.2f), Triple(110, 30, 0.8f))), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+        val shown = c.blurFacts().places
+        assertEquals(2, shown.size)
+        // The notice on screen was not about places (the lighter detection's): no place is closed by it.
+        c.closeCheck(emptyList())
+        assertEquals(1, c.blurFacts().holes)
+        c.closeCheck(shown.take(1))
+        assertEquals("the place not said stays", shown.drop(1), c.blurFacts().places)
+        c.closeCheck(c.blurFacts().places)
+        assertEquals(0, c.blurFacts().holes)
+    }
+
+    @Test
     fun aDetectionNotOnDiskYetIsSaidSo() {
         val (s, _) = unsearched()
         assertTrue(s.analysisOnDisk)

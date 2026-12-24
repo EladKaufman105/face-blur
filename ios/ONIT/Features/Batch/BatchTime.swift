@@ -5,14 +5,8 @@ import Foundation
 enum BatchSpeech {
     static func variant(for s: TemplateSettings) -> SubsVariant? {
         guard TemplateApply.subtitlesWanted(s) else { return nil }
-        let code = SubsLang.speechCode(TemplateSettings.languageCode(s.language))
-        let family: SubsModelFamily = code == SubsLang.hebrew ? .hebrew : .multilingual
-        var tier = SubsTierRules.defaultTier(family)
-        if let raw = UserDefaults.standard.string(forKey: "subs.tier.\(family.rawValue)"), let t = SubsTier(rawValue: raw),
-           SubsVariant.of(family, t) != nil {
-            tier = t
-        }
-        return SubsVariant.of(family, tier)
+        let store = SubsModelStore.shared
+        return SubsTemplateSpeech.variant(SubsTemplateSpeech.of(s, store: store).family, store: store)
     }
 
     /// nil: nothing to download (no subtitles, or the model is there). (The store's `refresh()` is the caller's: not from a view's body.)

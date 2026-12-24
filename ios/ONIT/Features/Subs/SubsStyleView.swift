@@ -2,20 +2,63 @@
 // the font (imported ones too), the effect, the colors and the size and position. Every control is one undo step (a
 // slider: one step per drag). The picture shows the result: the burn-in is the preview.
 import SwiftUI
+import Combine
 import UniformTypeIdentifiers
 
 struct SubsStyleView: View {
-    @ObservedObject var model: EditorModel
-    @ObservedObject var session: SubsSession
+    /// What the panel styles: the project's subtitles, or a template's style (the template editor).
+    private enum Target {
+        case project(EditorModel, SubsSession)
+        case value(Binding<SubsStyle>)
+    }
+    private let target: Target
+    /// Only to redraw when the project changes.
+    @ObservedObject private var observed: SubsStyleObserved
     @State private var fine = false
     @State private var fonts: [String] = []
     @State private var picking = false
     @State private var message: String?
 
-    private var style: SubsStyle { model.edit.subsValue.style }
+    init(model: EditorModel, session: SubsSession) {
+        target = .project(model, session)
+        observed = SubsStyleObserved(model)
+    }
+
+    init(style: Binding<SubsStyle>) {
+        target = .value(style)
+        observed = SubsStyleObserved(nil)
+    }
+
+    private var style: SubsStyle {
+        switch target {
+        case .project(let m, _): return m.edit.subsValue.style
+        case .value(let b): return b.wrappedValue
+        }
+    }
 
     private func set(_ label: String, _ change: @escaping (inout SubsStyle) -> Void) {
-        session.setStyle(model, label, change)
+        switch target {
+        case .project(let m, let session): session.setStyle(m, label, change)
+        case .value(let b):
+            var s = b.wrappedValue
+            change(&s)
+            b.wrappedValue = s
+        }
+    }
+
+    /// A slider of one number of the style: one undo step per drag in the project.
+    @ViewBuilder
+    private func styleSlider(_ label: String, value: Double, range: ClosedRange<Double>,
+                             _ change: @escaping (inout SubsStyle, Double) -> Void) -> some View {
+        switch target {
+        case .project(let m, _):
+            GestureSlider(model: m, label: label, value: value, range: range) { e, v in
+                SubsStyleView.live(&e) { change(&$0, v) }
+            }
+        case .value:
+            OnitSlider(value: Binding(get: { value }, set: { v in set(label) { change(&$0, v) } }), range: range)
+                .accessibilityLabel(label)
+        }
     }
 
     private static func live(_ e: inout EditModel, _ change: (inout SubsStyle) -> Void) {
@@ -51,7 +94,7 @@ struct SubsStyleView: View {
                 effects
                 caption(L.s("צבע"))
                 colors
-                SubsSpeakColorsCard(model: model, session: session)
+                if case .project(let m, let session) = target { SubsSpeakColorsCard(model: m, session: session) }
                 caption(L.s("גודל ומיקום"))
                 layout
             }
@@ -147,17 +190,15 @@ struct SubsStyleView: View {
             }
             if style.customFont == nil, let f = SubsFonts.info(style.font), f.weight > 0 {
                 slider(L.s("עובי"), value: "\(SubsFonts.weight(style))") {
-                    GestureSlider(model: model, label: L.s("עובי"), value: Double(SubsFonts.weight(style)), range: Double(f.min)...Double(f.max)) { e, v in
-                        SubsStyleView.live(&e) { $0.weight = Int((v / 50).rounded()) * 50 }
+                    styleSlider(L.s("עובי"), value: Double(SubsFonts.weight(style)), range: Double(f.min)...Double(f.max)) {
+                        $0.weight = Int(($1 / 50).rounded()) * 50
                     }
                     .accessibilityIdentifier("subs-weight")
                 }
                 if SubsFonts.isRounded(f.id) {
                     let round = style.round ?? SubsFonts.roundDefault
                     slider(L.s("עיגול"), value: "\u{2066}\(round)%\u{2069}") {
-                        GestureSlider(model: model, label: L.s("עיגול"), value: Double(round), range: 0...100) { e, v in
-                            SubsStyleView.live(&e) { $0.round = Int((v / 5).rounded()) * 5 }
-                        }
+                        styleSlider(L.s("עיגול"), value: Double(round), range: 0...100) { $0.round = Int(($1 / 5).rounded()) * 5 }
                         .accessibilityIdentifier("subs-round")
                     }
                 }
@@ -313,9 +354,7 @@ struct SubsStyleView: View {
     private var layout: some View {
         VStack(alignment: .leading, spacing: 8) {
             slider(L.s("גודל"), value: "\u{2066}\(Int((style.size * 100).rounded()))%\u{2069}") {
-                GestureSlider(model: model, label: L.s("גודל"), value: style.size, range: 0.6...2.2) { e, v in
-                    SubsStyleView.live(&e) { $0.size = v }
-                }
+                styleSlider(L.s("גודל"), value: style.size, range: 0.6...2.2) { $0.size = $1 }
                 .accessibilityIdentifier("subs-size")
             }
             caption(L.s("מיקום"))
@@ -325,12 +364,17 @@ struct SubsStyleView: View {
                 set(L.s("מיקום")) { $0.position = v }
             }
             slider(L.s("גובה מדויק")) {
-                GestureSlider(model: model, label: L.s("מיקום"), value: style.position, range: 0.08...0.95) { e, v in
-                    SubsStyleView.live(&e) { $0.position = min(0.95, max(0.05, v)) }
-                }
+                styleSlider(L.s("מיקום"), value: style.position, range: 0.08...0.95) { $0.position = min(0.95, max(0.05, $1)) }
                 .accessibilityIdentifier("subs-position")
             }
         }
+    }
+}
+
+private final class SubsStyleObserved: ObservableObject {
+    private var bag: AnyCancellable?
+    init(_ model: EditorModel?) {
+        bag = model?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 }
 

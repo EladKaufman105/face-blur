@@ -20,12 +20,22 @@ final class TemplateSession: ObservableObject {
     private func taskID(_ p: UUID) -> String { return "template-" + p.uuidString }
 
     /// The settings a template gives over the project's: with face blur in the template, blur is turned on (the web's `startRerun`).
-    static func settings(for t: Template, over edit: EditModel, export prefs: ExportPrefs) -> TemplateSettings {
-        let base = TemplateApply.current(of: edit, export: prefs, hebrewUI: L.current == .he)
+    static func settings(for t: Template, over edit: EditModel, export prefs: ExportPrefs, pictures: Bool = true) -> TemplateSettings {
+        let hebrewUI = L.current == .he
+        let base = speechBase(TemplateApply.current(of: edit, export: prefs, hebrewUI: hebrewUI, pictures: pictures), hebrewUI: hebrewUI)
         var s = TemplateSettings.apply(t, to: base)
         if t.blursFaces { s.blurOff = false }
         // Subtitles are made only when the template asks for them, not because the project has some (web `applyTpl`).
         s.createSubs = t.subs?.create == true && s.createSubs
+        return s
+    }
+
+    /// The project's settings as a template is laid over them: the speech model is the template's to name (else it goes by
+    /// the language, as in a batch), and a project with no language of its own has the batch's.
+    static func speechBase(_ current: TemplateSettings, hebrewUI: Bool) -> TemplateSettings {
+        var s = current
+        s.speechModel = nil
+        if s.language == nil { s.language = TemplateSettings.neutral(hebrewUI: hebrewUI).language }
         return s
     }
 
@@ -39,6 +49,7 @@ final class TemplateSession: ObservableObject {
         ProjectBusy.end(busyToken)
         busyToken = ProjectBusy.begin(pid, .template)
         let prefs0 = store.project(pid)?.export ?? ExportPrefs()
+        SubsModelStore.shared.refresh()
         let s = TemplateSession.settings(for: t, over: model.edit, export: prefs0)
         let cats = Set(t.categories)
         var prefs = prefs0

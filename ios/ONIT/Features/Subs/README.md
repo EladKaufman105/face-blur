@@ -52,11 +52,23 @@
 - The bridges (`bleepSpans`, `bleepTone`, `spokenWords`) are installed by `SubsBridge.install()`, called from every
   `SubsEdit` init and from `SubsFeature.init`, so the audio chain sees them before the panel ever opens.
 
+## Editing, the model, the run
+
+- A tap on the subtitle over the video (or "edit" on its timeline bar) opens its dialog (`SubsCueDialog`, Android `CueEditorDialog`):
+  text, translation, speaker, tap a word to split, merge with the previous / next line.
+- "Continue" is offered only while its journal can go on (the model file is there, the same chunk numbers); any other
+  journal is deleted. It decodes with the journal's model and language, whatever the panel says.
+- "Add a translation" is read when the run ENDS (turned off meanwhile: no translation). A template's run keeps its wish in
+  the journal, so a continued one still translates.
+- A template or a batch picks its model and language by Android's rule (`SubsTemplateSpeech`), without touching the panel's choices.
+
 ## Differences from the other apps
 
 - Bleeps are word indices (as the web and the shared vectors), not time ranges (Android).
 - Cue hold times are the web's `holdEnd` (no envelope-based CueHold of Android).
-- The default model tier is Standard: Accurate (q8_0) is offered on phones with >= 5 GiB RAM, never chosen for the user.
+- Model tiers follow Android `TierDefault` (`SubsSpeechRules.swift`): the Accurate Hebrew file (874 MB) is the default on phones with
+  5 GiB of RAM or more and i8mm, Standard everywhere else; with only another tier installed it runs and the faster one is
+  offered. That it is faster was measured on Android's CPU path, not on an iPhone.
 - On iOS 26 the run goes on after the app is left, while the system holds the background task (ARCHITECTURE.md "17.
   Background work"): no GPU there, so whisper.cpp and Core ML run on the CPU, and a chunk the move caught on the GPU is
   made again. On iOS 17-25, or when the system does not grant or stops the task, the run stops when the app goes to the
@@ -68,6 +80,7 @@
 
 ## Not done
 
+- The list's "split here" splits at the playhead (Android: at the text cursor; SwiftUI gives it from iOS 18).
 - The developer speed test (out of scope).
 - Translation needs iOS 18 (Apple's framework; deployment target 17): below it the card says so, and "Add a translation by hand"
   still works. The translation session belongs to a view, so invisible host views sit at the app's root and on the batch

@@ -640,15 +640,35 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The undo toast is not cleared after deletes are committed in the background: "Undo" stays and does nothing. [ios] (round 1) — clear it on commit.
 - Timeline labels number a blur `#(id+1)`, the Faces panel `#id` (it can show "#0"). [ios] (round 1) — one numbering.
 - The iOS table of `docs/parity.md` and `ios/ONIT/Features/Faces/README.md` are out of date: the full-screen button on the stage (`editor-full`), the first-run hint (`EditorHint`), the re-run toast's Undo (`EditorUndoToast`), the speaker colour bar, the same-person Settings switch (`FacesIdentity`), the safe zones' platform pill (`PictureSafeZoneChooser`). [ios] (rounds 1 to 3) — refresh the rows.
-- "Delete subtitles" is gone from the panel (`SubsOps.deleteAllCues` is unused); the web has it, the app does not. [ios] (round 1) — decide, then remove the code or bring the button back.
 - The no-faces panel lost its explaining sentence and "Try extended detection" (the alert strip still offers it). [ios] (round 1)
 - `TemplateText.summary` lists "Face blur" for a template with the blur off, as the app does. [both] (round 1)
 - `editorOpen` may end false when `onOpenURL` swaps one editor for another (onAppear / onDisappear order). [ios] (round 2)
+
+## iOS subtitles and templates as the app (PR #173): found in review, not fixed in the PR
+
+- "Multilingual model ready" counts the small Fast file, which a template or batch never runs (the app asks about the file it will run): with Hebrew + Fast installed, a template asks for the 574 MB multilingual file and Apply or the batch's start is off; with only Fast, a Hebrew template asks for the multilingual file and "Save as template" writes MULTILINGUAL. [ios] (round 3) — `ready(f) = store.isReady(variant(f, store))` in `SubsSpeechRules.swift` and `TemplateApply.swift`, with a test. Fix first.
+- A new run that reuses a journal updates the split but not `translateAfter`: "Continue" may translate when the switch is off, or not translate a template's run. [ios] (rounds 1, 3)
+- A line added during a recognition run gets the first recognized line's id (`firstID` is fixed at the start): a dialog open on it then saves into another line (undo restores it). [ios] (rounds 2, 3)
+- A built-in look renamed in the editor gets its old name back at the next launch (`TemplateStore.reload`). [ios] (round 3)
+- With no known language, "Save as template" writes HEBREW + "auto" (the app writes "he"): the editor shows no language chosen. [ios] (round 3)
+- After "Continue" with a split, the notice counts the lines before the regroup. [ios] (round 3)
+- An SRT import does not reset the project's split, which "Save as template" then stores. [ios] (round 2)
+- A line with no text: the note says "translate again", but such a line is skipped. [ios] (round 2)
+- With no model installed, the template and batch cards offer Standard; the app offers the phone's default tier. [ios] (round 2)
+- The split control's words / characters tab does not follow an undo. [ios] (round 2)
+- Once every line has a visible translation the translate card is empty: no other language, no delete (as the app's sheet). [ios] (round 1)
+- English UI, language auto, both models: a built-in look uses the Hebrew model in Hebrew, as the app's `settingsOf`. [both] (round 1)
+- `SubsSession.acceptAndStart` reuses a template's override after the runner moved on (no model needs acceptance today). [ios] (round 1)
+- The faster-model offer's speed factor (0.48) and the long-video warning based on it were measured on Android's CPU kernels only. [ios] (round 1) — measure on an iPhone.
+- A line whose unbleeped text was edited after translation also counts as "hidden because of hidden words". [ios] (round 1)
+- The line dialog, the template editor and the missing-model card have no screenshot or UI test and were never seen on a device. [ios]
+- Not as the app: "replace all" is case-sensitive; tap-to-split drops the translation (as the web); the translate language chips omit the source language; regroup does not use the sound envelope. [ios]
 - "Continue" on stopped subtitles does not bring back "Add a translation" (`translateAfter` is in memory only), and in the same session it still translates after the switch was turned off. [ios] (rounds 2, 3) — keep it in the journal.
 - When the model of a stopped run was deleted, a tap on "Continue" only makes the card go away. [ios] (round 3) — don't offer the card, or say why.
 - A template's language "auto" always means the multilingual model, so someone with only the Hebrew model gets a 574 MB download offered by a built-in look. [ios] (round 3) — the app's `fitSpeechModel` rule.
 - "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
 - No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
+- The `he-dark-11-home-project` screenshot of the e2e run shows the export sheet, not the home screen with a project. [ios] — find out whether the test or the app is wrong.
 
 ## iOS export as the app (PR #172): found in review, not fixed in the PR
 
@@ -678,3 +698,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "יפונו %@. הסרטון המקורי לא יימחק." has two different English texts (`L10n.swift`, `ShellStrings.swift`). [ios]
 - Not as the app: the batch's status chips and button styles, the first-launch sheet lists only speech models, Home's small-card warning rules and delete fade, licences open in place. [ios]
 - Sharing from Photos needs a share extension (target `ONITShare`, app group, signing of the extension in the unsigned ipa): planned, not built. [ios]
+
+## #177
+
+- Web status line (`web/src/ui/StatusStrip.tsx` `useSwipeAway`): a second drag within 200 ms of a spring-back lags, then jumps, and the old animation's `onfinish` removes `data-moving` in the middle of the drag.

@@ -50,31 +50,38 @@ final class SubsSession: ObservableObject {
     @Published private(set) var resumable = false
     /// The speech language the user picked ("auto", "he", "ar", "en", "fa").
     @Published var lang: String {
-        didSet { if keepsLang { UserDefaults.standard.set(lang, forKey: "subs.lang") } }
+        didSet { UserDefaults.standard.set(lang, forKey: "subs.lang") }
     }
-    private var keepsLang = true
-    /// The language and the model of the stopped run that "Continue" goes on with (not the panel's choice).
-    private var resumeLang: String?
+    /// A run with its own model and language: "Continue" (the stopped run's) or a template's. The panel's choices are
+    /// not touched by it.
+    struct Override: Equatable {
+        var variant: SubsVariant
+        var lang: String
+        var fromTemplate = false
+        /// A template's run that asked for a translation (kept in the journal for "Continue").
+        var translateAfter = false
+        /// A template's line splitting (also kept in the journal).
+        var splitWords = 0
+        var splitChars = 0
+    }
+    private var override: Override?
+    /// What the last started run decodes with.
+    private(set) var lastRun: (variant: SubsVariant, lang: String)?
+    /// The speech models (a test gives its own).
+    var store = SubsModelStore.shared
     /// The model whose download the session waits for, and a counter that retires an older wait.
     private var downloading: SubsVariant?
     private var downloadRound = 0
-
-    /// A template's language is for its run: it is not the person's choice for the next videos.
-    func setLangForRun(_ code: String) {
-        keepsLang = false
-        lang = code
-        keepsLang = true
-    }
     /// The model picked (nil: the default rule, `SubsHebrewOffer.defaultFamily`).
     @Published var familyPick: SubsModelFamily?
-    /// Chosen in this session (or by a template's language).
+    /// Chosen in this session.
     @Published var pickedNow: SubsModelFamily?
-    /// The create button asked for a translation once the words are in.
-    var translateAfter = false
     /// The model quality, per model family.
     @Published private(set) var tierChoice: [String: String] = [:]
     /// The line being edited.
     @Published var openCueID: Int?
+    /// The line whose dialog is open (SubsCueDialog).
+    @Published var editorCueID: Int?
     @Published var quickBleep = false
     @Published var findText = ""
     @Published var replText = ""
@@ -87,8 +94,6 @@ final class SubsSession: ObservableObject {
     @Published var importError: String?
     /// The model whose terms must be accepted before it downloads.
     @Published var consentFor: SubsVariant?
-    /// "How the lines are cut" chips: (words, chars).
-    @Published var splitRule: (words: Int, chars: Int) = (0, 0)
     /// Bleeps that the last run could not carry over (never > 0 now: they are kept) is reported in the list note.
     @Published var lastRunNote: String?
 
@@ -147,7 +152,6 @@ final class SubsSession: ObservableObject {
     // MARK: model choice
 
     var family: SubsModelFamily {
-        let store = SubsModelStore.shared
         func ready(_ f: SubsModelFamily) -> Bool { SubsVariant.all.contains { $0.family == f && store.isReady($0) } }
         let speech = hebrewSpeech
         // A pick made now stands; a remembered multilingual one gives way to the Hebrew model for Hebrew speech.
@@ -185,46 +189,86 @@ final class SubsSession: ObservableObject {
         resumable = false
     }
 
-    func tier(of f: SubsModelFamily) -> SubsTier {
-        if let raw = tierChoice[f.rawValue], let t = SubsTier(rawValue: raw), SubsVariant.of(f, t) != nil { return t }
-        return SubsTierRules.defaultTier(f)
+    /// The panel's file of a family (Android `TierDefault.pick`), and the faster one to offer.
+    func pick(of f: SubsModelFamily) -> SubsTierDefault.Pick {
+        let user = tierChoice[f.rawValue].flatMap(SubsTier.init(rawValue:))
+        let offered = SubsVariant.all.filter { $0.family == f && canHold($0) }
+        return SubsTierDefault.pick(f, userTier: user, totalRAM: SubsTierRules.totalRAM, i8mm: SubsCpu.i8mm,
+                                    offered: offered, isReady: { store.isReady($0) })
     }
+
+    func tier(of f: SubsModelFamily) -> SubsTier { pick(of: f).variant.tier }
 
     func setTier(_ t: SubsTier, of f: SubsModelFamily) {
         tierChoice[f.rawValue] = t.rawValue
         UserDefaults.standard.set(t.rawValue, forKey: "subs.tier.\(f.rawValue)")
     }
 
-    var variant: SubsVariant? { SubsVariant.of(family, tier(of: family)) }
+    var variant: SubsVariant? { pick(of: family).variant }
 
     /// A tier this phone can hold (RAM, free space) or already has.
     func canHold(_ v: SubsVariant) -> Bool {
-        SubsTierRules.canHold(v, totalRAM: SubsTierRules.totalRAM, freeBytes: SubsTierRules.freeBytes, installed: SubsModelStore.shared.isReady(v))
+        SubsTierRules.canHold(v, totalRAM: SubsTierRules.totalRAM, freeBytes: freeBytes() + store.partialBytes(v), installed: store.isReady(v))
     }
+
+    /// The free space the offers go by (Android `HebrewOfferCard`: decided once): while a download is live or waiting the
+    /// last reading stands, or the offer would change as the .part file grows.
+    func freeBytes(read: () -> Int64 = { SubsTierRules.freeBytes }) -> Int64 {
+        if let f = decidedFree, !store.progress.isEmpty || !store.waiting.isEmpty { return f }
+        let f = read()
+        decidedFree = f
+        return f
+    }
+    private var decidedFree: Int64?
 
     // MARK: the run
 
+    /// Android `refreshResume`: "Continue" is offered only for a journal that can go on (its model file is here, the plan
+    /// numbers are the same, a chunk is saved). Any other journal is deleted.
     func refreshResumable() {
-        resumable = SubsJournal.read(projectID.uuidString) != nil
+        guard flag == nil else { return }
+        guard let j = SubsJournal.read(projectID.uuidString) else {
+            resumable = false
+            return
+        }
+        // (The store's list of models is only current right after a refresh on the main thread.)
+        guard Thread.isMainThread else { return }
+        store.refresh()
+        resumable = resumeVariant(j) != nil && !j.chunks.isEmpty
+        if !resumable { SubsJournal.remove(projectID.uuidString) }
+    }
+
+    private func resumeVariant(_ j: SubsJournal) -> SubsVariant? {
+        SubsVariant.all.first {
+            $0.fileName == j.model && store.isReady($0) && store.expectedSize($0) == j.modelSize && j.constants == SubsChunkPlan.constants
+        }
     }
 
     /// "Continue": goes on with the very model file and language of the stopped run, whatever is picked in the panel now,
-    /// so what it saved is used. Without that model on the phone nothing can be continued: the card goes.
+    /// so what it saved is used.
     func resume(_ m: EditorModel) {
         guard !isRunning else { return }
-        guard let j = SubsJournal.read(projectID.uuidString),
-              let v = SubsVariant.all.first(where: { $0.fileName == j.model }), SubsModelStore.shared.isReady(v) else {
+        store.refresh()
+        guard let j = SubsJournal.read(projectID.uuidString), let v = resumeVariant(j) else {
             discardResume()
             return
         }
-        start(m, resuming: (v, j.lang))
+        start(m, override: Override(variant: v, lang: j.lang, translateAfter: j.translateAfter ?? false,
+                                    splitWords: j.splitWords ?? 0, splitChars: j.splitChars ?? 0))
+    }
+
+    /// A template's run: its own model and language; it translates in its own step.
+    func startForTemplate(_ m: EditorModel, variant: SubsVariant, lang: String, translate: Bool,
+                          splitWords: Int = 0, splitChars: Int = 0) {
+        start(m, override: Override(variant: variant, lang: lang, fromTemplate: true, translateAfter: translate,
+                                    splitWords: splitWords, splitChars: splitChars))
     }
 
     /// "Create subtitles". Downloads the model first when it is not on the device.
-    func start(_ m: EditorModel, resuming: (variant: SubsVariant, lang: String)? = nil) {
+    func start(_ m: EditorModel, override: Override? = nil) {
         touch(m)
         guard !isRunning else { return }
-        resumeLang = resuming?.lang
+        self.override = override
         interrupted = false
         nothingToRecognize = false
         finished = false
@@ -233,13 +277,12 @@ final class SubsSession: ObservableObject {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
         }
-        guard let v = resuming?.variant ?? variant else { return }
+        guard let v = override?.variant ?? variant else { return }
         // The length limits hold for every start (the panel, a resume, a template).
         if recognition == nil, let why = SubsLongVideo.refusal(SubsLongVideo.check(audioSec: Int(m.sourceDuration), speed: SubsLongVideo.speed(v))) {
             stage = .failed(why)
             return
         }
-        let store = SubsModelStore.shared
         store.refresh()
         if recognition == nil && store.readyURL(v) == nil {
             if store.pendingAcceptance(v) != nil {
@@ -255,13 +298,13 @@ final class SubsSession: ObservableObject {
     /// The consent dialog's "Download and continue".
     func acceptAndStart(_ m: EditorModel) {
         guard let v = consentFor else { return }
-        SubsModelStore.shared.accept(v)
+        store.accept(v)
         consentFor = nil
-        start(m)
+        start(m, override: override?.variant == v ? override : nil)
     }
 
     private func download(_ v: SubsVariant, then go: Bool) {
-        let store = SubsModelStore.shared
+        let store = self.store
         stage = .downloading
         downloading = v
         downloadRound += 1
@@ -294,10 +337,12 @@ final class SubsSession: ObservableObject {
         }
     }
 
+    /// The model the session waits for.
+    var downloadingVariant: SubsVariant? { stage == .downloading ? downloading : nil }
+
     /// The model's download is not running: it waits for the answer about mobile data, or for a connection.
     var downloadIsHeld: Bool {
         guard stage == .downloading, let v = downloading else { return false }
-        let store = SubsModelStore.shared
         return !store.isDownloading(v) && (store.question == v || store.waiting[v.packID] != nil)
     }
 
@@ -312,7 +357,7 @@ final class SubsSession: ObservableObject {
 
     func cancelDownload() {
         guard stage == .downloading, let v = downloading ?? variant else { return }
-        SubsModelStore.shared.cancel(v)
+        store.cancel(v)
         downloadRound += 1
         downloading = nil
         stage = .idle
@@ -320,7 +365,6 @@ final class SubsSession: ObservableObject {
 
     private func run(_ v: SubsVariant) {
         guard let m = model else { return }
-        let store = SubsModelStore.shared
         let url = store.url(of: v)
         let size = store.expectedSize(v)
         let flag = SubsActiveFlag()
@@ -338,8 +382,10 @@ final class SubsSession: ObservableObject {
         let duration = m.sourceDuration
         let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))
         let key = projectID.uuidString
-        let pick = resumeLang ?? runLang
-        resumeLang = nil
+        let own = override
+        override = nil
+        let pick = own?.lang ?? runLang
+        lastRun = (v, pick)
         let given = recognition
         let began = Date()
         // A resumed run does only part of the work: it teaches nothing about the speed.
@@ -352,7 +398,8 @@ final class SubsSession: ObservableObject {
                 } else {
                     res = try await SubsEngine.run(
                         asset: asset, key: key, modelURL: url, modelSize: size, lang: pick, videoDuration: duration,
-                        firstCueID: firstID, resume: true,
+                        firstCueID: firstID, resume: true, translateAfter: own?.translateAfter ?? false,
+                        split: (own?.splitWords ?? 0, own?.splitChars ?? 0),
                         recognizer: { try SubsRecognizerFactory.make(modelPath: url.path, gpu: $0) },
                         isActive: { flag.isOn },
                         onStage: { st, p in
@@ -361,7 +408,7 @@ final class SubsSession: ObservableObject {
                         onChunk: { _, _ in })
                 }
                 if given == nil && fresh { SubsLongVideo.learn(v, seconds: Date().timeIntervalSince(began), audioSec: duration) }
-                await MainActor.run { self?.finish(res, flag: flag) }
+                await MainActor.run { self?.finish(res, own: own, flag: flag) }
             } catch {
                 await MainActor.run { self?.fail(error, flag: flag) }
             }
@@ -393,7 +440,14 @@ final class SubsSession: ObservableObject {
         refreshResumable()
     }
 
-    private func finish(_ res: SubsRunResult, flag: SubsActiveFlag) {
+    /// Android: the switch as it is at the END of the run decides (turned off meanwhile: no translation). A template
+    /// translates in its own step; its stopped run, continued, translates as it asked.
+    static func translates(own: Override?, switchOn: Bool) -> Bool {
+        if own?.fromTemplate == true { return false }
+        return switchOn || own?.translateAfter == true
+    }
+
+    private func finish(_ res: SubsRunResult, own: Override?, flag: SubsActiveFlag) {
         guard flag === self.flag, flag.isOn, let m = retained else { endRun(flag); stage = .idle; return }
         defer { endRun(flag) }
         // Nothing recognized: the old words and their bleeps stay as they are.
@@ -413,19 +467,29 @@ final class SubsSession: ObservableObject {
                 : Subs.wordsToCues(carried.words, duration: dur, firstID: s.nextCueID)
             s.reserveIDs()
             s.language = lang
+            // New lines are whole sentences (Android resets its SplitRule).
+            s.splitWords = 0
+            s.splitChars = 0
+            // A template's stopped run, continued: its split (a template's own run splits in its step).
+            if let o = own, !o.fromTemplate, o.splitWords > 0 || o.splitChars > 0 {
+                SubsOps.regroup(&s, maxWords: o.splitWords, maxChars: o.splitChars, duration: dur)
+            }
             s.touch()
             e.subs = s
         }
         finished = true
         stage = .idle
         openCueID = nil
-        splitRule = (0, 0)
         if let first = res.cues.map({ $0.start }).min() { m.seek(source: first + 0.01) }
         SubsJournal.remove(projectID.uuidString)
         resumable = false
-        if translateAfter {
-            translateAfter = false
-            if SubsTranslateJob.platformSupported { SubsTranslateJobs.shared.job(for: projectID).start(m) }
+        if own?.fromTemplate == true { return }
+        if SubsSession.translates(own: own, switchOn: UserDefaults.standard.bool(forKey: "subs.translateOnCreate"))
+            && SubsTranslateJob.platformSupported {
+            m.notice = L.s("נוצרו %d כתוביות. מתרגם…", res.cues.count)
+            SubsTranslateJobs.shared.job(for: projectID).start(m)
+        } else {
+            m.notice = L.s("נוצרו %d כתוביות. אפשר לערוך כל אחת בהקשה.", res.cues.count)
         }
     }
 

@@ -15,6 +15,11 @@ struct SubsJournal: Codable {
     var plan: [SubsChunkPlan.Chunk]
     var locked: String
     var chunks: [String: [SubsRawWord]]
+    /// A template asked for a translation of this run: "Continue" still makes it.
+    var translateAfter: Bool?
+    /// A template's line splitting: "Continue" still cuts the lines that way.
+    var splitWords: Int?
+    var splitChars: Int?
 
     static func directory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -94,6 +99,8 @@ enum SubsEngine {
         videoDuration: Double,
         firstCueID: Int,
         resume: Bool,
+        translateAfter: Bool = false,
+        split: (words: Int, chars: Int) = (0, 0),
         recognizer: @escaping (_ gpu: Bool) throws -> SubsRecognizer,
         isActive: @escaping () -> Bool,
         onStage: @escaping (Stage, Double) -> Void,
@@ -116,9 +123,14 @@ enum SubsEngine {
                 saved = old.chunks
                 locked = old.locked
                 journal = old
+                // This run's split, not the stopped one's ("Continue" passes the journal's own).
+                journal.splitWords = split.words
+                journal.splitChars = split.chars
+                journal.write()
             } else {
                 journal = SubsJournal(key: key, model: modelURL.lastPathComponent, modelSize: modelSize, lang: lang, totalMs: totalMs,
-                                      constants: SubsChunkPlan.constants, plan: plan, locked: "", chunks: [:])
+                                      constants: SubsChunkPlan.constants, plan: plan, locked: "", chunks: [:],
+                                      translateAfter: translateAfter, splitWords: split.words, splitChars: split.chars)
                 journal.write()
             }
             let rec = SubsRecognizerSwitch(make: recognizer)

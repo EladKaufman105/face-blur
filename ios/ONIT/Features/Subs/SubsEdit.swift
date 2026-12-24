@@ -128,6 +128,9 @@ struct SubsEdit: Codable, Equatable {
     var language = ""
     /// The next subtitle id.
     var nextCueID = 1
+    /// How the lines were cut (Android `SplitRule`): by words, by characters, or (0, 0) whole sentences.
+    var splitWords = 0
+    var splitChars = 0
     /// Changes with every edit made by `Subs` (so a cache can tell two edits apart without comparing every word).
     /// Not a version number: it is random, so an undo step and a later edit can never share one.
     var stamp: UInt64 = UInt64.random(in: 1...UInt64.max)
@@ -154,7 +157,7 @@ struct SubsEdit: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case words, cues, bleeped, style, bleepTone, language, nextCueID, stamp
+        case words, cues, bleeped, style, bleepTone, language, nextCueID, splitWords, splitChars, stamp
     }
 
     init(from decoder: Decoder) throws {
@@ -167,6 +170,8 @@ struct SubsEdit: Codable, Equatable {
         bleepTone = try c.decodeIfPresent(Bool.self, forKey: .bleepTone) ?? true
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? ""
         nextCueID = try c.decodeIfPresent(Int.self, forKey: .nextCueID) ?? 1
+        splitWords = try c.decodeIfPresent(Int.self, forKey: .splitWords) ?? 0
+        splitChars = try c.decodeIfPresent(Int.self, forKey: .splitChars) ?? 0
         stamp = try c.decodeIfPresent(UInt64.self, forKey: .stamp) ?? UInt64.random(in: 1...UInt64.max)
         // A bleep that points at no word (a damaged file) is dropped; a subtitle's word list never points past the words.
         bleeped = bleeped.filter { $0 >= 0 && $0 < words.count }
