@@ -2025,7 +2025,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     : !blurOn ? { kind: 'off' }
     : enabled.length === 0 ? { kind: 'blocked', text: tracks.length === 0 ? t('לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית.') : t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.'), action: tracks.length === 0 ? t('הוסף טשטוש') : t('הפעל הכל') }
     // The holes first: blurs turned off are the person's own choice, a hole is not.
-    : openHoles.length > 0 ? { kind: 'check', text: openHoles.length === 1 ? t('לבדיקה: ייתכן שפנים לא טושטשו במקום אחד') : t('לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות', openHoles.length), action: t('בדוק'), close: true, holes: true, places: openHoles.map((p) => p.keys.join()).join() }
+    : openHoles.length > 0 ? { kind: 'check', text: openHoles.length === 1 ? t('לבדיקה: ייתכן שפנים לא טושטשו במקום אחד') : t('לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות', openHoles.length), action: t('בדוק'), close: true, holes: true, places: holeFrames.map((h) => h.key).filter((key) => !seenHoles.flat().includes(key)).join() }
     : peopleBlurred.length < people.length ? { kind: 'check', text: t('לבדיקה: %d מתוך %d פנים מטושטשות', peopleBlurred.length, people.length), action: t('בדוק') }
     : !analyzed ? { kind: 'check', text: t('הפנים לא נסרקו: רק הטשטושים שהוספת פעילים'), action: t('זהה פנים') }
     : !checkDone && isPartial(an) ? { kind: 'check', text: t('לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים'), action: t('בדוק'), close: true }

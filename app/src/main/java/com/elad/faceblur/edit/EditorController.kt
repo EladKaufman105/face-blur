@@ -1850,7 +1850,7 @@ class EditorController(
             peopleBlurred = people.count { it.allOn },
             lowConfidence = searched && (session.settings.fast || session.settings.selfie),
             holes = open.size,
-            places = open.flatMap { it.keys },
+            places = if (searched) openKeys() else emptyList(),
             checkDone = session.checkDone,
             okDone = session.okDone,
         )
@@ -1890,6 +1890,13 @@ class EditorController(
 
     private fun openHoles(): List<com.elad.faceblur.analysis.Place> = com.elad.faceblur.analysis.unseenHoles(holeFrames(), session.seenHoles, session.analysis.fps)
 
+    /** Every suspected hole not seen yet (a [com.elad.faceblur.analysis.Place] names only those of its first frame). */
+    private fun openKeys(): List<Int> {
+        val there = holeFrames()
+        val seen = session.seenHoles.flatten().toHashSet()
+        return there.map { it.key }.filter { it !in seen }
+    }
+
     /** The notice's "check": to the next suspected hole not seen yet; after the last one the notice is done. */
     fun nextHole() {
         val to = com.elad.faceblur.analysis.nextHolePlace(openHoles(), holeLast) ?: return
@@ -1904,7 +1911,7 @@ class EditorController(
      * the notice on screen was about (none: the lighter detection's line). A place that came since was never said, and stays open.
      */
     fun closeCheck(shown: List<Int>? = null) {
-        val open = openHoles().flatMap { it.keys }
+        val open = openKeys()
         if (shown?.isEmpty() ?: open.isEmpty()) {
             session.checkDone = true
             return
