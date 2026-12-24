@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -75,6 +76,8 @@ internal class StripAlert(
     val severe: Boolean = false,
     /** The action's button sits in the headline's row (Stop, Undo, Cancel: a short word that acts), not under the text. */
     val actionInline: Boolean = false,
+    /** Closes the alert: an X at the end of the headline's row, drawn over the card's own padding, so that it hardly takes height or width from the headline (a short screen at a large font keeps its timeline). */
+    val onClose: (() -> Unit)? = null,
     /** What the alert is, for what has come in: by default its tag and its headline (a replaced message is a new alert); a progress alert whose headline changes with each tick is its tag. */
     val ident: String? = null,
     /** A gate (the mask warning, a plain message): never left out of view by an arrival that is not a gate; a plain message is a gate, but only a [privacy] gate is kept in view against another gate's arrival. */
@@ -228,6 +231,22 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
                 }
                 // A short room: the action is an icon at the end of the headline row (its label is the description), never inside the scrolling text.
                 if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.ArrowForward, a.action) }
+                if (a.onClose != null) {
+                    // The button reaches over the card's own padding: a full touch target (48 dp) that is the whole height of a one-line card, and leaves the headline the most width.
+                    val over = if (short) Space.XS else Space.S
+                    IconButton(
+                        onClick = a.onClose,
+                        modifier = Modifier
+                            .layout { m, c ->
+                                val p = m.measure(c.copy(minHeight = 0))
+                                val o = over.roundToPx()
+                                // (Relative: past the row's end, which is its left side in Hebrew.)
+                                layout((p.width - Space.M.roundToPx()).coerceAtLeast(0), (p.height - 2 * o).coerceAtLeast(0)) { p.placeRelative(0, -o) }
+                            }
+                            .size(MinTouch)
+                            .testTag(a.tag + ".close"),
+                    ) { Icon(Icons.Filled.Close, t("סגור"), Modifier.size(20.dp)) }
+                }
                 if (expandable) {
                     Spacer(Modifier.width(Space.S))
                     Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
@@ -289,8 +308,8 @@ internal fun EditorAlertStrip(
         // Said once: closed, they stay closed until a new detection (the export sheet still says them).
         val closed = ctrl.session.lighterNoteClosed
         val close = { ctrl.session.lighterNoteClosed = true }
-        if (fast && !closed) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק"), action = t("סגור"), onAction = close, actionInline = true))
-        if (selfie && !closed) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש"), action = t("סגור"), onAction = close, actionInline = true))
+        if (fast && !closed) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק"), onClose = close))
+        if (selfie && !closed) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש"), onClose = close))
         if (sheet) addAll(sheetAlerts(ctrl))
         addAll(tasks)
     }
