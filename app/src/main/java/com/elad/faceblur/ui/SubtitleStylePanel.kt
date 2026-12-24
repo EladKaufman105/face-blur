@@ -12,9 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import com.elad.faceblur.subs.FontStore
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Add
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
@@ -207,10 +205,8 @@ private fun FontsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(t("ייבוא גופן מהמכשיר (TTF / OTF)"))
+        PanelActions {
+            ActionItem(AppIcons.Upload, t("ייבוא גופן מהמכשיר (TTF / OTF)"), { picker.launch(arrayOf("*/*")) }, tint = Feature.SUBTITLES.tint)
         }
         message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         if (imported.isNotEmpty()) {

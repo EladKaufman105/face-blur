@@ -5,6 +5,7 @@ import { categoriesOf, type Template, type TemplateCategory } from '../lib/templ
 import { templateLabel } from './TemplatePicker'
 import { CloseIcon, AddIcon } from './icons'
 import './templates-en'
+import { ActionItem, PanelActions } from './PanelButtons'
 
 /** What each category of a template turns on, in a word. */
 const WHAT: Record<TemplateCategory, string> = { blur: 'טשטוש פנים', subs: 'כתוביות', voice: 'קול', cuts: 'חיתוך', background: 'רקע\u200E', stabilize: 'ייצוב', export: 'ייצוא' }
@@ -58,7 +59,7 @@ export function TemplateSheet({ onApply, onSave, onClose }: { onApply: (tp: Temp
         </div>
         <div class="actions tpl-actions">
           <button class="btn primary tpl-apply" onClick={() => (chosen ? onApply(chosen) : onClose())}>{t('החל תבנית')}</button>
-          <button class="btn tonal save-template-btn" onClick={onSave}><AddIcon size={20} /> {t('שמור את ההגדרות כתבנית')}</button>
+          <PanelActions><ActionItem cls="save-template-btn" icon={<AddIcon size={22} />} label={t('שמור את ההגדרות כתבנית')} opens onClick={onSave} /></PanelActions>
         </div>
       </div>
     </div>

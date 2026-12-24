@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -115,7 +114,7 @@ internal fun SpeakerCountChips(count: Int?, max: Int, onCount: (Int?) -> Unit, m
 @Composable
 private fun CountChip(on: Boolean, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Surface(
-        shape = CircleShape,
+        shape = PanelChipCorners,
         color = if (on) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
         border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.selectable(selected = on, role = Role.RadioButton, onClick = onClick),

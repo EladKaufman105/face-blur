@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -88,14 +86,11 @@ internal fun TemplateSheetContent(
             Text(t("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."), style = MaterialTheme.typography.bodyMedium)
         }
         for (id in missing) ModelCard(id)
-        Button(
-            onClick = { if (selected == null) onClose() else onApply() },
-            enabled = missing.isEmpty(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.TEMPLATE_APPLY),
-        ) { Text(t("החל תבנית")) }
-        TextButton(onClick = onSave, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.TEMPLATE_SAVE)) {
-            Icon(Icons.Filled.Add, null)
-            Text(t("שמור את ההגדרות כתבנית"), Modifier.padding(start = Space.S))
+        PanelPrimary(
+            t("החל תבנית"), { if (selected == null) onClose() else onApply() }, Modifier.testTag(Tags.TEMPLATE_APPLY), enabled = missing.isEmpty(),
+        )
+        PanelActions {
+            ActionItem(Icons.Filled.Add, t("שמור את ההגדרות כתבנית"), onSave, Modifier.testTag(Tags.TEMPLATE_SAVE), opens = true)
         }
     }
 }

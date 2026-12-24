@@ -308,9 +308,8 @@ internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: B
  */
 @Composable
 internal fun GroupTabs(tabs: List<GroupTab>, current: GroupTab?, color: Color, modifier: Modifier = Modifier, onSelect: (GroupTab) -> Unit) {
-    val pill = RoundedCornerShape(50)
     Row(
-        modifier.clip(pill).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(2.dp).selectableGroup(),
+        modifier.clip(PanelCorners).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(2.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         for (tab in tabs) {
@@ -320,9 +319,9 @@ internal fun GroupTabs(tabs: List<GroupTab>, current: GroupTab?, color: Color, m
                     .weight(1f)
                     .height(44.dp)
                     .testTag(tab.tag)
-                    .clip(pill)
+                    .clip(PanelInnerCorners)
                     .background(if (on) color.copy(alpha = 0.14f) else Color.Transparent)
-                    .then(if (on) Modifier.border(BorderStroke(1.dp, color), pill) else Modifier)
+                    .then(if (on) Modifier.border(BorderStroke(1.dp, color), PanelInnerCorners) else Modifier)
                     .selectable(selected = on, role = Role.Tab) { onSelect(tab) }
                     .padding(horizontal = Space.XS),
                 contentAlignment = Alignment.Center,

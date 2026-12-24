@@ -7,6 +7,8 @@ import { MAX_SPEAKERS, speakerColor, withSpeakerColor } from '../lib/speakers'
 import { ACCENT_EFFECTS, DEFAULT_SUB_STYLE, loadSubFont, SUB_COLORS, SUB_EFFECTS, SUB_FONTS, type SubStyle } from '../lib/substyle'
 import { SubPresetRow } from './SubPresets'
 import { EffectCards, FontCard } from './StyleCards'
+import { FontIcon } from './icons'
+import { ActionItem, PanelActions } from './PanelButtons'
 
 const BOX_COLORS = ['#000000b8', '#000000e6', '#fffffff2', '#ff2d55e6', '#4d8dffe6', '#34e07ae6']
 const POSITIONS: [number, string][] = [[0.14, 'למעלה'], [0.5, 'באמצע'], [0.7, 'שליש תחתון'], [0.86, 'למטה']]
@@ -61,7 +63,7 @@ function StyleCard({ style, onStyle, file }: { style: SubStyle; onStyle: (s: Sub
           <FontCard key={f.id} choice={{ ...DEFAULT_SUB_STYLE, font: f.id }} label={f.id === 'system' ? t('של המכשיר') : f.label} on={!style.customFont && style.font === f.id} onPick={() => set({ font: f.id, customFont: null, weight: 0, round: undefined })} />
         ))}
       </div>
-      <button class="btn ghost small-btn font-import" onClick={() => input.current?.click()}>{t('ייבוא גופן מהמכשיר (TTF / OTF)')}</button>
+      <PanelActions><ActionItem cls="font-import" icon={<FontIcon size={22} />} label={t('ייבוא גופן מהמכשיר (TTF / OTF)')} onClick={() => input.current?.click()} /></PanelActions>
       <input ref={input} type="file" accept=".ttf,.otf,font/ttf,font/otf" hidden onChange={async (e) => {
         const f = (e.currentTarget as HTMLInputElement).files?.[0]
         ;(e.currentTarget as HTMLInputElement).value = ''

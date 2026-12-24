@@ -5,6 +5,8 @@ import { type Cue, type Word } from '../lib/subtitles'
 import { cueWords } from './LineEdit'
 
 import { wordSpan } from '../lib/subtitles'
+import { CutIcon, SpeechIcon, SubtitlesIcon, UndoIcon } from './icons'
+import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 /** A spoken word's stretch (a word without a length gets the app's 80 ms): see [wordSpan] in the library. */
 export { wordSpan, cueWords }
 
@@ -46,56 +48,39 @@ export function CutTab(p: Props) {
           : t('נחתכו %d קטעים · הסרטון %s במקום %s', p.cuts.length, duration(p.duration - total), duration(p.duration))}
       </p>
 
-      <h4 class="caption">{t('אוטומטי')}</h4>
-      <div class="row wrap">
-        <span class="small">{t('שתיקה מעל')}</span>
+      <h4 class="caption">{t('שתיקה מעל')}</h4>
+      <div class="seg silence-len" role="radiogroup" aria-label={t('שתיקה מעל')}>
         {[0.5, 0.8, 1.2].map((s) => (
-          <button class={'chip' + (pause === s ? ' on' : '')} aria-pressed={!!(pause === s)} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
+          <button class={pause === s ? 'on' : ''} role="radio" aria-checked={pause === s} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
         ))}
       </div>
-      <div class="row wrap">
-        <button class="btn primary cut-silences" disabled={p.busy} onClick={() => p.onSilences(pause)}>{t('הסר שתיקות')}</button>
-        <button class="btn tonal" disabled={p.busy || p.words.length === 0} onClick={p.onFillers}>{t('הסר "אממ" ו"אה"')}</button>
+      <PanelPrimary cls="cut-silences" disabled={p.busy} onClick={() => p.onSilences(pause)}>
         {p.busy && <span class="spinner" aria-label={t('מחפש…')} />}
-      </div>
-
-      <h4 class="caption">{t('ידני')}</h4>
-      <div class="row wrap">
-        {p.cutStart === null ? (
-          <button class="btn tonal cut-start" onClick={() => { p.onPause(); p.onCutStart(p.now ? p.now() : p.time) }}>{t('התחל חיתוך כאן')}</button>
-        ) : (
-          <>
-            <button class="btn primary cut-end" onClick={() => {
+        {t('הסר שתיקות')}
+      </PanelPrimary>
+      {p.cutStart !== null && (
+        <>
+          <PanelPair cls="cut-pair">
+            <button class="btn tonal on cut-end" onClick={() => {
               const at = p.now ? p.now() : p.time
               const a = Math.min(p.cutStart!, at), b = Math.max(p.cutStart!, at)
               p.onCutStart(null)
               if (b - a >= 0.04) p.onCuts(addCut(p.cuts, a, b))
             }}>{t('סיים כאן (%s שנ׳)', Math.abs(p.time - p.cutStart).toFixed(1))}</button>
-            <button class="btn ghost" onClick={() => p.onCutStart(null)}>{t('ביטול')}</button>
-          </>
-        )}
-      </div>
-      {p.cutStart !== null && <p class="small muted" style="margin:0">{t('הזז את ציר הזמן לסוף הקטע ולחץ "סיים כאן".')}</p>}
-      {(here || p.cuts.length > 0) && (
-        <div class="row wrap">
-          {here && <button class="btn ghost" onClick={() => p.onCuts(uncut(p.cuts, here[0], here[1]))}>{t('החזר את הקטע כאן')}</button>}
-          {p.cuts.length > 0 && <button class="btn ghost cut-clear" onClick={() => p.onCuts([])}>{t('החזר הכל')}</button>}
-        </div>
-      )}
-
-      <hr />
-      <h4 class="caption">{t('לפי הטקסט')}</h4>
-      {p.cues.length === 0 ? (
-        <>
-          <p class="small muted" style="margin:0">{t('כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת.')}</p>
-          <button class="btn tonal" onClick={p.onMakeSubtitles}>{t('צור כתוביות')}</button>
-        </>
-      ) : (
-        <>
-          <p class="small muted" style="margin:0">{t('לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה.')}</p>
-          <button class="btn tonal cut-lines" onClick={p.onOpenLines}>{t('פתח את רשימת הכתוביות')}</button>
+            <button class="btn tonal cut-cancel" onClick={() => p.onCutStart(null)}>{t('ביטול')}</button>
+          </PanelPair>
+          <p class="small muted" style="margin:0">{t('הזז את ציר הזמן לסוף הקטע ולחץ "סיים כאן".')}</p>
         </>
       )}
+      <PanelActions>
+        <ActionItem cls="cut-fillers" icon={<SpeechIcon size={22} />} label={t('הסר "אממ" ו"אה"')} disabled={p.busy || p.words.length === 0} onClick={p.onFillers} />
+        {p.cutStart === null && <ActionItem cls="cut-start" icon={<CutIcon size={22} />} label={t('התחל חיתוך כאן')} onClick={() => { p.onPause(); p.onCutStart(p.now ? p.now() : p.time) }} />}
+        {here && <ActionItem cls="cut-restore-here" icon={<span class="flip"><UndoIcon size={22} /></span>} label={t('החזר את הקטע כאן')} onClick={() => p.onCuts(uncut(p.cuts, here[0], here[1]))} />}
+        {p.cuts.length > 0 && <ActionItem cls="cut-clear" icon={<span class="flip"><UndoIcon size={22} /></span>} label={t('החזר הכל')} onClick={() => p.onCuts([])} />}
+        {p.cues.length === 0
+          ? <ActionItem cls="cut-subs" icon={<SubtitlesIcon size={22} />} label={t('צור כתוביות')} note={t('כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת.')} opens onClick={p.onMakeSubtitles} />
+          : <ActionItem cls="cut-lines" icon={<SubtitlesIcon size={22} />} label={t('חיתוך לפי הטקסט')} note={t('פותח את רשימת הכתוביות')} opens onClick={p.onOpenLines} />}
+      </PanelActions>
     </section>
   )
 }

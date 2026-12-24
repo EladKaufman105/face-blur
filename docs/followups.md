@@ -73,6 +73,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - Reopening the subtitle list with a line left open and a bleep that has no subtitle scrolls to the top instead of the line. [app] (from #155, round 2) — on re-entry only open the fold; scroll for new ones or the export's link.
 - "Remove these bleeps" on two bleeps with no subtitle that overlap only partly can need two taps (it fails safe). [app] (from #155, round 2) — leave all of the chosen words out of `keep` in `unbleepWords`.
+- Faces menu, web: the note under "Add blur" no longer says that the blur follows what was tapped. [web] (#178, round 1) — say it in the prompt over the video.
+- App: an open "Identify speakers" section folds, and its speaker count resets, when a translation starts or ends (`SubtitlesSheet.kt`, `more()` is composed in two places). [app] (#178, round 1) — keep the state above both.
 
 ## Alert strip
 
@@ -104,6 +106,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The spec says the sound file is memory-mapped, but the code uses positional reads. [app] (from #85) — update the spec.
 - `storageNotice` shows `needBytes * 3 / 2`; check that it is the intended number (the free space the decode asks for). [app] (from #85) — confirm and name it in the code.
 - `AudioDecoder.decode` drops up to 250 ms of sound past the track's stated duration (the codec's end padding) to avoid a second full-size copy. [app] (from the subtitles OOM fix) — keep it if a real case shows lost words at the very end.
+- App: an SRT file that finished loading during a subtitle run is dropped with no message when the run ends well on a phone (the menu closes), and after a cancelled run it asks to replace subtitles that don't exist (`SrtImport.kt`). It fails safe: choose the file again. [app] (#178, round 2) — keep the waiting file above the menu, and import it at once when there is nothing to replace.
 
 ## Speech models / Hebrew model
 
@@ -699,6 +702,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #177
 
 - Web status line (`web/src/ui/StatusStrip.tsx` `useSwipeAway`): a second drag within 200 ms of a spring-back lags, then jumps, and the old animation's `onfinish` removes `data-moving` in the middle of the drag.
+- `web/src/ui/Editor.tsx`: `seenHoles.flat()` is rebuilt for every hole on every render while the notice shows. [web] (round 2) — build a Set once, as the app does.
 
 ## iOS editor, Faces and Picture as the app (PR #174): found in review, not fixed in the PR
 

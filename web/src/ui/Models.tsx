@@ -178,9 +178,9 @@ function NetworkRuleControl() {
   return (
     <div class="model-rule">
       <strong class="small">{t('הורדות ברשת סלולרית')}</strong>
-      <div class="chips" role="radiogroup" aria-label={t('הורדות ברשת סלולרית')}>
-        <button role="radio" aria-checked={r.wifiOnly} class={'chip rule-wifi' + (r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: true })}>{t('רק Wi-Fi')}</button>
-        <button role="radio" aria-checked={!r.wifiOnly} class={'chip rule-mobile' + (!r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: false })}>{t('גם בסלולרי')}</button>
+      <div class="seg seg2" role="radiogroup" aria-label={t('הורדות ברשת סלולרית')}>
+        <button role="radio" aria-checked={r.wifiOnly} class={'rule-wifi' + (r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: true })}>{t('רק Wi-Fi')}</button>
+        <button role="radio" aria-checked={!r.wifiOnly} class={'rule-mobile' + (!r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: false })}>{t('גם בסלולרי')}</button>
       </div>
       <span class="small muted rule-text">
         {r.wifiOnly ? t('כל הורדה מחכה ל-Wi-Fi.') : r.askOverMb === 0 ? t('בסלולרי: שואל לפני כל הורדה.') : t('בסלולרי: מוריד עד %s בלי לשאול, ושואל לפני קובץ גדול יותר.', ltr(`${r.askOverMb} MB`))}

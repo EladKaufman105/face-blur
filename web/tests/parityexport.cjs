@@ -55,7 +55,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     await closeSheet(p)
 
     // 2. Every blur off: the warning, in the app's words; not for the sound only.
-    await p.click('.actions .btn:has-text("אף אחד")')
+    await p.click('.faces-all .btn:has-text("אף אחד")')
     await sheet(p)
     check((await p.textContent('.no-blur-warning')).trim() === HE_NOBLUR, 'warning shown when every blur is off')
     await p.screenshot({ path: `${out}/1_no_blur.png` })
@@ -63,7 +63,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     check((await p.locator('.no-blur-warning').count()) === 0, 'no warning for MP3')
     await p.click('.export-format button >> nth=0')
     await closeSheet(p)
-    await p.click('.actions .btn:has-text("הכל")')
+    await p.click('.faces-all .btn:has-text("הכל")')
     await sheet(p)
     check((await p.locator('.no-blur-warning').count()) === 0, 'warning gone when the blurs are back')
     await closeSheet(p)

@@ -344,13 +344,15 @@ private fun LineButton(
     color: Color = MaterialTheme.colorScheme.onSurface,
     filled: Pair<Color, Color>? = null,
     padding: PaddingValues = TightButton,
+    modifier: Modifier = Modifier,
     icon: (@Composable () -> Unit)? = null,
 ) {
     FilledTonalButton(
         onClick = onClick,
         contentPadding = padding,
+        shape = PanelCorners,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = filled?.second ?: color),
-        modifier = Modifier.testTag(tag).heightIn(min = MinTouch),
+        modifier = modifier.testTag(tag).heightIn(min = MinTouch),
     ) {
         if (icon != null) {
             icon()
@@ -391,7 +393,7 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
             Surface(
                 color = if (quick) colors.secondaryContainer else Color.Transparent,
                 contentColor = if (quick) colors.onSecondaryContainer else colors.onSurface,
-                shape = RoundedCornerShape(50),
+                shape = PanelCorners,
                 border = BorderStroke(if (quick) 2.dp else 1.dp, if (quick) colors.onSurface else colors.outline),
             ) {
                 Row(
@@ -423,11 +425,7 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
             }
         }
         if (word != null && !quick) {
-            FlowRow(
-                Modifier.bringIntoViewRequester(requester),
-                horizontalArrangement = Arrangement.spacedBy(Space.S),
-                verticalArrangement = Arrangement.spacedBy(Space.XS),
-            ) {
+            PanelPair(Modifier.bringIntoViewRequester(requester)) {
                 LineButton(
                     if (word.cut) t("החזר לסרטון") else t("חתוך מהסרטון"),
                     Tags.ACT_CUT,

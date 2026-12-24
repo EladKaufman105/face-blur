@@ -1,31 +1,22 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
@@ -36,7 +27,6 @@ import com.elad.faceblur.i18n.t
  * hand (words and lines are cut in the subtitles list, which "by the text" opens). Nothing is lost:
  * every cut can be put back, and the player jumps over them.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CutPanel(ctrl: EditorController) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
@@ -63,71 +53,55 @@ fun CutPanel(ctrl: EditorController) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
-                Caption(t("אוטומטי"))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("שתיקה מעל"), style = MaterialTheme.typography.bodySmall)
-                    for (ms in listOf(500L, 800L, 1200L)) {
-                        FilterChip(selected = pause == ms, onClick = { pause = ms }, label = { Text(ltr("%.1f".format(ms / 1000f)) + t(" שנ׳")) })
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { ctrl.cutSilences(pause) }, enabled = !ctrl.cutBusy) { Text(t("הסר שתיקות")) }
-                    FilledTonalButton(onClick = { ctrl.cutFillers() }, enabled = !ctrl.cutBusy && ctrl.model.cues.isNotEmpty()) { Text(t("הסר \"אממ\" ו\"אה\"")) }
-                }
+                Text(t("שתיקה מעל"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Segments(listOf(500L, 800L, 1200L).map { it to ltr("%.1f".format(it / 1000f)) + t(" שנ׳") }, pause) { pause = it }
+                PanelPrimary(t("הסר שתיקות"), { ctrl.cutSilences(pause) }, enabled = !ctrl.cutBusy)
                 if (ctrl.cutBusy) TaskPointer()
 
-                Caption(t("ידני"))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val start = ctrl.cutStartMs
-                    if (start == null) {
-                        FilledTonalButton(onClick = { ctrl.startCutHere() }) { Text(t("התחל חיתוך כאן")) }
-                    } else {
-                        Button(onClick = { ctrl.endCutHere() }) {
-                            Text(t("סיים כאן (%.1f שנ׳)").format(kotlin.math.abs(ctrl.nowMs - start) / 1000f))
-                        }
-                        TextButton(onClick = { ctrl.cutStartMs = null }) { Text(t("ביטול")) }
+                // A cut by hand that has begun: end it here, or drop it.
+                val start = ctrl.cutStartMs
+                if (start != null) {
+                    PanelPair {
+                        PanelButton(
+                            t("סיים כאן (%.1f שנ׳)").format(kotlin.math.abs(ctrl.nowMs - start) / 1000f),
+                            { ctrl.endCutHere() }, on = true, tint = Feature.EDIT.tint,
+                        )
+                        PanelButton(t("ביטול"), { ctrl.cutStartMs = null })
                     }
-                }
-                if (ctrl.cutStartMs != null) {
                     Text(t("הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\"."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (ctrl.cutHere != null) TextButton(onClick = { ctrl.restoreCutHere() }) { Text(t("החזר את הקטע כאן")) }
-                    if (ctrl.cutCount > 0) TextButton(onClick = { ctrl.clearCuts() }) { Text(t("החזר הכל")) }
+                val tint = Feature.EDIT.tint
+                PanelActions {
+                    ActionItem(AppIcons.Waveform, t("הסר \"אממ\" ו\"אה\""), { ctrl.cutFillers() }, enabled = !ctrl.cutBusy && ctrl.model.cues.isNotEmpty(), tint = tint)
+                    if (start == null) ActionItem(EditorIcons.Cut, t("התחל חיתוך כאן"), { ctrl.startCutHere() }, tint = tint)
+                    if (ctrl.cutHere != null) ActionItem(AppIcons.Undo, t("החזר את הקטע כאן"), { ctrl.restoreCutHere() }, tint = tint)
+                    if (ctrl.cutCount > 0) ActionItem(AppIcons.Undo, t("החזר הכל"), { ctrl.clearCuts() }, tint = tint)
+                    CutByText(
+                        hasCues = ctrl.model.cues.isNotEmpty(),
+                        onOpenLines = { ctrl.cutStartMs = null; ctrl.openLineId = null; ctrl.listEditor = true },
+                        onMakeSubtitles = { ctrl.cutPanel = false; ctrl.subsSheet = true },
+                    )
                 }
-
-                HorizontalDivider()
-                Caption(t("לפי הטקסט"))
-                CutByText(
-                    hasCues = ctrl.model.cues.isNotEmpty(),
-                    onOpenLines = { ctrl.cutStartMs = null; ctrl.openLineId = null; ctrl.listEditor = true },
-                    onMakeSubtitles = { ctrl.cutPanel = false; ctrl.subsSheet = true },
-                )
             }
         }
     }
 }
 
 /**
- * Cutting by the text is done in the one page that edits words, the subtitles list: this only opens it (the web's `.cut-lines`).
+ * A row of the panel's card. Cutting by the text is done in the one page that edits words, the subtitles list: this only opens it
+ * (the web's `.cut-lines`).
  */
 @Composable
 internal fun CutByText(hasCues: Boolean, onOpenLines: () -> Unit, onMakeSubtitles: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (!hasCues) {
-            Text(
-                t("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FilledTonalButton(onClick = onMakeSubtitles) { Text(t("צור כתוביות")) }
-        } else {
-            Text(
-                t("לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FilledTonalButton(onClick = onOpenLines, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.CUT_OPEN_LIST)) { Text(t("פתח את רשימת הכתוביות")) }
-        }
+    if (!hasCues) {
+        ActionItem(
+            AppIcons.Subtitles, t("צור כתוביות"), onMakeSubtitles,
+            note = t("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."), opens = true, tint = Feature.EDIT.tint,
+        )
+    } else {
+        ActionItem(
+            AppIcons.ListLines, t("חיתוך לפי הטקסט"), onOpenLines, Modifier.testTag(Tags.CUT_OPEN_LIST),
+            note = t("פותח את רשימת הכתוביות"), opens = true, tint = Feature.EDIT.tint,
+        )
     }
 }

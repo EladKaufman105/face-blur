@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +36,18 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifier) {
+    val srt = rememberSrtImport(ctrl)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        PanelActions { srt.row() }
+        srt.messages()
+    }
+}
+
+/** The import as a [row] of a card with other actions, and what it has to say ([messages], under the card). */
+internal class SrtImport(val row: @Composable () -> Unit, val messages: @Composable () -> Unit)
+
+@Composable
+internal fun rememberSrtImport(ctrl: EditorController): SrtImport {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -69,21 +80,19 @@ internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifi
             val list = withContext(Dispatchers.Default) { text?.let { Srt.toNewCues(Srt.parse(it)) }.orEmpty() }
             when {
                 list.isEmpty() -> error = t("לא נמצאו כתוביות בקובץ")
-                ctrl.model.cues.isNotEmpty() || ctrl.model.bleeps.isNotEmpty() -> pending = list
+                // Read to its end during a run that writes subtitles: never put in over it. It waits, and asks after the run while this menu is open.
+                ctrl.subsBusy || ctrl.model.cues.isNotEmpty() || ctrl.model.bleeps.isNotEmpty() -> pending = list
                 else -> ctrl.importSubtitles(list)
             }
             if (truncated && list.isNotEmpty()) note = t("הקובץ גדול מדי: נקרא רק החלק הראשון שלו.")
         }
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        // Any file type: SRT files have no one MIME type across the pickers of different phones.
-        FilledTonalButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag(Tags.SRT_IMPORT)) { Text(t("ייבוא קובץ SRT")) }
-        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-        error?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-        }
+    // Any file type: SRT files have no one MIME type across the pickers of different phones.
+    val row: @Composable () -> Unit = {
+        ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), tint = Feature.SUBTITLES.tint)
     }
-    pending?.let { list ->
+    // Never over a run that writes the subtitles.
+    pending?.takeIf { !ctrl.subsBusy }?.let { list ->
         val bleeps = ctrl.model.bleeps.size
         AlertDialog(
             onDismissRequest = { pending = null },
@@ -98,6 +107,13 @@ internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifi
             dismissButton = { TextButton(onClick = { pending = null }) { Text(t("השאר את הקיימות")) } },
         )
     }
+    val messages: @Composable () -> Unit = {
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        error?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+        }
+    }
+    return SrtImport(row, messages)
 }
 
 private const val MAX_SRT_BYTES = 5_000_000
