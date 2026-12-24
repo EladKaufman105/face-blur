@@ -95,6 +95,15 @@ final class ScreenshotTests: XCTestCase {
                 scrollTo(app, "settings-models", in: "settings-root", maxSwipes: 6)
                 sleep(1)
                 shoot("\(prefix)-02b-settings-models")
+                // The models' page itself.
+                tap(app, "settings-models", wait: 2)
+                _ = element(app, "settings-models-page").waitForExistence(timeout: 5)
+                sleep(1)
+                shoot("\(prefix)-02c-models-page")
+                element(app, "settings-root").swipeUp()
+                element(app, "settings-root").swipeUp()
+                sleep(1)
+                shoot("\(prefix)-02d-models-page-end")
             }
             app.terminate()
         }
@@ -207,14 +216,28 @@ final class ScreenshotTests: XCTestCase {
         shoot("\(prefix)-10-export")
 
         // 8. Back out to Home, which now lists the project and has the batch button.
-        let sheet = element(app, "export-sheet")
-        if sheet.exists { sheet.swipeDown() }
-        sleep(1)
+        closeExportSheet(app, lang: lang)
         tap(app, "editor-back", wait: 5)
         _ = element(app, "home-new-video").waitForExistence(timeout: 10)
         sleep(2)
         shoot("\(prefix)-11-home-project")
         app.terminate()
+    }
+
+    /// Closes the export sheet with its ✕. (A swipe on the sheet only scrolls the options inside it.)
+    private func closeExportSheet(_ app: XCUIApplication, lang: String) {
+        let sheet = element(app, "export-sheet")
+        guard sheet.exists else { return }
+        let close = app.buttons.matching(NSPredicate(format: "label == %@", lang == "he" ? "סגור" : "Close"))
+        if let x = close.allElementsBoundByIndex.first(where: { $0.isHittable }) { x.tap() }
+        sleep(1)
+        if sheet.exists {
+            // From the sheet's header, which does not scroll, to the bottom of the screen.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.11))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+            sleep(1)
+        }
+        if sheet.exists { print("[ONIT] the export sheet did not close") }
     }
 
     private func launch(lang: String, theme: String, reset: Bool, demo: Bool) -> XCUIApplication {
