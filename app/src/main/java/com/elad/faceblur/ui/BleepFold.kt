@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,7 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
@@ -113,10 +113,14 @@ internal fun BleepFold(
                         )
                     }
                 }
-                TextButton(onClick = onRemoveOrphans, modifier = Modifier.testTag(Tags.ORPHANS_CLEAR)) { Text(t("הסר את הצפצופים האלה")) }
+                PanelActions {
+                    ActionItem(Icons.Filled.Delete, t("הסר את הצפצופים האלה"), onRemoveOrphans, Modifier.testTag(Tags.ORPHANS_CLEAR), tint = Feature.SUBTITLES.tint)
+                }
             }
         }
-        if (count > 0) TextButton(onClick = onClear, modifier = Modifier.testTag(Tags.BLEEP_CLEAR)) { Text(t("נקה")) }
+        if (count > 0) PanelActions {
+            ActionItem(Icons.Filled.Delete, t("נקה"), onClear, Modifier.testTag(Tags.BLEEP_CLEAR), tint = Feature.SUBTITLES.tint)
+        }
     }
 }
 

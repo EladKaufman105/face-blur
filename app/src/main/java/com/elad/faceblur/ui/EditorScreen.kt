@@ -35,10 +35,6 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -125,7 +121,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2256,7 +2251,7 @@ internal object EditorIcons {
  * column do to it, with the values in view.
  */
 @Composable
-private fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: SubtitleStyle) {
+internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: SubtitleStyle) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val sel = ctrl.selected
     val cue = ctrl.selectedCue
@@ -2298,10 +2293,10 @@ private fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subtit
                             )
                             Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum(), modifier = Modifier.width(48.dp))
                         }
-                        PropActions {
-                            FilledTonalButton(onClick = { ctrl.playSelectedSfx() }) { Text(t("השמע")) }
-                            OutlinedButton(onClick = { ctrl.moveSelectedSfxHere() }) { Text(t("העבר לכאן")) }
-                            TextButton(onClick = { ctrl.deleteSelectedSfx() }) { Text(t("מחק")) }
+                        PanelPair {
+                            PanelButton(t("השמע"), { ctrl.playSelectedSfx() })
+                            PanelButton(t("העבר לכאן"), { ctrl.moveSelectedSfxHere() })
+                            PanelButton(t("מחק"), { ctrl.deleteSelectedSfx() }, danger = true)
                         }
                     }
                     cue != null -> {
@@ -2319,34 +2314,34 @@ private fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subtit
                             ltr(timecode(ctrl.cueRelUs(cue.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(cue.endMs))),
                             (cue.endMs - cue.startMs) / 1000f,
                         )
-                        PropActions {
-                            OutlinedButton(onClick = { ctrl.setSelectedCueEdgeHere(true) }) { Text(t("התחלה כאן")) }
-                            OutlinedButton(onClick = { ctrl.setSelectedCueEdgeHere(false) }) { Text(t("סוף כאן")) }
+                        PanelPair {
+                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
+                            PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
                         }
-                        PropActions {
-                            FilledTonalButton(onClick = { ctrl.pauser(); ctrl.splitSelectedCue() }) { Text(t("פצל כאן")) }
-                            OutlinedButton(onClick = { ctrl.mergeSelectedCue() }) { Text(t("מזג")) }
-                            TextButton(onClick = { ctrl.deleteSelectedCue() }) { Text(t("מחק")) }
+                        PanelPair {
+                            PanelButton(t("פצל כאן"), { ctrl.pauser(); ctrl.splitSelectedCue() })
+                            PanelButton(t("מזג"), { ctrl.mergeSelectedCue() })
+                            PanelButton(t("מחק"), { ctrl.deleteSelectedCue() }, danger = true)
                         }
                     }
                     sel != null -> {
                         val a = ctrl.timeOf(sel.start)
                         val b = ctrl.timeOf(sel.end) + ctrl.frameUs
                         PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
-                        PropActions {
-                            OutlinedButton(onClick = { ctrl.setSelectedEdgeHere(true) }, enabled = !busy) { Text(t("התחלה כאן")) }
-                            OutlinedButton(onClick = { ctrl.setSelectedEdgeHere(false) }, enabled = !busy) { Text(t("סוף כאן")) }
+                        PanelPair {
+                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
+                            PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
                         }
                         Caption(t("גודל"))
                         SizePanel(ctrl, sel, busy)
                         Caption(t("מעקב אחרי הפנים"))
-                        PropActions {
-                            FilledTonalButton(onClick = { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null) { Text(t("עקוב אחורה")) }
-                            FilledTonalButton(onClick = { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null) { Text(t("עקוב קדימה")) }
+                        PanelPair {
+                            PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                            PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
                         }
-                        PropActions {
-                            OutlinedButton(onClick = { ctrl.splitSelected() }, enabled = !busy) { Text(t("פצל כאן")) }
-                            TextButton(onClick = { ctrl.deleteSelected() }, enabled = !busy) { Text(t("מחק")) }
+                        PanelPair {
+                            PanelButton(t("פצל כאן"), { ctrl.splitSelected() }, enabled = !busy)
+                            PanelButton(t("מחק"), { ctrl.deleteSelected() }, enabled = !busy, danger = true)
                         }
                     }
                 }
@@ -2363,8 +2358,3 @@ private fun PropTimes(range: String, seconds: Float?) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PropActions(content: @Composable () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-}

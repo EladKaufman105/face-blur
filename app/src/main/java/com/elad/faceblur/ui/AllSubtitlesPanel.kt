@@ -1,6 +1,5 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -30,13 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -213,30 +210,25 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                     if (ctrl.openLineId == id) OpenLineItem(ctrl, id, style, speakers) else LineItem(ctrl, id, style, speakers, nowId)
                 }
                 item(key = "add") {
-                    FilledTonalButton(
-                        onClick = {
-                            val id = ctrl.addCueHere(dialog = false)
-                            // The new line is not selected on the timeline: the list is where it is edited.
-                            ctrl.selectCue(null)
-                            val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
-                            if (i >= 0) scope.launch { show(i) }
-                        },
-                        modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.LINE_ADD),
-                    ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(t("הוסף כתובית כאן"))
+                    PanelActions {
+                        ActionItem(
+                            Icons.Filled.Add, t("הוסף כתובית כאן"),
+                            {
+                                val id = ctrl.addCueHere(dialog = false)
+                                // The new line is not selected on the timeline: the list is where it is edited.
+                                ctrl.selectCue(null)
+                                val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
+                                if (i >= 0) scope.launch { show(i) }
+                            },
+                            Modifier.testTag(Tags.LINE_ADD), tint = Feature.SUBTITLES.tint,
+                        )
                     }
                 }
                 item(key = "tools") {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                        FilterChip(
-                            selected = findOpen,
-                            onClick = { findOpen = !findOpen },
-                            label = { Text(t("חפש והחלף")) },
-                            leadingIcon = { Icon(Icons.Filled.Search, null, Modifier.size(18.dp)) },
-                            modifier = Modifier.heightIn(min = 44.dp),
-                        )
+                        PanelActions {
+                            ActionItem(Icons.Filled.Search, t("חפש והחלף"), { findOpen = !findOpen }, opens = !findOpen, on = findOpen, tint = Feature.SUBTITLES.tint)
+                        }
                         if (findOpen) FindReplace(ctrl)
                         SplitControls(ctrl)
                         if (!ctrl.subsBusy) SrtImportButton(ctrl)
@@ -301,14 +293,16 @@ internal fun ListTop(
         }
         bleeps()
         // The subtitles as .srt files now, without exporting: the masked file, and quietly (when words are bleeped) a copy for editing.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            FilledTonalButton(onClick = saveSrt, enabled = !busy, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.SRT_SAVE)) {
-                Text(if (shows) t("שמור כתוביות (SRT, בלי הסתרה)") else t("שמור כתוביות (SRT)"))
-            }
+        PanelActions {
+            ActionItem(
+                AppIcons.Download, if (shows) t("שמור כתוביות (SRT, בלי הסתרה)") else t("שמור כתוביות (SRT)"), saveSrt,
+                Modifier.testTag(Tags.SRT_SAVE), enabled = !busy, tint = Feature.SUBTITLES.tint,
+            )
             if (bleeped && !shows) {
-                TextButton(onClick = saveEditCopy, enabled = !busy, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.SRT_EDIT)) {
-                    Text(t("הורד SRT") + " " + t("(בלי הסתרה, לעריכה)"), color = MaterialTheme.colorScheme.onSurfaceVariant, textDecoration = TextDecoration.Underline)
-                }
+                ActionItem(
+                    AppIcons.Download, t("הורד SRT"), saveEditCopy, Modifier.testTag(Tags.SRT_EDIT),
+                    note = t("(בלי הסתרה, לעריכה)"), enabled = !busy, tint = Feature.SUBTITLES.tint,
+                )
             }
         }
     }
@@ -411,11 +405,11 @@ private fun FindReplace(ctrl: EditorController) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { CueField(find, t("חפש"), rtl = null) { find = it; result = null } }
             Box(Modifier.weight(1f)) { CueField(repl, t("החלף ב…"), rtl = null) { repl = it; result = null } }
-            FilledTonalButton(onClick = {
-                val n = ctrl.replaceInSubtitles(find, repl)
-                result = if (n == 0) t("לא נמצא") else t("הוחלפו %d").format(n)
-            }, enabled = find.isNotEmpty()) { Text(t("החלף הכל")) }
         }
+        PanelButton(t("החלף הכל"), {
+            val n = ctrl.replaceInSubtitles(find, repl)
+            result = if (n == 0) t("לא נמצא") else t("הוחלפו %d").format(n)
+        }, Modifier.fillMaxWidth(), enabled = find.isNotEmpty())
         result?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
     }
 }

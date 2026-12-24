@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material.icons.filled.Refresh
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,15 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,15 +102,13 @@ fun BackgroundPanel(ctrl: EditorController) {
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            FilledTonalButton(onClick = ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady) {
-                                Icon(AppIcons.Person, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(t("זהה אנשים"))
-                            }
+                            PanelPrimary(t("זהה אנשים"), ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady, icon = AppIcons.Person)
                         }
-                        else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(t("האנשים זוהו בכל הסרטון"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                            TextButton(onClick = ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady) { Text(t("זהה שוב")) }
+                        else -> PanelActions {
+                            ActionItem(
+                                Icons.Filled.Refresh, t("זהה שוב"), ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady,
+                                note = t("האנשים זוהו בכל הסרטון"), noteColor = MaterialTheme.colorScheme.primary, tint = Feature.BACKGROUND.tint,
+                            )
                         }
                     }
                 } else {
@@ -144,11 +140,12 @@ fun BackgroundPanel(ctrl: EditorController) {
                                 b.image?.let { path -> runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(72.dp, 48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3F4B))) {
-                                img?.let { Image(it, null, Modifier.size(72.dp, 48.dp), contentScale = ContentScale.Crop) }
-                            }
-                            OutlinedButton(onClick = ::pickImage) { Text(t("החלף תמונה")) }
+                        PanelActions {
+                            ActionItem(null, t("החלף תמונה"), ::pickImage, opens = true, thumb = {
+                                Box(Modifier.size(54.dp, 36.dp).clip(RoundedCornerShape(Radius.Control)).background(Color(0xFF3A3F4B))) {
+                                    img?.let { Image(it, null, Modifier.size(54.dp, 36.dp), contentScale = ContentScale.Crop) }
+                                }
+                            })
                         }
                     }
                     else -> {}

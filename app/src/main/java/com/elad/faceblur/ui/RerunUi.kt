@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -56,11 +57,7 @@ internal fun RerunAction(ctrl: EditorController) {
     var sheet by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Pair<DetectMode, Float>?>(null) }
     val idle = ctrl.findFacesProgress == null && ctrl.segmentProgress == null
-    FilledTonalButton(
-        onClick = { ctrl.pauser(); sheet = true },
-        enabled = idle,
-        modifier = Modifier.fillMaxWidth().testTag(Tags.RERUN),
-    ) { Text(t("זהה פנים שוב")) }
+    ActionItem(Icons.Filled.Refresh, t("זהה פנים שוב"), { ctrl.pauser(); sheet = true }, Modifier.testTag(Tags.RERUN), enabled = idle, opens = true, tint = Feature.FACES.tint)
     if (sheet) {
         RerunSheet(ctrl, onDismiss = { sheet = false }) { detect, sensitivity ->
             sheet = false
@@ -115,7 +112,7 @@ private fun RerunSheet(ctrl: EditorController, onDismiss: () -> Unit, onRun: (De
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text(t("ביטול")) }
                 Spacer(Modifier.width(Space.S))
-                Button(onClick = { onRun(detect, sensitivity) }, enabled = ready, modifier = Modifier.testTag(Tags.RERUN_RUN)) { Text(t("הרץ")) }
+                PanelPrimary(t("הרץ"), { onRun(detect, sensitivity) }, Modifier.weight(1f).testTag(Tags.RERUN_RUN), enabled = ready)
             }
         }
     }
@@ -165,7 +162,7 @@ private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, o
                 }
             }
         },
-        confirmButton = { Button(onClick = { onChoose(mode, keep) }, modifier = Modifier.testTag(Tags.RERUN_ASK_GO)) { Text(t("המשך")) } },
+        confirmButton = { Button(onClick = { onChoose(mode, keep) }, shape = PanelCorners, modifier = Modifier.testTag(Tags.RERUN_ASK_GO)) { Text(t("המשך")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(t("ביטול")) } },
     )
 }

@@ -311,7 +311,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                     TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
                 }
                 is Job.Waiting -> Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    if (j.wifi) Button(onClick = { d.downloadNow(id) }) { Text(t("הורד עכשיו")) }
+                    if (j.wifi) Button(onClick = { d.downloadNow(id) }, shape = PanelCorners) { Text(t("הורד עכשיו")) }
                     TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
                 }
                 else -> if (s.installed != Installed.PENDING) {
@@ -319,6 +319,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                         Button(
                             onClick = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) },
                             enabled = !offline,
+                            shape = PanelCorners,
                             modifier = Modifier.testTag(Tags.modelDownload(id)),
                         ) {
                             Icon(AppIcons.Download, null, Modifier.size(18.dp))

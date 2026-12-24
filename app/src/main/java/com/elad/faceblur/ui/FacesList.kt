@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +66,7 @@ internal fun FacesList(ctrl: EditorController) {
             Text(t("לא נמצאו פנים בסרטון."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!ctrl.session.subtitlesOnly) {
                 ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
-                RerunAction(ctrl)
+                PanelActions { RerunAction(ctrl) }
             }
         }
         return
@@ -119,38 +117,37 @@ internal fun FacesList(ctrl: EditorController) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            FilledTonalButton(onClick = { ctrl.setAllBlursOff(false) }, modifier = Modifier.testTag(Tags.FACE_ALL)) { Text(t("הכל")) }
-            FilledTonalButton(onClick = { ctrl.setAllBlursOff(true) }, modifier = Modifier.testTag(Tags.FACE_NONE)) { Text(t("אף אחד")) }
+        PanelPair {
+            PanelButton(t("הכל"), { ctrl.setAllBlursOff(false) }, Modifier.testTag(Tags.FACE_ALL))
+            PanelButton(t("אף אחד"), { ctrl.setAllBlursOff(true) }, Modifier.testTag(Tags.FACE_NONE))
         }
-        if (!ctrl.session.subtitlesOnly && tracks.size > 1) {
-            if (peopleProgress != null) {
-                TaskPointer()
-            } else {
-                if (!ctrl.identityReady) {
-                    if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
-                    ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
-                }
-                FilledTonalButton(onClick = ctrl::groupFaces, enabled = ctrl.identityReady, modifier = Modifier.fillMaxWidth()) { Text(t("אחד פנים של אותו אדם")) }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    FilledTonalButton(onClick = { editing = !editing; picked = emptyList() }) { Text(if (editing) t("סיום") else t("מזג והפרד ידנית")) }
-                    if (editing) {
-                        FilledTonalButton(
-                            onClick = { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() },
-                            enabled = picked.size == 2,
-                        ) { Text(t("מזג")) }
-                        val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
-                        FilledTonalButton(
-                            onClick = { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() },
-                            enabled = one != null && one.tracks.size > 1,
-                        ) { Text(t("הפרד")) }
-                    }
-                }
+        val canGroup = !ctrl.session.subtitlesOnly && tracks.size > 1
+        if (canGroup && peopleProgress != null) TaskPointer()
+        val grouping = canGroup && peopleProgress == null
+        if (grouping && !ctrl.identityReady) {
+            if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
+            ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
+        }
+        // While merging by hand: what to do with the chosen people, right under them.
+        if (grouping && editing) {
+            val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
+            PanelPair {
+                PanelButton(t("מזג"), { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() }, enabled = picked.size == 2)
+                PanelButton(t("הפרד"), { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() }, enabled = one != null && one.tracks.size > 1)
             }
         }
-        if (!ctrl.session.subtitlesOnly) {
-            ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
-            RerunAction(ctrl)
+        if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
+        if (grouping || !ctrl.session.subtitlesOnly) {
+            PanelActions {
+                if (grouping) {
+                    ActionItem(AppIcons.Person, t("אחד פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
+                    ActionItem(
+                        AppIcons.MergeDown, if (editing) t("סיום") else t("מזג והפרד ידנית"), { editing = !editing; picked = emptyList() },
+                        opens = !editing, on = editing, tint = Feature.FACES.tint,
+                    )
+                }
+                if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
+            }
         }
     }
 }
@@ -222,7 +219,7 @@ private fun DetectionCard(ctrl: EditorController) {
         // The choice's own warning stays in view with the settings folded.
         if (!how && s.fast) FastDetectionWarning()
         if (!how && s.selfie) SelfieDetectionWarning()
-        Button(onClick = ctrl::findFaces, enabled = ctrl.segmentProgress == null, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.FIND_FACES)) { Text(t("זהה פנים")) }
+        PanelPrimary(t("זהה פנים"), ctrl::findFaces, Modifier.testTag(Tags.FIND_FACES), enabled = ctrl.segmentProgress == null)
         if (ctrl.session.faceBlurPending) {
             TextButton(onClick = ctrl::dropFaceBlur, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.DROP_BLUR)) { Text(t("בלי טשטוש פנים")) }
         }

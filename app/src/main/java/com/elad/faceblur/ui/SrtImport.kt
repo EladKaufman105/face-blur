@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,7 +76,9 @@ internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifi
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         // Any file type: SRT files have no one MIME type across the pickers of different phones.
-        FilledTonalButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag(Tags.SRT_IMPORT)) { Text(t("ייבוא קובץ SRT")) }
+        PanelActions {
+            ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), opens = true, tint = Feature.SUBTITLES.tint)
+        }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
