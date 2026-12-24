@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import AVFoundation
+import QuickLook
 
 /// The system share sheet.
 struct ShareSheet: UIViewControllerRepresentable {
@@ -29,6 +31,10 @@ struct ExportSheet: View {
     @State private var done: ExportPlan?
     /// Save only the sound (an .m4a; the web's MP3): Features/Sound/SoundOnlyExport.swift.
     @State private var soundOnly = false
+    /// The source's facts for the estimates.
+    @State private var source: ExportSourceInfo?
+    /// "Open" on the done screen.
+    @State private var opened: URL?
     /// "Home" on the done screen (nil: not offered).
     var onHome: (() -> Void)?
     /// When the running export began, for the time line.
@@ -51,9 +57,23 @@ struct ExportSheet: View {
         }
     }
 
+    /// The progress screen is up.
+    private var working: Bool { exporter.phase == .exporting || exporter.phase == .saving }
+
     @ViewBuilder
     private var content: some View {
         VStack(spacing: 0) {
+            if working {
+                if exporter.phase == .exporting {
+                    ExportWorkingView(title: L.s("מייצא"), glyph: done?.kind == .soundOnly ? .music : .download,
+                                      progress: exporter.progress, startedAt: startedAt, preview: exporter.preview,
+                                      stats: exporter.stats, hasStats: done?.kind != .soundOnly,
+                                      cancelLabel: settings.t(.cancel), cancel: { exporter.cancel() })
+                } else {
+                    savingView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
             if exporter.phase == .done {
                 backRow
             } else {
@@ -80,10 +100,8 @@ struct ExportSheet: View {
                                 switch exporter.phase {
                                 case .idle, .cancelled:
                                     options
-                                case .exporting:
-                                    exportingView
-                                case .saving:
-                                    savingView
+                                case .exporting, .saving:
+                                    EmptyView()
                                 case .done:
                                     doneView
                                 case .failed(let message):
@@ -106,6 +124,7 @@ struct ExportSheet: View {
                 .onAppear { sheetHeight = geo.size.height }
                 .onChange(of: geo.size.height) { h in sheetHeight = h }
             }
+            }
         }
         .onPreferenceChange(ExportFooterHeight.self) { footerHeight = $0 }
         .foregroundColor(Pal.text)
@@ -117,13 +136,16 @@ struct ExportSheet: View {
             if !loadedPrefs {
                 loadedPrefs = true
                 if let p = store.project(model.projectID) { prefs = p.export }
+                source = ExportSourceInfo.probe(AVURLAsset(url: model.videoURL), upright: model.uprightSize,
+                                                duration: model.sourceDuration)
             }
         }
         .onChange(of: prefs) { value in
             store.update(model.projectID, bumpModified: false) { $0.export = value }
         }
         .onDisappear {
-            exporter.removeOutput()
+            // Not while "Open" shows the file over the sheet.
+            if opened == nil { exporter.removeOutput() }
         }
         .onitDialog(settings.t(.exportWithoutBlurTitle), isPresented: $confirmNoBlur,
                     message: L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."),
@@ -134,6 +156,7 @@ struct ExportSheet: View {
                 ShareSheet(items: [url])
             }
         }
+        .quickLookPreview($opened)
         .sheet(isPresented: $savingTemplate) {
             SaveTemplateView(model: model)
                 .environmentObject(store)
@@ -230,6 +253,9 @@ struct ExportSheet: View {
                 OnitSegmented(items: PictureAspect.allCases.map { a in
                     (a, a == .original ? L.s("מקור") : "\u{2066}\(a.rawValue)\u{2069}")
                 }, selected: aspect, identifier: "export-aspect") { a in
+                    guard a != aspect else { return }
+                    // Another shape has its own sizes: back to "as the source".
+                    prefs.resolution = .original
                     model.mutatePicture(L.s("פורמט")) { $0.aspect = a }
                 }
                 if aspect != .original {
@@ -251,12 +277,22 @@ struct ExportSheet: View {
                 }
             }
 
+            if let info = source {
+                qualityChoices(info)
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 caption(L.s("קידוד"))
-                OnitSegmented(items: [(ExportCodec.h264, "H.264"), (ExportCodec.hevc, "HEVC")], selected: prefs.codec,
-                              identifier: "export-codec") { prefs.codec = $0 }
-                hint(prefs.codec == .h264 ? L.s("נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.")
-                     : L.s("קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים."))
+                OnitSegmented(items: [(ExportCodec.same, L.s("כמו המקור")), (ExportCodec.h264, "H.264"), (ExportCodec.hevc, "HEVC")],
+                              selected: prefs.codec, identifier: "export-codec") { prefs.codec = $0 }
+                switch prefs.codec {
+                case .same:
+                    hint(L.s("אותו פורמט כמו הסרטון המקורי (%@).", source?.isHevc == true ? "HEVC" : "H.264"))
+                case .h264:
+                    hint(L.s("נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים."))
+                case .hevc:
+                    hint(L.s("קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים."))
+                }
             }
 
             HStack {
@@ -277,6 +313,29 @@ struct ExportSheet: View {
                 .buttonStyle(OnitTextButtonStyle())
                 .accessibilityIdentifier("export-watermark")
             }
+        }
+    }
+
+    /// "Quality and file size": each choice with its estimated size, what the chosen one gives, and what it does.
+    @ViewBuilder
+    private func qualityChoices(_ info: ExportSourceInfo) -> some View {
+        let options = ExportOptions(prefs: prefs, aspect: model.edit.pic.aspect)
+        let duration = Int((plan.timeMap.outputDuration * 1000).rounded())
+        let estimates = options.qualityEstimates(info, durationMs: duration)
+        let chosen = estimates.first { $0.quality == prefs.quality } ?? estimates[0]
+        VStack(alignment: .leading, spacing: 8) {
+            caption(L.s("איכות וגודל קובץ"))
+            ExportQualityPicker(estimates: estimates, selected: prefs.quality) { prefs.quality = $0 }
+            Text(ExportWords.qualityLine(info, options, chosen, durationMs: duration))
+                .font(.allo(14, .semibold))
+                .monospacedDigit()
+                .accessibilityIdentifier("export-estimate")
+            if chosen.sameAsOriginal {
+                hint(ExportWords.same(info, options, durationMs: duration))
+                    .accessibilityIdentifier("export-same")
+            }
+            hint(ExportWords.qualityNote(prefs.quality, options.qualityCase(info), same: chosen.sameAsOriginal))
+                .accessibilityIdentifier("export-quality-note")
         }
     }
 
@@ -305,6 +364,13 @@ struct ExportSheet: View {
                 dismiss()
                 model.open(.subs)
                 model.setTab(.list, for: .subs)
+            }
+            if !soundOnly && prefs.saveSrt {
+                let left = ExportSrt.automatic(model.edit).leftOut
+                if left > 0 {
+                    hint(left == 1 ? L.s("כתובית אחת תושאר מחוץ לקובץ ה-SRT, כי היא עלולה להראות מילה מצופצפת.")
+                         : L.s("%d כתוביות יושארו מחוץ לקובצי ה-SRT, כי הן עלולות להראות מילה מצופצפת.", left))
+                }
             }
             if !soundOnly {
                 FacesExportCaveat(edit: model.edit)
@@ -347,52 +413,6 @@ struct ExportSheet: View {
 
     // MARK: Running
 
-    /// Android's work card: the job's tile, its name over the time line, the big percent, a plain bar.
-    private var exportingView: some View {
-        PanelCard {
-            SwiftUI.TimelineView(.periodic(from: startedAt, by: 1)) { tick in
-                HStack(spacing: 14) {
-                    OnitIcon(.download, size: 24)
-                        .foregroundColor(Pal.primary)
-                        .frame(width: 44, height: 44)
-                        .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L.s("מייצא")).font(.allo(15, .semibold))
-                        Text(ExportText.time(elapsed: tick.date.timeIntervalSince(startedAt), progress: exporter.progress))
-                            .font(.allo(14))
-                            .monospacedDigit()
-                            .foregroundColor(Pal.muted)
-                    }
-                    Spacer()
-                    Text("\u{2066}\(Int((exporter.progress * 100).rounded()))%\u{2069}")
-                        .font(.allo(28, .bold, relativeTo: .title))
-                        .monospacedDigit()
-                        .foregroundColor(Pal.primary)
-                }
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Pal.primarySoft)
-                    Capsule().fill(Pal.text).frame(width: geo.size.width * CGFloat(min(1, max(0.02, exporter.progress))))
-                }
-            }
-            .frame(height: 8)
-            .accessibilityElement()
-            .accessibilityValue("\(Int((exporter.progress * 100).rounded()))%")
-            HStack(spacing: 14) {
-                Text(L.s("השאירו את האפליקציה פתוחה"))
-                    .font(.allo(13))
-                    .foregroundColor(Pal.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(settings.t(.cancel)) {
-                    exporter.cancel()
-                }
-                .buttonStyle(SoftButtonStyle())
-            }
-        }
-    }
-
     private var savingView: some View {
         VStack(spacing: 16) {
             OnitSpinner()
@@ -400,11 +420,11 @@ struct ExportSheet: View {
                 .font(.allo(16, .medium))
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 40)
     }
 
-    /// Android's result screen: the video (or nothing for a sound), the title, the file and its facts, the privacy note,
-    /// Share as the one big action, the quiet ones under it. 0 faces shows the blur did nothing.
+    /// Android's result screen (ui/DoneScreen.kt): the video (or nothing for a sound), the title, the file and its
+    /// facts, the privacy note, the subtitle files' lines, Share as the one big action, the quiet ones under it.
+    /// 0 faces shows the blur did nothing.
     private var doneView: some View {
         let p = done
         let sound = p?.kind == .soundOnly
@@ -415,49 +435,73 @@ struct ExportSheet: View {
         if !sound, let p = p, p.blurred {
             facesText = p.faceCount == 1 ? L.s("פנים אחת") : L.s("%d פנים", p.faceCount)
         }
-        return VStack(spacing: 14) {
+        return VStack(alignment: .leading, spacing: 14) {
             if !sound, let url = exporter.outputURL {
                 ExportResultPlayer(url: url)
             }
-            OnitIcon(.checkCircle, size: 44)
-                .foregroundColor(Pal.primary)
-            Text(sound ? L.s("קובץ ה-M4A מוכן") : L.s("הסרטון מוכן"))
-                .font(.allo(20, .semibold, relativeTo: .title3))
-                .accessibilityAddTraits(.isHeader)
-            Text(p?.name ?? "")
-                .font(.allo(14, .medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .environment(\.layoutDirection, .leftToRight)
-            HStack(spacing: 6) {
-                Text(facts.joined(separator: " · "))
-                if let f = facesText {
-                    Text("·")
-                    Text(f)
-                        .accessibilityIdentifier("export-faces")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    OnitIcon(.check, size: 24)
+                        .foregroundColor(Pal.primary)
+                        .accessibilityHidden(true)
+                    Text(sound ? L.s("קובץ ה-M4A מוכן") : L.s("הסרטון מוכן"))
+                        .font(.allo(24, .semibold, relativeTo: .title2))
+                        .accessibilityAddTraits(.isHeader)
                 }
+                // The saved file's name; a long one loses its middle, never its start or its extension.
+                Text(sound ? (p?.name ?? "") : (exporter.outputURL?.lastPathComponent ?? p?.name ?? ""))
+                    .font(.allo(14))
+                    .foregroundColor(Pal.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .environment(\.layoutDirection, .leftToRight)
+                FlowChips {
+                    Text(facts.joined(separator: " · "))
+                    if let f = facesText {
+                        Text("·")
+                        Text(f)
+                            .accessibilityIdentifier("export-faces")
+                    }
+                    if !sound && exporter.keptHdr {
+                        Text("·")
+                        Text(L.s("HDR נשמר"))
+                    }
+                }
+                .font(.allo(14))
+                .foregroundColor(Pal.muted)
             }
-            .font(.allo(14))
-            .foregroundColor(Pal.muted)
             if !sound && !exporter.savedToPhotos {
                 Text(settings.t(.photosDenied))
                     .font(.allo(14))
                     .foregroundColor(Pal.danger)
-                    .multilineTextAlignment(.center)
             }
             if !sound {
                 ForEach(Array(ExportDoneNotes.of(p?.edit).enumerated()), id: \.offset) { _, note in
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: 8) {
                         OnitIcon(.warnLine, size: 16)
                             .foregroundColor(Pal.amber)
                             .accessibilityHidden(true)
                         Text(note.text)
-                            .font(.allo(13, note.strong ? .bold : .regular))
+                            .font(.allo(14, note.strong ? .semibold : .regular))
+                            .foregroundColor(note.strong ? Pal.text : Pal.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("export-note")
                     }
-                    .padding(12)
-                    .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                ForEach(Array(ExportSrt.facts(exporter.srt, resizedTo: exporter.resizedTo).enumerated()), id: \.offset) { _, fact in
+                    HStack(alignment: .top, spacing: 8) {
+                        OnitIcon(fact.warn ? .warnLine : .subsLine, size: 16)
+                            .accessibilityHidden(true)
+                        Text(fact.text)
+                            .font(.allo(14))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .foregroundColor(fact.warn ? Pal.amber : Pal.muted)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("export-subtitle-fact")
                 }
             }
             Button {
@@ -468,8 +512,14 @@ struct ExportSheet: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("export-share")
-            if !sound, let p = p {
-                ExportDoneSrt(edit: p.edit, projectID: model.projectID, model: model)
+            if !sound {
+                // "Open" and "Save subtitles (SRT)", the subtitles of the exported edit (not of what it is now).
+                let open: () -> Void = { opened = exporter.outputURL }
+                if let p = p, !(p.edit.subs?.cues.isEmpty ?? true) {
+                    ExportDoneSrt(edit: p.edit, name: p.name, open: open)
+                } else {
+                    ExportOpenButton(action: open)
+                }
             }
             if let home = onHome {
                 HStack(spacing: 14) {
@@ -478,18 +528,19 @@ struct ExportSheet: View {
                         dismiss()
                         home()
                     }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(OnitTextButtonStyle(color: Pal.muted))
                     .accessibilityIdentifier("export-new")
                     Button(L.s("למסך הבית")) {
                         dismiss()
                         home()
                     }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(OnitTextButtonStyle(color: Pal.muted))
                     .accessibilityIdentifier("export-home")
                 }
+                .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func failedView(_ message: String) -> some View {
@@ -527,11 +578,11 @@ enum ExportText {
             : String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    /// "1:05 · about 0:40 left" once there is enough to estimate from, else "0:05 so far".
-    static func time(elapsed: Double, progress: Double) -> String {
-        let past = "\u{2066}\(clock(elapsed))\u{2069}"
-        guard progress > 0.05, progress < 1, elapsed > 2 else { return L.s("עברו %@", past) }
-        return L.s("%@ · עוד כ-%@", past, "\u{2066}\(clock(elapsed * (1 - progress) / progress))\u{2069}")
+    /// "0:02 · about 0:16 left"; only the time so far while there is no estimate (Android `workTimeText`).
+    static func time(elapsedMs: Int, leftMs: Int?) -> String {
+        let past = "\u{2066}\(clock(Double(elapsedMs) / 1000))\u{2069}"
+        guard let left = leftMs else { return L.s("עברו %@", past) }
+        return L.s("%@ · עוד כ-%@", past, "\u{2066}\(clock(Double(left) / 1000))\u{2069}")
     }
 
     /// nil when the size isn't known (never "0.0 MB").
@@ -547,4 +598,48 @@ final class HomeRequests {
     static let shared = HomeRequests()
     /// "New video" on the done screen: home opens the picker.
     var newVideo = false
+}
+
+/// The three qualities, each with its estimated size under its name (Android `SegmentsOf` with `under`).
+private struct ExportQualityPicker: View {
+    let estimates: [QualityEstimate]
+    let selected: ExportQuality
+    let choose: (ExportQuality) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(estimates, id: \.quality) { e in
+                let on = e.quality == selected
+                Button { choose(e.quality) } label: {
+                    VStack(spacing: 0) {
+                        Text(ExportWords.qualityName(e.quality))
+                            .font(.allo(13, .bold))
+                            .foregroundColor(on ? Pal.text : Pal.muted)
+                        Text("\u{2066}~\(ExportWords.plainSize(e.bytes))\u{2069}")
+                            .font(.allo(13))
+                            .monospacedDigit()
+                            .foregroundColor(Pal.muted)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background {
+                        if on {
+                            Capsule()
+                                .fill(Pal.surface)
+                                .overlay(Capsule().strokeBorder(Pal.outline, lineWidth: 1))
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("export-quality-\(e.quality.rawValue)")
+            }
+        }
+        .padding(4)
+        .background(Pal.surface2, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("export-quality")
+    }
 }

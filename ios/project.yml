@@ -93,7 +93,8 @@ targets:
           - he
           - en
         UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: false
+        # With the line above: the Files app shows Documents, where the export saves .srt files (Download/ONIT).
+        LSSupportsOpeningDocumentsInPlace: true
         # A video shared into the app from Files, Mail, a messenger ("Open in ONIT"): App/OpenedVideo.swift.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Video

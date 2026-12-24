@@ -25,13 +25,17 @@ enum ExportResolution: String, Codable, CaseIterable, Identifiable {
 }
 
 enum ExportCodec: String, Codable, CaseIterable, Identifiable {
-    case h264, hevc
+    case same, h264, hevc
     var id: String { rawValue }
 }
 
 struct ExportPrefs: Codable, Equatable {
     var resolution: ExportResolution = .original
-    var codec: ExportCodec = .h264
+    var codec: ExportCodec = .same
+    /// Android `ExportOptions.quality`.
+    var quality: ExportQuality = .original
+    /// Also save the subtitles as .srt files (a template's or a batch's choice; the editor's own export never does).
+    var saveSrt = false
     /// Frames a second, 0: the source's own (Android `ExportOptions.fps`).
     var fps = 0
     /// Subtitles are drawn into the exported video ("לצרוב בסרטון").
@@ -39,13 +43,15 @@ struct ExportPrefs: Codable, Equatable {
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case resolution, codec, fps, burnSubs }
+    enum CodingKeys: String, CodingKey { case resolution, codec, quality, saveSrt, fps, burnSubs }
 
     /// Projects saved before a key existed take its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         resolution = try c.decodeIfPresent(ExportResolution.self, forKey: .resolution) ?? .original
-        codec = try c.decodeIfPresent(ExportCodec.self, forKey: .codec) ?? .h264
+        codec = try c.decodeIfPresent(ExportCodec.self, forKey: .codec) ?? .same
+        quality = try c.decodeIfPresent(ExportQuality.self, forKey: .quality) ?? .original
+        saveSrt = try c.decodeIfPresent(Bool.self, forKey: .saveSrt) ?? false
         fps = max(0, try c.decodeIfPresent(Int.self, forKey: .fps) ?? 0)
         burnSubs = try c.decodeIfPresent(Bool.self, forKey: .burnSubs) ?? true
     }
