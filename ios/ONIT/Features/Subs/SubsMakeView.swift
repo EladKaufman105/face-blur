@@ -161,7 +161,7 @@ struct SubsMakeView: View {
                       identifier: "subs-all") { model.setTab(.list, for: .subs) }
         SubsActionRow(glyph: .textFormat, title: L.s("עיצוב"), detail: L.s("סגנון, גופן, צבע ואפקטים"),
                       identifier: "subs-design") { model.setTab(.style, for: .subs) }
-        ExportDoneSrt(edit: model.edit, projectID: model.projectID, model: model)
+        ExportDoneSrt(edit: model.edit, name: model.projectName)
         SubsTranslateCard(model: model, session: session)
         SubsActionRow(glyph: .add, title: L.s("הוסף כתובית"), detail: L.s("במיקום הנוכחי בסרטון"), enabled: !busy,
                       identifier: "subs-add-here") { addHere() }

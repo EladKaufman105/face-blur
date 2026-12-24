@@ -21,9 +21,7 @@ Rules that must stay:
 - A template with face blur adds to the blurs (`FacesSession.rerun(.add)`), never removes.
 - `TemplateRunner` returns `failures` for protective steps (faces, voice change, people masks) that did not finish. A caller must not export then (the batch does not).
 
-Not on iOS (kept in the template, ignored when applied): the export's quality (`HOOK(export quality)` in `TemplateApply`), "save
-SRT files" (iOS saves them from the export's screen), an imported subtitle font that is not on this phone, speaker colors,
-"no subtitles burned in" while still creating them (subtitles are then not made, with a note).
+Not on iOS (kept in the template, ignored when applied): an imported subtitle font that is not on this phone, speaker colors, "no subtitles burned in" while still creating them (subtitles are then not made, with a note).
 A template's run has its own speech model and language (`SubsTemplateSpeech`, Android's `fitSpeechModel`); the Subtitles
 panel's choices are not changed. A template that names a language and no model picks the model by the language, and the
 Hebrew model never wins over a language it can't write; the translation is from the language the run decoded with.

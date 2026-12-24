@@ -182,7 +182,7 @@ media when the map changes.
 `AudioPlan.make(edit:timeMap:)` -> plan; `plan.prepare(source:)` -> `(asset, AVAudioMix?)` in source time, before
 the cuts. Voice change, bleeps, sound effects and cleanup plug in there (all driven by `edit.sound` and
 `FeatureBridge.bleepSpans`; the render itself is `Features/Sound/SoundRender.swift`): `prepare` returns an asset whose audio track is the processed audio, plus an optional mix (ducking,
-volume). Both the preview (`AVPlayerItem.audioMix`) and the export (`AVAssetExportSession.audioMix`) use it.
+volume). Both the preview (`AVPlayerItem.audioMix`) and the export (`AVAssetReaderAudioMixOutput.audioMix`) use it.
 
 **Privacy: voice change and bleeps hide who speaks or what is said. When one is on (`replacesOriginal`), the
 original audio must NEVER reach the output.** `prepare` must return an asset whose only audio is the processed one,
@@ -190,15 +190,31 @@ or throw. The export fails closed on a throw (no file); the preview stops and sh
 the original audio when the processed audio could not be made. (The feature's `exportBlockers` should also say so
 while the audio is not ready.)
 
-## 9. Export (`Render/ExportPlan.swift`, `Exporter.swift`)
+## 9. Export (`Render/ExportPlan.swift`, `Exporter.swift`, `VideoExportSession.swift`)
 
 `ExportPlan.make(kind:sourceURL:name:edit:prefs:uprightSize:sourceDuration:)` derives everything from the edit: the
 time map, the audio plan, the render size (format + resolution), `blockers` (`Features.exportBlockers`), the face
 count. `ExportKind` has `.video` and `.soundOnly` (M4A, `Features/Sound/SoundOnlyExport.swift`; it runs `AudioPlan.prepare` and the metadata check too). `ExportModel.start(plan:)` refuses a plan with blockers, makes the session
 (`makeSession(plan:)`), exports, then checks the file for location/device metadata and fails closed if any is
-there (metadata is stripped with an empty `metadata` and `AVMetadataItemFilter.forSharing()`), then saves to
+there (the video writer is given no `metadata` and copies none of the source's; the sound-only export session also has
+`AVMetadataItemFilter.forSharing()`; `ExportScrub` then removes user data from either file), then saves to
 Photos. The done screen shows the name, size and, when face blur was on, the number of faces (0 shows the blur did
 nothing).
+
+The video is written by `VideoExportSession` (AVAssetReader + AVAssetWriter, always MP4), since an export preset cannot
+be told a bitrate, the source's codec or a frame rate. It reads the picture only through the prepared video
+composition and the sound only from the prepared asset with its mix, so nothing the frame chain or the audio chain
+does can be skipped. The choices are Android's `ExportOptions` (`Render/ExportOptions.swift`: size, frame rate, codec
+same / H.264 / HEVC, quality original / high / saver, the bitrate and the size estimate; `ExportOptionsTests` has
+Android's numbers). An HDR source is written as 10 bit HEVC when the codec allows it, else converted to standard
+colours; a failed HDR attempt, or a failed copy of untouched AAC sound, is made again without them. An encoder that
+does not take the size gets 1080p or 720p, and the done screen says so.
+
+The progress screen (`UI/Editor/ExportWorking.swift`) shows only the composed frame being written (never the source's
+thumbnail), the time left and the stats (`Render/ExportStats.swift`). The automatic .srt files (`ExportPrefs.saveSrt`:
+a batch's or a template's choice) and "Save subtitles (SRT)" on the done screen go to `Documents/Download/ONIT`
+(`Render/ExportSrt.swift`); the automatic ones never hold a bleeped word.
+
 
 ## 10. Background tasks: `TaskCenter` (`App/TaskCenter.swift`)
 

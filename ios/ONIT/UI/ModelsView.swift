@@ -1,6 +1,6 @@
 // Settings > Models and the first-launch sheet "ONIT's models" (A/ui/ModelsUi.kt). The face, selfie, people, speakers and
-// same-person models come inside the iPhone app; the speech models are downloaded, deleted and listed here. (Translation
-// is Apple's own, managed by iOS.) The words are the Android app's.
+// same-person models come inside the iPhone app; the speech models are downloaded, deleted and listed here. Translation
+// is Apple's own: iOS keeps and removes its languages, the row here downloads them. The words are the Android app's.
 import SwiftUI
 
 /// "Unify the same person's faces automatically" (Android `identityWanted`, on unless turned off).
@@ -57,6 +57,126 @@ enum ModelsText {
     }
 }
 
+/// "Download all" is one decision for the whole set, on the total size (A/models/ModelDownloads.kt `request`).
+enum ModelBatch {
+    static func decide(_ rule: SubsNetworkRule, _ net: SubsNet, bytes: [Int64]) -> SubsNetDecision {
+        SubsNetPolicy.decide(rule, net, bytes: bytes.reduce(0, +), mobileOk: false, asking: true)
+    }
+
+    static func bytesLeft(_ v: SubsVariant, _ store: SubsModelStore) -> Int64 {
+        max(0, store.expectedSize(v) - store.partialBytes(v))
+    }
+
+    /// Starts the set. Returns the set when the person has to be asked first (nothing was started then).
+    static func request(_ list: [SubsVariant], store: SubsModelStore) -> [SubsVariant] {
+        if list.isEmpty { return [] }
+        if decide(SubsNetworkRule.load(), SubsNetMonitor.shared.net, bytes: list.map { bytesLeft($0, store) }) == .ask {
+            return list
+        }
+        list.forEach { store.download($0) }
+        return []
+    }
+
+    static func answer(_ list: [SubsVariant], mobile: Bool, store: SubsModelStore) {
+        for v in list {
+            if mobile {
+                store.download(v, mobileOk: true)
+            } else {
+                // "Wait for Wi-Fi", also for a file that alone would be under the asking size.
+                store.question = v
+                store.answer(mobile: false)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// The one question for a set of downloads.
+    func modelBatchQuestion(_ asking: Binding<[SubsVariant]>, store: SubsModelStore) -> some View {
+        let list = asking.wrappedValue
+        return onitDialog(L.s("להוריד בחבילת הגלישה?"),
+                          isPresented: Binding(get: { !asking.wrappedValue.isEmpty }, set: { if !$0 { asking.wrappedValue = [] } }),
+                          message: L.s("ההורדה היא %@. ברשת סלולרית זה עלול לעלות כסף.",
+                                       ModelsText.size(list.reduce(0) { $0 + ModelBatch.bytesLeft($1, store) })),
+                          buttons: [OnitDialogButton(title: L.s("חכה ל-Wi-Fi"), role: .cancel) {
+                                        ModelBatch.answer(list, mobile: false, store: store)
+                                        asking.wrappedValue = []
+                                    },
+                                    OnitDialogButton(title: L.s("הורד עכשיו")) {
+                                        ModelBatch.answer(list, mobile: true, store: store)
+                                        asking.wrappedValue = []
+                                    }])
+    }
+}
+
+/// Translation's languages, kept by iOS: listed with the models (A `TranslationRow`).
+private struct TranslationModelRow: View {
+    private enum Status: Equatable { case checking, unsupported, missing, downloading, ready, failed }
+    @State private var state = Status.checking
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            OnitIcon(.translate, size: 22)
+                .foregroundColor(Pal.primary)
+                .frame(width: 40, height: 40)
+                .background(Pal.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L.s("תרגום עברית ↔ אנגלית")).font(.allo(14, .semibold))
+                Text(L.s("מאפשר: כתוביות בשתי השפות")).font(.allo(12)).foregroundColor(Pal.muted)
+                if state == .unsupported {
+                    Text(SubsTranslateJob.platformSupported ? L.s("אין תרגום בין השפות האלה באייפון.") : L.s("תרגום זמין מ-iOS 18"))
+                        .font(.allo(11)).foregroundColor(Pal.muted)
+                }
+                if state == .downloading { OnitSpinner() }
+                if state == .missing || state == .failed {
+                    Button { download() } label: { Label(L.s("הורד"), onit: .download) }
+                        .buttonStyle(SoftButtonStyle())
+                        .accessibilityIdentifier("settings-model-download-translation")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            switch state {
+            case .ready: ModelChip(text: L.s("במכשיר"), ready: true, color: Pal.primarySoft)
+            case .downloading: ModelChip(text: L.s("מוריד…"), color: Pal.primarySoft)
+            case .failed: ModelChip(text: L.s("ההורדה נכשלה"), color: Pal.errorContainer)
+            case .missing: ModelChip(text: L.s("לא הורד"))
+            case .checking, .unsupported: EmptyView()
+            }
+        }
+        .task { await refresh() }
+    }
+
+    @MainActor
+    private func refresh() async {
+        guard SubsTranslateJob.platformSupported else { state = .unsupported; return }
+        let there = await SubsTranslatePlatform.status(from: "he", to: "en")
+        let back = await SubsTranslatePlatform.status(from: "en", to: "he")
+        guard state != .downloading else { return }
+        if there == .installed && back == .installed {
+            state = .ready
+        } else if there == .unsupported || back == .unsupported {
+            state = .unsupported
+        } else {
+            state = .missing
+        }
+    }
+
+    /// Translating one word each way makes iOS fetch the two languages (it asks the person itself).
+    private func download() {
+        state = .downloading
+        Task { @MainActor in
+            do {
+                _ = try await SubsTranslateCoordinator.shared.translate(["שלום"], from: "he", to: "en") { _, _ in }
+                _ = try await SubsTranslateCoordinator.shared.translate(["Hello"], from: "en", to: "he") { _, _ in }
+                state = .checking
+                await refresh()
+            } catch {
+                state = .failed
+            }
+        }
+    }
+}
+
 /// The models that are part of the app: name, what they make possible, the licence's file names.
 private struct BundledPack: Identifiable {
     let id: String
@@ -64,22 +184,39 @@ private struct BundledPack: Identifiable {
     let name: String
     let enables: String
     let files: [String]
+    /// The compiled Core ML models in the app, for the size.
+    let compiled: [String]
+
+    /// How much of the app these models take.
+    var bytes: Int64 {
+        compiled.reduce(Int64(0)) { sum, name in
+            guard let root = Bundle.main.url(forResource: name, withExtension: "mlmodelc"),
+                  let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey]) else { return sum }
+            var total = sum
+            for case let url as URL in walk {
+                total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            }
+            return total
+        }
+    }
 
     static var all: [BundledPack] {
         var out = [
             BundledPack(id: "faces", glyph: .face, name: L.s("טשטוש פנים"), enables: L.s("מאפשר: טשטוש פנים, אצוות ותבניות עם טשטוש"),
-                        files: ["retinaface_mv2.onnx", "face_detection_yunet_2023mar.onnx"]),
+                        files: ["retinaface_mv2.onnx", "face_detection_yunet_2023mar.onnx"],
+                        compiled: ["FaceRetina", "FaceYuNet", "FaceYuNetFull"]),
             BundledPack(id: "selfie", glyph: .face, name: L.s("מצב סלפי"), enables: L.s("מאפשר: מצב זיהוי סלפי (אדם אחד קרוב למצלמה)"),
-                        files: ["blaze_face_full_range.tflite"]),
+                        files: ["blaze_face_full_range.tflite"], compiled: ["FaceBlaze"]),
             BundledPack(id: "people", glyph: .person, name: L.s("הסרת רקע"), enables: L.s("מאפשר: להשאיר את האנשים ולהחליף את הרקע"),
-                        files: ["human_segmentation_pphumanseg_2023mar.onnx"]),
+                        files: ["human_segmentation_pphumanseg_2023mar.onnx"], compiled: ["PeopleSeg"]),
         ]
         if SubsSpeakCoreML.isAvailable {
             out.append(BundledPack(id: "speakers", glyph: .voice, name: L.s("זיהוי דוברים"), enables: L.s("מאפשר: צבע לכל דובר"),
-                                   files: ["speaker-wespeaker-r34lm-fp16.onnx"]))
+                                   files: ["speaker-wespeaker-r34lm-fp16.onnx"], compiled: ["SpeakerEmbed"]))
         }
         out.append(BundledPack(id: "identity", glyph: .person, name: L.s("איחוד פנים של אותו אדם"),
-                               enables: L.s("מאפשר: טשטוש אחד לכל אדם, גם כשהוא יוצא ונכנס לפריים"), files: ["face_recognition_sface_2021dec.onnx"]))
+                               enables: L.s("מאפשר: טשטוש אחד לכל אדם, גם כשהוא יוצא ונכנס לפריים"), files: ["face_recognition_sface_2021dec.onnx"],
+                               compiled: ["FaceSFace"]))
         return out
     }
 }
@@ -149,10 +286,19 @@ struct ModelsSettingsContent: View {
     @State private var deleting: SubsVariant?
     @State private var licences: [LicenceItem] = []
     @State private var licenceTitle: String?
+    @State private var asking: [SubsVariant] = []
+    @State private var bundledBytes: [String: Int64] = [:]
+    @State private var offline = false
     @AppStorage(FacesIdentity.key) private var identity = true
 
-    private var used: Int64 { SubsVariant.all.filter { store.isReady($0) }.reduce(0) { $0 + store.expectedSize($1) } }
-    private var all: Int64 { SubsVariant.all.reduce(0) { $0 + store.expectedSize($1) } }
+    private var inApp: Int64 { bundledBytes.values.reduce(0, +) }
+    private var used: Int64 { inApp + SubsVariant.all.filter { store.isReady($0) }.reduce(0) { $0 + store.expectedSize($1) } }
+    private var all: Int64 { inApp + SubsVariant.all.reduce(0) { $0 + store.expectedSize($1) } }
+
+    private func sizeLine(_ bytes: Int64, packID: String, usable: Bool) -> String {
+        guard usable, let version = store.registry?.pack(packID)?.version else { return ModelsText.size(bytes) }
+        return ModelsText.size(bytes) + " · " + L.s("גרסה %d", version)
+    }
     private var missing: [SubsVariant] {
         SubsVariant.all.filter {
             !store.isReady($0) && !store.isDownloading($0)
@@ -171,18 +317,22 @@ struct ModelsSettingsContent: View {
                 OnitProgressBar(value: all > 0 ? Double(used) / Double(all) : 0)
                 // (One that needs its terms accepted is downloaded from its own row.)
                 let open = missing.filter { store.pendingAcceptance($0) == nil }
-                Button(L.s("הורד את החסרים · %@", ModelsText.size(open.reduce(0) { $0 + store.expectedSize($1) }))) {
-                    open.forEach { store.download($0) }
+                Button {
+                    asking = ModelBatch.request(open, store: store)
+                } label: {
+                    Label(L.s("הורד את החסרים · %@", ModelsText.size(open.reduce(0) { $0 + store.expectedSize($1) })), onit: .download)
                 }
                 .buttonStyle(SoftButtonStyle())
-                .disabled(open.isEmpty)
+                .disabled(open.isEmpty || offline)
+                .accessibilityIdentifier("settings-models-missing")
+                if offline { Text(L.s("אין חיבור לאינטרנט")).font(.allo(12)).foregroundColor(Pal.danger) }
             }
             NetworkRuleControl()
             divider
             Toggle(isOn: $identity) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L.s("איחוד אוטומטי של פנים של אותו אדם")).font(.allo(14, .semibold))
-                    Text(L.s("חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד."))
+                    Text(L.s("חלק מזיהוי הפנים. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד."))
                         .font(.allo(12)).foregroundColor(Pal.muted)
                 }
             }
@@ -195,6 +345,9 @@ struct ModelsSettingsContent: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.name).font(.allo(14, .semibold))
                         Text(p.enables).font(.allo(12)).foregroundColor(Pal.muted)
+                        if let bytes = bundledBytes[p.id], bytes > 0 {
+                            Text(sizeLine(bytes, packID: p.id, usable: true)).font(.allo(11)).foregroundColor(Pal.muted)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 4) {
@@ -208,8 +361,19 @@ struct ModelsSettingsContent: View {
                 row(v)
                 divider
             }
+            TranslationModelRow()
         }
-        .onAppear { store.refresh() }
+        .onAppear {
+            store.refresh()
+            bundledBytes = Dictionary(uniqueKeysWithValues: BundledPack.all.map { ($0.id, $0.bytes) })
+            offline = SubsNetMonitor.shared.net == .none
+            // Looking at the models shows the Hebrew model's offer again ("Not now" ended).
+            UserDefaults.standard.removeObject(forKey: "subs.hebrewOfferUntil")
+        }
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            offline = SubsNetMonitor.shared.net == .none
+        }
+        .modelBatchQuestion($asking, store: store)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-models-page")
         .onitDialog(L.s("להוריד את מודל זיהוי הדיבור?"), isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
@@ -271,9 +435,16 @@ struct ModelsSettingsContent: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ModelsText.name(v)).font(.allo(14, .semibold))
                 Text(ModelsText.enables(v)).font(.allo(12)).foregroundColor(Pal.muted)
-                Text(ModelsText.size(store.expectedSize(v))).font(.allo(11)).foregroundColor(Pal.muted)
+                Text(sizeLine(store.expectedSize(v), packID: v.packID, usable: store.isReady(v)))
+                    .font(.allo(11)).foregroundColor(Pal.muted)
                 if let p = store.progress[v.packID] { OnitProgressBar(value: p) }
-                if let why = store.failed[v.packID] { Text(why).font(.allo(12)).foregroundColor(Pal.danger) }
+                if let why = store.failed[v.packID] {
+                    HStack(spacing: 4) {
+                        OnitIcon(.warning, size: 14)
+                        Text(why).font(.allo(12))
+                    }
+                    .foregroundColor(Pal.danger)
+                }
                 HStack(spacing: 8) {
                     if downloading || wifi != nil {
                         Button(L.s("ביטול")) { store.cancel(v) }
@@ -283,12 +454,14 @@ struct ModelsSettingsContent: View {
                             Button(L.s("הורד עכשיו")) { store.download(v, mobileOk: true) }.buttonStyle(SoftButtonStyle())
                         }
                     } else if store.isReady(v) {
-                        Button(L.s("מחק")) { deleting = v }
+                        Button { deleting = v } label: { Label(L.s("מחק"), onit: .delete) }
                             .buttonStyle(OnitTextButtonStyle(color: Pal.danger))
                             .accessibilityIdentifier("settings-model-delete-\(v.packID)")
                     } else {
-                        Button(store.failed[v.packID] != nil ? L.s("נסה שוב") : L.s("הורד")) {
+                        Button {
                             if store.pendingAcceptance(v) != nil { consent = v } else { store.download(v) }
+                        } label: {
+                            Label(store.failed[v.packID] != nil ? L.s("נסה שוב") : L.s("הורד"), onit: .download)
                         }
                         .buttonStyle(SoftButtonStyle())
                         .disabled(!SubsTierRules.canHold(v, totalRAM: SubsTierRules.totalRAM, freeBytes: SubsTierRules.freeBytes, installed: false))
@@ -339,6 +512,7 @@ struct ModelsIntroContent: View {
     private enum Step { case intro, choose, progress }
     @State private var step = Step.intro
     @State private var chosen: Set<String> = Set(recommended.map { $0.packID })
+    @State private var asking: [SubsVariant] = []
 
     /// The standard models are the recommended ones.
     private static var recommended: [SubsVariant] { SubsVariant.all.filter { $0.tier == .standard } }
@@ -347,7 +521,7 @@ struct ModelsIntroContent: View {
 
     private func start(_ list: [SubsVariant]) {
         // A model with terms to accept is downloaded from its own row, where they are shown.
-        list.filter { !store.isReady($0) && store.pendingAcceptance($0) == nil }.forEach { store.download($0) }
+        asking = ModelBatch.request(list.filter { !store.isReady($0) && store.pendingAcceptance($0) == nil }, store: store)
         ModelsIntro.markSeen()
         step = .progress
     }
@@ -362,6 +536,7 @@ struct ModelsIntroContent: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("models-sheet")
+        .modelBatchQuestion($asking, store: store)
     }
 
     @ViewBuilder private var intro: some View {

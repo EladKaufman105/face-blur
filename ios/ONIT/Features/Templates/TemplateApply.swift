@@ -112,6 +112,8 @@ enum TemplateApply {
                 e.subs = sub
             }
         }
+        // (The template keeps it with the subtitles; the export writes the .srt files by itself.)
+        if on(.subs) { prefs.saveSrt = s.saveSrt }
         if on(.voice) {
             var snd = e.soundValue
             snd.voice = s.voice
@@ -160,8 +162,12 @@ enum TemplateApply {
             default: prefs.resolution = .p480
             }
             prefs.fps = max(0, s.fps)
-            if s.codec == .avc { prefs.codec = .h264 } else if s.codec == .hevc { prefs.codec = .hevc }
-            // HOOK(export quality): `s.quality` goes into the export settings here.
+            prefs.quality = ExportQuality(rawValue: s.quality.rawValue) ?? .original
+            switch s.codec {
+            case .same: prefs.codec = .same
+            case .avc: prefs.codec = .h264
+            case .hevc: prefs.codec = .hevc
+            }
         }
         return out
     }
@@ -246,9 +252,13 @@ enum TemplateApply {
         s.watermark = w
         s.shortSide = prefs.resolution.shortSide
         s.fps = prefs.fps
-        s.codec = prefs.codec == .hevc ? .hevc : .avc
-        // HOOK(export quality): once ExportPrefs holds the export's quality, set `s.quality` from it here, and write
-        // `s.quality` to it in `apply` below (under `on(.export)`). Until then a template keeps its quality, unused.
+        s.quality = TemplateQuality(rawValue: prefs.quality.rawValue) ?? .original
+        switch prefs.codec {
+        case .same: s.codec = .same
+        case .h264: s.codec = .avc
+        case .hevc: s.codec = .hevc
+        }
+        s.saveSrt = prefs.saveSrt
         return s
     }
 }

@@ -42,6 +42,8 @@ final class BatchRunner: ObservableObject {
     private var made: (ProjectStore, TaskCenter)?
     /// Builds the worker (tests give a fake one).
     var makeWorker: (BatchRecord, TemplateSettings) -> BatchWorker? = { _, _ in nil }
+    /// Where the learned speeds are kept (tests give nil).
+    var speedStore: UserDefaults? = .standard
     /// (tests say it themselves)
     var isAppActive: @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }
 
@@ -145,7 +147,8 @@ final class BatchRunner: ObservableObject {
     func begin(record: BatchRecord, settings: TemplateSettings, worker: BatchWorker? = nil) -> Bool {
         guard !isBusy else { return false }
         guard let w = worker ?? makeWorker(record, settings) else { return false }
-        let e = BatchEngine(record: record, settings: settings, worker: w, persist: { [weak self] r in
+        // A given worker is a test's: nothing is learned from it.
+        let e = BatchEngine(record: record, settings: settings, worker: w, speedStore: worker == nil ? speedStore : nil, persist: { [weak self] r in
             BatchFiles.save(r)
             self?.recordChanged(r)
         })
@@ -202,6 +205,8 @@ final class BatchRunner: ObservableObject {
     func removeRecord(_ id: UUID) {
         BatchFiles.remove(id)
         records.removeAll { $0.id == id }
+        // Its results are gone with it: the home screen's banner too.
+        if engine?.record.id == id { close() }
     }
 
     /// Leaves the finished (or cancelled) batch screen: the engine is let go.
@@ -228,7 +233,7 @@ final class BatchRunner: ObservableObject {
         let r = e.record
         let n = r.items.count
         let at = min(n, r.doneCount + 1)
-        let frac = n == 0 ? 0 : (Double(r.doneCount) + e.stepProgress) / Double(n)
+        let frac = e.overallProgress
         let title = e.state == .paused
             ? L.s("העיבוד מושהה") + " · \(at)/\(n)"
             : L.s("מעבד סרטונים · %d מתוך %d", at, n)

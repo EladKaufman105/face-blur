@@ -57,7 +57,7 @@ ios/
                          Templates, Batch; FeatureRegistry; Shared (FeatureBridge, lanes, GestureSlider)
     Projects/            ProjectStore: projects on disk (project.json, the video, thumb.jpg)
     Render/              the render chain (FrameEffect, VideoCompositionFactory, RenderPipeline, RenderGeometry, RenderResources),
-                         AudioPlan, CompositionBuilder, ExportPlan, Exporter, FaceBlurRenderer
+                         AudioPlan, CompositionBuilder, ExportPlan, Exporter, VideoExportSession, FaceBlurRenderer
     UI/                  Home, Settings, and Editor/ (EditorView with the tool sheet, EditorModel, groups, panels registry, timeline, strips, stage, export sheet)
     Resources/           Assets.xcassets, localized InfoPlist.strings, sfx/ (the sound effects and their credits)
   ONITTests/             unit tests, Fixtures/ and Media/ (Media/*.mp4 is filled by CI)
@@ -88,6 +88,11 @@ The Allo Hebrew font and the watermark's fonts are bundled from `../app/src/main
    the same way. The export drops location and device metadata and fails closed if any is left.
 4. Edits are one `EditModel` saved to `project.json` about half a second after each change; undo and redo are
    snapshots of it. Old projects are migrated on reading.
+5. Settings > Models lists the models that are part of the app with their size in it, the speech models (download,
+   size, delete; "download all" asks once, about the total) and Apple's Hebrew and English translation. Seven taps on
+   the version line open the speed test (`UI/SpeedTest.swift`): a minute of a video's sound through the speech models;
+   the report holds numbers and the phone's description only. whisper's encode and decode times are not measured on
+   iOS ("n/a").
 
 ## Fixtures
 

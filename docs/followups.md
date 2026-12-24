@@ -631,19 +631,18 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - When two faces are lost on the same frame and one is fixed there, the next tap on Check lands on the frame the person is already on, so nothing seems to happen. [both] (round 4) — flash or select the spot.
 - Two places open at the same frame (rare): Check skips the second until it wraps around. [both] (round 4) — compare the place, not only its frame.
 
+## #175 (the X of a detection reminder): found in review, not fixed in the PR
+
+- `AlertStrip.kt`: an alert with both `onClose` and an opening `text` would draw the X 12 dp past its slot, over part of the arrow. No alert has both today. [app] (round 2) — reach over the end padding only when the X is the last in the row.
+
 ## iOS alignment with the Android app (PR #170): found in review, not fixed in the PR
 
 - The undo toast is not cleared after deletes are committed in the background: "Undo" stays and does nothing. [ios] (round 1) — clear it on commit.
 - Timeline labels number a blur `#(id+1)`, the Faces panel `#id` (it can show "#0"). [ios] (round 1) — one numbering.
-- "Download all" on mobile data asks only about the last model. [ios] (round 1) — one question for the whole set.
-- Two texts are not true: `SettingsView.swift` says sharing from the gallery works (it needs a share extension), `ModelsView.swift` calls the bundled same-person model a "one-time download". [ios] (round 1) — correct them.
 - The iOS table of `docs/parity.md` and `ios/ONIT/Features/Faces/README.md` are out of date: the full-screen button on the stage (`editor-full`), the first-run hint (`EditorHint`), the re-run toast's Undo (`EditorUndoToast`), the speaker colour bar, the same-person Settings switch (`FacesIdentity`), the safe zones' platform pill (`PictureSafeZoneChooser`). [ios] (rounds 1 to 3) — refresh the rows.
 - The no-faces panel lost its explaining sentence and "Try extended detection" (the alert strip still offers it). [ios] (round 1)
-- `BatchRunner.removeRecord` leaves the "Last results" banner pointing at a deleted batch. [ios] (round 1)
 - `TemplateText.summary` lists "Face blur" for a template with the blur off, as the app does. [both] (round 1)
 - `editorOpen` may end false when `onOpenURL` swaps one editor for another (onAppear / onDisappear order). [ios] (round 2)
-- `ExportDoneSrt` judges "warned / unmasked" from the exported edit, but the share writes the SRT from the current edit. No way to leak a bleeped word was found (new words and their mask come from the same run). [ios] (round 3) — write the exported edit.
-- The `he-dark-11-home-project` screenshot of the e2e run shows the export sheet, not the home screen with a project. [ios] — find out whether the test or the app is wrong.
 
 ## iOS subtitles and templates as the app (PR #173): found in review, not fixed in the PR
 
@@ -664,3 +663,37 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A line whose unbleeped text was edited after translation also counts as "hidden because of hidden words". [ios] (round 1)
 - The line dialog, the template editor and the missing-model card have no screenshot or UI test and were never seen on a device. [ios]
 - Not as the app: "replace all" is case-sensitive; tap-to-split drops the translation (as the web); the translate language chips omit the source language; regroup does not use the sound envelope. [ios]
+- "Continue" on stopped subtitles does not bring back "Add a translation" (`translateAfter` is in memory only), and in the same session it still translates after the switch was turned off. [ios] (rounds 2, 3) — keep it in the journal.
+- When the model of a stopped run was deleted, a tap on "Continue" only makes the card go away. [ios] (round 3) — don't offer the card, or say why.
+- A template's language "auto" always means the multilingual model, so someone with only the Hebrew model gets a 574 MB download offered by a built-in look. [ios] (round 3) — the app's `fitSpeechModel` rule.
+- "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
+- No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
+
+## iOS export as the app (PR #172): found in review, not fixed in the PR
+
+- Privacy, naming only: with a project name over about 96 Hebrew letters, the SRT saved "with every word" loses its "-unmasked" mark (the name is cut after the mark is added), in a folder the Files app shows. It needs the yes to the "do not publish" question. [ios] (round 2) — cut the name first, then add the mark (`ExportExtras.swift`, `ExportSrt.write`); test through `ExportSrt.write`.
+- iOS 17-25, the app sent to the background during an export: a file that still ends "completed" is kept though frames may have been drawn while the GPU was refused (broken frames, no path for a source frame was found). [ios] (round 2) — treat "completed, was in the background, unsupported" as failed; check on a device.
+- "Save SRT" through templates is not the app's: "Save as template" stores it off when the project never chose (the app and the web store on); a template with subtitles and no export part turns it on for the project for good; one with an export part and no subtitles part does not write it. The files are always masked. [ios] (round 2) — an optional choice, on by default in a template.
+- A template's "no subtitles in the video" does not reach the export's burn-in choice, in either direction. [ios] (round 2)
+- The launch sweep of `Documents/Inbox` could delete a file about to be opened when the hand-over is very slow, and falls back to the creation date. [ios] (round 2) — delay the first sweep, skip files with no added date.
+- In the iOS 26 background (software) attempt, a failure of HDR or passthrough gets no plain retry. [ios] (round 2)
+- The export's progress screen, stats panel and done screen have no screenshot or UI test; HDR export and the background export with the new writer were never run on a device. [ios] — add an export step to `ScreenshotTests`, check on a phone.
+- The encoder's smaller-size fallback runs only when the writer refuses the settings up front, not when it accepts and then fails. [ios] (round 1)
+- The automatic SRT drops warned lines before the mask is worked out, so other lines may be masked more than on the app (the safe direction). [ios] (round 1)
+- Export tests assert little on sound: no test of re-encoded sound, voice change in the MP4, blur with cuts, HDR, the retry, a cancel mid-run. [ios] (round 1)
+
+## iOS settings, models, batch and home as the app (PR #171): found in review, not fixed in the PR
+
+- The speed test puts back the "keep the screen on" flag it found, so after a test beside an export the phone may not lock by itself (or the test's own hold is dropped). [ios] — set it off at the end, as the other users of the flag do.
+- The speed test can be started while a batch runs: two speech models in memory, and iOS may end the app. [ios] — disable Start while `BatchRunner` is busy.
+- The speed test's copy of the picked video can stay in the app's temp folder (the sheet closed before the copy ended, or a crash), and a second pick that arrives during a run deletes the video being measured. [ios] — check "still open" after the copy, disable Start while a pick loads, sweep `import-*` and `speed-*` at launch.
+- "Download all": the one answer on the total is not carried into each file's download: offline first, a file under the limit starts on mobile data when it appears; after "Wait for Wi-Fi" a small file starts with mobile use allowed. "Wi-Fi only" is kept. [ios] — pass "not on mobile" with the wait.
+- The translation row does not ask the app's network rule and stays enabled offline; declining Apple's sheet reads "Download failed". [ios]
+- The batch's space check uses 1.25 x the sources' sizes, so a big source exported small can be refused. [ios] — use the export's estimate (#172).
+- `learnRender` stores any finite speed (the app too): one absurd value stays in the average. [both] — clamp before storing.
+- The batch times use the wall clock, not a monotonic one. [ios]
+- The e2e step that closes the export sheet only prints when it stays open. [ios] — assert it.
+- The analysis speed is learned from batch videos only, not from a video in the editor. [ios]
+- "יפונו %@. הסרטון המקורי לא יימחק." has two different English texts (`L10n.swift`, `ShellStrings.swift`). [ios]
+- Not as the app: the batch's status chips and button styles, the first-launch sheet lists only speech models, Home's small-card warning rules and delete fade, licences open in place. [ios]
+- Sharing from Photos needs a share extension (target `ONITShare`, app group, signing of the extension in the unsigned ipa): planned, not built. [ios]

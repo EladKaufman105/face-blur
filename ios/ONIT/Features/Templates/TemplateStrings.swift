@@ -25,7 +25,6 @@ enum TemplateStrings {
         "מה מוחלף": "What is replaced",
         "רזולוציה": "Resolution",
         "קידוד": "Codec",
-        "קצב פריימים ואיכות נשמרים בתבנית, אבל באייפון הם לא משנים את הייצוא.": "Frame rate and quality are kept in the template, but on iPhone they don't change the export.",
         "תבנית חדשה": "New template",
         "רקע\u{200E}": "Background",
         "בלי שינוי": "No change",
