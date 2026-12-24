@@ -238,6 +238,7 @@ private struct CueProperties: View {
             }
             FlowChips(spacing: 8) {
                 Button(L.s("פצל כאן")) {
+                    PendingTextEdits.shared.flush()
                     model.player.pause()
                     let t = model.sourceTime, cuts = model.edit.cutRanges, cueID = id
                     if session.tryApply(model, L.s("פצל כאן"), { SubsOps.splitAtTime(&$0, cue: cueID, time: t, cutRanges: cuts) }) {
@@ -248,6 +249,7 @@ private struct CueProperties: View {
                 }
                 .buttonStyle(SoftButtonStyle())
                 Button(L.s("מזג")) {
+                    PendingTextEdits.shared.flush()
                     let cueID = id
                     session.tryApply(model, L.s("חבר עם הבאה")) { SubsOps.mergeNext(&$0, cue: cueID) }
                 }
@@ -265,6 +267,7 @@ private struct CueProperties: View {
 
     /// The selected subtitle now starts (or ends) at the playhead.
     private func edgeHere(start: Bool) {
+        PendingTextEdits.shared.flush()
         let t = model.sourceTime, duration = model.sourceDuration, cueID = id
         session.apply(model, L.s("שנה זמן כתובית")) { SubsOps.retime(&$0, cue: cueID, start: start, to: t, duration: duration) }
     }
@@ -275,26 +278,30 @@ private struct CueTextField: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
     let cue: SubsCue
-    @State private var draft: String
+    @State private var draft: CueDraft
+    @State private var field = UUID()
     @FocusState private var focus: Bool
 
     init(model: EditorModel, session: SubsSession, cue: SubsCue) {
         self.model = model
         self.session = session
         self.cue = cue
-        _draft = State(initialValue: cue.text)
+        _draft = State(initialValue: CueDraft(cue.text))
     }
 
+    private var stored: String? { model.edit.subsValue.cues.first { $0.id == cue.id }?.text }
+
     private func commit() {
-        let id = cue.id, text = draft
-        guard text != cue.text, model.edit.subsValue.cues.contains(where: { $0.id == id }) else { return }
+        guard let now = stored, let text = draft.take(stored: now) else { return }
+        let id = cue.id
         session.apply(model, L.s("טקסט השורה")) { SubsOps.setText(&$0, cue: id, text: text) }
+        if let after = stored { draft.follow(after) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(L.s("טקסט")).font(.allo(13)).foregroundColor(Pal.muted)
-            TextEditor(text: $draft)
+            TextEditor(text: $draft.text)
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
                 .focused($focus)
@@ -302,8 +309,12 @@ private struct CueTextField: View {
                 .accessibilityLabel(L.s("טקסט"))
                 .accessibilityIdentifier("props-cue-text")
                 .onChange(of: focus) { _, now in if !now { commit() } }
-                .onChange(of: cue.text) { _, new in if !focus { draft = new } }
-                .onDisappear { commit() }
+                .onChange(of: cue.text) { _, new in draft.follow(new) }
+                .onAppear { PendingTextEdits.shared.register(field) { commit() } }
+                .onDisappear {
+                    commit()
+                    PendingTextEdits.shared.remove(field)
+                }
         }
     }
 }

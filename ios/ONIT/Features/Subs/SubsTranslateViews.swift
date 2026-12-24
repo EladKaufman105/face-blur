@@ -136,26 +136,31 @@ struct SubsTranslateField: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
     let cue: SubsCue
-    @State private var draft: String
+    @State private var draft: CueDraft
+    @State private var field = UUID()
     @FocusState private var focus: Bool
 
     init(model: EditorModel, session: SubsSession, cue: SubsCue) {
         self.model = model
         self.session = session
         self.cue = cue
-        _draft = State(initialValue: cue.tr ?? "")
+        _draft = State(initialValue: CueDraft(cue.tr ?? ""))
     }
 
+    /// nil: the line is gone.
+    private var stored: String? { model.edit.subsValue.cues.first { $0.id == cue.id }.map { $0.tr ?? "" } }
+
     private func commit() {
-        guard draft != (cue.tr ?? "") else { return }
-        let id = cue.id, text = draft
+        guard let now = stored, let text = draft.take(stored: now) else { return }
+        let id = cue.id
         session.apply(model, L.s("תרגום")) { SubsOps.setTranslation(&$0, cue: id, text: text) }
+        if let after = stored { draft.follow(after) }
     }
 
     var body: some View {
         let hidden = SubsTranslate.hidden(model.edit.subsValue, cue, cutRanges: model.edit.cutRanges)
         return VStack(alignment: .leading, spacing: 6) {
-            TextEditor(text: $draft)
+            TextEditor(text: $draft.text)
                 .frame(minHeight: 56)
                 .scrollContentBackground(.hidden)
                 .focused($focus)
@@ -163,8 +168,12 @@ struct SubsTranslateField: View {
                 .accessibilityLabel(L.s("תרגום"))
                 .accessibilityIdentifier("subs-line-translation")
                 .onChange(of: focus) { _, now in if !now { commit() } }
-                .onChange(of: cue.tr) { _, new in if !focus { draft = new ?? "" } }
-                .onDisappear { commit() }
+                .onChange(of: cue.tr) { _, new in draft.follow(new ?? "") }
+                .onAppear { PendingTextEdits.shared.register(field) { commit() } }
+                .onDisappear {
+                    commit()
+                    PendingTextEdits.shared.remove(field)
+                }
             if hidden {
                 Text(L.s("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."))
                     .font(.allo(12)).foregroundColor(Pal.muted)

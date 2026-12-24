@@ -237,7 +237,8 @@ struct SubsLineEditor: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
     let cue: SubsCue
-    @State private var draft: String
+    @State private var draft: CueDraft
+    @State private var field = UUID()
     @State private var picked: Int?
     @FocusState private var focus: Bool
     @Environment(\.layoutDirection) private var direction
@@ -246,15 +247,18 @@ struct SubsLineEditor: View {
         self.model = model
         self.session = session
         self.cue = cue
-        _draft = State(initialValue: cue.text)
+        _draft = State(initialValue: CueDraft(cue.text))
     }
 
     private var subs: SubsEdit { model.edit.subsValue }
 
+    private var stored: String? { model.edit.subsValue.cues.first { $0.id == cue.id }?.text }
+
     private func commit() {
-        guard draft != cue.text else { return }
-        let id = cue.id, text = draft
+        guard let now = stored, let text = draft.take(stored: now) else { return }
+        let id = cue.id
         session.apply(model, L.s("טקסט השורה")) { SubsOps.setText(&$0, cue: id, text: text) }
+        if let after = stored { draft.follow(after) }
     }
 
     var body: some View {
@@ -273,7 +277,7 @@ struct SubsLineEditor: View {
                 }
                 .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-cut")
             }
-            TextEditor(text: $draft)
+            TextEditor(text: $draft.text)
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
                 .focused($focus)
@@ -281,15 +285,19 @@ struct SubsLineEditor: View {
                 .accessibilityLabel(L.s("טקסט השורה"))
                 .accessibilityIdentifier("subs-line-text")
                 .onChange(of: focus) { _, now in if !now { commit() } }
-                .onChange(of: cue.text) { _, new in if !focus { draft = new } }
-                .onDisappear { commit() }
+                .onChange(of: cue.text) { _, new in draft.follow(new) }
+                .onAppear { PendingTextEdits.shared.register(field) { commit() } }
+                .onDisappear {
+                    commit()
+                    PendingTextEdits.shared.remove(field)
+                }
             if cue.tr != nil {
                 SubsTranslateField(model: model, session: session, cue: cue)
             }
             wordsBlock
             FlowChips {
                 Button(L.s("פצל כאן")) {
-                    commit()
+                    PendingTextEdits.shared.flush()
                     let id = cue.id, t = model.sourceTime, cuts = model.edit.cutRanges
                     let ok = session.tryApply(model, L.s("פצל כאן")) { SubsOps.splitAtTime(&$0, cue: id, time: t, cutRanges: cuts) }
                     session.listNote = ok ? nil : L.s("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
@@ -297,7 +305,7 @@ struct SubsLineEditor: View {
                 }
                 .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-split")
                 Button(L.s("חבר עם הבאה")) {
-                    commit()
+                    PendingTextEdits.shared.flush()
                     let id = cue.id
                     session.tryApply(model, L.s("חבר עם הבאה")) { SubsOps.mergeNext(&$0, cue: id) }
                 }

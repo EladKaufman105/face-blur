@@ -165,11 +165,13 @@ struct EditorContextBar: View {
             return [
                 Action(id: "properties", title: L.s("מאפיינים"), glyph: .tune) { properties() },
                 Action(id: "edit", title: L.s("ערוך טקסט"), glyph: .edit) {
+                    PendingTextEdits.shared.flush()
                     session.touch(model)
                     session.openCueID = id
                     show(.subs, .list)
                 },
                 Action(id: "split", title: L.s("פצל כאן"), glyph: .cut) {
+                    PendingTextEdits.shared.flush()
                     model.player.pause()
                     let t = model.sourceTime, cuts = model.edit.cutRanges
                     if session.tryApply(model, L.s("פצל כאן"), { SubsOps.splitAtTime(&$0, cue: id, time: t, cutRanges: cuts) }) {
@@ -179,6 +181,7 @@ struct EditorContextBar: View {
                     }
                 },
                 Action(id: "merge", title: L.s("מזג"), glyph: .mergeDown) {
+                    PendingTextEdits.shared.flush()
                     session.tryApply(model, L.s("חבר עם הבאה")) { SubsOps.mergeNext(&$0, cue: id) }
                 },
                 Action(id: "delete", title: L.s("מחק"), glyph: .delete, danger: true) {

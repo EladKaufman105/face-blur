@@ -58,7 +58,8 @@ final class RenderState {
 
     /// The composition made a frame of output time `time` from `used`.
     func composed(_ used: Snapshot, at time: Double) {
-        guard used.edit.faces.blurActive else { return }
+        // (The outlines view shows the faces unblurred: such a frame ends no wait.)
+        guard used.edit.faces.blurActive, !used.outlinesOnly else { return }
         lock.lock()
         let done = facesComposed
         lock.unlock()

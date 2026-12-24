@@ -33,10 +33,13 @@ struct ONITApp: App {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { store.flushPendingSaves() }
-            // Leaving the app ends the undo of a delete, as the home screen's own timer does it (which also takes the
-            // "Undo" away): the app is kept running long enough for it. A delete committed behind the screen's back
-            // would leave a toast whose Undo does nothing.
-            if phase == .background { BackgroundGrace.hold(seconds: 8) }
+            // Leaving the app ends the undo of a delete, at once (Android `onStop`): swiping the app away would bring a
+            // project that only waits to be erased back. The home screen's "Undo" goes with it (`canRestore`).
+            if phase == .background {
+                store.commitDeletes()
+                // (The files are removed on a queue: time for it to finish.)
+                BackgroundGrace.hold(seconds: 4)
+            }
         }
     }
 }
@@ -51,7 +54,7 @@ enum BackgroundGrace {
             if id != .invalid { app.endBackgroundTask(id) }
             id = .invalid
         }
-        id = app.beginBackgroundTask(withName: "onit.delete-undo") { end() }
+        id = app.beginBackgroundTask(withName: "onit.delete") { end() }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             end()
