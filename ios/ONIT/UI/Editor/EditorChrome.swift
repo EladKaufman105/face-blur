@@ -19,7 +19,7 @@ extension EditorModel {
     }
 }
 
-/// How a panel is closed: the phone's sheet has a "Done" pill, the iPad's side panel an X.
+/// How a panel is closed: the phone's sheet has a "Done" button, the iPad's side panel an X.
 enum EditorPanelClose {
     case done(() -> Void)
     case hide(() -> Void)
@@ -77,7 +77,7 @@ struct EditorPanelHeader: View {
                         .foregroundColor(Pal.text)
                         .padding(.horizontal, 12)
                         .frame(height: 44)
-                        .background(Pal.surface2, in: Capsule())
+                        .background(Pal.surface2, in: PanelShape.corners)
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 4)

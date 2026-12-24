@@ -83,6 +83,7 @@ enum OnitGlyph: String, CaseIterable {
     case translate = "translate"
     case tune = "tune"
     case undo = "undo"
+    case upload = "upload"
     case videos = "videos"
     case voice = "voice"
     case volume = "volume"

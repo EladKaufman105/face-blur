@@ -108,23 +108,25 @@ struct TemplateWatermarkControls: View {
         return UIImage(data: data)
     }
 
+    private var logoThumb: some View {
+        Group {
+            if let image = logo {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                OnitIcon(.background).foregroundColor(Pal.muted)
+            }
+        }
+        .frame(width: 40, height: 40)
+        .background(Color(red: 0.227, green: 0.247, blue: 0.294), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
     private var logoRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
-                Group {
-                    if let image = logo {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    } else {
-                        OnitIcon(.background).foregroundColor(Pal.muted)
-                    }
-                }
-                .frame(width: 56, height: 56)
-                .background(Color(red: 0.227, green: 0.247, blue: 0.294), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            PanelActions {
                 PictureImageMenu(onData: importLogo) {
-                    PictureOutlinedLabel(title: mark.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"))
+                    ActionRowFace(title: mark.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"), thumb: AnyView(logoThumb))
                 }
                 .accessibilityIdentifier("template-wm-image")
-                Spacer(minLength: 0)
             }
             if failed { Text(L.s("משהו השתבש")).font(.allo(12)).foregroundColor(Pal.danger) }
         }

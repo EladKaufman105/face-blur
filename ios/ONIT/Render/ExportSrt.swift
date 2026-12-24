@@ -43,13 +43,14 @@ enum ExportSrt {
             .appendingPathComponent("Download/ONIT", isDirectory: true)
     }
 
-    /// Writes "<base>.<language>.srt" per file, never over one that is there; the names written.
-    static func write(_ files: [SubsSrtFile], base: String, to folder: URL = ExportSrt.folder) -> [String] {
+    /// Writes "<base><mark>.<language>.srt" per file, never over one that is there; the names written. `mark`
+    /// ("-unmasked") is added after a long name is cut, so it is never lost.
+    static func write(_ files: [SubsSrtFile], base: String, mark: String = "", to folder: URL = ExportSrt.folder) -> [String] {
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         var names: [String] = []
         for f in files {
-            let stem = "\(soundSafeFileName(base)).\(f.tag)"
+            let stem = "\(soundSafeFileName(base, maxBytes: 200 - mark.utf8.count))\(mark).\(f.tag)"
             var name = "\(stem).srt"
             var n = 1
             while fm.fileExists(atPath: folder.appendingPathComponent(name).path) {
@@ -61,6 +62,12 @@ enum ExportSrt {
             }
         }
         return names
+    }
+
+    /// The mask hides bleeped words and a line may still show one: no file is saved (PRIVACY).
+    static func blocked(_ edit: EditModel) -> Bool {
+        guard let s = edit.subs, s.style.maskBleeped else { return false }
+        return !SubsDerived.of(s, cutRanges: edit.cutRanges).warned.isEmpty
     }
 
     static func saveAutomatic(edit: EditModel, base: String, to folder: URL = ExportSrt.folder) -> ExportSrtSaved {

@@ -163,14 +163,10 @@ struct SubsStyleView: View {
 
     private var fontSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                picking = true
-            } label: {
-                Label(L.s("ייבוא גופן מהמכשיר (TTF / OTF)"), onit: .add)
-                    .frame(maxWidth: .infinity)
+            PanelActions {
+                ActionItem(glyph: .upload, title: L.s("ייבוא גופן מהמכשיר (TTF / OTF)"), tint: EditorGroup.subs.color,
+                           identifier: "subs-font-import") { picking = true }
             }
-            .buttonStyle(SoftButtonStyle())
-            .accessibilityIdentifier("subs-font-import")
             if let m = message {
                 Text(m).font(.allo(12, .medium)).foregroundColor(Pal.primary)
             }
