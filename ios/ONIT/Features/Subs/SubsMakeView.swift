@@ -213,7 +213,7 @@ struct SubsMakeView: View {
                 }
             }
             tierBlock(family)
-            if let v = session.variant { SubsModelStatus(variant: v, tasks: model.tasks, consent: { session.consentFor = $0 }) }
+            if let v = session.variant { SubsModelStatus(variant: v, tasks: model.tasks) }
         }
         Toggle(isOn: $translateOnCreate) {
             VStack(alignment: .leading, spacing: 2) {
@@ -303,7 +303,7 @@ struct SubsMakeView: View {
             PanelCard {
                 Text(L.s("מודל העברית מדויק הרבה יותר בעברית")).font(.allo(15, .semibold))
                 if hebrewWish {
-                    SubsModelStatus(variant: v, tasks: model.tasks, consent: { session.consentFor = $0 })
+                    SubsModelStatus(variant: v, tasks: model.tasks)
                     Text(L.s("אפשר ליצור כתוביות כבר עכשיו עם המודל הרב-לשוני. כשההורדה תסתיים, מודל העברית ישמש בעברית."))
                         .font(.allo(13)).foregroundColor(Pal.muted)
                 } else {
@@ -372,7 +372,7 @@ struct SubsMakeView: View {
                 PanelCard {
                     Text(L.s("יש מודל עברית מהיר ומדויק יותר")).font(.allo(15, .semibold))
                     if live || failed {
-                        SubsModelStatus(variant: v, tasks: model.tasks, consent: { session.consentFor = $0 })
+                        SubsModelStatus(variant: v, tasks: model.tasks)
                         Text(failed ? L.s("ממשיכים עם המודל שכבר במכשיר.")
                              : L.s("אפשר ליצור כתוביות כבר עכשיו עם המודל שכבר במכשיר. כשההורדה תסתיים, המודל המהיר ישמש."))
                             .font(.allo(13)).foregroundColor(Pal.muted)
