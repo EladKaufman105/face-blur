@@ -309,10 +309,13 @@ struct TemplateEditorView: View {
 
     // MARK: Subtitles
 
-    /// The model the controls show: the template's, else by its language.
+    /// The model the controls show: the template's, else the one a run takes for its language (with both installed; no
+    /// language: the app's, as in a batch).
     private func shownModel(_ s: TemplateSubs) -> String {
         if let m = s.model { return m }
-        return ["ar", "en", "fa", "auto"].contains(s.language ?? "") ? "MULTILINGUAL" : "HEBREW"
+        let code = s.language ?? (L.current == .he ? SubsLang.hebrew : SubsLang.auto)
+        let family = SubsTemplateSpeech.choose(model: nil, code: code, hebrewReady: true, multilingualReady: true).family
+        return family == .hebrew ? "HEBREW" : "MULTILINGUAL"
     }
 
     /// nil: "by the model". The Hebrew model speaks Hebrew only.

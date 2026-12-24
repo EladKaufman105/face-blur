@@ -109,6 +109,10 @@ struct SubsCueDialog: View {
         }
         .foregroundColor(Pal.text)
         .font(.allo(16))
+        // The line is gone (a recognition that ended put new ones): close, not a dimmed screen with nothing on it.
+        .onChange(of: cue == nil) { _, gone in
+            if gone { session.editorCueID = nil }
+        }
         .onChange(of: cue?.tr) { _, new in
             // A translation run that ends while the dialog is open shows in a field nobody typed in.
             if SubsCueDialog.edited(translation, since: openedTranslation) == nil {

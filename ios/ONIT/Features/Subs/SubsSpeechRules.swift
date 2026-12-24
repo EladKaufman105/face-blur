@@ -73,26 +73,25 @@ enum SubsTemplateSpeech {
     }
 
     /// `model`: the template's "HEBREW" / "MULTILINGUAL", or nil. `code`: its language ("auto" when it has none).
-    static func choose(model: String?, code: String, appIsHebrew: Bool, hebrewReady: Bool, multilingualReady: Bool) -> Choice {
+    /// "auto" is never read as Hebrew: a Hebrew app's missing language is already "he" (`neutral`, `speechBase`).
+    static func choose(model: String?, code: String, hebrewReady: Bool, multilingualReady: Bool) -> Choice {
         var family: SubsModelFamily
         // A language the Hebrew model can't write wins over a template that names that model.
         if model == "HEBREW" && !SubsHebrewOffer.needsMultilingual(code) {
             family = .hebrew
-        } else if model == "MULTILINGUAL" {
+        } else if model == "MULTILINGUAL" || code == SubsLang.auto || SubsHebrewOffer.needsMultilingual(code) {
             family = .multilingual
-        } else if SubsHebrewOffer.needsMultilingual(code) || (code == SubsLang.english && multilingualReady) {
-            family = .multilingual
-        } else if code == SubsLang.hebrew || SubsHebrewOffer.resolvesToHebrew(code, appIsHebrew: appIsHebrew) {
+        } else if code == SubsLang.hebrew {
             // Android's base model: the Hebrew one, unless only the multilingual one is there.
             family = hebrewReady || !multilingualReady ? .hebrew : .multilingual
         } else {
             family = multilingualReady || !hebrewReady ? .multilingual : .hebrew
         }
-        // `fitSpeechModel`: the model that is there, when it can do the job, instead of a download.
+        // `fitSpeechModel`: the model that is there, when it can do the job, instead of a download. The multilingual one
+        // gives way only when the language is Hebrew.
         if family == .hebrew && !hebrewReady && multilingualReady {
             family = .multilingual
-        } else if family == .multilingual && !multilingualReady && hebrewReady
-                    && SubsHebrewOffer.resolvesToHebrew(code, appIsHebrew: appIsHebrew) {
+        } else if family == .multilingual && !multilingualReady && hebrewReady && code == SubsLang.hebrew {
             family = .hebrew
         }
         if family == .hebrew { return Choice(family: family, lang: code == SubsLang.english ? code : SubsLang.hebrew) }
@@ -103,11 +102,11 @@ enum SubsTemplateSpeech {
 
 extension SubsTemplateSpeech {
     /// The choice for a template's settings, with what is installed.
-    static func of(_ s: TemplateSettings, store: SubsModelStore, appIsHebrew: Bool = L.current == .he) -> Choice {
+    static func of(_ s: TemplateSettings, store: SubsModelStore) -> Choice {
         // A template that names a model but no language speaks the model's (Android `applyTo`).
         let code = s.speechModelLanguage ?? SubsLang.speechCode(TemplateSettings.languageCode(s.language))
         func ready(_ f: SubsModelFamily) -> Bool { SubsTierDefault.anyReady(f) { store.isReady($0) } }
-        return choose(model: s.speechModel, code: code, appIsHebrew: appIsHebrew,
+        return choose(model: s.speechModel, code: code,
                       hebrewReady: ready(.hebrew), multilingualReady: ready(.multilingual))
     }
 

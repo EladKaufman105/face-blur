@@ -60,6 +60,9 @@ final class SubsSession: ObservableObject {
         var fromTemplate = false
         /// A template's run that asked for a translation (kept in the journal for "Continue").
         var translateAfter = false
+        /// A template's line splitting (also kept in the journal).
+        var splitWords = 0
+        var splitChars = 0
     }
     private var override: Override?
     /// What the last started run decodes with.
@@ -250,12 +253,15 @@ final class SubsSession: ObservableObject {
             discardResume()
             return
         }
-        start(m, override: Override(variant: v, lang: j.lang, translateAfter: j.translateAfter ?? false))
+        start(m, override: Override(variant: v, lang: j.lang, translateAfter: j.translateAfter ?? false,
+                                    splitWords: j.splitWords ?? 0, splitChars: j.splitChars ?? 0))
     }
 
     /// A template's run: its own model and language; it translates in its own step.
-    func startForTemplate(_ m: EditorModel, variant: SubsVariant, lang: String, translate: Bool) {
-        start(m, override: Override(variant: variant, lang: lang, fromTemplate: true, translateAfter: translate))
+    func startForTemplate(_ m: EditorModel, variant: SubsVariant, lang: String, translate: Bool,
+                          splitWords: Int = 0, splitChars: Int = 0) {
+        start(m, override: Override(variant: variant, lang: lang, fromTemplate: true, translateAfter: translate,
+                                    splitWords: splitWords, splitChars: splitChars))
     }
 
     /// "Create subtitles". Downloads the model first when it is not on the device.
@@ -393,6 +399,7 @@ final class SubsSession: ObservableObject {
                     res = try await SubsEngine.run(
                         asset: asset, key: key, modelURL: url, modelSize: size, lang: pick, videoDuration: duration,
                         firstCueID: firstID, resume: true, translateAfter: own?.translateAfter ?? false,
+                        split: (own?.splitWords ?? 0, own?.splitChars ?? 0),
                         recognizer: { try SubsRecognizerFactory.make(modelPath: url.path, gpu: $0) },
                         isActive: { flag.isOn },
                         onStage: { st, p in
@@ -463,6 +470,10 @@ final class SubsSession: ObservableObject {
             // New lines are whole sentences (Android resets its SplitRule).
             s.splitWords = 0
             s.splitChars = 0
+            // A template's stopped run, continued: its split (a template's own run splits in its step).
+            if let o = own, !o.fromTemplate, o.splitWords > 0 || o.splitChars > 0 {
+                SubsOps.regroup(&s, maxWords: o.splitWords, maxChars: o.splitChars, duration: dur)
+            }
             s.touch()
             e.subs = s
         }

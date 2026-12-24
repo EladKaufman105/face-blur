@@ -183,17 +183,67 @@ final class SubsRulesTests: XCTestCase {
     }
 
     func testATemplatesModelAndLanguage() {
-        func choose(_ model: String?, _ code: String, he: Bool, any: Bool, app: Bool = true) -> SubsTemplateSpeech.Choice {
-            SubsTemplateSpeech.choose(model: model, code: code, appIsHebrew: app, hebrewReady: he, multilingualReady: any)
+        func choose(_ model: String?, _ code: String, he: Bool, any: Bool) -> SubsTemplateSpeech.Choice {
+            SubsTemplateSpeech.choose(model: model, code: code, hebrewReady: he, multilingualReady: any)
         }
-        XCTAssertEqual(choose(nil, "auto", he: true, any: true), .init(family: .hebrew, lang: "he"))
-        XCTAssertEqual(choose(nil, "auto", he: true, any: false), .init(family: .hebrew, lang: "he"))
-        XCTAssertEqual(choose(nil, "auto", he: false, any: true), .init(family: .multilingual, lang: "auto"))
-        XCTAssertEqual(choose(nil, "auto", he: true, any: true, app: false), .init(family: .multilingual, lang: "auto"))
-        XCTAssertEqual(choose(nil, "ar", he: true, any: false), .init(family: .multilingual, lang: "ar"))
+        XCTAssertEqual(choose(nil, "he", he: true, any: true), .init(family: .hebrew, lang: "he"))
+        XCTAssertEqual(choose(nil, "he", he: false, any: true), .init(family: .multilingual, lang: "he"))
         XCTAssertEqual(choose("HEBREW", "auto", he: false, any: true), .init(family: .multilingual, lang: "he"))
-        XCTAssertEqual(choose("MULTILINGUAL", "he", he: true, any: false), .init(family: .hebrew, lang: "he"))
         XCTAssertEqual(choose(nil, "en", he: true, any: false), .init(family: .hebrew, lang: "en"))
+        // "auto" with no model is every language's model, whatever is installed.
+        for (he, any) in [(true, true), (true, false), (false, true), (false, false)] {
+            XCTAssertEqual(choose(nil, "auto", he: he, any: any), .init(family: .multilingual, lang: "auto"))
+            XCTAssertEqual(choose(nil, "ar", he: he, any: any), .init(family: .multilingual, lang: "ar"))
+        }
+    }
+
+    /// Android `speechModelFallbackOnlyWhenTheOtherModelCanDoTheJob`.
+    func testTheOtherModelStandsInOnlyWhenItCanDoTheJob() throws {
+        let onlyMulti = try models(installed: ["speech-any"])
+        let onlyHebrew = try models(installed: ["speech-he"])
+        let both = try models(installed: ["speech-he", "speech-any"])
+        let none = try models(installed: [])
+        func of(_ model: String, _ language: String?, _ store: SubsModelStore) -> SubsTemplateSpeech.Choice {
+            SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(model: model, language: language), to: bases().batch), store: store)
+        }
+        XCTAssertEqual(of("HEBREW", "he", onlyMulti), .init(family: .multilingual, lang: "he"))
+        XCTAssertEqual(of("MULTILINGUAL", "en", onlyHebrew), .init(family: .multilingual, lang: "en"))
+        XCTAssertEqual(of("MULTILINGUAL", "auto", onlyHebrew), .init(family: .multilingual, lang: "auto"))
+        // "By the model" is "auto" for the multilingual one.
+        XCTAssertEqual(of("MULTILINGUAL", nil, onlyHebrew), .init(family: .multilingual, lang: "auto"))
+        XCTAssertEqual(of("MULTILINGUAL", "he", onlyHebrew), .init(family: .hebrew, lang: "he"))
+        XCTAssertEqual(of("HEBREW", "he", onlyHebrew), .init(family: .hebrew, lang: "he"))
+        XCTAssertEqual(of("HEBREW", "he", none), .init(family: .hebrew, lang: "he"))
+        for store in [both, onlyMulti, none] {
+            XCTAssertEqual(of("MULTILINGUAL", "auto", store), .init(family: .multilingual, lang: "auto"))
+        }
+    }
+
+    func testAContinuedRunKeepsTheTemplatesSplit() async throws {
+        try await keepingDefaults {
+            let (model, store, project) = try await makeEditor()
+            defer { store.delete(project.id) }
+            let s = SubsSession(projectID: project.id)
+            s.store = try models(installed: ["speech-he"])
+            var j = journal(project.id.uuidString, v("speech-he"), lang: "he")
+            j.translateAfter = false
+            j.splitWords = 1
+            j.write()
+            s.recognition = {
+                let w = [SubsWord(text: "alpha", start: 0.1, end: 0.4), SubsWord(text: "bravo", start: 0.45, end: 0.8)]
+                return SubsRunResult(words: w, cues: Subs.wordsToCues(w, duration: 1, firstID: 1), language: "he")
+            }
+            s.resume(model)
+            var n = 0
+            while s.isRunning && n < 500 {
+                try await Task.sleep(nanoseconds: 10_000_000)
+                n += 1
+            }
+            XCTAssertTrue(s.finished)
+            XCTAssertEqual(model.edit.subsValue.cues.count, 2)
+            XCTAssertEqual(model.edit.subsValue.splitWords, 1)
+            model.close()
+        }
     }
 
     func testANewTemplateIsFaceBlurAndHebrewSubtitles() {
@@ -300,17 +350,17 @@ final class SubsRulesTests: XCTestCase {
                 let t = subsTemplate(language: code)
                 for store in [both, onlyHebrew] {
                     for base in [current, bases().editor, bases().batch] {
-                        let choice = SubsTemplateSpeech.of(TemplateSettings.apply(t, to: base), store: store, appIsHebrew: true)
+                        let choice = SubsTemplateSpeech.of(TemplateSettings.apply(t, to: base), store: store)
                         XCTAssertEqual(choice, .init(family: .multilingual, lang: code))
                     }
                 }
             }
             let named = TemplateSettings.apply(subsTemplate(model: "HEBREW", language: "ar"), to: current)
-            XCTAssertEqual(SubsTemplateSpeech.of(named, store: onlyHebrew, appIsHebrew: true), .init(family: .multilingual, lang: "ar"))
+            XCTAssertEqual(SubsTemplateSpeech.of(named, store: onlyHebrew), .init(family: .multilingual, lang: "ar"))
             // A template that names neither: the same in the editor and in a batch.
             for store in [both, onlyHebrew, try models(installed: ["speech-any"])] {
-                XCTAssertEqual(SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(), to: bases().editor), store: store, appIsHebrew: true),
-                               SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(), to: bases().batch), store: store, appIsHebrew: true))
+                XCTAssertEqual(SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(), to: bases().editor), store: store),
+                               SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(), to: bases().batch), store: store))
             }
         }
     }
@@ -318,7 +368,7 @@ final class SubsRulesTests: XCTestCase {
     func testTheTranslationIsFromTheLanguageTheRunUsed() throws {
         let store = try models(installed: ["speech-he", "speech-any"])
         let s = TemplateSettings.apply(subsTemplate(model: "MULTILINGUAL"), to: bases().batch)
-        let choice = SubsTemplateSpeech.of(s, store: store, appIsHebrew: true)
+        let choice = SubsTemplateSpeech.of(s, store: store)
         XCTAssertEqual(choice.lang, "auto")
         var subs = twoLines()
         subs.language = "ar"

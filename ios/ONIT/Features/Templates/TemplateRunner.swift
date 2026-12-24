@@ -213,7 +213,8 @@ final class TemplateRunner {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
             return
         }
-        session.startForTemplate(model, variant: v, lang: speech.lang, translate: settings.translate)
+        session.startForTemplate(model, variant: v, lang: speech.lang, translate: settings.translate,
+                                 splitWords: settings.splitWords, splitChars: settings.splitChars)
         if session.consentFor != nil {
             // A model whose terms must be accepted: the person does that in the Subtitles tab.
             model.open(.subs)
