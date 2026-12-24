@@ -120,6 +120,7 @@ The numbers (`H` is the editor's height between the system bars, with the keyboa
 
 | Feature | App | Web | Status | Note / link |
 |---|---|---|---|---|
+| Buttons in the tool menus | One system (`A/ui/PanelButtons.kt`, `PanelButtonsShotsTest`): at most one filled primary for a menu's main job, equal alternatives side by side (one under the other when a name doesn't fit), every other action a row of one grouped card (a chevron only when it opens something), Segments for up to four choices | The same (`W/ui/PanelButtons.tsx`, `.p-*` in `styles.css`) | same | iOS: gap-ios (below) |
 | Faces: blur look (style, strength, area) | `A/ui/SettingsPanels.kt:419` | `Editor.tsx:1140` | same | |
 | Faces: manual blur, auto-follow | Yes | Yes | same | |
 | Faces: resize blur on video | Pinch plus slider | Pinch (two pointers) plus slider (`web/tests/pinch.cjs`) | same | |
@@ -349,6 +350,7 @@ The native iPhone/iPad app is a third platform, started in December 2026. It has
 
 | Feature | iOS | Status | Note |
 |---|---|---|---|
+| Buttons in the tool menus (one primary, equal pairs, one card of action rows) | no | gap-ios | The iOS menus keep their own button styles |
 | A video shared into the app | partly | gap-ios | ONIT is offered for video files in the share sheet of Files, Mail and messengers ("Copy to ONIT") and opens them in the editor. Sharing from Photos needs a share extension, which is not done |
 | Full screen preview | yes | differs | From the ⋯ menu (no button on the stage yet); an iPhone stays upright |
 | Editor first-run hint, crash report to send | partly | gap-ios | Crash report: from MetricKit, so it is offered at a later launch, and sent by the share sheet. The first-run hint is not done |

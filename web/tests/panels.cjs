@@ -274,10 +274,10 @@ const mkCheck = (p) => async (label) => {
       if (await p.$('.subs-more')) fail('"more options" on a phone')
       // the list's tools (find and replace, SRT, how they are cut) are in the list; translation, speakers and delete in create
       await p.click('.panel-head [data-sub=list]')
-      if (he) for (const sel of ['.replace-all, .panel-body .btn:has-text("חפש והחלף")', '.panel-body .srt-save']) if (!(await p.$(sel))) fail('missing in the list: ' + sel)
+      if (he) for (const sel of ['.replace-all, .panel-body .find-open', '.panel-body .srt-save']) if (!(await p.$(sel))) fail('missing in the list: ' + sel)
       await p.click('.panel-head [data-sub=make]')
       if (!(await p.$('.panel-body .translate-go, .panel-body .translate-unsupported'))) fail('no translation in create and translate')
-      if (he && !(await p.$('.panel-body .btn:has-text("מחק כתוביות")'))) fail('no "delete subtitles" in create and translate')
+      if (he && !(await p.$('.panel-body .subs-delete'))) fail('no "delete subtitles" in create and translate')
 
 
       // a blur selected (its bar shows under the timeline): nothing overlaps; the other two phones, one page and one detection
@@ -562,7 +562,7 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
         await p.click('.clip.open .word >> nth=1')
         await p.click('.act-beep')
         await p.click('.panel-head [data-sub=make]')
-        await p.click('.panel-body .btn:has-text("מחק כתוביות")')
+        await p.click('.panel-body .subs-delete')
         await p.click('.subs-create')
         // The Style tool open, then another group, when the recognition ends: the notice is still seen, in whichever group.
         await p.click('.panel-head [data-sub=style]')
@@ -584,7 +584,7 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
         if (!(await p.isVisible('.lost-bleeps'))) fail('the lost-bleeps notice is gone in the Subtitles group')
         // an error that comes while another group is open marks the Subtitles group, and the make tool shows it
         await p.click('.panel-head [data-sub=make]')
-        await p.click('.panel-body .btn:has-text("מחק כתוביות")')
+        await p.click('.panel-body .subs-delete')
         await p.click('.subs-create')
         await grp(p, 'sound')
         await p.waitForSelector('.tabs [data-g=subs] .dot.alert', { state: 'attached', timeout: 15000 }).catch(() => fail('no alert mark on the Subtitles group after an error in another group'))

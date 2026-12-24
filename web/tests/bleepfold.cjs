@@ -79,7 +79,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.click(`${set} .mask-subs .switch`)
       // ---- bleeps with no subtitles: delete them all; the fold is still reachable (Create tool), the bleep still counts, restore and clear work
       await p.click('.panel-head [data-sub=make]')
-      await p.click('.panel-body .btn:has-text("מחק כתוביות")')
+      await p.click('.panel-body .subs-delete')
       await p.waitForSelector(`.subs-start ${set}[open] .orphan-bleeps`, { timeout: 5000 }).catch(() => fail(tag + ': the bleeps with no subtitles are out of reach'))
       if (await p.$('.cue-list')) fail(tag + ': a list of lines with no subtitles')
       if (!(await p.$(`${set}.has`))) fail(tag + ': not marked')

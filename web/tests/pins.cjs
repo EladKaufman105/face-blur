@@ -192,7 +192,7 @@ const TEXT = {
         if (variant) { console.log('ok  ', tag); continue }
         // 3. The export sheet: the warning, the gates and the button inside the viewport, in the footer and not in the scroll.
         await openPanel(true)
-        await p.click(`.panel .actions .btn:has-text("${T.none}")`)
+        await p.click(`.panel .faces-all .btn:has-text("${T.none}")`)
         await p.click('.export-bar .btn.primary')
         await p.waitForSelector('.export-sheet')
         await p.evaluate((T) => {
@@ -218,7 +218,7 @@ const TEXT = {
         if (w === 360) await p.screenshot({ path: `${out}/${lang}_${w}x${h}_export.png` })
         await p.press('body', 'Escape')
         await p.waitForSelector('.export-sheet', { state: 'detached' })
-        await p.click(`.panel .actions .btn:has-text("${lang === 'he' ? 'הכל' : 'All'}")`)
+        await p.click(`.panel .faces-all .btn:has-text("${lang === 'he' ? 'הכל' : 'All'}")`)
         console.log('ok  ', tag)
       }
       await p.evaluate(() => document.getElementById('pins-wide')?.remove())

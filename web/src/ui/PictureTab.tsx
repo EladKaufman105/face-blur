@@ -3,6 +3,8 @@ import { t } from '../i18n'
 import { BG_COLORS, type Background, type BgFill, type BgKey } from '../lib/background'
 import type { Aspect } from '../lib/camera'
 import { TaskPointer } from './StatusStrip'
+import { RefreshIcon } from './icons'
+import { ActionItem, PanelActions, PanelPrimary } from './PanelButtons'
 
 /** A long job over the whole video (finding the people, measuring the camera): how far, and to stop it. */
 export type PictureBusy = { what: 'people' | 'motion'; progress: number } | null
@@ -39,13 +41,12 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
         ) : !p.masksReady ? (
           <>
             <p class="small muted" style="margin:0">{t('קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר.')}</p>
-            <button class="btn tonal find-people" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה אנשים')}</button>
+            <PanelPrimary cls="find-people" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה אנשים')}</PanelPrimary>
           </>
         ) : (
-          <div class="row">
-            <span class="small grow people-ready" style="color:var(--primary)">{t('האנשים זוהו בכל הסרטון')}</span>
-            <button class="btn ghost small-btn" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה שוב')}</button>
-          </div>
+          <PanelActions>
+            <ActionItem cls="find-people-again" icon={<RefreshIcon size={22} />} label={t('זהה שוב')} note={t('האנשים זוהו בכל הסרטון')} noteCls="people-ready" disabled={!!p.busy} onClick={p.onFindPeople} />
+          </PanelActions>
         )
       ) : (
         <div class="slider-row">
@@ -70,10 +71,9 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
         </div>
       )}
       {b.fill === 'image' && b.image && (
-        <div class="row">
-          <img class="bg-thumb" src={b.image} alt="" />
-          <button class="btn ghost small-btn" onClick={pick}>{t('החלף תמונה')}</button>
-        </div>
+        <PanelActions>
+          <ActionItem cls="bg-replace" icon={<img class="bg-thumb" src={b.image} alt="" />} label={t('החלף תמונה')} onClick={pick} />
+        </PanelActions>
       )}
       {b.key === 'person' && b.fill !== 'none' && !p.masksReady && !people && !p.template && (
         <p class="small" style="margin:0;color:#e5484d">{t('הרקע יוחלף אחרי שהאנשים יזוהו.')}</p>
