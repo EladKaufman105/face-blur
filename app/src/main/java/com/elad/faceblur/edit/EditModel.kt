@@ -2,6 +2,7 @@ package com.elad.faceblur.edit
 
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.Det
+import com.elad.faceblur.analysis.Geometry
 import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
 import com.elad.faceblur.subs.Align
@@ -41,12 +42,26 @@ class EditTrack(
      * -1: its own person. Only a label: it never changes the frames a blur covers.
      */
     var person: Int = NO_PERSON,
+    /**
+     * Guessed coverage of stretches in which the face was not seen (see [com.elad.faceblur.analysis.HoleCover]): runs of more boxes,
+     * blurred and turned off with this blur, moved and resized with it. They are no evidence of where the face was, so they are not
+     * part of [path] or of [start]..[end]: grouping, joining and thumbnails ignore them.
+     */
+    var guess: List<TreeMap<Int, Box>> = emptyList(),
+    /** A short piece the extra coverage added: the grouping into people puts it with a person after the others are grouped. */
+    var piece: Boolean = false,
 ) {
     fun copy() = EditTrack(
         id, manual, TreeMap(path), start, end, scale,
         TreeMap<Int, FloatArray>().also { m -> keys.forEach { (k, v) -> m[k] = v.copyOf() } },
-        off, edited, person,
+        off, edited, person, guess.map { TreeMap(it) }, piece,
     )
+
+    /** Keeps only the guessed boxes whose frame passes [keep]. */
+    fun keepGuess(keep: (Int) -> Boolean) {
+        if (guess.isEmpty()) return
+        guess = guess.map { run -> TreeMap<Int, Box>().also { m -> run.forEach { (k, b) -> if (keep(k)) m[k] = b } } }.filter { it.isNotEmpty() }
+    }
 
     /** The key the blurs of one person share: [person], or (a blur by hand, an old project) one of its own that no assigned person can equal. */
     val personKey: Int get() = if (person >= 0) person else -(id + 1)
@@ -265,6 +280,8 @@ class EditModel(
     dets: Map<Int, List<Det>>,
     fps: Float,
     autoTracks: List<TreeMap<Int, Box>>,
+    autoGuesses: List<List<TreeMap<Int, Box>>> = emptyList(),
+    autoPieceFrom: Int = Int.MAX_VALUE,
 ) {
     // What the analysis found of the video. It changes only when a first face detection comes into a session opened without one
     // ([takeDetection]): the model stays the same object, so whoever holds it (a subtitle run, a drag) goes on working on the video's edits.
@@ -332,9 +349,9 @@ class EditModel(
             while (s + 1 < shotStarts.size && shotStarts[s + 1] <= i) s++
             shot[i] = s
         }
-        for (t in autoTracks) {
+        for ((k, t) in autoTracks.withIndex()) {
             if (t.isEmpty()) continue
-            tracks += EditTrack(nextId++, false, TreeMap(t), t.firstKey(), t.lastKey())
+            tracks += EditTrack(nextId++, false, TreeMap(t), t.firstKey(), t.lastKey(), guess = autoGuesses.getOrNull(k).orEmpty(), piece = k >= autoPieceFrom)
         }
     }
 
@@ -412,11 +429,32 @@ class EditModel(
         return Box(b.cx, b.cy, b.w * t.scale, b.h * t.scale)
     }
 
-    /** Shapes as rendered (same geometry as the render pass), for the editor overlay. */
-    fun shapesAt(i: Int, padding: Float): List<EditShape> = tracks.mapNotNull { t ->
-        val b = boxAt(t, i) ?: return@mapNotNull null
-        EditShape(t.id, b.cx, b.cy - 0.06f * b.h, b.w / 2f * padding, b.h / 2f * padding * 1.18f, t.manual)
+    /** The guessed boxes of [t] at frame [i], as shown (moved and sized with the blur); none while it is turned off. */
+    fun guessAt(t: EditTrack, i: Int): List<Box> {
+        if (t.off || t.guess.isEmpty() || trimmedOff(t, i)) return emptyList()
+        return t.guess.mapNotNull { run -> run[i]?.let { sized(t, i, it) } }
     }
+
+    /**
+     * Whether frame [i] is past a start or an end the person cut short (a trim, a split): no guessed box is drawn there. Read from
+     * the range as it is, so a trim dragged back brings them back.
+     */
+    private fun trimmedOff(t: EditTrack, i: Int): Boolean =
+        t.path.isNotEmpty() && ((t.end < t.path.lastKey() && i > t.end) || (t.start > t.path.firstKey() && i < t.start))
+
+    private fun sized(t: EditTrack, i: Int, b: Box): Box {
+        val c = correction(t, i) ?: floatArrayOf(0f, 0f)
+        return Box(b.cx + c[0], b.cy + c[1], b.w * t.scale, b.h * t.scale)
+    }
+
+    /** Every box the blur [t] covers at frame [i]: its own and its guessed ones. */
+    private fun boxesAt(t: EditTrack, i: Int): List<Box> = listOfNotNull(boxAt(t, i)) + guessAt(t, i)
+
+    /** Shapes as rendered (same geometry as the render pass), for the editor overlay. */
+    fun shapesAt(i: Int, padding: Float): List<EditShape> = tracks.flatMap { t -> boxesAt(t, i).map { shape(t, it, padding) } }
+
+    private fun shape(t: EditTrack, b: Box, padding: Float) =
+        EditShape(t.id, b.cx, b.cy - 0.06f * b.h, b.w / 2f * padding, b.h / 2f * padding * 1.18f, t.manual)
 
     /**
      * Blur under the point (normalized), smallest first; [minR] is the minimum hit radius in
@@ -450,7 +488,8 @@ class EditModel(
         val faces = ArrayList<List<FloatArray>>(frameCount)
         val ids = ArrayList<List<Int>>(frameCount)
         for (i in 0 until frameCount) {
-            val sh = shapesAt(i, padding)
+            // (The crop follows the faces where they were seen, not the guesses.)
+            val sh = tracks.mapNotNull { t -> boxAt(t, i)?.let { shape(t, it, padding) } }
             faces += sh.map { floatArrayOf(it.cx, it.cy, it.rx * it.ry) }
             ids += sh.map { it.id }
         }
@@ -458,9 +497,19 @@ class EditModel(
     }
 
     /** Final boxes of every blur, frame by frame, for the render pass. */
-    fun renderTracks(): List<TreeMap<Int, Box>> = tracks.mapNotNull { t -> shownBoxes(t).takeIf { it.isNotEmpty() } }
+    fun renderTracks(): List<TreeMap<Int, Box>> = tracks.flatMap { t -> (listOf(shownBoxes(t)) + shownGuess(t)).filter { it.isNotEmpty() } }
 
-    /** The boxes the blur [t] really covers, frame by frame (what the export draws; empty while it is turned off). */
+    /** The guessed boxes [t] draws, run by run, before the blur's size is applied (the suspected holes apply it themselves). */
+    fun drawnGuess(t: EditTrack): List<TreeMap<Int, Box>> = shownGuess(t).filter { it.isNotEmpty() }.map { run ->
+        TreeMap<Int, Box>().also { m -> for ((i, b) in run) m[i] = Box(b.cx, b.cy, b.w / t.scale, b.h / t.scale) }
+    }
+
+    /** The guessed boxes [t] draws, run by run. */
+    private fun shownGuess(t: EditTrack): List<TreeMap<Int, Box>> = if (t.off) emptyList() else t.guess.map { run ->
+        TreeMap<Int, Box>().also { m -> for ((i, b) in run) if (i >= 0 && i < frameCount && !trimmedOff(t, i)) m[i] = sized(t, i, b) }
+    }
+
+    /** The boxes of the blur [t] itself, frame by frame (what the export draws; empty while it is turned off). */
     fun shownBoxes(t: EditTrack): TreeMap<Int, Box> {
         val m = TreeMap<Int, Box>()
         for (i in max(0, t.start)..min(frameCount - 1, t.end)) boxAt(t, i)?.let { m[i] = it }
@@ -471,7 +520,7 @@ class EditModel(
      * "Run detection again": the faces [found] (on this model's frames) come in as one undo step, by [RerunMerge]'s rules. A blur
      * turned off still counts as there, so a face found again is not added beside it. Returns how many blurs came in and went out.
      */
-    fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null): RerunMerge.Result {
+    fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null, foundGuess: List<List<TreeMap<Int, Box>>> = emptyList(), foundPieceFrom: Int = Int.MAX_VALUE): RerunMerge.Result {
         val there = tracks.map { t ->
             // (A blur turned off has no shown boxes: its frames are what its path covers.)
             val shown = if (t.off) TreeMap<Int, Box>().also { m -> for (i in max(0, t.start)..min(frameCount - 1, t.end)) rawBox(t, i)?.let { m[i] = Box(it.cx, it.cy, it.w * t.scale, it.h * t.scale) } } else shownBoxes(t)
@@ -486,6 +535,8 @@ class EditModel(
         snapshot()
         // What is taken out, as it was: its person, and whether a grouping looked at it.
         val gone = there.filter { it.id in plan.removeIds }
+        // Every box a blur that was on covered, among those taken out.
+        val wasOn = tracks.filter { it.id in plan.removeIds && !it.off }.flatMap { t -> listOf(shownBoxes(t)) + shownGuess(t) }
         val goneTracks = tracks.filter { it.id in plan.removeIds }.associateBy { it.id }
         val grouped = tracks.groupBy { it.personKey }.filterValues { it.size > 1 }.keys
         val heirs = HashMap<Int, MutableList<Int>>()
@@ -493,7 +544,8 @@ class EditModel(
         plan.add.forEachIndexed { i, p ->
             val off = i in plan.addOff
             val id = nextId++
-            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off)
+            val k = found.indexOfFirst { it === p }.takeIf { it >= 0 } ?: found.indexOfFirst { f -> p.all { (i, b) -> f[i] === b } }
+            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off, guess = foundGuess.getOrNull(k).orEmpty().map { TreeMap(it) }, piece = k >= foundPieceFrom)
             val same = gone.filter { it.shown.isNotEmpty() && DetectTuning.sameFace(it.shown, p) }
             for (o in same) heirs.getOrPut(o.id) { ArrayList() }.add(id)
             // The person goes over when all it replaces were that one person's; else nothing says whose it is, and a run by
@@ -507,6 +559,7 @@ class EditModel(
             }
             tracks += track
         }
+        val brought = keepOn(wasOn)
         // Pairs kept apart by hand stay apart.
         for (pr in apart.toList()) {
             val x = (pr shr 32).toInt()
@@ -515,7 +568,38 @@ class EditModel(
         }
         if (after != null) detection = after
         changed()
-        return RerunMerge.Result(plan.add.size, plan.removeIds.size)
+        return RerunMerge.Result(plan.add.size + brought, plan.removeIds.size)
+    }
+
+    /**
+     * A frame a blur that was on covered never comes back turned off: where only a turned-off blur is there now, the old box
+     * stays, on, as a blur of its own. Returns how many came back.
+     */
+    private fun keepOn(wasOn: List<TreeMap<Int, Box>>): Int {
+        fun own(t: EditTrack, i: Int): Box? = if (i < t.start || i > t.end) null else rawBox(t, i)?.let { Box(it.cx, it.cy, it.w * t.scale, it.h * t.scale) }
+        fun covers(t: EditTrack, i: Int, b: Box) = (listOfNotNull(own(t, i)) + (if (trimmedOff(t, i)) emptyList() else t.guess.mapNotNull { r -> r[i]?.let { sized(t, i, it) } }))
+            .any { Geometry.iou(it, b) > DetectTuning.SAME_FACE_IOU }
+        var count = 0
+        for (old in wasOn) {
+            var run = TreeMap<Int, Box>()
+            var prev = Int.MIN_VALUE
+            fun close() {
+                if (run.isEmpty()) return
+                tracks += EditTrack(nextId++, false, run, run.firstKey(), run.lastKey())
+                count++
+                run = TreeMap()
+            }
+            for ((i, b) in old) {
+                val back = tracks.none { !it.off && covers(it, i, b) } && tracks.any { it.off && covers(it, i, b) }
+                if (!back || i != prev + 1) close()
+                if (back) {
+                    run[i] = b
+                    prev = i
+                }
+            }
+            close()
+        }
+        return count
     }
 
     private fun meet(a: Box, b: Box) = abs(a.cx - b.cx) * 2 < a.w + b.w && abs(a.cy - b.cy) * 2 < a.h + b.h
@@ -549,7 +633,7 @@ class EditModel(
         val own = tracks.filter { it.manual || it.edited }
         val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
         var next = nextId
-        val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end) }
+        val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end, guess = t.guess, piece = t.piece) }
         times = fresh.times
         cuts = fresh.cuts
         aspect = fresh.aspect
@@ -1530,7 +1614,7 @@ class EditModel(
         val t = track(id) ?: return null
         if (frame <= t.start || frame > t.end) return null
         snapshot()
-        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person) }
+        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person, it.guess, it.piece) }
         // Halves made by hand (to show or hide one of them) are never joined by a run by itself, and keep what was kept apart.
         compared += t.id
         compared += b.id
@@ -1802,6 +1886,8 @@ class EditModel(
         if (undoable) snapshot()
         bake(t)
         if (!fresh) t.edited = true
+        // Following found the face there: its guessed boxes over those frames go.
+        t.keepGuess { it < result.firstKey() || it > result.lastKey() }
         t.path.putAll(result)
         if (fresh) {
             t.start = result.firstKey()
@@ -1817,6 +1903,15 @@ class EditModel(
         if (t.keys.isEmpty()) return
         val m = TreeMap<Int, Box>()
         for (i in t.start..t.end) rawBox(t, i)?.let { m[i] = it }
+        // The corrections go into the guessed boxes too, before the keyframes go.
+        t.guess = t.guess.map { run ->
+            TreeMap<Int, Box>().also { g ->
+                for ((i, b) in run) {
+                    val c = correction(t, i) ?: floatArrayOf(0f, 0f)
+                    g[i] = Box(b.cx + c[0], b.cy + c[1], b.w, b.h)
+                }
+            }
+        }
         t.keys.clear()
         t.path.putAll(m)
     }
@@ -1853,7 +1948,7 @@ class EditModel(
             val keys = TreeMap<Int, FloatArray>()
             for ((k, v) in t.keys) keys[f(k)] = v.copyOf()
             val last = max(0, to.size - 1)
-            return EditTrack(id, t.manual, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off, t.edited, t.person)
+            return EditTrack(id, t.manual, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off, t.edited, t.person, t.guess.map { RerunMerge.remap(it, from, to) }, t.piece)
         }
 
         /** Bleeped words closer than this sound as one beep. */

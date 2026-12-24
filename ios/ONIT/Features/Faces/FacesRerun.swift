@@ -65,6 +65,14 @@ enum FacesRerun {
         return r
     }
 
+    /// Whether `t` shows a box, its own or a guessed one, on frame `i` that is mostly `box`.
+    private static func covers(_ t: Track, _ i: Int, _ box: [Double]) -> Bool {
+        let sc = Double(t.scale)
+        return t.blurBoxes(at: i).contains {
+            iou([Double($0.cx), Double($0.cy), Double($0.w) * sc, Double($0.h) * sc], box) > Sensitivity.sameFaceIou
+        }
+    }
+
     /// Whether the matching blur nearest in time to frames a...b is turned off (a tie with one that is on counts as on).
     private static func nearestIsOff(_ same: [Track], _ off: Set<Int>, _ a: Int, _ b: Int) -> Bool {
         func gap(_ m: Track) -> Int {
@@ -156,6 +164,32 @@ enum FacesRerun {
         }
         var out = keep + added
         for n in out.indices where newOff.contains(out[n].id) { out[n].off = true }
+        // A frame a blur that was on covered never comes back turned off: where only a turned-off blur is there now, the old
+        // box stays, on.
+        for r in removed where !r.off {
+            var runs = [BoxRun(first: r.first, boxes: r.boxes)]
+            runs += r.guess ?? []
+            for g in runs {
+                var start = -1
+                for k in 0...g.count {
+                    var back = false
+                    if k < g.count {
+                        let i = g.first + k
+                        let b = [Double(g.boxes[k * 4]), Double(g.boxes[k * 4 + 1]), Double(g.boxes[k * 4 + 2]), Double(g.boxes[k * 4 + 3])]
+                        back = !out.contains(where: { !$0.off && covers($0, i, b) }) && out.contains(where: { $0.off && covers($0, i, b) })
+                    }
+                    if back && start < 0 { start = k }
+                    if !back && start >= 0 {
+                        var tr = Track(id: id, first: g.first + start, boxes: Array(g.boxes[(start * 4)..<(k * 4)]), best: g.first + start)
+                        tr.scale = r.scale
+                        id += 1
+                        added.append(tr)
+                        out.append(tr)
+                        start = -1
+                    }
+                }
+            }
+        }
         return FacesMerged(tracks: out, added: added, removed: removed, from: from)
     }
 
@@ -252,6 +286,12 @@ enum FacesRerun {
         r.first = first
         r.boxes = boxes
         r.best = min(last, max(first, nearest(to, from[min(from.count - 1, t.best)])))
+        r.guess = t.guess.map { runs in
+            runs.map { g in
+                let moved = resample(Track(id: t.id, first: g.first, boxes: g.boxes, best: g.first), from: from, to: to)
+                return BoxRun(first: moved.first, boxes: moved.boxes)
+            }
+        }
         return r
     }
 }

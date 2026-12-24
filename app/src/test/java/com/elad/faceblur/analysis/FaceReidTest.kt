@@ -32,7 +32,7 @@ class FaceReidTest {
     private fun items(a: JSONArray) = (0 until a.length()).map { k ->
         val o = a.getJSONObject(k)
         val s = o.getJSONArray("samples")
-        FaceReid.Item(o.getInt("id"), o.getInt("first"), o.getInt("last"), (0 until s.length()).map { doubles(s.getJSONArray(it)) })
+        FaceReid.Item(o.getInt("id"), o.getInt("first"), o.getInt("last"), (0 until s.length()).map { doubles(s.getJSONArray(it)) }, o.optBoolean("piece"))
     }
 
     private fun groups(a: JSONArray) = (0 until a.length()).map { g -> (0 until a.getJSONArray(g).length()).map { a.getJSONArray(g).getInt(it) } }

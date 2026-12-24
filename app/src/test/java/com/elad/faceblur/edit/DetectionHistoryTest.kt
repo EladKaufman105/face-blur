@@ -10,6 +10,7 @@ import com.elad.faceblur.analysis.DetectMode
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.project.projectFields
 import java.time.Duration
 import java.util.TreeMap
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +92,85 @@ class DetectionHistoryTest {
         assertTrue(s.settings.fast)
         assertFalse(s.settings.sensitive)
         assertTrue(c.blurFacts().lowConfidence)
+    }
+
+    /** One face with a hole of half a second: seen on frames 0..29 and 45..74. */
+    private fun holed() = AnalysisResult(
+        LongArray(90) { it * 33_333L }, IntArray(0), FloatArray(180), emptyMap(),
+        listOf(0, 45).map { from -> TreeMap<Int, Box>().apply { for (f in from until from + 30) put(f, Box(0.5f, 0.4f, 0.2f, 0.15f)) } },
+        1080, 1920, 0, 30f, null,
+    )
+
+    @Test
+    fun theHolesNoticeIsGoneThroughAndComesBackWithANewDetection() {
+        val (s, c) = unsearched()
+        s.adoptDetection(holed(), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+        assertEquals(1, c.blurFacts().holes)
+        c.nextHole()
+        assertEquals(30, c.frame)
+        assertEquals(0, c.blurFacts().holes)
+        s.adoptDetection(holed(), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+        assertTrue(s.seenHoles.isEmpty())
+        assertEquals(1, c.blurFacts().holes)
+    }
+
+    /** Faces seen on [spans] (first frame, frames, x): as the shared "visit" vectors. */
+    private fun spans(spans: List<Triple<Int, Int, Float>>) = AnalysisResult(
+        LongArray(140) { it * 33_333L }, IntArray(0), FloatArray(280), emptyMap(),
+        spans.map { (from, n, x) -> TreeMap<Int, Box>().apply { for (f in from until from + n) put(f, Box(x, 0.4f, 0.2f, 0.15f)) } },
+        1080, 1920, 0, 30f, null,
+    )
+
+    /**
+     * Several holes in one place: "check" marks only what it shows. The one shown fixed, the other is said, now and after the
+     * project is reopened.
+     */
+    @Test
+    fun theOtherHoleOfAPlaceIsSaidAfterAFixAlsoAfterReopening() {
+        class Case(val faces: List<Triple<Int, Int, Float>>, val x: Float, val other: Int)
+        val cases = listOf(
+            // Two people at opposite sides, lost 3 frames apart.
+            Case(listOf(Triple(0, 30, 0.2f), Triple(0, 33, 0.8f), Triple(60, 30, 0.2f), Triple(110, 30, 0.8f)), 0.2f, 33),
+            // The same person lost twice within a second.
+            Case(listOf(Triple(0, 30, 0.5f), Triple(40, 15, 0.5f), Triple(100, 30, 0.5f)), 0.5f, 55),
+            // Two people lost on the same frame: shown together, and said again when one is fixed.
+            Case(listOf(Triple(0, 30, 0.2f), Triple(0, 30, 0.8f), Triple(60, 30, 0.2f), Triple(110, 30, 0.8f)), 0.2f, 30),
+        )
+        for (case in cases) {
+            val (s, c) = unsearched()
+            s.adoptDetection(spans(case.faces), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+            assertEquals(1, c.blurFacts().holes)
+            c.nextHole()
+            assertEquals(30, c.frame)
+            assertEquals("not shown yet, still said", if (case.other == 30) 0 else 1, c.blurFacts().holes)
+            val kept = c.projectFields(com.elad.faceblur.subs.SubtitleStyle())
+            /** A blur by hand over the hole shown. */
+            fun fix(s: EditSession, c: EditorController) {
+                val id = s.model.add(28, case.x, 0.4f, 0.2f, 0.15f)
+                c.select(id)
+                c.seek(if (case.other == 55) 41 else 58)
+                c.endHere()
+            }
+            fix(s, c)
+            assertEquals("said after the fix", 1, c.blurFacts().holes)
+            c.nextHole()
+            assertEquals(case.other, c.frame)
+            assertEquals(0, c.blurFacts().holes)
+
+            // Reopened: what was seen as saved before the fix, the fix in the blurs.
+            val (s2, c2) = unsearched()
+            s2.adoptDetection(spans(case.faces), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+            fix(s2, c2)
+            s2.seenHoles = com.elad.faceblur.project.seenHolesOf(org.json.JSONObject(kept.toString()))
+            assertEquals("said after reopening", 1, c2.blurFacts().holes)
+            // Closed: a fix of one brings back nothing.
+            val (s3, c3) = unsearched()
+            s3.adoptDetection(spans(case.faces), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+            c3.closeCheck()
+            assertEquals(0, c3.blurFacts().holes)
+            fix(s3, c3)
+            assertEquals("closed stays closed", 0, c3.blurFacts().holes)
+        }
     }
 
     @Test

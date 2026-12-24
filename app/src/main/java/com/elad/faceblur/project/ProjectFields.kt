@@ -19,6 +19,10 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .also { o -> if (model.compared.isNotEmpty()) o.put("grouped", org.json.JSONArray(model.compared.sorted())) }
     // Face detection asked for and not finished: every save says so until one finishes (see [detectMarked]).
     .put("faceBlurPending", session.faceBlurPending)
+    // The notices to check the faces that were closed (always written: a new detection takes them back).
+    .put("checkDone", session.checkDone)
+    .put("seenHoles", org.json.JSONArray(session.seenHoles.map { org.json.JSONArray(it) }))
+    .put("lighterNoteClosed", session.lighterNoteClosed)
     // Faces never looked for (or the first detection was undone): the project never reads as searched.
     .put("subtitlesOnly", session.subtitlesOnly)
     .put("background", background.toJson())
@@ -31,3 +35,8 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .also { o -> translateTo?.let { o.put("translateTo", it) } }
     // The decoded sound's name (a file in the cache with the original voice): kept so deleting the project deletes it, whether or not the video can still be opened.
     .also { o -> soundKey?.let { o.put("soundKey", it) } }
+
+/** The holes seen, as [projectFields] wrote them. */
+fun seenHolesOf(j: JSONObject): List<List<Int>> = j.optJSONArray("seenHoles")?.let { a ->
+    (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { g -> List(g.length()) { g.getInt(it) } } }
+}.orEmpty()

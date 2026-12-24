@@ -224,7 +224,8 @@ final class FacesLogicTests: XCTestCase {
         for c in cases {
             let items = (c["items"] as! [[String: Any]]).map { o in
                 ReidItem(id: Fixture.i(o["id"]), first: Fixture.i(o["first"]), last: Fixture.i(o["last"]),
-                         samples: (o["samples"] as! [[NSNumber]]).map { $0.map { $0.doubleValue } })
+                         samples: (o["samples"] as! [[NSNumber]]).map { $0.map { $0.doubleValue } },
+                         piece: (o["piece"] as? Bool) ?? false)
             }
             let want = (c["groups"] as! [[NSNumber]]).map { $0.map { $0.intValue } }
             XCTAssertEqual(FacesReid.groupTracks(items), want, c["name"] as? String ?? "")

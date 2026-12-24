@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,6 +137,11 @@ private fun StatusLine(status: BlurStatus, onFix: (StripFix) -> Unit, modifier: 
                         if (status == BlurStatus.Off) Modifier.semantics { contentDescription = t("הפעל טשטוש פנים") } else Modifier,
                     ),
                 ) { StripAction(action) }
+            }
+            if (status is BlurStatus.Check && status.closable) {
+                IconButton(onClick = { onFix(StripFix.CLOSE_CHECK) }, modifier = Modifier.size(MinTouch).testTag(Tags.STATUS_CLOSE)) {
+                    Icon(Icons.Filled.Close, t("סגור"), tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }

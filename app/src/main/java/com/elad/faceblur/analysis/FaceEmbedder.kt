@@ -157,11 +157,13 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
             val frameW = max(1, (videoW * scale).roundToInt())
             val frameH = max(1, (videoH * scale).roundToInt())
             // Blurs drawn by hand have no detection behind them: never planned.
-            val tracks = model.tracks.filter { !it.manual }.sortedByDescending { it.end - it.start }.take(FaceReid.MAX_TRACKS)
+            // The longest blurs, and as many of the short pieces (their own count, so a piece never pushes a blur out).
+            val tracks = model.tracks.filter { !it.manual }.partition { !it.piece }.toList()
+                .flatMap { l -> l.sortedByDescending { it.end - it.start }.take(FaceReid.MAX_TRACKS) }
             val jobs = ArrayList<Plan.Job>()
             for (t in tracks) for (s in FaceReid.pickSamples(t.start, t.end, { f -> model.rawBox(t, f) }, model.dets, frameW)) jobs += Plan.Job(t.id, s.frame, s.box)
             jobs.sortBy { it.frame }
-            val items = tracks.map { t -> FaceReid.Item(t.id, t.start, t.end, emptyList()) }
+            val items = tracks.map { t -> FaceReid.Item(t.id, t.start, t.end, emptyList(), t.piece) }
             return Plan(items, jobs, model.times.copyOf(), frameW, frameH, tracks.associate { it.id to model.fingerprint(it.id) })
         }
 
@@ -214,7 +216,7 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
                     }
                     android.util.Log.i("ONIT", "reid ${plan.items.size} tracks, crops ${emb.embedded}/${emb.tried}")
                 }
-                return FaceReid.groupTracks(plan.items.map { FaceReid.Item(it.id, it.first, it.last, byTrack[it.id] ?: emptyList()) })
+                return FaceReid.groupTracks(plan.items.map { FaceReid.Item(it.id, it.first, it.last, byTrack[it.id] ?: emptyList(), it.piece) })
             } finally {
                 runCatching { mmr.release() }
             }

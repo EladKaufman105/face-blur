@@ -9,7 +9,8 @@ import { ASPECT_RATIO, cropFraction, viewRect, type Steady } from '../lib/camera
 /** The picture tools: the background, the steadying and the frame that follows the faces (per frame of [times]). */
 export type ExportPicture = { background: Background | null; masks: PeopleMasks | null; image: ImageBitmap | null; steady: Steady | null; path: { x: Float32Array; y: Float32Array } | null }
 import { BlurRenderer, ellipseFor } from '../lib/renderer'
-import { frameAt, trackBox, type Look, type Track } from '../lib/types'
+import { trackBoxes } from '../lib/boxes'
+import { frameAt, type Look, type Track } from '../lib/types'
 import { mixInto, type SfxSamples } from '../lib/sfx'
 import { cueAt, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { cueWordTimes, drawCue } from '../lib/subrender'
@@ -240,8 +241,7 @@ async function run(req: ExportRequest) {
         const i = frameAt(times, sample.timestamp)
         const faces = []
         for (const t of tracks) {
-          const b = trackBox(t, i)
-          if (b) faces.push(ellipseFor(b, rw, rh, look.padding * (t.scale ?? 1)))
+          for (const b of trackBoxes(t, i)) faces.push(ellipseFor(b, rw, rh, look.padding * (t.scale ?? 1)))
         }
         const m = pic?.masks
         if (m && pic?.background?.key === 'person') {
