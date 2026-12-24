@@ -85,7 +85,8 @@ struct BatchQueueView: View {
     }
 
     private func header(_ r: BatchRecord) -> some View {
-        let frac = r.items.isEmpty ? 0 : (Double(r.doneCount) + (live?.stepProgress ?? 0) * (running ? 1 : 0)) / Double(r.items.count)
+        let frac = running ? (live?.overallProgress ?? 0)
+            : (r.items.isEmpty ? 0 : Double(r.doneCount) / Double(r.items.count))
         let failed = r.items.filter { $0.status == .failed || $0.status == .interrupted }.count
         let over = !running && !(r.hasUnfinished && !r.cancelled)
         return PanelCard {
@@ -114,16 +115,20 @@ struct BatchQueueView: View {
                     .font(.allo(14))
                     .foregroundColor(Pal.muted)
                     .lineLimit(1)
-                    .accessibilityValue("\(Int((e.stepProgress * 100).rounded()))%")
+                    .accessibilityValue("\(Int((e.itemProgress * 100).rounded()))%")
             } else if running {
                 Text(L.s("מתחיל…")).font(.allo(14)).foregroundColor(Pal.muted)
             }
             if !over {
                 OnitProgressBar(value: frac)
                     .accessibilityIdentifier("batch-progress")
-                Text("\u{2066}\(Int((frac * 100).rounded()))%\u{2069}")
-                    .font(.allo(15, .semibold))
-                    .monospacedDigit()
+                // "37% · About 3 minutes left", counted down also between the steps' own reports.
+                SwiftUI.TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(progressLine(r, frac))
+                        .font(.allo(15, .semibold))
+                        .monospacedDigit()
+                        .accessibilityIdentifier("batch-eta")
+                }
             }
             Text(L.s("תבנית") + ": " + r.templateName).font(.allo(13)).foregroundColor(Pal.muted)
             if running {
@@ -133,12 +138,8 @@ struct BatchQueueView: View {
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
                 HStack(spacing: 12) {
-                    Button(L.s("בטל הכל")) { confirmCancel = true }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("batch-cancel")
-                    Button(L.s("למסך הבית")) { leave() }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("batch-home")
+                    wideButton(L.s("בטל הכל"), color: Pal.danger, id: "batch-cancel") { confirmCancel = true }
+                    wideButton(L.s("למסך הבית"), color: Pal.muted, id: "batch-home") { leave() }
                 }
             } else if !over {
                 Text(L.s("האפליקציה נסגרה באמצע. שום דבר מהסרטון שנעצר לא נשמר: הוא יתחיל מחדש."))
@@ -154,15 +155,32 @@ struct BatchQueueView: View {
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
                 HStack(spacing: 12) {
-                    Button(L.s("סיום")) { finish() }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("batch-done")
-                    Button(L.s("למסך הבית")) { leave() }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("batch-home")
+                    wideButton(L.s("סיום"), color: Pal.muted, id: "batch-done") { finish() }
+                    wideButton(L.s("למסך הבית"), color: Pal.muted, id: "batch-home") { leave() }
                 }
             }
         }
+    }
+
+    private func progressLine(_ r: BatchRecord, _ frac: Double) -> String {
+        let percent = "\u{2066}\(Int((frac * 100).rounded()))%\u{2069}"
+        guard let e = live, e.state == .running, let t = r.template else { return percent }
+        let s = BatchRunner.settings(of: t)
+        return percent + " · " + BatchMath.remainingText(e.remainingMs(BatchSpeeds.current(for: s)))
+    }
+
+    /// Android's outlined button, two in a row of equal width.
+    private func wideButton(_ title: String, color: Color, id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.allo(14, .semibold))
+                .foregroundColor(color)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .overlay(Capsule().strokeBorder(color.opacity(0.6), lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     // MARK: Rows
@@ -202,7 +220,7 @@ struct BatchQueueView: View {
     private func row(_ i: BatchItem, _ r: BatchRecord) -> some View {
         let canCheck = i.projectID != nil && !running && store.project(i.projectID!) != nil
         let unsure = i.faceCheck && i.status != .skipped && i.status != .failed
-        let fraction = live?.stepProgress ?? 0
+        let fraction = live?.itemProgress ?? 0
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 ProjectThumb(url: i.projectID.map { store.thumbURL($0) },
@@ -278,6 +296,11 @@ struct BatchQueueView: View {
             }
             ForEach(i.notes, id: \.self) { n in
                 Text(n).font(.allo(12)).foregroundColor(Pal.muted)
+            }
+            if let info = i.analysisInfo, i.status.isFinished {
+                Text("\u{2066}" + L.s("זיהוי פנים") + ": " + info + "\u{2069}")
+                    .font(.allo(11))
+                    .foregroundColor(Pal.muted)
             }
             if i.status == .noFaces {
                 Text(L.s("לא נמצאו פנים, ולא היה מה לשנות, אז לא נשמר עותק. אפשר לסמן ידנית בעורך."))

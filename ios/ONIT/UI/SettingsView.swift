@@ -1,6 +1,7 @@
 // Settings (A/ui/SettingsPage.kt): a full page with back and the title; General, Data and privacy (Models, Remembered
-// choices), Templates, About ONIT. "Models" is its one sub-page. (Android's "new phone editor" switch has no meaning
-// here: the iPhone app has one editor. The speed test behind seven taps on the version measures Android's GPU paths.)
+// choices), Templates, About ONIT. "Models" is its one sub-page. Seven taps on the version open the speed test
+// (UI/SpeedTest.swift). (Android's "new phone editor" switch has no meaning here: the iPhone app has one editor. Its
+// line about sharing from the gallery is left out: iOS can't do that without a share extension.)
 import SwiftUI
 
 struct SettingsView: View {
@@ -12,6 +13,8 @@ struct SettingsView: View {
     @State private var showLicences = false
     @State private var showTemplates = false
     @State private var remembered = FacesRemembered().rerun
+    @State private var versionTaps = 0
+    @State private var speedTest = false
 
     private var versionText: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -59,6 +62,11 @@ struct SettingsView: View {
         .background(Pal.bg.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-root")
+        // The translation row of Models asks iOS for the languages from here.
+        .background(SubsTranslateHostSlot())
+        .sheet(isPresented: $speedTest) {
+            OnitBottomSheet(settings: settings) { SpeedTestContent() }
+        }
         .sheet(isPresented: $showTemplates) {
             TemplateManagerView()
                 .environmentObject(settings)
@@ -96,12 +104,20 @@ struct SettingsView: View {
             row(nil, L.s("מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), id: "settings-templates") { showTemplates = true }
         }
         section(L.s("אודות ONIT")) {
-            note(L.s("אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה"))
             VStack(spacing: 0) {
                 row(L.s("רישיונות קוד פתוח"), L.s("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), id: "settings-licences") { showLicences = true }
                 Rectangle().fill(Pal.outlineSoft).frame(height: 1)
                 note("\u{2066}ONIT \(versionText)\u{2069}")
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        versionTaps += 1
+                        if versionTaps >= 7 {
+                            versionTaps = 0
+                            speedTest = true
+                        }
+                    }
+                    .accessibilityIdentifier("settings-version")
             }
         }
         HStack(spacing: 4) {

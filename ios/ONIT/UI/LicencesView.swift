@@ -224,7 +224,7 @@ struct LicencesView: View {
                     if let e = open {
                         LicenceDetailView(item: e)
                     } else {
-                        Text(L.s("המודלים, הספריות והגופנים ש-ONIT בנוי מהם. נוסחי הרישיונות המלאים מוצגים כאן, והם חלק מהאפליקציה."))
+                        Text(L.s("המודלים, הספריות והגופנים ש-ONIT בנוי מהם. נוסחי הרישיונות המלאים נשמרים באפליקציה, ופתוחים גם בלי חיבור."))
                             .font(.allo(13))
                             .foregroundColor(Pal.muted)
                         if loaded && items.isEmpty {
@@ -237,15 +237,14 @@ struct LicencesView: View {
                             if !group.isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(title(k))
-                                        .font(.allo(13, .semibold))
-                                        .foregroundColor(Pal.muted)
-                                        .padding(.horizontal, 4)
+                                        .font(.allo(16, .bold, relativeTo: .headline))
+                                        .accessibilityAddTraits(.isHeader)
                                     VStack(alignment: .leading, spacing: 0) {
                                         ForEach(group) { e in
                                             row(e)
+                                            Rectangle().fill(Pal.outlineSoft).frame(height: 1)
                                         }
                                     }
-                                    .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                             }
                         }
@@ -270,20 +269,16 @@ struct LicencesView: View {
         Button {
             open = e
         } label: {
-            HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(e.title)
-                    .font(.allo(14, .medium))
+                    .font(.allo(14, .semibold))
                     .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(e.licence)
-                    .font(.allo(12))
-                    .foregroundColor(Pal.muted)
-                    .environment(\.layoutDirection, .leftToRight)
-                OnitIcon(.keyboardArrowRight, size: 18)
+                Text("\u{2066}" + e.licence + "\u{2069}")
+                    .font(.allo(11))
                     .foregroundColor(Pal.muted)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

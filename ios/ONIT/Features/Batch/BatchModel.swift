@@ -48,9 +48,11 @@ struct BatchItem: Codable, Equatable, Identifiable {
     var failures: [String] = []
     /// The faces were not found clearly (low confidence, fast or selfie run): the person should look.
     var faceCheck = false
+    /// How the face detection went: its speed and the phone's heat (Android `analysisInfo`).
+    var analysisInfo: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tempFile, projectID, status, duration, notes, failures, faceCheck
+        case id, name, tempFile, projectID, status, duration, notes, failures, faceCheck, analysisInfo
     }
 
     init(id: UUID = UUID(), name: String, tempFile: String?, duration: Double = 0) {
@@ -71,6 +73,7 @@ struct BatchItem: Codable, Equatable, Identifiable {
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
         failures = try c.decodeIfPresent([String].self, forKey: .failures) ?? []
         faceCheck = try c.decodeIfPresent(Bool.self, forKey: .faceCheck) ?? false
+        analysisInfo = try c.decodeIfPresent(String.self, forKey: .analysisInfo)
     }
 
     /// The end review flags it (web `needsCheck`).
