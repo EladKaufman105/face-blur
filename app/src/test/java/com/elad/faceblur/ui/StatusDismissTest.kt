@@ -77,14 +77,14 @@ class StatusDismissTest {
     private fun line() = rule.onNodeWithTag(Tags.STATUS_STRIP)
 
     /** A finger from the middle of the line, [part] of its width to the side (down by [down] of its height), in [ms]. */
-    private fun swipe(part: Float, down: Float = 0f, ms: Long = 200) {
+    private fun finger(part: Float, down: Float = 0f, ms: Long = 200) {
         line().performTouchInput { swipe(center, center + Offset(width * part, height * down), ms) }
         rule.waitForIdle()
     }
 
     private fun throwsAway(part: Float, hebrew: Boolean, still: Boolean = false) {
         show(hebrew, still)
-        swipe(part)
+        finger(part)
         assertEquals(listOf(StripFix.CLOSE_OK), tapped)
         line().assertDoesNotExist()
     }
@@ -102,10 +102,10 @@ class StatusDismissTest {
     @Test fun aTapAShortSwipeAndAVerticalMoveLeaveIt() {
         show()
         line().performClick()
-        swipe(0.15f, ms = 2000)
-        swipe(-0.15f, ms = 2000)
-        swipe(0.05f, down = 3f)
-        swipe(0f, down = -3f)
+        finger(0.15f, ms = 2000)
+        finger(-0.15f, ms = 2000)
+        finger(0.05f, down = 3f)
+        finger(0f, down = -3f)
         assertEquals(emptyList<StripFix>(), tapped)
         line().assertExists()
     }
@@ -123,7 +123,7 @@ class StatusDismissTest {
     @Test fun aClosableNoticeIsSwipedAsItsButtonClosesIt() {
         facts = whole.copy(lowConfidence = true)
         show()
-        swipe(0.6f)
+        finger(0.6f)
         assertEquals(listOf(StripFix.CLOSE_CHECK), tapped)
         // "Protected" stands in its place.
         line().assertExists()
@@ -133,7 +133,8 @@ class StatusDismissTest {
     /** Privacy: thrown away hides "protected" and nothing else, and what has no close button can't be thrown. */
     @Test fun everyOtherStateShowsAndStays() {
         facts = whole.copy(okDone = true)
-        show()
+        // (Still: a running detection's icon never stops moving.)
+        show(still = true)
         line().assertDoesNotExist()
         for (f in listOf(
             BlurFacts(searched = false, wanted = false),
@@ -152,8 +153,8 @@ class StatusDismissTest {
             line().assertExists()
             val closable = (blurStatusOf(f) as? BlurStatus.Check)?.closable == true
             if (!closable) {
-                swipe(-0.6f)
-                swipe(0.6f)
+                finger(-0.6f)
+                finger(0.6f)
                 line().assertExists()
                 rule.onNodeWithTag(Tags.STATUS_CLOSE).assertDoesNotExist()
             }
