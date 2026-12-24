@@ -96,6 +96,7 @@ class EditSession(
         blurWanted = true
         detectFailed = false
         checkDone = false
+        okDone = false
         seenHoles = emptyList()
         lighterNoteClosed = false
         old.close()
@@ -103,6 +104,9 @@ class EditSession(
 
     /** The "check these faces" notice of a lighter detection was closed. Never in the undo history; a new detection takes it back. */
     var checkDone by androidx.compose.runtime.mutableStateOf(false)
+
+    /** The "protected" line was thrown away. Never in the undo history; a new detection takes it back. */
+    var okDone by androidx.compose.runtime.mutableStateOf(false)
 
     /** The suspected holes gone to, or closed (groups of their keys, see [com.elad.faceblur.analysis.holesStillThere]). A new detection takes them back. */
     var seenHoles by androidx.compose.runtime.mutableStateOf(emptyList<List<Int>>())
@@ -1846,6 +1850,7 @@ class EditorController(
             lowConfidence = searched && (session.settings.fast || session.settings.selfie),
             holes = if (searched) openHoles().size else 0,
             checkDone = session.checkDone,
+            okDone = session.okDone,
         )
     }
 
@@ -1895,6 +1900,11 @@ class EditorController(
     /** The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. */
     fun closeCheck() {
         if (openHoles().isNotEmpty()) session.seenHoles = holeFrames().map { listOf(it.key) } else session.checkDone = true
+    }
+
+    /** The "protected" line was swiped away or closed: nothing but that line is hidden by it. */
+    fun closeOk() {
+        session.okDone = true
     }
 
     /**
@@ -2242,6 +2252,7 @@ class EditorController(
                     if (r.added > 0) groupPending = true
                     // A new detection: its notices are said again.
                     session.checkDone = false
+                    session.okDone = false
                     session.seenHoles = emptyList()
                     holeLast = -1
                     session.lighterNoteClosed = false

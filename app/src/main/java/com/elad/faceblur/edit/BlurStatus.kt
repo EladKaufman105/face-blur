@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
  *   no reason, however weak its detections were.
  * @param holes the places where a face may have gone unblurred, not gone to or closed yet (see [com.elad.faceblur.analysis.suspectedHoles]).
  * @param checkDone the notice of a lighter detection was closed; a new detection takes it back.
+ * @param okDone the "protected" line was thrown away; a new detection takes it back. It changes no state: only that one line is not shown.
  */
 data class BlurFacts(
     val searched: Boolean,
@@ -33,6 +34,7 @@ data class BlurFacts(
     val lowConfidence: Boolean = false,
     val holes: Int = 0,
     val checkDone: Boolean = false,
+    val okDone: Boolean = false,
 ) {
     /** Face blur is part of this video: searched, asked for, running, or a blur is there. */
     val blurOn get() = searched || blurs > 0 || detecting != null || wanted
@@ -54,7 +56,7 @@ data class BlurFacts(
 }
 
 /** What the strip's one button does. */
-enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES, NEXT_HOLE, CLOSE_CHECK }
+enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES, NEXT_HOLE, CLOSE_CHECK, CLOSE_OK }
 
 sealed interface BlurStatus {
     data object Off : BlurStatus

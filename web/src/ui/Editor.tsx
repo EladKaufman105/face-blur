@@ -201,6 +201,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [blurWanted, setBlurWanted] = useState(saved?.blurWanted ?? false)
   /** The "check these faces" notice of a lighter detection was closed (never an edit of the undo history; a new detection takes it back). */
   const [checkDone, setCheckDone] = useState(saved?.checkDone ?? false)
+  /** The "protected" line was thrown away (never an edit of the undo history; a new detection brings it back). It hides that line only. */
+  const [okDone, setOkDone] = useState(saved?.okDone ?? false)
   /** The suspected holes gone to, or closed (groups of their keys, lib/holes.ts); a new detection takes them back. */
   const [seenHoles, setSeenHoles] = useState<number[][]>(saved?.seenHoles?.filter(Array.isArray) ?? [])
   /** The suspected hole gone to last. */
@@ -1243,7 +1245,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!id || storageFull.current) return
     const timer = setTimeout(() => {
       const state: ProjectState = {
-        analysis: an, analyzed, blurWanted, checkDone, seenHoles, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
+        analysis: an, analyzed, blurWanted, checkDone, okDone, seenHoles, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
         sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
       }
       const pic = savedPicture.current !== picture ? picture : undefined
@@ -1260,7 +1262,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // (Quickly while blur is wanted and not done: leaving the editor, or the browser closing the tab, must find "detection didn't finish" saved.)
     }, blurWanted && !analyzed ? 150 : 1200)
     return () => clearTimeout(timer)
-  }, [projectTick, an, analyzed, blurWanted, checkDone, seenHoles, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
+  }, [projectTick, an, analyzed, blurWanted, checkDone, okDone, seenHoles, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
@@ -1582,6 +1584,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const nextAn: Analysis = { ...(same ? old : fresh), ...flags, reidPlan: plan.length ? plan : undefined }
     // A new detection: its notice is said again.
     setCheckDone(false)
+    setOkDone(false)
     setSeenHoles([])
     holeAt.current = -1
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
@@ -2939,7 +2942,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onClose={() => setSelected(null)}
           />
         )}
-        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} onClose={() => { if (blurStatus.kind === 'check' && blurStatus.holes) setSeenHoles(holeFrames.map((h) => [h.key])); else setCheckDone(true) }} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
+        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} onClose={() => { if (blurStatus.kind === 'check' && blurStatus.holes) setSeenHoles(holeFrames.map((h) => [h.key])); else setCheckDone(true) }} okDone={okDone} onCloseOk={() => setOkDone(true)} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
         {hintShown && (
           <div class="first-hint" role="note">
             <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>

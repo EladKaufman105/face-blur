@@ -757,7 +757,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         autosave?.cancel()
         autosave = viewModelScope.launch {
-            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
+            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
                 .drop(1)
                 .collectLatest {
                     delay(1500)
@@ -846,6 +846,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loaded.edits?.let { session.model.restore(it) }
             session.blurWanted = j.optBoolean("faceBlurPending") || !session.subtitlesOnly
             session.checkDone = j.optBoolean("checkDone")
+            session.okDone = j.optBoolean("okDone")
             session.seenHoles = seenHolesOf(j)
             session.lighterNoteClosed = j.optBoolean("lighterNoteClosed")
             val dir = ProjectStore.dir(app, id)
