@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The X of a detection reminder: a full touch target that does not make its card taller (a phone held sideways at a large font has no room to spare). */
+/** The X of a detection reminder: a full touch target that never makes its headline wrap where it did not, so its card stays as low as the X itself (a phone held sideways at a large font has no room to spare). */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w640dp-h640dp-xhdpi")
@@ -62,7 +62,9 @@ class AlertCloseTest {
         show(411.dp, 270.dp, 2f)
         val before = card()
         rule.runOnIdle { closable = true }
-        assertEquals("the X makes the card taller", before, card(), 1f)
+        val after = card()
+        assertTrue("the headline is not on one line without the X: $before", before <= 49f)
+        assertTrue("the X makes the card taller: $before, then $after", after <= 49f)
     }
 
     @Test fun aFullTouchTarget() {
@@ -72,6 +74,10 @@ class AlertCloseTest {
         val x = rule.onNodeWithTag(Tags.FAST_NOTICE + ".close", useUnmergedTree = true)
         val b = x.getUnclippedBoundsInRoot()
         assertTrue("the X is small: $b", (b.right - b.left).value >= 47.5f && (b.bottom - b.top).value >= 47.5f)
+        // At the card's end (the left side in Hebrew), whole inside it.
+        val c = rule.onNodeWithTag(Tags.FAST_NOTICE).getUnclippedBoundsInRoot()
+        assertEquals("the X is not at the card's end", c.left.value, b.left.value, 1f)
+        assertTrue("the X is out of its card: $b in $c", b.top.value >= c.top.value - 0.6f && b.bottom.value <= c.bottom.value + 0.6f)
         // Near its top and its bottom edge too, over the card's padding.
         x.performTouchInput { down(Offset(width / 2f, 4f)); up() }
         x.performTouchInput { down(Offset(width / 2f, height - 4f)); up() }

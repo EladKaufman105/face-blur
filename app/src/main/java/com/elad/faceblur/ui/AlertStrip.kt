@@ -76,7 +76,7 @@ internal class StripAlert(
     val severe: Boolean = false,
     /** The action's button sits in the headline's row (Stop, Undo, Cancel: a short word that acts), not under the text. */
     val actionInline: Boolean = false,
-    /** Closes the alert: an X at the end of the headline's row, which takes no height of its own (a short screen at a large font keeps its timeline). */
+    /** Closes the alert: an X at the end of the headline's row, drawn over the card's own padding, so that it hardly takes height or width from the headline (a short screen at a large font keeps its timeline). */
     val onClose: (() -> Unit)? = null,
     /** What the alert is, for what has come in: by default its tag and its headline (a replaced message is a new alert); a progress alert whose headline changes with each tick is its tag. */
     val ident: String? = null,
@@ -232,7 +232,7 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
                 // A short room: the action is an icon at the end of the headline row (its label is the description), never inside the scrolling text.
                 if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.ArrowForward, a.action) }
                 if (a.onClose != null) {
-                    // The button reaches over the card's own padding: a full touch target in a card no taller than it was.
+                    // The button reaches over the card's own padding: a full touch target (48 dp) that is the whole height of a one-line card, and leaves the headline the most width.
                     val over = if (short) Space.XS else Space.S
                     IconButton(
                         onClick = a.onClose,
@@ -240,7 +240,8 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
                             .layout { m, c ->
                                 val p = m.measure(c.copy(minHeight = 0))
                                 val o = over.roundToPx()
-                                layout(p.width, (p.height - 2 * o).coerceAtLeast(0)) { p.place(0, -o) }
+                                // (Relative: past the row's end, which is its left side in Hebrew.)
+                                layout((p.width - Space.M.roundToPx()).coerceAtLeast(0), (p.height - 2 * o).coerceAtLeast(0)) { p.placeRelative(0, -o) }
                             }
                             .size(MinTouch)
                             .testTag(a.tag + ".close"),
