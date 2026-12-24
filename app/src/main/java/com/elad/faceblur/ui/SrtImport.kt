@@ -90,7 +90,8 @@ internal fun rememberSrtImport(ctrl: EditorController): SrtImport {
     val row: @Composable () -> Unit = {
         ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), tint = Feature.SUBTITLES.tint)
     }
-    pending?.let { list ->
+    // Never over a run that writes the subtitles.
+    pending?.takeIf { !ctrl.subsBusy }?.let { list ->
         val bleeps = ctrl.model.bleeps.size
         AlertDialog(
             onDismissRequest = { pending = null },
