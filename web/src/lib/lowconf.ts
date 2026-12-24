@@ -1,8 +1,14 @@
-// Which videos a batch flags for another look at their faces (the app's BatchMath.lowConfidenceTracks).
+// When a video's faces are worth another look: the editor's notice and a batch's flag.
 import type { Det, Track } from './types'
 
-/** A video whose faces are to be checked: some blur has no clear detection behind it, detection ran lighter than the app's on this device, or fast or selfie detection ran. */
-export const isLowConfidence = (a: { lowConfidence?: number; reduced?: boolean; fast?: boolean; selfie?: boolean }): boolean => (a.lowConfidence ?? 0) > 0 || !!a.reduced || !!a.fast || !!a.selfie
+/** Detection ran lighter than the full one (on this device, or fast or selfie detection): the whole video is worth a look. */
+export const isPartial = (a: { reduced?: boolean; fast?: boolean; selfie?: boolean }): boolean => !!a.reduced || !!a.fast || !!a.selfie
+
+/**
+ * A video whose faces are to be checked: it has suspected holes (lib/holes.ts, [places] of them), or detection ran lighter. A face
+ * that was found and is blurred is no reason, however weak its detections were.
+ */
+export const isLowConfidence = (a: { reduced?: boolean; fast?: boolean; selfie?: boolean }, places = 0): boolean => places > 0 || isPartial(a)
 
 /**
  * How many automatic face tracks have no clear detection behind them (the best detection inside

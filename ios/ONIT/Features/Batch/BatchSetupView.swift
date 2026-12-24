@@ -37,7 +37,12 @@ struct BatchSetupView: View {
 
     private var settings: TemplateSettings { return BatchRunner.settings(of: template) }
     private var missingModel: SubsVariant? { return BatchSpeech.missing(for: settings) }
-    private var needBytes: Int64 { return items.reduce(Int64(0)) { $0 + (sizes[$1.id] ?? 0) } }
+    /// The outputs are taken to be as big as their sources; plus the speech model, when it is still to come.
+    private var needBytes: Int64 {
+        if items.isEmpty { return 0 }
+        let model = missingModel.map { SubsModelStore.shared.expectedSize($0) } ?? 0
+        return BatchMath.neededBytes(items.map { sizes[$0.id] ?? 0 }) + model
+    }
     private var tight: Bool { return !items.isEmpty && SubsTierRules.freeBytes < needBytes }
 
     private var canStart: Bool {
@@ -180,7 +185,7 @@ struct BatchSetupView: View {
         let speechVariant = BatchSpeech.variant(for: s)
         PanelCard {
             Text(L.s("לפני שמתחילים")).font(.allo(16, .semibold, relativeTo: .headline))
-            planRow(L.s("זמן משוער"), items.isEmpty ? "–" : BatchTime.text(BatchTime.totalMs(items.map { $0.duration }, s)),
+            planRow(L.s("זמן משוער"), items.isEmpty ? "–" : BatchMath.estimateText(BatchMath.totalMs(items.map { $0.duration * 1000 }, s, BatchSpeeds.current(for: s))),
                     ok: true, identifier: "batch-estimate")
             if s.blurOff {
                 Text(L.s("הפנים לא יטושטשו בסרטונים האלה: בתבנית הזו אין טשטוש פנים."))

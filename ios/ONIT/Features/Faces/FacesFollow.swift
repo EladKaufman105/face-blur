@@ -9,10 +9,11 @@ enum FacesFollow {
         var r = t
         r.first = res.first
         r.boxes = res.boxes
+        let resLast = res.first + res.boxes.count / 4 - 1
         if dir == 0 {
             r.best = from
             r.edited = true
-            return r
+            return TrackEdits.followed(r, first: res.first, last: resLast)
         }
         let rLast = r.last
         let a = dir > 0 ? min(t.first, from) : res.first
@@ -31,7 +32,7 @@ enum FacesFollow {
         x.boxes = out
         x.best = from
         x.edited = true
-        return x
+        return TrackEdits.followed(x, first: res.first, last: resLast)
     }
 
     static func direction(_ d: Int) -> FollowDirection {

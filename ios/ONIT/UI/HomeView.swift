@@ -31,6 +31,31 @@ private let homeMore = 10
 /// How long a delete can be undone (A/project/DeleteUndo.kt).
 private let homeUndoSeconds: Double = 6
 
+/// The list rows' date (A `ProjectsSection` `stack`): where one date is wider than the room beside the picture and the two
+/// actions in the narrowest row (a folder's), every row puts its date under the name and the actions, across.
+enum HomeRows {
+    /// The list's width less the folder's and the row's padding, the picture, the gap after it and the two actions.
+    static func dateRoom(_ width: CGFloat) -> CGFloat { width - 4 * 2 - 8 * 2 - 64 - 12 - 44 * 2 }
+
+    static func stacks(dateWidths: [CGFloat], listWidth: CGFloat) -> Bool {
+        listWidth > 0 && dateWidths.contains { $0 > dateRoom(listWidth) }
+    }
+
+    /// Square cards per row (A: width / 200, two to five).
+    static func columns(_ width: CGFloat) -> Int { min(5, max(2, Int(width / 200))) }
+}
+
+private struct HomeStackDatesKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var homeStackDates: Bool {
+        get { self[HomeStackDatesKey.self] }
+        set { self[HomeStackDatesKey.self] = newValue }
+    }
+}
+
 /// What the person opened in the list, kept while the editor is open.
 final class HomeListState: ObservableObject {
     static let shared = HomeListState()
@@ -65,6 +90,8 @@ struct HomeView: View {
 
     @AppStorage("onit.homeList") private var asList = false
     @State private var pickerItem: PhotosPickerItem?
+    /// The projects list's width, for the grid's columns, the large card's height and the rows' dates.
+    @State private var listWidth: CGFloat = 0
     @State private var showFiles = false
     /// "New video" from the done screen: the picker opens here.
     @State private var pickNew = false
@@ -343,8 +370,7 @@ struct HomeView: View {
                     if finished {
                         OnitIcon(.keyboardArrowRight).foregroundColor(Pal.muted)
                     } else {
-                        let n = max(1, r.items.count)
-                        OnitProgressBar(value: (Double(r.doneCount) + e.stepProgress) / Double(n)).frame(width: 56)
+                        OnitProgressBar(value: e.overallProgress).frame(width: 56)
                     }
                 }
                 .padding(16)
@@ -366,6 +392,16 @@ struct HomeView: View {
         let limit = lead != nil ? homeFolded + 1 : homeFolded
         let shown = Array(entries.prefix(limit + list.extra))
         let hidden = entries.count - shown.count
+        let rows = shown.enumerated().flatMap { (i, e) -> [Project] in
+            switch e {
+            case .single(let p): return i == 0 && lead != nil ? [] : [p]
+            case .folder(let id, let items): return list.openFolders.contains(id) ? items : []
+            }
+        }
+        let font = UIFont.allo(13)
+        let stack = asList && HomeRows.stacks(dateWidths: rows.map {
+            (ProjectPills.when($0.modified, language: settings.language, time: false) as NSString).size(withAttributes: [.font: font]).width
+        }, listWidth: listWidth)
         return VStack(spacing: 12) {
             // Not a video of the batch that runs now: its search is going on, and its project can't be opened.
             if let p = store.projects.first(where: { $0.edit.faces.faceBlurPending && !runner.isLocked(project: $0) }) {
@@ -405,6 +441,12 @@ struct HomeView: View {
                 .accessibilityIdentifier("home-more")
             }
         }
+        .environment(\.homeStackDates, stack)
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { listWidth = g.size.width }
+                .onChange(of: g.size.width) { _, w in listWidth = w }
+        })
     }
 
     private struct Block: Identifiable {
@@ -455,7 +497,8 @@ struct HomeView: View {
                 }
             }
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 320), spacing: 12, alignment: .top)], spacing: 16) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
+                                     count: HomeRows.columns(listWidth)), spacing: 16) {
                 ForEach(items) { p in card(p, .square, inFolder: inFolder) }
             }
         }
@@ -525,6 +568,7 @@ struct HomeView: View {
     private func card(_ p: Project, _ shape: ProjectCardShape, inFolder: Bool) -> some View {
         // A project of the batch being processed can't be renamed, deleted or opened yet: a tap shows the queue.
         ProjectCard(project: p, shape: shape, locked: runner.isLocked(project: p), inFolder: inFolder,
+                    leadHeight: listWidth >= 600 ? 200 : 140,
                     onOpen: {
                         if let b = p.batch, runner.isLocked(project: p) { runner.screen = .queue(b.id) } else { open(ProjectRoute(id: p.id)) }
                     },
@@ -563,7 +607,9 @@ struct HomeView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(name).font(.allo(16, .bold, relativeTo: .headline)).lineLimit(2)
+                        // A given name is one line; the date and time are never cut (they tell two batches apart).
+                        Text(name).font(.allo(16, .bold, relativeTo: .headline))
+                            .lineLimit(items.contains(where: { !($0.batch?.name ?? "").isEmpty }) ? 1 : nil)
                         HStack(spacing: 0) {
                             Text(count + " · " + day)
                                 .font(.allo(13))
@@ -582,7 +628,7 @@ struct HomeView: View {
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
                 if locked, let e = runner.engine {
-                    OnitProgressBar(value: (Double(e.record.doneCount) + e.stepProgress) / Double(max(1, e.record.items.count)))
+                    OnitProgressBar(value: e.overallProgress)
                     Text(L.s("אי אפשר לשנות שם או למחוק בזמן שהעיבוד רץ"))
                         .font(.allo(14))
                         .foregroundColor(Pal.muted)
@@ -869,12 +915,13 @@ struct ProjectCard: View {
     let shape: ProjectCardShape
     var locked = false
     var inFolder = false
+    var leadHeight: CGFloat = 140
     let onOpen: () -> Void
     let onRename: () -> Void
     let onDelete: () -> Void
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.homeStackDates) private var stackDate
 
     var body: some View {
         let pills = projectPills(project)
@@ -885,7 +932,7 @@ struct ProjectCard: View {
             case .lead:
                 VStack(alignment: .leading, spacing: 8) {
                     picture
-                        .frame(height: sizeClass == .regular ? 200 : 140)
+                        .frame(height: leadHeight)
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(alignment: .bottomLeading) { ProjectPillLabel(pill: main).padding(8) }
@@ -935,11 +982,12 @@ struct ProjectCard: View {
                         HStack(spacing: 0) {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(project.name).font(.allo(16, .bold, relativeTo: .headline)).lineLimit(1)
-                                whenAndLength(time: false)
+                                if !stackDate { whenAndLength(time: false) }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             actions
                         }
+                        if stackDate { whenAndLength(time: false) }
                         EditsLine(pills: pills, row: true)
                     }
                 }
@@ -973,16 +1021,23 @@ struct ProjectCard: View {
         }
     }
 
-    /// When and how long, on one line: a date too long loses its time of day, then is written as numbers.
+    /// When and how long, on one line: a date too long loses its time of day, then is written as numbers; the length is
+    /// left out whole where it doesn't fit beside the date.
     private func whenAndLength(time: Bool) -> some View {
         let length = " · \u{2066}" + ProjectGroups.durationText(project.duration) + "\u{2069}"
         func line(_ text: String) -> some View {
-            Text(text + length).font(.allo(13)).monospacedDigit().foregroundColor(Pal.muted).lineLimit(1)
+            Text(text).font(.allo(13)).monospacedDigit().foregroundColor(Pal.muted).lineLimit(1)
         }
+        let full = ProjectPills.when(project.modified, language: settings.language, time: time)
+        let day = ProjectPills.when(project.modified, language: settings.language, time: false)
+        let numbers = ProjectGroups.numericDay(project.modified)
         return ViewThatFits(in: .horizontal) {
-            line(ProjectPills.when(project.modified, language: settings.language, time: time))
-            line(ProjectPills.when(project.modified, language: settings.language, time: false))
-            line(ProjectGroups.numericDay(project.modified))
+            line(full + length)
+            line(full)
+            line(day + length)
+            line(day)
+            line(numbers + length)
+            line(numbers)
         }
     }
 }

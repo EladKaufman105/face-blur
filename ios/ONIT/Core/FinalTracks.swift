@@ -18,8 +18,19 @@ enum FinalTracks {
 
     /// The result's tracks. `extra`: the faces only a lower threshold finds (a sensitivity above 0, extended detection's tiles,
     /// selfie's pool), by frame. `sensitive`: extended detection. `sensitivity`: 0...100. `selfie`: selfie detection.
+    /// `softCuts`: the cuts after which the shapes are the same (Cuts.swift): coverage may be carried over them (HoleCover).
     static func make(n: Int, dets: [Int: [Det]], extra: [Int: [Det]], cuts: [Int], fps: Double, aspect: Double,
-                     sensitive sensitiveIn: Bool, sensitivity: Int, selfie: Bool = false) -> [Track] {
+                     sensitive: Bool, sensitivity: Int, selfie: Bool = false, softCuts: [Int] = []) -> [Track] {
+        func run(_ c: [Int]) -> [Track] {
+            return pipeline(n: n, dets: dets, extra: extra, cuts: c, fps: fps, aspect: aspect, sensitive: sensitive, sensitivity: sensitivity, selfie: selfie)
+        }
+        let soft = Set(softCuts)
+        let loose: [Track]? = soft.isEmpty ? nil : run(cuts.filter { !soft.contains($0) })
+        return HoleCover.cover(run(cuts), loose: loose, dets: dets, cuts: cuts, soft: softCuts, fps: fps, aspect: aspect)
+    }
+
+    private static func pipeline(n: Int, dets: [Int: [Det]], extra: [Int: [Det]], cuts: [Int], fps: Double, aspect: Double,
+                                 sensitive sensitiveIn: Bool, sensitivity: Int, selfie: Bool) -> [Track] {
         let sensitive = selfie ? false : sensitiveIn
         var tracks = Tracker.track(n: n, dets: dets, cuts: cuts, fps: fps, aspect: aspect, sensitive: sensitive)
         let withExtras = { (level: Double) -> [Track] in

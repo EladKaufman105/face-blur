@@ -113,7 +113,7 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
 }
 
 /** What the grouping needs of a track: its frames and the embeddings of its crops. */
-export interface ReidItem { id: number; first: number; last: number; samples: ArrayLike<number>[] }
+export interface ReidItem { id: number; first: number; last: number; samples: ArrayLike<number>[]; /** A short piece the extra coverage added ([Track.piece]): grouped after the others, never changing who they are. */ piece?: boolean }
 
 /** Two frame ranges [a0, a1] and [b0, b1] (inclusive) share a frame: both faces are on screen together, so they are two people. */
 export const overlaps = (a0: number, a1: number, b0: number, b1: number): boolean => !(a1 < b0 || b1 < a0)
@@ -124,10 +124,46 @@ export const overlaps = (a0: number, a1: number, b0: number, b1: number): boolea
  *  - their average cosine is at least [merge];
  *  - every pair of tracks across them is at least [link] alike (no chain of look-alikes);
  *  - no track of one shares a frame with a track of the other (two faces on screen together are never one person).
- * A track with fewer than [minSamples] crops is never grouped. Deterministic: the same embeddings give the same groups on every
+ * The pieces ([ReidItem.piece]) come second, so that the others' groups are the ones there would be without them: each joins the group
+ * (or the lone track) it is most like, by the same two thresholds against its tracks that are not pieces and sharing a frame with none
+ * of it; the pieces that join none are grouped among themselves. A track with fewer than [minSamples] crops is never grouped. Deterministic: the same embeddings give the same groups on every
  * platform (the arithmetic is double, in the same order as the app's FaceReid.groupTracks).
  */
 export function groupTracks(items: ReidItem[], merge = REID_MERGE, link = REID_LINK, minSamples = REID_MIN_SAMPLES): number[][] {
+  const base = items.filter((it) => !it.piece)
+  const groups = cluster(base, merge, link, minSamples)
+  if (base.length === items.length) return groups
+  const byTime = (a: ReidItem, b: ReidItem) => a.first - b.first || a.id - b.id
+  const by = new Map(items.map((it) => [it.id, it]))
+  const emb = new Map(items.map((it) => [it.id, trackEmbedding(it.samples, minSamples)]))
+  const grouped = new Set(groups.flat())
+  // Every group and every lone track with an embedding, in time order: [known] the tracks a piece is compared with, [ids] all of it.
+  const sets = [...groups, ...base.filter((it) => !grouped.has(it.id) && emb.get(it.id)).map((it) => [it.id])]
+    .map((ids) => ({ known: ids, ids: [...ids] }))
+    .sort((a, b) => byTime(by.get(a.ids[0])!, by.get(b.ids[0])!))
+  const left: ReidItem[] = []
+  for (const p of items.filter((it) => it.piece).sort(byTime)) {
+    const e = emb.get(p.id)
+    let best: { ids: number[] } | null = null, bs = -Infinity
+    for (const s of e ? sets : []) {
+      if (s.ids.some((id) => overlaps(p.first, p.last, by.get(id)!.first, by.get(id)!.last))) continue
+      let sum = 0, ok = true
+      for (const id of s.known) {
+        const v = cosine(e!, emb.get(id)!)
+        if (v < link) { ok = false; break }
+        sum += v
+      }
+      const avg = sum / s.known.length
+      if (ok && avg >= merge && avg > bs) { bs = avg; best = s }
+    }
+    if (best) best.ids.push(p.id)
+    else left.push(p)
+  }
+  return [...sets.filter((s) => s.ids.length > 1).map((s) => s.ids), ...cluster(left, merge, link, minSamples)]
+    .sort((a, b) => a[0] - b[0])
+}
+
+function cluster(items: ReidItem[], merge: number, link: number, minSamples: number): number[][] {
   const order = [...items].sort((a, b) => a.first - b.first || a.id - b.id)
   const emb: (Float64Array | null)[] = order.map((it) => trackEmbedding(it.samples, minSamples))
   const idx: number[] = []

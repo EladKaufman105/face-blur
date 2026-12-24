@@ -4,8 +4,8 @@ import Foundation
 
 enum LicencesStrings {
     static let en: [String: String] = [
-        "המודלים, הספריות והגופנים ש-ONIT בנוי מהם. נוסחי הרישיונות המלאים מוצגים כאן, והם חלק מהאפליקציה.":
-            "The models, libraries and fonts ONIT is made of. The full licence texts are shown here and are part of the app.",
+        "המודלים, הספריות והגופנים ש-ONIT בנוי מהם. נוסחי הרישיונות המלאים נשמרים באפליקציה, ופתוחים גם בלי חיבור.":
+            "The models, libraries and fonts ONIT is made of. The full licence texts are kept in the app and open without a connection.",
         "אפקטי סאונד": "Sound effects",
         "מקור המידע": "Source",
         "הצג את הרישיון המלא": "Show the full licence",

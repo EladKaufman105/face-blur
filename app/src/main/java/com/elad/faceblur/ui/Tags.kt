@@ -9,6 +9,7 @@ import com.elad.faceblur.edit.EditorPanel
 object Tags {
     const val STATUS_STRIP = "editor.status"
     const val STATUS_FIX = "editor.statusFix"
+    const val STATUS_CLOSE = "editor.statusClose"
     const val TASK_STRIP = "editor.tasks"
     const val TASK_STACK = "editor.tasks.stack"
     const val TASK_VIEW = "editor.tasks.view"

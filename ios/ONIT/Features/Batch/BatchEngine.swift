@@ -50,6 +50,8 @@ final class BatchEngine: ObservableObject {
     @Published private(set) var state: State = .idle
     /// 0...1 of the video being made (its step's own progress).
     @Published private(set) var stepProgress: Double = 0
+    /// 0...1 of the video being made over all its stages (A `item.progress`); never goes back.
+    @Published private(set) var itemProgress: Double = 0
     let settings: TemplateSettings
     private let worker: BatchWorker
     private let persist: (BatchRecord) -> Void
@@ -62,9 +64,23 @@ final class BatchEngine: ObservableObject {
     /// Taken when the video being made started.
     private var mark: AppFront.Mark
 
+    /// The clock and the store of the learned speeds (nil: nothing is learned).
+    private let now: () -> Date
+    private let speedStore: UserDefaults?
+    private var startedAt = Date.distantPast
+    private var stage = BatchMath.Stage.analyzing
+    private var stageAt = Date.distantPast
+    private var facesAt: Date?
+    private var facesMs = 0.0
+    /// How long each saved video took, ms.
+    private var took: [UUID: Double] = [:]
+
     init(record: BatchRecord, settings: TemplateSettings, worker: BatchWorker, app: AppFront = .shared,
+         speedStore: UserDefaults? = nil, now: @escaping () -> Date = Date.init,
          persist: @escaping (BatchRecord) -> Void) {
         self.app = app
+        self.speedStore = speedStore
+        self.now = now
         mark = app.mark()
         self.record = record
         self.settings = settings
@@ -82,6 +98,97 @@ final class BatchEngine: ObservableObject {
         f(&r.items[i])
         record = r
         if save { persist(r) }
+    }
+
+    // MARK: Time
+
+    private func enter(_ s: BatchMath.Stage) {
+        guard stage != s else { return }
+        stage = s
+        stageAt = now()
+    }
+
+    private func step(_ p: Double) {
+        stepProgress = p
+        itemProgress = max(itemProgress, BatchMath.itemProgress(stage, step: p, settings))
+    }
+
+    /// The face detection step ended (another step began, or the processing returned).
+    private func endFaces() {
+        guard let from = facesAt else { return }
+        facesMs += now().timeIntervalSince(from) * 1000
+        facesAt = nil
+    }
+
+    private func phaseChanged(_ phase: String) {
+        let faces = BatchProjectWorker.label(.faces)
+        if phase == faces {
+            if facesAt == nil { facesAt = now() }
+        } else {
+            endFaces()
+        }
+        let analyzing = [faces, BatchProjectWorker.label(.comparing), L.s("קורא את הסרטון")]
+        if !analyzing.contains(phase) { enter(.processing) }
+    }
+
+    /// The analysis of a video ran to its end: its speed is noted and learned.
+    private func measuredAnalysis(_ id: UUID) {
+        guard !settings.blurOff, facesMs > 0, let item = record.items.first(where: { $0.id == id }), item.duration > 0 else { return }
+        let ratio = facesMs / (item.duration * 1000)
+        // Found in an earlier run and only read back: not a measurement.
+        guard ratio > 0.02 else { facesMs = 0; return }
+        if let d = speedStore { BatchSpeeds.learnAnalysis(ratio, d) }
+        let info = String(format: "%.1fx realtime · thermal %@", locale: Locale(identifier: "en_US_POSIX"), 1 / ratio, BatchEngine.thermal)
+        change(id, save: false) { $0.analysisInfo = info }
+    }
+
+    private static var thermal: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "?"
+        }
+    }
+
+    /// The video was saved: the time it took, and how the export compared with the analysis.
+    private func saved(_ id: UUID, exportFrom: Date) {
+        took[id] = now().timeIntervalSince(startedAt) * 1000
+        let exportMs = now().timeIntervalSince(exportFrom) * 1000
+        if facesMs > 0, exportMs > 0, !app.wasInBackground(since: mark), let d = speedStore {
+            BatchSpeeds.learnRender(exportMs / facesMs, d)
+        }
+    }
+
+    /// Time left for the whole batch, in ms (A `Batch.remainingMs`).
+    func remainingMs(_ speeds: BatchMath.Speeds) -> Double {
+        let t = now()
+        let items = record.items.map { i -> BatchMath.ItemTiming in
+            var out = BatchMath.ItemTiming(durationMs: i.duration * 1000, phase: .waiting)
+            if i.status.isFinished {
+                out.phase = .done
+                out.elapsedMs = took[i.id] ?? 0
+                out.saved = i.status == .saved
+            } else if i.id == current {
+                out.phase = .running
+                out.progress = itemProgress
+                out.elapsedMs = t.timeIntervalSince(startedAt) * 1000
+                out.stage = stage
+                out.stageElapsedMs = t.timeIntervalSince(stageAt) * 1000
+            }
+            return out
+        }
+        return BatchMath.remainingMs(items, settings, speeds)
+    }
+
+    /// 0...1 of the whole batch.
+    var overallProgress: Double {
+        let n = record.items.count
+        if n == 0 { return 0 }
+        var sum = Double(record.doneCount)
+        if let id = current, record.items.first(where: { $0.id == id })?.status.isFinished == false { sum += itemProgress }
+        return min(1, sum / Double(n))
     }
 
     // MARK: Controls
@@ -179,17 +286,25 @@ final class BatchEngine: ObservableObject {
         guard let start = record.items.first(where: { $0.id == id }) else { return }
         current = id
         stepProgress = 0
+        itemProgress = 0
+        startedAt = now()
+        stage = .analyzing
+        stageAt = startedAt
+        facesAt = nil
+        facesMs = 0
         mark = app.mark()
         change(id) { $0.status = .importing; $0.phase = nil; $0.failures = []; $0.notes = []; $0.faceCheck = false }
         let result = await worker.process(start, projectReady: { [weak self] pid in
             self?.change(id) { $0.projectID = pid }
         }, progress: { [weak self] phase, p in
             guard let self = self else { return }
-            self.stepProgress = p
+            self.phaseChanged(phase)
+            self.step(p)
             if let i = self.index(id), self.record.items[i].status != .skipped, self.record.items[i].status != .working || self.record.items[i].phase != phase {
                 self.change(id, save: false) { $0.status = .working; $0.phase = phase }
             }
         })
+        endFaces()
         let item = record.items.first(where: { $0.id == id }) ?? start
         defer {
             current = nil
@@ -213,6 +328,7 @@ final class BatchEngine: ObservableObject {
         let lost = !result.failures.isEmpty || result.cancelled || !result.mayExport
         if (lost || result.stepFailed) && interruptedByBackground(id) { return }
         change(id) { $0.notes = result.notes; $0.faceCheck = result.faceCheck }
+        if !lost && !app.wasInBackground(since: mark) { measuredAnalysis(id) }
         if lost {
             var why = result.failures
             if why.isEmpty { why = [L.s("שלב של התבנית לא הסתיים, ולכן הסרטון לא נשמר.")] }
@@ -224,10 +340,13 @@ final class BatchEngine: ObservableObject {
             return
         }
         change(id) { $0.status = .exporting; $0.phase = nil }
-        stepProgress = 0
-        let out = await worker.export(item, progress: { [weak self] p in self?.stepProgress = p })
+        enter(.exporting)
+        step(0)
+        let exportFrom = now()
+        let out = await worker.export(item, progress: { [weak self] p in self?.step(p) })
         // Already in Photos: it is saved whatever stop came meanwhile (marked interrupted it would be exported again, twice in Photos).
         if case .saved = out {
+            saved(id, exportFrom: exportFrom)
             change(id) { $0.status = .saved }
             if case .skip = stop { stop = .none }
             return

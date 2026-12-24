@@ -67,7 +67,7 @@ enum FacesReidRunner {
                             cont.resume(returning: nil)
                             return
                         }
-                        let items = chosen.map { t in ReidItem(id: t.id, first: t.first, last: t.last, samples: s[t.id] ?? []) }
+                        let items = chosen.map { t in ReidItem(id: t.id, first: t.first, last: t.last, samples: s[t.id] ?? [], piece: t.piece ?? false) }
                         cont.resume(returning: FacesReid.groupTracks(items))
                     } catch {
                         cont.resume(throwing: error)

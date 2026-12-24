@@ -88,6 +88,11 @@ The Allo Hebrew font and the watermark's fonts are bundled from `../app/src/main
    the same way. The export drops location and device metadata and fails closed if any is left.
 4. Edits are one `EditModel` saved to `project.json` about half a second after each change; undo and redo are
    snapshots of it. Old projects are migrated on reading.
+5. Settings > Models lists the models that are part of the app with their size in it, the speech models (download,
+   size, delete; "download all" asks once, about the total) and Apple's Hebrew and English translation. Seven taps on
+   the version line open the speed test (`UI/SpeedTest.swift`): a minute of a video's sound through the speech models;
+   the report holds numbers and the phone's description only. whisper's encode and decode times are not measured on
+   iOS ("n/a").
 
 ## Fixtures
 
