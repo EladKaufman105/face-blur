@@ -94,6 +94,7 @@ internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: 
         tasks = running.list,
         onStop = running.stop,
         hideStatus = saidByTheNotices(facts, lighter),
+        okDone = facts.okDone,
     )
 }
 

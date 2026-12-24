@@ -130,6 +130,8 @@ export type ProjectState = {
   blurWanted?: boolean
   /** The "check these faces" notice of a lighter detection was closed. A new detection takes it back. */
   checkDone?: boolean
+  /** The "protected" line was thrown away. A new detection takes it back. */
+  okDone?: boolean
   /** The suspected holes gone to or closed (lib/holes.ts). A new detection takes them back. */
   seenHoles?: number[][]
   detectInfo: string

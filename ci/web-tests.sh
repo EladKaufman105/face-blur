@@ -175,7 +175,7 @@ case "${1:?shard}" in
       t e2e.cjs "$U" $S/walk.mp4 $R/tablet tablet   # 34
     fi
     ;;
-  3) # about 455 s (236 + the alert strip at its cap, ~70, + the new-alert screens ~60, the subtitle's bar ~50 and the pills in the strip ~40: estimated)
+  3) # about 575 s (236 + the alert strip at its cap, ~70, + the new-alert screens ~60, the subtitle's bar ~50 and the pills in the strip ~40: estimated; + statusdismiss.cjs ~120)
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
     # A deep voice on a clip with speech.
@@ -188,6 +188,8 @@ case "${1:?shard}" in
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~270 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
+    # The status line's "protected" is swiped away (either way, a fling, its X) and stays away until a new detection; a tap, a vertical move and a short swipe do nothing; a warning or a blocked line can never be thrown away.
+    t statusdismiss.cjs "$U0" $S/walk.mp4 $R/statusdismiss   # ~120, estimated
     ;;
   4) # about 640 s (+ iossafe.cjs ~120, estimated; FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
     # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).
