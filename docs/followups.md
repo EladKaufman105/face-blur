@@ -668,6 +668,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A template's language "auto" always means the multilingual model, so someone with only the Hebrew model gets a 574 MB download offered by a built-in look. [ios] (round 3) — the app's `fitSpeechModel` rule.
 - "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
 - No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
+- The `he-dark-11-home-project` screenshot of the e2e run shows the export sheet, not the home screen with a project. [ios] — find out whether the test or the app is wrong.
 
 ## iOS export as the app (PR #172): found in review, not fixed in the PR
 
@@ -697,3 +698,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "יפונו %@. הסרטון המקורי לא יימחק." has two different English texts (`L10n.swift`, `ShellStrings.swift`). [ios]
 - Not as the app: the batch's status chips and button styles, the first-launch sheet lists only speech models, Home's small-card warning rules and delete fade, licences open in place. [ios]
 - Sharing from Photos needs a share extension (target `ONITShare`, app group, signing of the extension in the unsigned ipa): planned, not built. [ios]
+
+## #177
+
+- Web status line (`web/src/ui/StatusStrip.tsx` `useSwipeAway`): a second drag within 200 ms of a spring-back lags, then jumps, and the old animation's `onfinish` removes `data-moving` in the middle of the drag.

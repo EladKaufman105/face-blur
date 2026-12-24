@@ -19,7 +19,9 @@ import kotlin.math.roundToInt
  * @param lowConfidence a lighter detection (fast, selfie) ran: the whole video is worth a look. A face that was found and is blurred is
  *   no reason, however weak its detections were.
  * @param holes the places where a face may have gone unblurred, not gone to or closed yet (see [com.elad.faceblur.analysis.suspectedHoles]).
+ * @param places which suspected holes those are (their keys): a notice about other places is another notice.
  * @param checkDone the notice of a lighter detection was closed; a new detection takes it back.
+ * @param okDone the "protected" line was thrown away; a new detection takes it back. It changes no state: only that one line is not shown.
  */
 data class BlurFacts(
     val searched: Boolean,
@@ -32,7 +34,9 @@ data class BlurFacts(
     val peopleBlurred: Int = 0,
     val lowConfidence: Boolean = false,
     val holes: Int = 0,
+    val places: List<Int> = emptyList(),
     val checkDone: Boolean = false,
+    val okDone: Boolean = false,
 ) {
     /** Face blur is part of this video: searched, asked for, running, or a blur is there. */
     val blurOn get() = searched || blurs > 0 || detecting != null || wanted
@@ -54,7 +58,7 @@ data class BlurFacts(
 }
 
 /** What the strip's one button does. */
-enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES, NEXT_HOLE, CLOSE_CHECK }
+enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES, NEXT_HOLE, CLOSE_CHECK, CLOSE_OK }
 
 sealed interface BlurStatus {
     data object Off : BlurStatus
@@ -65,7 +69,7 @@ sealed interface BlurStatus {
     data class Ok(val blurred: Int, val total: Int) : BlurStatus
 
     /** [closable]: a notice the person can close. What says faces are not blurred never is. */
-    data class Check(val text: String, val action: String, val fix: StripFix, val closable: Boolean = false) : BlurStatus
+    data class Check(val text: String, val action: String, val fix: StripFix, val closable: Boolean = false, val places: List<Int> = emptyList()) : BlurStatus
 
     data class Blocked(val text: String, val action: String, val fix: StripFix) : BlurStatus
 }
@@ -92,7 +96,7 @@ fun blurStatusOf(f: BlurFacts): BlurStatus {
     // The holes first: blurs turned off are the person's own choice, a hole is not.
     if (f.holes > 0) {
         val text = if (f.holes == 1) t("לבדיקה: ייתכן שפנים לא טושטשו במקום אחד") else t("לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות").format(f.holes)
-        return BlurStatus.Check(text, t("בדוק"), StripFix.NEXT_HOLE, closable = true)
+        return BlurStatus.Check(text, t("בדוק"), StripFix.NEXT_HOLE, closable = true, places = f.places)
     }
     if (f.peopleBlurred < f.people) return BlurStatus.Check(t("לבדיקה: %d מתוך %d פנים מטושטשות").format(f.peopleBlurred, f.people), t("בדוק"), StripFix.OPEN_FACES)
     if (!f.searched) return BlurStatus.Check(t("הפנים לא נסרקו: רק הטשטושים שהוספת פעילים"), t("זהה פנים"), StripFix.DETECT)
