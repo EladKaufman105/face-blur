@@ -2162,7 +2162,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The buttons inside a tool's panel (PanelButtons.tsx, the app's PanelButtons.kt): one primary, pairs of equals, and
    one grouped card of action rows. One corner radius for all of them; a panel has no other button shape. */
-.panel .btn, .panel-done.btn, .panel-body .btn, .panel-flat .btn, .cue-side .btn, .rerun-sheet .btn, .rerun-ask .btn, .template-sheet .btn, .cue-sheet .btn, .models-download-all { border-radius: var(--radius-card); }
+.panel .btn, .panel-done.btn, .model-item .btn, .panel-body .btn, .panel-flat .btn, .cue-side .btn, .rerun-sheet .btn, .rerun-ask .btn, .template-sheet .btn, .cue-sheet .btn, .models-download-all { border-radius: var(--radius-card); }
 .btn.p-primary, .btn.p-wide { width: 100%; min-height: 48px; }
 .btn.p-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 .btn.p-primary .spinner { border-color: color-mix(in srgb, var(--on-primary) 30%, transparent); border-top-color: var(--on-primary); }

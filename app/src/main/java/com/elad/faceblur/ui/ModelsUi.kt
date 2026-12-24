@@ -323,7 +323,8 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                     val label = when {
                         j is Job.Failed -> t("נסה שוב")
                         s.installed == Installed.NEEDS_UPDATE -> t("עדכן") + " · " + modelSize(p.bytes)
-                        else -> t("הורד את המודל · %s").format(modelSize(p.bytes))
+                        // The number and its unit stay on one line (large text).
+                        else -> t("הורד את המודל · %s").format(modelSize(p.bytes).replace(' ', '\u00A0'))
                     }
                     val get = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) }
                     val tagged = Modifier.fillMaxWidth().testTag(Tags.modelDownload(id))
