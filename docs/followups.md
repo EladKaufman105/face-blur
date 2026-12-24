@@ -654,3 +654,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
 - No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
 - The `he-dark-11-home-project` screenshot of the e2e run shows the export sheet, not the home screen with a project. [ios] — find out whether the test or the app is wrong.
+
+## #177
+
+- Web status line (`web/src/ui/StatusStrip.tsx` `useSwipeAway`): a second drag within 200 ms of a spring-back lags, then jumps, and the old animation's `onfinish` removes `data-moving` in the middle of the drag.

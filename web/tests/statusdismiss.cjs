@@ -3,8 +3,10 @@
 //  2. thrown away it takes no room, also after the project is reopened; a face turned off shows the warning all the same (and can't be
 //     swiped), turned on again the line stays away; a blocked state can't be swiped; a new detection brings the line back;
 //  3. a closable notice takes the same swipe, which does what its X does; right to left and left to right; a mouse; with reduced motion.
+//  4. a notice whose places change mid-swipe stays, and closes nothing.
 // Run: node tests/statusdismiss.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
@@ -49,6 +51,7 @@ const screenH = (p) => p.evaluate(() => document.querySelector('.editor .screen'
             const s = g.result
             const blur = (id, first) => { const boxes = new Float32Array(30 * 4); for (let k = 0; k < 30; k++) boxes.set([0.5, 0.4, 0.2, 0.15], k * 4); return { id, first, boxes, best: first, person: 900 } }
             if (how === 'shown') s.okDone = false
+            if (how === 'two') { const span = (id, first, cx, person) => { const boxes = new Float32Array(12 * 4); for (let k = 0; k < 12; k++) boxes.set([cx, 0.4, 0.2, 0.15], k * 4); return { id, first, boxes, best: first, person } }; s.tracks = [span(950, 0, 0.2, 950), span(951, 36, 0.2, 950), span(952, 60, 0.8, 952), span(953, 90, 0.8, 952)]; s.off = []; s.seenHoles = []; s.okDone = false }
             if (how === 'holes') { s.tracks = [blur(900, 0), blur(901, 45), blur(902, 90)]; s.off = []; s.seenHoles = []; s.okDone = false }
             st.put(s, keys.result[0])
           }
@@ -171,6 +174,25 @@ const screenH = (p) => p.evaluate(() => document.querySelector('.editor .screen'
     s = await strip(p)
     if (!s || s.state !== 'ok') fail('the notice swiped, then reopened: ' + JSON.stringify(s))
     console.log('3: a notice swiped is closed, as with its X, and "protected" stands in its place')
+    // ---- 4: the places change under a swipe (a blur of one of them turned off, as a follow that ends would): nothing is closed.
+    await reopen('two')
+    await F.openFaces(p)
+    const flip = () => p.evaluate(() => document.querySelectorAll('.faces .face')[1].click())
+    const whole = async (when, text) => { await p.waitForTimeout(700); const s = await strip(p); if (!s || s.state !== 'check' || s.moved || !s.text.includes(text)) fail(`${when}: ${JSON.stringify(s)}`) }
+    await whole('two places', 'ב-2 מקומות')
+    let up = await swipe(230, 0, { hold: true })
+    await flip()
+    await p.waitForTimeout(100)
+    await up()
+    await whole('other places mid-swipe', 'במקום אחד')
+    await flip()
+    await whole('and back: nothing was closed', 'ב-2 מקומות')
+    await swipe(230)
+    await flip()
+    await whole('other places during the slide out', 'במקום אחד')
+    await flip()
+    await whole('and back after the slide: nothing was closed', 'ב-2 מקומות')
+    console.log('4: places that change under a swipe end it, and nothing is closed')
     await p.context().close()
     // Left to right, a mouse on a desktop, and reduced motion.
     p = await open({ locale: 'en-US' })

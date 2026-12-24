@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.edit.BlurFacts
@@ -28,6 +29,7 @@ import com.elad.faceblur.prefs.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,6 +177,48 @@ class StatusDismissTest {
         rule.waitForIdle()
         assertEquals(emptyList<StripFix>(), tapped)
         line().assertExists()
+    }
+
+    /** A notice about other places is another notice: the swipe under way closes nothing, and the new line stands whole. */
+    private fun placesChangeMidSwipe(to: BlurFacts) {
+        facts = whole.copy(holes = 1, places = listOf(3))
+        show()
+        val at = line().getBoundsInRoot()
+        line().performTouchInput { down(center); moveBy(Offset(-width * 0.6f, 0f)) }
+        rule.waitForIdle()
+        assertNotEquals(at.left, line().getBoundsInRoot().left)
+        facts = to
+        rule.waitForIdle()
+        line().performTouchInput { moveBy(Offset(-width * 0.1f, 0f)); up() }
+        rule.waitForIdle()
+        assertEquals(emptyList<StripFix>(), tapped)
+        assertStandsAt(at)
+    }
+
+    /** The line where it stood, side to side (another notice's words may be taller). */
+    private fun assertStandsAt(at: DpRect) {
+        val now = line().getBoundsInRoot()
+        assertEquals(at.left to at.right, now.left to now.right)
+    }
+
+    @Test fun morePlacesMidDragCloseNothing() = placesChangeMidSwipe(whole.copy(holes = 3, places = listOf(3, 7, 9)))
+
+    @Test fun otherPlacesMidDragCloseNothing() = placesChangeMidSwipe(whole.copy(holes = 1, places = listOf(7)))
+
+    @Test fun otherPlacesDuringTheSlideOutCloseNothing() {
+        facts = whole.copy(holes = 1, places = listOf(3))
+        show()
+        val at = line().getBoundsInRoot()
+        rule.mainClock.autoAdvance = false
+        line().performTouchInput { swipe(center, center + Offset(-width * 0.6f, 0f), 200) }
+        // (Let go, and on its way out.)
+        rule.mainClock.advanceTimeBy(64)
+        assertNotEquals(at.left, line().getBoundsInRoot().left)
+        facts = whole.copy(holes = 1, places = listOf(7))
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        assertEquals(emptyList<StripFix>(), tapped)
+        assertStandsAt(at)
     }
 
     private fun midSwipe(name: String, hebrew: Boolean) {

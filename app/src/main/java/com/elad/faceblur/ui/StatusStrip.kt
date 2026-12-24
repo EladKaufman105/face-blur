@@ -105,7 +105,7 @@ private fun StatusLine(status: BlurStatus, onFix: (StripFix) -> Unit, okDone: Bo
         else -> null
     }
     val swipe = swipeAway(
-        key = away?.let { "$it ${(status as? BlurStatus.Check)?.fix}" },
+        key = away?.let { "$it ${(status as? BlurStatus.Check)?.let { c -> "${c.fix} ${c.places}" }}" },
         folds = status is BlurStatus.Ok || okDone,
         onGone = { away?.let(onFix) },
     )

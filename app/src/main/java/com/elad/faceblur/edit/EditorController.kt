@@ -1838,6 +1838,7 @@ class EditorController(
     fun blurFacts(): BlurFacts {
         val searched = !session.subtitlesOnly
         val people = model.people()
+        val open = if (searched) openHoles() else emptyList()
         return BlurFacts(
             searched = searched,
             wanted = session.blurWanted,
@@ -1848,7 +1849,8 @@ class EditorController(
             people = people.size,
             peopleBlurred = people.count { it.allOn },
             lowConfidence = searched && (session.settings.fast || session.settings.selfie),
-            holes = if (searched) openHoles().size else 0,
+            holes = open.size,
+            places = open.flatMap { it.keys },
             checkDone = session.checkDone,
             okDone = session.okDone,
         )
@@ -1897,9 +1899,18 @@ class EditorController(
         session.seenHoles = session.seenHoles + listOf(to.keys)
     }
 
-    /** The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. */
-    fun closeCheck() {
-        if (openHoles().isNotEmpty()) session.seenHoles = holeFrames().map { listOf(it.key) } else session.checkDone = true
+    /**
+     * The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. [shown]: the places
+     * the notice on screen was about (none: the lighter detection's line). A place that came since was never said, and stays open.
+     */
+    fun closeCheck(shown: List<Int>? = null) {
+        val open = openHoles().flatMap { it.keys }
+        if (shown?.isEmpty() ?: open.isEmpty()) {
+            session.checkDone = true
+            return
+        }
+        val unsaid = if (shown == null) emptySet() else open.toSet() - shown.toSet()
+        session.seenHoles = holeFrames().map { it.key }.filter { it !in unsaid }.map { listOf(it) }
     }
 
     /** The "protected" line was swiped away or closed: nothing but that line is hidden by it. */

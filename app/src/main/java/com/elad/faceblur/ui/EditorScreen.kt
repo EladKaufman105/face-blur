@@ -315,7 +315,7 @@ fun EditorScreen(
             StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
             StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
             StripFix.NEXT_HOLE -> ctrl.nextHole()
-            StripFix.CLOSE_CHECK -> ctrl.closeCheck()
+            StripFix.CLOSE_CHECK -> ctrl.closeCheck(facts.places)
             StripFix.CLOSE_OK -> ctrl.closeOk()
         }
     }

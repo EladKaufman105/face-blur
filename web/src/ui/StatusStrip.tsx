@@ -14,7 +14,7 @@ export type BlurStatus =
   /** Blur is on and every face found is covered. */
   | { kind: 'ok'; blurred: number; total: number }
   /** Blur is on, and something is for the person to look at (persistent). */
-  | { kind: 'check'; text: string; action: string; /** A notice the person can close. */ close?: boolean; /** Suspected holes (lib/holes.ts): the action goes from place to place. */ holes?: boolean }
+  | { kind: 'check'; text: string; action: string; /** A notice the person can close. */ close?: boolean; /** Suspected holes (lib/holes.ts): the action goes from place to place. */ holes?: boolean; /** Which places those are: a notice about other places is another notice. */ places?: string }
   /** Blur is on, and faces would show in the export (persistent, with the one fix). */
   | { kind: 'blocked'; text: string; action: string }
 
@@ -446,7 +446,7 @@ export function StatusStrip({ status, onOn, onCancel, onFix, onClose, onCloseOk,
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
   const statusLine = !hideStatus && k !== 'detecting' && !(lead && (k === 'off' || k === 'ok')) && !(k === 'ok' && okDone)
   // What can be thrown away: "protected", and a notice with a close button (which the throw does the same as).
-  const thrown = !statusLine ? null : status.kind === 'ok' ? 'ok' : status.kind === 'check' && status.close ? (status.holes ? 'holes' : 'partial') : null
+  const thrown = !statusLine ? null : status.kind === 'ok' ? 'ok' : status.kind === 'check' && status.close ? (status.holes ? `holes ${status.places}` : 'partial') : null
   const away = useSwipeAway(thrown, k === 'ok' ? onCloseOk : onClose, k === 'ok' || !!okDone)
   return (
     <>
