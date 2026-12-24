@@ -114,7 +114,8 @@ class PanelButtonsShotsTest {
         rule.waitForIdle()
     }
 
-    private fun shoot(name: String) = rule.onRoot().captureRoboImage(File(out, "buttons-$name.png").path)
+    /** Named to be printed first: ci/print-shots.py prints a limited number. */
+    private fun shoot(name: String) = rule.onRoot().captureRoboImage(File(out, "00-0-buttons-$name.png").path)
 
     private fun bounds(text: String): DpRect = rule.onNodeWithText(text).getBoundsInRoot()
     private val DpRect.w get() = (right - left).value
@@ -146,7 +147,14 @@ class PanelButtonsShotsTest {
                 val text = r.layoutInput.text
                 for (i in 0 until r.lineCount) {
                     assertFalse("cut with an ellipsis: $text", r.isLineEllipsized(i))
-                    assertTrue("wider than its place: $text", r.getLineRight(i) - r.getLineLeft(i) <= r.size.width + 2f)
+                    // The line's first and last letters are inside (a wrapped line's own width counts its trailing space).
+                    val from = r.getLineStart(i)
+                    val to = r.getLineEnd(i, visibleEnd = true)
+                    for (at in listOf(from, to - 1)) {
+                        if (at < from || at >= to) continue
+                        val letter = r.getBoundingBox(at)
+                        assertTrue("wider than its place: $text", letter.left >= -2f && letter.right <= r.size.width + 2f)
+                    }
                 }
                 assertTrue("taller than its place: $text", r.getLineBottom(r.lineCount - 1) <= r.size.height + 2f)
             }
