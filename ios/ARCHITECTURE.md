@@ -196,7 +196,8 @@ while the audio is not ready.)
 time map, the audio plan, the render size (format + resolution), `blockers` (`Features.exportBlockers`), the face
 count. `ExportKind` has `.video` and `.soundOnly` (M4A, `Features/Sound/SoundOnlyExport.swift`; it runs `AudioPlan.prepare` and the metadata check too). `ExportModel.start(plan:)` refuses a plan with blockers, makes the session
 (`makeSession(plan:)`), exports, then checks the file for location/device metadata and fails closed if any is
-there (metadata is stripped with an empty `metadata` and `AVMetadataItemFilter.forSharing()`), then saves to
+there (the video writer is given no `metadata` and copies none of the source's; the sound-only export session also has
+`AVMetadataItemFilter.forSharing()`; `ExportScrub` then removes user data from either file), then saves to
 Photos. The done screen shows the name, size and, when face blur was on, the number of faces (0 shows the blur did
 nothing).
 

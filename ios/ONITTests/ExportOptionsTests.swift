@@ -238,3 +238,138 @@ final class VideoExportSessionTests: XCTestCase {
         XCTAssertEqual(session.status, .cancelled)
     }
 }
+
+/// File names, the leftovers of exports and imports, and the sound that is really written.
+final class ExportFilesTests: XCTestCase {
+    private func folder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("names-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func testALongProjectNameStillMakesFiles() throws {
+        let long = String(repeating: "\u{05D0}", count: 200)
+        let stem = ExportModel.fileName(long, at: Date())
+        XCTAssertLessThanOrEqual(stem.utf8.count, 160 + 21)
+        XCTAssertTrue(stem.contains("_blur_"))
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data([0]).write(to: dir.appendingPathComponent(stem + ".mp4"))
+        let srt = [SubsSrtFile(tag: "he", text: "x")]
+        XCTAssertEqual(ExportSrt.write(srt, base: stem, to: dir).count, 1)
+        let second = ExportSrt.write(srt, base: stem, to: dir)
+        XCTAssertEqual(second.count, 1)
+        XCTAssertTrue(second[0].hasPrefix(stem + "."), "the time is kept")
+        // The sound-only file and the subtitle list's unmasked one.
+        let cut = soundSafeFileName(long)
+        XCTAssertEqual(cut, String(repeating: "\u{05D0}", count: 100))
+        try Data([0]).write(to: dir.appendingPathComponent(cut + ".m4a"))
+        try Data([0]).write(to: dir.appendingPathComponent(cut + "-unmasked.he.srt"))
+        // A cut between characters, never inside one.
+        XCTAssertEqual(soundSafeFileName("ab\u{05D0}", maxBytes: 3), "ab")
+        XCTAssertEqual(soundSafeFileName("\u{05D0}", maxBytes: 1), "ONIT")
+    }
+
+    func testDiscardRemovesTheExportsFolder() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ONIT-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let out = dir.appendingPathComponent("a.mp4")
+        try Data([0]).write(to: out)
+        ExportModel.discard(out)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    func testTheInboxSweepKeepsWhatIsNewOrBeingImported() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = dir.appendingPathComponent("old.mov"), taken = dir.appendingPathComponent("taken.mov")
+        try Data([0]).write(to: old)
+        try Data([0]).write(to: taken)
+        let keep: Set<String> = [taken.resolvingSymlinksInPath().standardizedFileURL.path]
+        OpenedVideo.sweep(inbox: dir, keeping: keep)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path), "it came in just now")
+        OpenedVideo.sweep(inbox: dir, keeping: keep, now: Date().addingTimeInterval(OpenedVideo.inboxGrace + 5))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: taken.path))
+    }
+
+    func testOnlyTheDevicesFailuresAreNotTriedAgain() {
+        let full = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.diskFull.rawValue)
+        let wrapped = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue,
+                              userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])
+        XCTAssertTrue(ExportModel.failedFromOutside(full))
+        XCTAssertTrue(ExportModel.failedFromOutside(wrapped))
+        XCTAssertFalse(ExportModel.failedFromOutside(NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue)))
+        XCTAssertFalse(ExportModel.failedFromOutside(nil))
+    }
+}
+
+/// The sound in the written MP4.
+final class ExportSoundTests: XCTestCase {
+    private var oldSpans: ((EditModel) -> [TimeSpan])!
+    private var oldTone: ((EditModel) -> Bool)!
+
+    override func setUp() {
+        super.setUp()
+        oldSpans = FeatureBridge.bleepSpans
+        oldTone = FeatureBridge.bleepTone
+    }
+
+    override func tearDown() {
+        FeatureBridge.bleepSpans = oldSpans
+        FeatureBridge.bleepTone = oldTone
+        super.tearDown()
+    }
+
+    private func plan(_ url: URL) -> ExportPlan {
+        ExportPlan.make(sourceURL: url, name: "s", edit: EditModel(), prefs: ExportPrefs(),
+                        uprightSize: CGSize(width: 160, height: 120), sourceDuration: SoundTestClip.seconds)
+    }
+
+    private func export(_ plan: ExportPlan) async throws -> (VideoExportSession, URL) {
+        let (session, out) = try ExportModel.makeSession(plan: plan)
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in session.exportAsynchronously { c.resume() } }
+        XCTAssertEqual(session.status, .completed, "\(String(describing: session.error))")
+        return (session, out)
+    }
+
+    /// The amplitude of the burst's tone inside the burst (a single-bin DFT).
+    private func burst(_ url: URL) async throws -> Double {
+        let pcm = try await SoundDecode.planes(of: AVURLAsset(url: url), seconds: SoundTestClip.seconds)
+        let x = pcm.planes[0]
+        let i0 = Int(0.83 * pcm.rate), i1 = min(x.count, Int(0.97 * pcm.rate))
+        var re = 0.0, im = 0.0
+        for i in i0..<i1 {
+            let a = 2 * Double.pi * SoundTestClip.burstHz * Double(i) / pcm.rate
+            re += Double(x[i]) * cos(a)
+            im += Double(x[i]) * sin(a)
+        }
+        return 2 * (re * re + im * im).squareRoot() / Double(max(1, i1 - i0))
+    }
+
+    func testAnAACSourceIsCopiedOnlyWhenNothingIsDoneToItsSound() async throws {
+        // (The clip's sound is PCM: a first export makes the AAC source.)
+        let pcm = try await SoundTestClip.make()
+        defer { try? FileManager.default.removeItem(at: pcm) }
+        let (first, aac) = try await export(plan(pcm))
+        defer { ExportModel.discard(aac) }
+        XCTAssertFalse(first.usedPassthrough)
+        let before = try await burst(aac)
+        XCTAssertGreaterThan(before, 0.2)
+
+        let (copied, copy) = try await export(plan(aac))
+        defer { ExportModel.discard(copy) }
+        XCTAssertTrue(copied.usedPassthrough)
+
+        FeatureBridge.bleepSpans = { _ in [SoundTestClip.burst] }
+        FeatureBridge.bleepTone = { _ in false }
+        let bleeped = plan(aac)
+        let job = try XCTUnwrap(bleeped.audio.job)
+        _ = try await SoundRenderer.render(job: job, sourceURL: aac)
+        let (session, out) = try await export(bleeped)
+        defer { ExportModel.discard(out) }
+        XCTAssertFalse(session.usedPassthrough)
+        let after = try await burst(out)
+        XCTAssertLessThan(after, 0.01)
+    }
+}

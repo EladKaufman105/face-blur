@@ -177,7 +177,7 @@ private enum ExportCell: String {
     var info: String {
         switch self {
         case .fps: return L.s("כמה פריימים מקודדים בכל שנייה, עכשיו. מעל קצב הסרטון עצמו: הייצוא מהיר מהצפייה בו.")
-        case .frames: return L.s("כמה פריימים עברו עיבוד מתוך כל הפריימים של הסרטון (בקירוב). פריים שנחתך נספר גם הוא.")
+        case .frames: return L.s("כמה פריימים עברו עיבוד מתוך כל הפריימים של הסרטון (בקירוב).")
         case .encoder: return L.s("הקידוד: H.264 או HEVC. \"חומרה (כנראה)\" אומר שהמכשיר מציע מקודד חומרה לסוג הזה ובדרך כלל משתמשים בו; המערכת לא אומרת איזה מקודד נבחר בפועל.")
         case .time: return L.s("כמה זמן עבר, וכמה נשאר בהערכה לפי ההתקדמות.")
         case .audio: return L.s("מה קורה לסאונד בייצוא: מועתק כמו שהוא, מקודד מחדש (עם אפקטים או חיתוכים) או נוצר מחדש (שינוי קול).")
@@ -195,6 +195,7 @@ enum ExportStatsText {
     static func audio(_ s: AudioStep) -> String {
         switch s {
         case .copy: return L.s("הסאונד מועתק כמו שהוא")
+        case .reencode: return L.s("קידוד מחדש")
         case .pitch: return L.s("קול ששונה")
         case .voice: return L.s("עיבוד הקול")
         case .sfx: return L.s("אפקטי סאונד")

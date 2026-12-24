@@ -74,8 +74,6 @@ final class BatchProjectWorker: BatchWorker {
         m.mutate(L.s("תבנית")) { e in
             outcome = TemplateApply.apply(settings, included: nil, to: &e, export: &p)
         }
-        // The subtitle files are saved by the export itself (Android: the template's `saveSrt`).
-        p.saveSrt = settings.saveSrt
         prefs = p
         store.update(project.id, bumpModified: false) { $0.export = p }
         // 3. The steps that take time, each waited for.

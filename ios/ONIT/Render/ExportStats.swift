@@ -5,7 +5,7 @@ import Foundation
 
 /// What the sound goes through in the export.
 enum AudioStep: String, Equatable {
-    case copy, pitch, voice, sfx, cuts, muted
+    case copy, reencode, pitch, voice, sfx, cuts, muted
 }
 
 /// What is known when the export starts.

@@ -55,6 +55,7 @@ final class ExportModel: ObservableObject {
 
     deinit {
         timer?.invalidate()
+        if let u = outputURL { ExportModel.discard(u) }
     }
 
     func cancel() {
@@ -64,9 +65,9 @@ final class ExportModel: ObservableObject {
     }
 
     func reset() {
+        removeOutput()
         phase = .idle
         progress = 0
-        outputURL = nil
         savedToPhotos = false
         photosDenied = false
         outputBytes = 0
@@ -80,8 +81,15 @@ final class ExportModel: ObservableObject {
     }
 
     func removeOutput() {
-        if let u = outputURL { try? FileManager.default.removeItem(at: u) }
+        if let u = outputURL { ExportModel.discard(u) }
         outputURL = nil
+    }
+
+    /// Deletes an export's file, with the folder that was made for that one export (`tmp/ONIT-<uuid>`).
+    static func discard(_ out: URL) {
+        try? FileManager.default.removeItem(at: out)
+        let dir = out.deletingLastPathComponent()
+        if dir.lastPathComponent.hasPrefix("ONIT-") { try? FileManager.default.removeItem(at: dir) }
     }
 
     /// Runs the whole export of `plan`. Messages for failures come back as `.failed` with an empty string
@@ -123,7 +131,8 @@ final class ExportModel: ObservableObject {
         let app = AppFront.shared
         let supported = BackgroundWork.isSupported
         var attempt = 0
-        // HDR and copying the sound as it is are tried first; a failure with either makes the export again without both.
+        // HDR and copying the sound as it is are tried first. A failed writing that used either is made once more without
+        // both, unless what stopped it has nothing to do with them (`failedFromOutside`).
         var plain = false
         var out: URL
         var resources: RenderResources
@@ -190,12 +199,13 @@ final class ExportModel: ObservableObject {
 
             if ExportRedo.mustRedo(softwareOnly: softwareOnly, cancelled: cancelRequested,
                                    backgrounded: app.wasInBackground(since: mark), supported: supported) {
-                try? FileManager.default.removeItem(at: out)
+                ExportModel.discard(out)
                 attempt += 1
                 continue
             }
-            if status == .failed && !cancelRequested && !plain && (writing.usedHDR || writing.usedPassthrough) {
-                try? FileManager.default.removeItem(at: out)
+            if status == .failed && !cancelRequested && !plain && (writing.usedHDR || writing.usedPassthrough)
+                && !app.wasInBackground(since: mark) && !ExportModel.failedFromOutside(error) {
+                ExportModel.discard(out)
                 plain = true
                 continue
             }
@@ -269,8 +279,26 @@ final class ExportModel: ObservableObject {
         } else {
             return nil
         }
-        try? FileManager.default.removeItem(at: out)
+        discard(out)
         return phase
+    }
+
+    /// The writing was stopped by the device, not by what it was asked to make: a full disk or an interruption.
+    static func failedFromOutside(_ error: Error?) -> Bool {
+        var next = error.map { $0 as NSError }
+        while let e = next {
+            switch (e.domain, e.code) {
+            case (AVFoundationErrorDomain, AVError.Code.diskFull.rawValue),
+                 (AVFoundationErrorDomain, AVError.Code.operationInterrupted.rawValue),
+                 (AVFoundationErrorDomain, AVError.Code.sessionWasInterrupted.rawValue),
+                 (NSCocoaErrorDomain, NSFileWriteOutOfSpaceError),
+                 (NSPOSIXErrorDomain, Int(ENOSPC)):
+                return true
+            default:
+                next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
     }
 
     /// Builds the export: the render chain's picture, the audio plan, the choices' size, codec and bitrate, and none
@@ -332,7 +360,9 @@ final class ExportModel: ObservableObject {
         let out = dir.appendingPathComponent(ExportModel.fileName(plan.name, at: Date()) + ".mp4")
         do {
             return (try VideoExportSession(media: media, url: out, spec: spec), out, resources)
-        } catch where hdrTransfer != nil {
+        } catch {
+            discard(out)
+            if hdrTransfer == nil { throw error }
             return try makeSessionWithResources(plan: plan, plain: true)
         }
     }
@@ -342,7 +372,8 @@ final class ExportModel: ObservableObject {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd_HHmmss"
-        return "\(soundSafeFileName(name))_blur_\(f.string(from: date))"
+        // (Shorter than the default: "_blur_<time>" comes after it, and the SRT files take the whole as their stem.)
+        return "\(soundSafeFileName(name, maxBytes: 160))_blur_\(f.string(from: date))"
     }
 
     /// What the stats panel says is being made.
@@ -355,11 +386,15 @@ final class ExportModel: ObservableObject {
         #else
         let hardware: Bool? = true
         #endif
-        let frames = plan.edit.faces.analysis?.times.count ?? Int((plan.sourceDuration * info.fps).rounded())
+        // The frames that will be written (cut ones are not rendered here, and a lower frame rate makes fewer).
+        let frames = Int((plan.timeMap.outputDuration * options.outputFps(info)).rounded())
+        var audio = ExportModel.audioSteps(plan: plan, hasAudio: info.hasAudio)
+        // Nothing done to the sound, but the writer encodes it anew (not AAC, several tracks, a second try).
+        if audio == [.copy] && !session.usedPassthrough { audio = [.reencode] }
         return ExportFacts(srcWidth: Int(info.width.rounded()), srcHeight: Int(info.height.rounded()),
                            width: session.width, height: session.height, hevc: session.hevc, hardware: hardware,
                            bitrate: options.videoBitrate(info), fps: info.fps, outFps: options.outputFps(info),
-                           totalFrames: frames, audio: ExportModel.audioSteps(plan: plan, hasAudio: info.hasAudio))
+                           totalFrames: frames, audio: audio)
     }
 
     static func audioSteps(plan: ExportPlan, hasAudio: Bool) -> [AudioStep] {
