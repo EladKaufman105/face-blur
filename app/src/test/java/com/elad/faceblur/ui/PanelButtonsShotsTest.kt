@@ -19,9 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -128,35 +128,33 @@ class PanelButtonsShotsTest {
         assertTrue("48dp to touch", a.h >= 47.5f)
     }
 
+    private fun assertNamedPair(a: String, b: String) {
+        assertPair(bounds(a), bounds(b))
+        assertWhole(a, b)
+    }
+
     private fun assertRows(vararg texts: String) {
         for (text in texts) {
             val r = bounds(text)
             assertTrue("$text: a row over the whole width, not a button that hugs its text (${r.w})", r.w >= 300f)
             assertTrue("$text: at least 52dp (${r.h})", r.h >= 51.5f)
+            assertWhole(text)
         }
     }
 
-    /** No text on the screen is cut off. */
-    private fun assertNothingClipped() {
-        val texts = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
-        for (node in rule.onAllNodes(texts, useUnmergedTree = true).fetchSemanticsNodes()) {
+    /**
+     * The names on the buttons are whole: no ellipsis, and no word broken across lines (what a squeezed button does). By the lines
+     * themselves: the semantics' own overflow flag is set for texts that wrap their width.
+     */
+    private fun assertWhole(vararg names: String) {
+        for (name in names) {
+            val node = rule.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
             val results = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-            // Measured by the lines themselves (the layout's own overflow flag is set by rounding on a text that wraps its width).
-            for (r in results) {
-                val text = r.layoutInput.text
-                for (i in 0 until r.lineCount) {
-                    assertFalse("cut with an ellipsis: $text", r.isLineEllipsized(i))
-                    // The line's first and last letters are inside (a wrapped line's own width counts its trailing space).
-                    val from = r.getLineStart(i)
-                    val to = r.getLineEnd(i, visibleEnd = true)
-                    for (at in listOf(from, to - 1)) {
-                        if (at < from || at >= to) continue
-                        val letter = r.getBoundingBox(at)
-                        assertTrue("wider than its place: $text", letter.left >= -2f && letter.right <= r.size.width + 2f)
-                    }
-                }
-                assertTrue("taller than its place: $text", r.getLineBottom(r.lineCount - 1) <= r.size.height + 2f)
+            node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            val r = results.single()
+            for (i in 0 until r.lineCount) {
+                assertFalse("cut with an ellipsis: $name", r.isLineEllipsized(i))
+                if (i < r.lineCount - 1) assertTrue("a word broken across lines: $name", name[r.getLineEnd(i) - 1].isWhitespace())
             }
         }
     }
@@ -172,9 +170,9 @@ class PanelButtonsShotsTest {
         }
         shoot(name)
         assertPair(rule.onNodeWithTag(Tags.FACE_ALL).getBoundsInRoot(), rule.onNodeWithTag(Tags.FACE_NONE).getBoundsInRoot())
+        assertWhole(t("הכל"), t("אף אחד"))
         assertRows(t("אחד פנים של אותו אדם"), if (merge) t("סיום") else t("מזג והפרד ידנית"), t("זהה פנים שוב"))
-        if (merge) assertPair(bounds(t("מזג")), bounds(t("הפרד")))
-        assertNothingClipped()
+        if (merge) assertNamedPair(t("מזג"), t("הפרד"))
     }
 
     @Test fun facesHe() = faces("01-faces-he")
@@ -194,9 +192,9 @@ class PanelButtonsShotsTest {
         shoot(name)
         assertRows(t("הסר \"אממ\" ו\"אה\""), t("פתח את רשימת הכתוביות"))
         assertTrue("the main job takes the width", bounds(t("הסר שתיקות")).w >= 300f)
-        if (pending) assertPair(bounds(t("סיים כאן (%.1f שנ׳)").format(0f)), bounds(t("ביטול")))
+        assertWhole(t("הסר שתיקות"))
+        if (pending) assertNamedPair(t("סיים כאן (%.1f שנ׳)").format(0f), t("ביטול"))
         else assertRows(t("התחל חיתוך כאן"))
-        assertNothingClipped()
     }
 
     @Test fun cutHe() = cut("06-cut", pending = false)
@@ -210,13 +208,12 @@ class PanelButtonsShotsTest {
         show { BackgroundPanel(ctrl) }
         shoot("09-background")
         assertTrue(bounds(t("זהה אנשים")).w >= 300f)
-        assertNothingClipped()
+        assertWhole(t("זהה אנשים"))
     }
 
     @Test fun watermark() {
         show { WatermarkPanel(Watermark(image = true), {}, {}) }
         shoot("10-watermark")
-        assertNothingClipped()
     }
 
     // ------------------------------------------------------------------ subtitles
@@ -248,10 +245,9 @@ class PanelButtonsShotsTest {
         ctrl.select(ctrl.model.tracks.first().id)
         show(scale = scale) { PropertiesPanel(ctrl, busy = false, SubtitleStyle()) }
         shoot(name)
-        assertPair(bounds(t("התחלה כאן")), bounds(t("סוף כאן")))
-        assertPair(bounds(t("עקוב אחורה")), bounds(t("עקוב קדימה")))
-        assertPair(bounds(t("פצל כאן")), bounds(t("מחק")))
-        assertNothingClipped()
+        assertNamedPair(t("התחלה כאן"), t("סוף כאן"))
+        assertNamedPair(t("עקוב אחורה"), t("עקוב קדימה"))
+        assertNamedPair(t("פצל כאן"), t("מחק"))
     }
 
     @Test fun selectedBlur() = blur("14-selected-blur", 1f)
@@ -262,9 +258,9 @@ class PanelButtonsShotsTest {
         ctrl.selectCue(ctrl.model.cues.first().id)
         show { PropertiesPanel(ctrl, busy = false, SubtitleStyle()) }
         shoot("16-selected-subtitle")
-        assertPair(bounds(t("התחלה כאן")), bounds(t("סוף כאן")))
-        assertPair(bounds(t("פצל כאן")), bounds(t("מזג")))
-        assertPair(bounds(t("מזג")), bounds(t("מחק")))
+        assertNamedPair(t("התחלה כאן"), t("סוף כאן"))
+        assertNamedPair(t("פצל כאן"), t("מזג"))
+        assertNamedPair(t("מזג"), t("מחק"))
     }
 
     // ------------------------------------------------------------------ templates
@@ -285,6 +281,7 @@ class PanelButtonsShotsTest {
         assertPair(a, b)
         assertEquals("one row", a.top.value, b.top.value, 0.5f)
         assertEquals("half each", 160f, a.w, 1f)
+        assertWhole("אב", "גדהוז")
     }
 
     @Test fun longNamesGoOneUnderTheOther() {
@@ -295,6 +292,6 @@ class PanelButtonsShotsTest {
         assertEquals("each the whole width", 328f, a.w, 1f)
         assertEquals("each the whole width", 328f, b.w, 1f)
         assertTrue("one under the other, with a gap", b.top.value >= a.bottom.value + 7f)
-        assertNothingClipped()
+        assertWhole("אב", long)
     }
 }

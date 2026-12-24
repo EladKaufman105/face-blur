@@ -2175,7 +2175,8 @@ private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
         Text(
             ltr("×%.1f".format(t.scale)),
             style = MaterialTheme.typography.labelMedium.tnum(),
-            modifier = Modifier.width(40.dp),
+            modifier = Modifier.widthIn(min = 40.dp),
+            maxLines = 1,
         )
     }
 }
