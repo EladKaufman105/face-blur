@@ -628,3 +628,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The notice's "covered" counts the blur's soft edge as full cover (at radius 1 the mask is about 26% opaque). [both] (round 3) — count up to about 0.93 of the ellipse in blur mode.
 - A hole already seen that grows keeps its key and stays seen. [both] (round 3) — put the end frame in the key, or un-see it.
 - A hole covered for half its length is never said, however long the bare rest is. [both] (round 3) — say it when one bare run is over about 1 s.
+- When two faces are lost on the same frame and one is fixed there, the next tap on Check lands on the frame the person is already on, so nothing seems to happen. [both] (round 4) — flash or select the spot.
+- Two places open at the same frame (rare): Check skips the second until it wraps around. [both] (round 4) — compare the place, not only its frame.
