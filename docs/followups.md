@@ -77,6 +77,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - App: an open "Identify speakers" section folds, and its speaker count resets, when a translation starts or ends (`SubtitlesSheet.kt`, `more()` is composed in two places). [app] (#178, round 1) — keep the state above both.
 - No JVM test that a tile tapped while faces are compared, in "Merge and separate by hand", changes no blur. [app] (#178, round 2) — add it to `PanelButtonsShotsTest` with `groupOverride`.
 - `subsflow.cjs` fails now and then on a slow runner ("the progress is still shown after Cancel"), which also stops that push's web deploy. [web] (seen again after #177) — find what the stall message races with, without loosening the check.
+- `playdet.cjs` failed once on a slow runner ("after a seek ...: the picture is not the video's own frame"; it passed on the rerun, cause not known). [web] (#180) — find out whether the drawing is late; if so, wait for the drawn frame instead of a fixed 350 ms.
 
 ## Alert strip
 
