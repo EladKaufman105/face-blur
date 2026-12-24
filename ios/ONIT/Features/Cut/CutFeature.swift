@@ -1,10 +1,9 @@
 // Cut's hooks into the editor: the stabilizer's alerts and export blocker, and the cuts lane on the timeline.
 // Installs the bridge the Subtitles feature calls (cut / bring back a word or a line).
 //
-// The cuts lane: the timeline shows OUTPUT time (what is left), so a cut has no stretch of its own; it is drawn as a mark at
-// the seam where it was taken out (the lane's items are source stretches, and the timeline maps a fully cut one to the seam).
-// A tap on a mark selects the cut and opens its bar (Edit > Cut: "Bring back", one undo step, and "Done"); passing over a seam
-// while playing or scrubbing shows nothing.
+// The cuts lane: the timeline runs on SOURCE time and shades each cut over every lane (UI/Editor/TimelineView.swift).
+// A tap on a cut selects it, and the bar under the timeline offers to bring it back (UI/Editor/ContextBar.swift);
+// passing over a cut while playing or scrubbing shows nothing.
 import Foundation
 
 struct CutFeature: FeatureHooks {
@@ -81,7 +80,7 @@ struct CutFeature: FeatureHooks {
     }
 }
 
-/// One row; a mark at the seam of each cut.
+/// One row: the cut stretches.
 struct CutsLane: TimelineLane {
     let ranges: [TimeSpan]
     let selectedID: String?
@@ -98,17 +97,11 @@ struct CutsLane: TimelineLane {
     }
 
     func tap(item: LaneItem?, time: Double, model: EditorModel) {
-        guard let item = item, let r = ranges.first(where: { CutFeature.itemID($0) == item.id }) else {
+        guard let item = item, ranges.contains(where: { CutFeature.itemID($0) == item.id }) else {
             if model.selection?.lane == CutFeature.laneID { model.selection = nil }
             return
         }
         model.player.pause()
         model.selection = EditorSelection(lane: CutFeature.laneID, id: item.id)
-        // The seam: where the cut was taken out.
-        if let span = model.timeMap.outputSpan(forSourceStart: r.start, end: r.end) {
-            model.seek(output: span.start)
-        }
-        model.open(.edit)
-        model.setTab(.cut, for: .edit)
     }
 }

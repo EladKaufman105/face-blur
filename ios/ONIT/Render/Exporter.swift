@@ -226,6 +226,7 @@ final class ExportModel: ObservableObject {
     static func makeSessionWithResources(plan: ExportPlan) throws -> (AVAssetExportSession, URL, RenderResources) {
         let source = AVURLAsset(url: plan.sourceURL)
         let resources = RenderResources(projectKey: plan.projectID.map { SteadyEngine.storeKey($0) } ?? "", isExport: true)
+        resources.burnSubs = plan.prefs.burnSubs
         let state = RenderState(edit: plan.edit, outlinesOnly: false, resources: resources)
         let media = try RenderPipeline.prepare(source: source, edit: plan.edit, sourceDuration: plan.sourceDuration,
                                                state: state, upright: plan.uprightSize, renderSize: plan.renderSize, forExport: true)
@@ -241,12 +242,22 @@ final class ExportModel: ObservableObject {
         try? FileManager.default.removeItem(at: out)
         session.outputURL = out
         session.outputFileType = session.supportedFileTypes.contains(fileType) ? fileType : .mov
+        ExportModel.limitFrameRate(media.videoComposition, to: plan.prefs.fps)
         session.videoComposition = media.videoComposition
         session.audioMix = media.audioMix
         session.shouldOptimizeForNetworkUse = true
         session.metadata = []
         session.metadataItemFilter = AVMetadataItemFilter.forSharing()
         return (session, out, resources)
+    }
+
+    /// A lower frame rate than the source's was chosen: the composition makes that many frames a second. Never raises it.
+    static func limitFrameRate(_ composition: AVMutableVideoComposition, to fps: Int) {
+        let now = CMTimeGetSeconds(composition.frameDuration)
+        guard fps > 0, now.isFinite, now > 0, Double(fps) < 1 / now - 0.5 else { return }
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        // (With a source track for the timing, the frame duration would be ignored.)
+        composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
     }
 
     /// Names of the location / make / model / software items found in the file's metadata (the file's,

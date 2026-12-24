@@ -1,10 +1,16 @@
-// The Style tab: ready-made looks, the font, size, colors, outline / shadow / glow / box, position and the per-word effect.
-// Every control is one undo step (a slider: one step per drag). The picture shows the result: the burn-in is the preview.
+// The Style panel, as Android's (SubtitleStylePanel.kt): the ready-made looks drawn on cards, then "manual tuning" with
+// the font (imported ones too), the effect, the colors and the size and position. Every control is one undo step (a
+// slider: one step per drag). The picture shows the result: the burn-in is the preview.
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SubsStyleView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
+    @State private var fine = false
+    @State private var fonts: [String] = []
+    @State private var picking = false
+    @State private var message: String?
 
     private var style: SubsStyle { model.edit.subsValue.style }
 
@@ -19,32 +25,84 @@ struct SubsStyleView: View {
         e.subs = s
     }
 
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 8)]
+
     var body: some View {
-        VStack(spacing: 12) {
-            presetsCard
-            fontCard
-            sizeCard
-            colorsCard
-            SubsSpeakColorsCard(model: model, session: session)
-            lookCard
-            effectCard
+        VStack(alignment: .leading, spacing: 12) {
+            presets
+            Button {
+                fine.toggle()
+            } label: {
+                HStack {
+                    Text(L.s("כוונון ידני")).font(.allo(15, .semibold))
+                    Spacer()
+                    OnitIcon(fine ? .keyboardArrowUp : .keyboardArrowDown).foregroundColor(Pal.muted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(fine ? [.isSelected] : [])
+            .accessibilityIdentifier("subs-fine")
+            if fine {
+                caption(L.s("גופן"))
+                fontSection
+                caption(L.s("אפקט"))
+                effects
+                caption(L.s("צבע"))
+                colors
+                SubsSpeakColorsCard(model: model, session: session)
+                caption(L.s("גודל ומיקום"))
+                layout
+            }
+        }
+        .onAppear { fonts = SubsFontStore.list() }
+        .sheet(isPresented: $picking) {
+            SubsFontPicker { url in addFont(url) }
+                .ignoresSafeArea()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-style")
     }
 
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.allo(13, .semibold)).foregroundColor(Pal.muted)
+    }
+
+    /// A card that can be picked: a ring in the brand color on the chosen one.
+    private func selectable<Content: View>(_ on: Bool, label: String, identifier: String, action: @escaping () -> Void,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        Button(action: action) {
+            content()
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(on ? Pal.primary : Pal.outlineSoft, lineWidth: on ? 2.5 : 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func name(_ text: String) -> some View {
+        Text(text).font(.allo(12, .medium)).lineLimit(1)
+    }
+
     // MARK: presets
 
-    private var presetsCard: some View {
-        PanelCard {
-            Text(L.s("סגנון")).font(.allo(16, .semibold, relativeTo: .headline))
-            FlowChips {
-                ForEach(Array(SubsPresets.all.indices), id: \.self) { i in
-                    let p = SubsPresets.all[i]
-                    SubsChip(title: L.s(p.name), on: matches(p.style), identifier: "subs-preset-\(i)") {
+    private var presets: some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(Array(SubsPresets.all.indices), id: \.self) { i in
+                let p = SubsPresets.all[i]
+                VStack(spacing: 3) {
+                    selectable(matches(p.style), label: L.s(p.name), identifier: "subs-preset-\(i)", action: {
                         let cur = style
                         set(L.s("סגנון")) { $0 = SubsPresets.applying(p.style, over: cur) }
+                    }) {
+                        SubsStylePreview(style: p.style, height: 160)
                     }
+                    name(L.s(p.name))
                 }
             }
         }
@@ -60,74 +118,175 @@ struct SubsStyleView: View {
 
     // MARK: font
 
-    private var fontCard: some View {
-        PanelCard {
-            Text(L.s("גופן")).font(.allo(16, .semibold, relativeTo: .headline))
-            FlowChips {
-                ForEach(Array(SubsFonts.all.indices), id: \.self) { i in
-                    let f = SubsFonts.all[i]
-                    SubsChip(title: f.id == "system" ? L.s("מערכת") : f.label, on: style.font == f.id, identifier: "subs-font-\(f.id)") {
-                        set(L.s("גופן")) { $0.font = f.id }
+    private var fontSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                picking = true
+            } label: {
+                Label(L.s("ייבוא גופן מהמכשיר (TTF / OTF)"), onit: .add)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("subs-font-import")
+            if let m = message {
+                Text(m).font(.allo(12, .medium)).foregroundColor(Pal.primary)
+            }
+            if !fonts.isEmpty {
+                caption(L.s("הגופנים שלי"))
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(fonts, id: \.self) { file in
+                        fontCell(custom: file)
                     }
                 }
+                caption(L.s("גופנים מובנים"))
             }
-            if let f = SubsFonts.info(style.font), f.weight > 0 {
-                row(L.s("עובי")) {
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(Array(SubsFonts.all.indices), id: \.self) { i in
+                    fontCell(SubsFonts.all[i])
+                }
+            }
+            if style.customFont == nil, let f = SubsFonts.info(style.font), f.weight > 0 {
+                slider(L.s("עובי"), value: "\(SubsFonts.weight(style))") {
                     GestureSlider(model: model, label: L.s("עובי"), value: Double(SubsFonts.weight(style)), range: Double(f.min)...Double(f.max)) { e, v in
-                        SubsStyleView.live(&e) { $0.weight = Int(v.rounded()) }
+                        SubsStyleView.live(&e) { $0.weight = Int((v / 50).rounded()) * 50 }
                     }
                     .accessibilityIdentifier("subs-weight")
                 }
+                if SubsFonts.isRounded(f.id) {
+                    let round = style.round ?? SubsFonts.roundDefault
+                    slider(L.s("עיגול"), value: "\u{2066}\(round)%\u{2069}") {
+                        GestureSlider(model: model, label: L.s("עיגול"), value: Double(round), range: 0...100) { e, v in
+                            SubsStyleView.live(&e) { $0.round = Int((v / 5).rounded()) * 5 }
+                        }
+                        .accessibilityIdentifier("subs-round")
+                    }
+                }
             }
         }
     }
 
-    // MARK: size and position
+    private func fontSample(_ sample: SubsStyle, _ title: String) -> some View {
+        VStack(spacing: 2) {
+            Text("אבג Abc").font(Font(SubsFonts.font(sample, size: 20))).lineLimit(1)
+            Text(title).font(.allo(11)).foregroundColor(Pal.muted).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .background(Pal.surface2)
+    }
 
-    private var sizeCard: some View {
-        PanelCard {
-            row(L.s("גודל")) {
-                GestureSlider(model: model, label: L.s("גודל"), value: style.size, range: 0.5...2.5) { e, v in
-                    SubsStyleView.live(&e) { $0.size = v }
-                }
-                .accessibilityIdentifier("subs-size")
+    private func fontCell(_ f: SubsFontInfo) -> some View {
+        let title = f.id == "system" ? L.s("של המכשיר") : f.label
+        var sample = SubsStyle()
+        sample.font = f.id
+        return selectable(style.customFont == nil && style.font == f.id, label: title, identifier: "subs-font-\(f.id)", action: {
+            set(L.s("גופן")) { $0.font = f.id; $0.customFont = nil; $0.weight = 0 }
+        }) {
+            fontSample(sample, title)
+        }
+    }
+
+    private func fontCell(custom file: String) -> some View {
+        var sample = SubsStyle()
+        sample.customFont = file
+        return ZStack(alignment: .topTrailing) {
+            selectable(style.customFont == file, label: SubsFontStore.label(file), identifier: "subs-myfont-\(file)", action: {
+                set(L.s("גופן")) { $0.customFont = file }
+            }) {
+                fontSample(sample, SubsFontStore.label(file))
             }
-            row(L.s("מיקום")) {
-                GestureSlider(model: model, label: L.s("מיקום"), value: style.position, range: 0.05...0.95) { e, v in
-                    SubsStyleView.live(&e) { $0.position = min(0.95, max(0.05, v)) }
+            Button {
+                SubsFontStore.delete(file)
+                fonts = SubsFontStore.list()
+                if style.customFont == file { set(L.s("גופן")) { $0.customFont = nil } }
+            } label: {
+                OnitIcon(.close, size: 14)
+                    .frame(width: 24, height: 24)
+                    .background(Pal.surface3, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .accessibilityLabel(L.s("מחק"))
+        }
+    }
+
+    private func addFont(_ url: URL) {
+        guard let file = SubsFontStore.add(url) else {
+            message = L.s("לא הצלחתי לייבא: צריך קובץ גופן TTF או OTF.")
+            return
+        }
+        fonts = SubsFontStore.list()
+        message = SubsFontStore.hasHebrew(file) ? L.s("הגופן נוסף.")
+            : L.s("הגופן נוסף, אבל אין בו אותיות עבריות: טקסט בעברית יוצג בגופן אחר.")
+        set(L.s("גופן")) { $0.customFont = file }
+    }
+
+    // MARK: effect
+
+    /// The cards play their effect over and over.
+    private var effects: some View {
+        SwiftUI.TimelineView(.periodic(from: .now, by: 1.0 / 12)) { tick in
+            let loop = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.6)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(Array(SubsPresets.effects.indices), id: \.self) { i in
+                    effectCard(SubsPresets.effects[i], time: loop)
                 }
-                .accessibilityIdentifier("subs-position")
             }
         }
     }
 
-    private func row<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.allo(13)).foregroundColor(Pal.muted)
-            content()
+    private func effectCard(_ e: (id: String, name: String), time: Double) -> some View {
+        var sample = style
+        sample.effect = e.id
+        return VStack(spacing: 3) {
+            selectable(style.effect == e.id, label: L.s(e.name), identifier: "subs-effect-\(e.id)", action: {
+                set(L.s("אפקט")) { $0.effect = e.id }
+            }) {
+                SubsStylePreview(style: sample, height: 150, time: time)
+            }
+            name(L.s(e.name))
         }
     }
 
     // MARK: colors
 
-    private var colorsCard: some View {
-        PanelCard {
+    private var colors: some View {
+        VStack(alignment: .leading, spacing: 10) {
             colorRow(L.s("צבע הטקסט"), current: style.color, id: "color") { c in set(L.s("צבע הטקסט")) { $0.color = c } }
-            colorRow(L.s("צבע ההדגשה"), current: style.accent, id: "accent") { c in set(L.s("צבע ההדגשה")) { $0.accent = c } }
-            colorRow(L.s("צבע המסגרת"), current: style.outlineColor, id: "outline") { c in set(L.s("צבע המסגרת")) { $0.outlineColor = c } }
+            if style.effect == "highlight" || style.effect == "wordBox" {
+                colorRow(L.s("צבע ההדגשה"), current: style.accent, id: "accent") { c in set(L.s("צבע ההדגשה")) { $0.accent = c } }
+            }
+            caption(L.s("קו מתאר"))
+            OnitSegmented(items: [(0.0, L.s("בלי")), (0.08, L.s("דק")), (0.16, L.s("בינוני")), (0.24, L.s("עבה"))],
+                          selected: SubsStyleView.nearestOutline(style.outline), identifier: "subs-outline") { v in
+                set(L.s("קו מתאר")) { $0.outline = v }
+            }
+            FlowChips {
+                OnitChip(title: L.s("צל"), on: style.shadow, identifier: "subs-shadow") { let on = !style.shadow; set(L.s("צל")) { $0.shadow = on } }
+                OnitChip(title: L.s("רקע"), on: style.box, identifier: "subs-box") { let on = !style.box; set(L.s("רקע")) { $0.box = on } }
+                OnitChip(title: L.s("זוהר"), on: style.glow, identifier: "subs-glow") { let on = !style.glow; set(L.s("זוהר")) { $0.glow = on } }
+            }
+            if style.box {
+                // The box stays a little see-through.
+                colorRow(L.s("צבע הרקע"), current: String(style.boxColor.prefix(7)).lowercased(), id: "box") { c in
+                    set(L.s("צבע הרקע")) { $0.boxColor = c + "d0" }
+                }
+            }
         }
+    }
+
+    static func nearestOutline(_ v: Double) -> Double {
+        [0.0, 0.08, 0.16, 0.24].min { abs($0 - v) < abs($1 - v) } ?? 0.16
     }
 
     private func colorRow(_ title: String, current: String, id: String, pick: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.allo(13)).foregroundColor(Pal.muted)
-            FlowChips(spacing: 10) {
+            caption(title)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 8) {
                 ForEach(SubsPresets.colors, id: \.self) { hex in
                     Button(action: { pick(hex) }) {
-                        Circle()
-                            .fill(Color(SubsDraw.color(hex)))
-                            .frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(current.lowercased() == hex ? Pal.text : Pal.outline, lineWidth: current.lowercased() == hex ? 3 : 1))
+                        OnitSwatch(color: Color(SubsDraw.color(hex)), selected: current.lowercased() == hex)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(hex)
@@ -138,40 +297,92 @@ struct SubsStyleView: View {
         }
     }
 
-    // MARK: outline, shadow, glow, box
+    // MARK: size and position
 
-    private var lookCard: some View {
-        PanelCard {
-            row(L.s("עובי המסגרת")) {
-                GestureSlider(model: model, label: L.s("עובי המסגרת"), value: style.outline, range: 0...0.4) { e, v in
-                    SubsStyleView.live(&e) { $0.outline = v }
-                }
-                .accessibilityIdentifier("subs-outline")
+    private func slider<Content: View>(_ title: String, value: String? = nil, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                caption(title)
+                Spacer()
+                if let v = value { Text(v).font(.allo(13, .medium)).monospacedDigit() }
             }
-            SubsSwitchRow(title: L.s("צל"), on: style.shadow, identifier: "subs-shadow") { on in set(L.s("צל")) { $0.shadow = on } }
-            SubsSwitchRow(title: L.s("זוהר"), on: style.glow, identifier: "subs-glow") { on in set(L.s("זוהר")) { $0.glow = on } }
-            SubsSwitchRow(title: L.s("רקע"), on: style.box, identifier: "subs-box") { on in set(L.s("רקע")) { $0.box = on } }
-            if style.box {
-                colorRow(L.s("צבע הרקע"), current: String(style.boxColor.prefix(7)).lowercased(), id: "box") { c in
-                    set(L.s("צבע הרקע")) { $0.boxColor = c + "b8" }
-                }
-            }
+            content()
         }
     }
 
-    // MARK: effect
-
-    private var effectCard: some View {
-        PanelCard {
-            Text(L.s("אפקט")).font(.allo(16, .semibold, relativeTo: .headline))
-            FlowChips {
-                ForEach(Array(SubsPresets.effects.indices), id: \.self) { i in
-                    let e = SubsPresets.effects[i]
-                    SubsChip(title: L.s(e.name), on: style.effect == e.id, identifier: "subs-effect-\(e.id)") {
-                        set(L.s("אפקט")) { $0.effect = e.id }
-                    }
+    private var layout: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            slider(L.s("גודל"), value: "\u{2066}\(Int((style.size * 100).rounded()))%\u{2069}") {
+                GestureSlider(model: model, label: L.s("גודל"), value: style.size, range: 0.6...2.2) { e, v in
+                    SubsStyleView.live(&e) { $0.size = v }
                 }
+                .accessibilityIdentifier("subs-size")
+            }
+            caption(L.s("מיקום"))
+            OnitSegmented(items: [(0.15, L.s("למעלה")), (0.5, L.s("באמצע")), (0.7, L.s("שליש תחתון")), (0.86, L.s("למטה"))],
+                          selected: [0.15, 0.5, 0.7, 0.86].first { abs($0 - style.position) < 0.01 } ?? -1,
+                          identifier: "subs-place") { v in
+                set(L.s("מיקום")) { $0.position = v }
+            }
+            slider(L.s("גובה מדויק")) {
+                GestureSlider(model: model, label: L.s("מיקום"), value: style.position, range: 0.08...0.95) { e, v in
+                    SubsStyleView.live(&e) { $0.position = min(0.95, max(0.05, v)) }
+                }
+                .accessibilityIdentifier("subs-position")
             }
         }
     }
+}
+
+/// A look drawn on a small dark card, the way it will look, by the renderer that burns it in.
+struct SubsStylePreview: View {
+    let style: SubsStyle
+    /// The drawn picture's height; its width is 240.
+    let height: Int
+    /// Seconds into the sample line (0.2 ... 2.2).
+    var time: Double = 1.1
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.224, green: 0.251, blue: 0.31), Color(red: 0.118, green: 0.133, blue: 0.169)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let image = picture {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            }
+        }
+        .aspectRatio(240 / CGFloat(height), contentMode: .fit)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private var picture: CGImage? {
+        var s = style
+        // The card is small: the text is scaled up to fill it, centered.
+        s.size = min(1.6, max(0.8, s.size)) * 2.6
+        s.position = 0.5
+        let cue = SubsCue(id: 0, start: 0.2, end: 2.2, text: "ככה ייראו הכתוביות")
+        return SubsRender.cgImage(cue: cue, words: [], style: s, t: time, width: 240, height: height)
+    }
+}
+
+/// The system's file picker, for a font file.
+struct SubsFontPicker: UIViewControllerRepresentable {
+    let picked: (URL) -> Void
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let picked: (URL) -> Void
+        init(_ picked: @escaping (URL) -> Void) { self.picked = picked }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let url = urls.first { picked(url) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(picked) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.font], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
 }

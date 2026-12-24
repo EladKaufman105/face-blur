@@ -1,7 +1,8 @@
-// The home screen, "thumb" layout (docs/parity.md "Home layout"): one header row (logo, ONIT, settings); the
-// projects scroll above a dock at the bottom with the one primary action, "Choose a video"; the newest project
-// leads as "Continue where you left off", the rest are a grid; the empty state is one title and the privacy line.
-// On an iPad the same parts are a start column beside the projects. A picked video opens straight in the editor.
+// The home screen (A/ui/HomeScreen.kt, ProjectsSection.kt): the header (logo, ONIT, settings); the projects scroll above a
+// dock with the one main action, "Choose a video", and "Several videos" under it. The newest project leads as the large
+// "Continue where you left off" card, the rest are a grid or rows (the toggle), a batch's projects are one folder, "Show
+// more" brings ten more entries. A detection that never finished is said at the top. On an iPad the two ways to start are a
+// column beside the projects. A picked video opens straight in the editor.
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
@@ -24,58 +25,82 @@ struct PickedMovie: Transferable {
     }
 }
 
+/// How many entries show at first (one more when the newest project leads), and how many more "Show more" brings.
+private let homeFolded = 4
+private let homeMore = 10
+/// How long a delete can be undone (A/project/DeleteUndo.kt).
+private let homeUndoSeconds: Double = 6
+
+/// What the person opened in the list, kept while the editor is open.
+final class HomeListState: ObservableObject {
+    static let shared = HomeListState()
+    @Published var extra = 0
+    @Published var openFolders: Set<UUID> = []
+}
+
+private enum HomeQuestion: Identifiable {
+    case rename(Project)
+    case delete(Project)
+    case renameFolder(UUID, String)
+    case deleteFolder(UUID, String, [Project])
+
+    var id: String {
+        switch self {
+        case .rename(let p): return "r" + p.id.uuidString
+        case .delete(let p): return "d" + p.id.uuidString
+        case .renameFolder(let id, _): return "rf" + id.uuidString
+        case .deleteFolder(let id, _, _): return "df" + id.uuidString
+        }
+    }
+}
+
 struct HomeView: View {
     let open: (ProjectRoute) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @ObservedObject private var runner = BatchRunner.shared
+    @ObservedObject private var list = HomeListState.shared
 
+    @AppStorage("onit.homeList") private var asList = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var showFiles = false
+    /// "New video" from the done screen: the picker opens here.
+    @State private var pickNew = false
     @State private var showSettings = false
+    @State private var showIntro = false
     @State private var importing = false
     @State private var importError = false
-    @State private var renaming: Project?
-    @State private var renameText = ""
-    @State private var deleting: Project?
-
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
+    @State private var question: HomeQuestion?
+    /// The project just deleted, while it can still be brought back.
+    @State private var undoable: Project?
 
     var body: some View {
         ZStack {
             GeometryReader { geo in
-                VStack(spacing: 0) {
-                    header
-                    BatchBanner()
-                    if sizeClass == .regular && geo.size.width > 700 {
-                        HStack(alignment: .top, spacing: 24) {
-                            startColumn
-                                .frame(width: 320)
-                                .padding(.leading, 18)
-                            projectsArea
-                        }
-                    } else {
-                        projectsArea
-                        dock
-                    }
+                if sizeClass == .regular && geo.size.width > 700 {
+                    wide
+                } else {
+                    phone(height: geo.size.height)
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
             }
             if importing {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 VStack(spacing: 12) {
-                    ProgressView().tint(Pal.text)
+                    OnitLogo(size: 64)
+                    OnitSpinner()
                     Text(settings.t(.checkingVideo))
-                        .font(.allo(15, .medium))
+                        .font(.allo(14, .medium))
                 }
                 .padding(24)
-                .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
         .batchHost(open: open)
+        .photosPicker(isPresented: $pickNew, selection: $pickerItem, matching: .videos, photoLibrary: .shared())
         .onChange(of: pickerItem) { item in
             guard let item = item else { return }
             Task { await importFromPhotos(item) }
@@ -85,7 +110,7 @@ struct HomeView: View {
                 Task { await importFromFiles(url) }
             }
         }
-        .sheet(isPresented: $showSettings) {
+        .fullScreenCover(isPresented: $showSettings) {
             SettingsView()
                 .environmentObject(settings)
                 .environment(\.layoutDirection, settings.layoutDirection)
@@ -93,39 +118,553 @@ struct HomeView: View {
                 .preferredColorScheme(settings.theme.colorScheme)
                 .font(.allo(16))
         }
-        .alert(settings.t(.cannotOpenVideo), isPresented: $importError) {
-            Button(settings.t(.close), role: .cancel) {}
+        .sheet(isPresented: $showIntro, onDismiss: { ModelsIntro.markSeen() }) {
+            OnitBottomSheet(settings: settings) { ModelsIntroContent(close: { showIntro = false }) }
         }
-        .alert(settings.t(.rename), isPresented: Binding<Bool>(
-            get: { renaming != nil },
-            set: { if !$0 { renaming = nil } }
-        )) {
-            TextField(settings.t(.projectName), text: $renameText)
-            Button(settings.t(.rename)) {
-                if let p = renaming { store.rename(p.id, to: renameText) }
-                renaming = nil
-            }
-            Button(settings.t(.cancel), role: .cancel) { renaming = nil }
+        .sheet(item: $question) { q in
+            OnitBottomSheet(settings: settings) { sheetBody(q) }
         }
-        .alert(settings.t(.deleteProjectTitle), isPresented: Binding<Bool>(
-            get: { deleting != nil },
-            set: { if !$0 { deleting = nil } }
-        )) {
-            Button(settings.t(.delete), role: .destructive) {
-                if let p = deleting { store.delete(p.id) }
-                deleting = nil
+        .onAppear {
+            SubsModelStore.shared.refresh()
+            // "ONIT's models", once, on the home screen; not when every model is on the phone.
+            if ModelsIntro.shouldShow() { showIntro = true }
+            if HomeRequests.shared.newVideo {
+                HomeRequests.shared.newVideo = false
+                // Once the editor and its sheet are gone.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    pickNew = true
+                }
             }
-            Button(settings.t(.cancel), role: .cancel) { deleting = nil }
-        } message: {
-            Text(deleteMessage)
+        }
+        .onitDialog(settings.t(.cannotOpenVideo), isPresented: $importError,
+                    buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
+    }
+
+    // MARK: Layouts
+
+    private func phone(height: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        header
+                        batchBanner
+                        if store.projects.isEmpty {
+                            // One title and one line, in the middle of what's left.
+                            if store.loaded {
+                                emptyTitle.frame(maxWidth: .infinity, minHeight: max(0, height - 290))
+                            }
+                        } else {
+                            projectsSection(scroll: scroll)
+                            privacyNote
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
+                }
+            }
+            if let p = undoable { undoToast(p) }
+            dock
         }
     }
 
-    private var deleteMessage: String {
-        guard let p = deleting else { return "" }
-        let bytes = folderSize(store.folder(p.id))
-        let text = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        return settings.t(.deleteProjectMessage, text)
+    private var wide: some View {
+        VStack(spacing: 0) {
+            header.padding(.horizontal, 24)
+            if store.projects.isEmpty && !(runner.engine != nil) {
+                ScrollView {
+                    startColumn.frame(maxWidth: 440).padding(24).frame(maxWidth: .infinity)
+                }
+                if let p = undoable { undoToast(p) }
+            } else {
+                HStack(alignment: .top, spacing: 32) {
+                    ScrollView { startColumn.padding(.vertical, 16) }
+                        .frame(width: 360)
+                    VStack(spacing: 0) {
+                        ScrollViewReader { scroll in
+                            ScrollView {
+                                VStack(spacing: 16) {
+                                    batchBanner
+                                    if !store.projects.isEmpty {
+                                        projectsSection(scroll: scroll)
+                                        privacyNote
+                                    }
+                                }
+                                .padding(.vertical, 16)
+                            }
+                        }
+                        if let p = undoable { undoToast(p) }
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+        }
+    }
+
+    // MARK: Parts
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            OnitLogo(size: 44)
+            Text(settings.t(.appName))
+                .font(.allo(28, .heavy, relativeTo: .title))
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button {
+                showSettings = true
+            } label: {
+                OnitIcon(.settings, size: 24)
+                    .foregroundColor(Pal.text)
+                    .frame(width: 48, height: 48)
+                    .overlay(Circle().strokeBorder(Pal.outline, lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .accessibilityLabel(L.s("הגדרות"))
+            .accessibilityIdentifier("home-settings")
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+
+    private var emptyTitle: some View {
+        VStack(spacing: 8) {
+            Text(L.s("עורך וידאו פרטי"))
+                .font(.allo(20, .semibold, relativeTo: .title3))
+                .accessibilityAddTraits(.isHeader)
+            Text(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."))
+                .font(.allo(14))
+                .foregroundColor(Pal.muted)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home-empty")
+    }
+
+    private var privacyNote: some View {
+        HStack(spacing: 4) {
+            OnitIcon(.lock, size: 14)
+            Text(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.")).font(.allo(14)).multilineTextAlignment(.center)
+        }
+        .foregroundColor(Pal.muted)
+        .padding(.vertical, 8)
+    }
+
+    /// The one primary action, as a picker of Photos videos.
+    private var chooseButton: some View {
+        PhotosPicker(selection: $pickerItem, matching: .videos, photoLibrary: .shared()) {
+            HStack(spacing: 8) {
+                OnitIcon(.add, size: 22)
+                Text(L.s("בחר סרטון")).font(.allo(16, .bold))
+            }
+            .foregroundColor(Pal.onPrimary)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(Pal.primary, in: Capsule())
+        }
+        .accessibilityIdentifier("home-new-video")
+    }
+
+    /// iOS only: the Photos picker has no files, so a video from Files is picked here.
+    private var filesButton: some View {
+        Button {
+            showFiles = true
+        } label: {
+            Label(settings.t(.fromFiles), onit: .folder, size: 18)
+                .font(.allo(14, .semibold))
+                .foregroundColor(Pal.muted)
+                .frame(minHeight: 44)
+                .padding(.horizontal, 12)
+        }
+        .accessibilityIdentifier("home-from-files")
+    }
+
+    private var dock: some View {
+        VStack(spacing: 4) {
+            chooseButton.frame(maxWidth: 480)
+            HStack(spacing: 12) {
+                BatchEntryButton(title: L.s("כמה סרטונים"))
+                filesButton
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(Pal.surface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Pal.outlineSoft).frame(height: 1)
+        }
+    }
+
+    /// An iPad: the name of the thing, the promise and the ways to start.
+    private var startColumn: some View {
+        VStack(spacing: 12) {
+            Text(L.s("עורך וידאו פרטי")).font(.allo(20, .semibold, relativeTo: .title3))
+            Text(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."))
+                .font(.allo(14))
+                .foregroundColor(Pal.muted)
+                .multilineTextAlignment(.center)
+            chooseButton
+            BatchEntryButton(title: L.s("בחירת סרטונים ותבנית"))
+            filesButton
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Pal.outlineSoft, lineWidth: 1))
+    }
+
+    /// The batch of this run, to go back to its queue or its results.
+    @ViewBuilder
+    private var batchBanner: some View {
+        if let e = runner.engine {
+            let r = e.record
+            let finished = !runner.isBusy
+            let title = finished ? L.s("תוצאות העיבוד האחרון")
+                : L.s("מעבד סרטונים · %d מתוך %d", min(r.items.count, r.doneCount + 1), r.items.count)
+            let note = finished
+                ? L.s("%d נשמרו", r.savedCount) + (r.checkCount > 0 ? " · " + L.s("%d לבדיקה", r.checkCount) : "")
+                : L.s("הקש לראות את התור")
+            Button {
+                runner.screen = .queue(r.id)
+            } label: {
+                HStack(spacing: 12) {
+                    OnitIcon(.videos, size: 24)
+                        .foregroundColor(EditorGroup.faces.color)
+                        .frame(width: 48, height: 48)
+                        .background(EditorGroup.faces.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.allo(14, .semibold))
+                        Text(note).font(.allo(12)).foregroundColor(Pal.muted)
+                    }
+                    Spacer(minLength: 8)
+                    if finished {
+                        OnitIcon(.keyboardArrowRight).foregroundColor(Pal.muted)
+                    } else {
+                        let n = max(1, r.items.count)
+                        OnitProgressBar(value: (Double(r.doneCount) + e.stepProgress) / Double(n)).frame(width: 56)
+                    }
+                }
+                .padding(16)
+                .background(Pal.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Pal.outlineSoft, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("batch-banner")
+        }
+    }
+
+    // MARK: The projects
+
+    private func projectsSection(scroll: ScrollViewProxy) -> some View {
+        let entries = ProjectGroups.group(store.projects)
+        var lead: Project?
+        if case .single(let p)? = entries.first { lead = p }
+        let limit = lead != nil ? homeFolded + 1 : homeFolded
+        let shown = Array(entries.prefix(limit + list.extra))
+        let hidden = entries.count - shown.count
+        return VStack(spacing: 12) {
+            // Not a video of the batch that runs now: its search is going on, and its project can't be opened.
+            if let p = store.projects.first(where: { $0.edit.faces.faceBlurPending && !runner.isLocked(project: $0) }) {
+                unfinishedAlert(p)
+            }
+            projectsHeading.id("home-projects-heading")
+            VStack(spacing: asList ? 8 : 16) {
+                ForEach(blocks(shown, lead: lead)) { block in
+                    switch block.kind {
+                    case .lead(let p):
+                        card(p, .lead, inFolder: false).accessibilityIdentifier("home-project-lead")
+                    case .items(let items):
+                        projectGrid(items, inFolder: false)
+                    case .folder(let id, let items):
+                        folderCard(id, items)
+                    }
+                }
+            }
+            if entries.count > limit {
+                Button {
+                    if hidden > 0 {
+                        list.extra += homeMore
+                    } else {
+                        list.extra = 0
+                        withAnimation { scroll.scrollTo("home-projects-heading", anchor: .top) }
+                    }
+                    UIAccessibility.post(notification: .announcement,
+                                         argument: L.s("מוצגים %d מתוך %d", min(entries.count, limit + list.extra), entries.count))
+                } label: {
+                    Text(hidden > 0 ? L.s("הצג עוד (%d)", hidden) : L.s("הצג פחות"))
+                        .font(.allo(14, .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay(Capsule().strokeBorder(Pal.outline, lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home-more")
+            }
+        }
+    }
+
+    private struct Block: Identifiable {
+        enum Kind {
+            case lead(Project)
+            case items([Project])
+            case folder(UUID, [Project])
+        }
+        var id: String
+        var kind: Kind
+    }
+
+    /// Projects between two folders (or the lead) are laid out together.
+    private func blocks(_ shown: [ProjectEntry], lead: Project?) -> [Block] {
+        var out: [Block] = []
+        var together: [Project] = []
+        func flush() {
+            if let first = together.first { out.append(Block(id: "g" + first.id.uuidString, kind: .items(together))) }
+            together = []
+        }
+        for (i, e) in shown.enumerated() {
+            switch e {
+            case .single(let p):
+                if i == 0 && lead != nil {
+                    out.append(Block(id: e.id, kind: .lead(p)))
+                } else {
+                    together.append(p)
+                }
+            case .folder(let id, let items):
+                flush()
+                out.append(Block(id: e.id, kind: .folder(id, items)))
+            }
+        }
+        flush()
+        return out
+    }
+
+    @ViewBuilder
+    private func projectGrid(_ items: [Project], inFolder: Bool) -> some View {
+        if asList {
+            VStack(spacing: inFolder ? 0 : 8) {
+                ForEach(items) { p in
+                    // In a folder's card the rows have no card of their own: a thin line parts them.
+                    if inFolder && p.id != items.first?.id {
+                        Rectangle().fill(Pal.outlineSoft).frame(height: 1).padding(.horizontal, 8)
+                    }
+                    card(p, .row, inFolder: inFolder)
+                }
+            }
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 320), spacing: 12, alignment: .top)], spacing: 16) {
+                ForEach(items) { p in card(p, .square, inFolder: inFolder) }
+            }
+        }
+    }
+
+    private var projectsHeading: some View {
+        HStack {
+            Text(L.s("הפרויקטים שלי"))
+                .font(.allo(16, .bold, relativeTo: .headline))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            HStack(spacing: 0) {
+                viewButton(.gridView, L.s("תצוגת רשת"), on: !asList, id: "home-grid") { asList = false }
+                viewButton(.listView, L.s("תצוגת רשימה"), on: asList, id: "home-list") { asList = true }
+            }
+            .padding(2)
+            .background(Pal.surface2, in: Capsule())
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(L.s("תצוגת הפרויקטים"))
+        }
+    }
+
+    private func viewButton(_ glyph: OnitGlyph, _ label: String, on: Bool, id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            OnitIcon(glyph, size: 20)
+                .foregroundColor(on ? Pal.text : Pal.muted)
+                .frame(width: 48, height: 40)
+                .background(on ? Pal.surface3 : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
+    /// "Face detection didn't finish": at the top, in the warning colour, with the way back in (the editor goes on with it).
+    private func unfinishedAlert(_ p: Project) -> some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                OnitIcon(.shieldAlert, size: 24).foregroundColor(Pal.amber)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L.s("זיהוי הפנים לא הסתיים")).font(.allo(16, .bold, relativeTo: .headline))
+                    Text(p.name + " · " + L.s("הפנים עוד לא טושטשו")).font(.allo(14)).foregroundColor(Pal.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button {
+                open(ProjectRoute(id: p.id))
+            } label: {
+                Text(L.s("פתח והמשך"))
+                    .font(.allo(14, .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .overlay(Capsule().strokeBorder(Pal.outline, lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home-continue")
+        }
+        .padding(16)
+        .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pal.amber, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home-alert")
+    }
+
+    private func card(_ p: Project, _ shape: ProjectCardShape, inFolder: Bool) -> some View {
+        // A project of the batch being processed can't be renamed, deleted or opened yet: a tap shows the queue.
+        ProjectCard(project: p, shape: shape, locked: runner.isLocked(project: p), inFolder: inFolder,
+                    onOpen: {
+                        if let b = p.batch, runner.isLocked(project: p) { runner.screen = .queue(b.id) } else { open(ProjectRoute(id: p.id)) }
+                    },
+                    onRename: { question = .rename(p) },
+                    onDelete: { question = .delete(p) })
+    }
+
+    private func folderCard(_ id: UUID, _ items: [Project]) -> some View {
+        let isOpen = list.openFolders.contains(id)
+        let name = ProjectGroups.folderName(items)
+        let locked = runner.isLocked(batch: id)
+        let last = items.map { $0.modified }.max() ?? Date()
+        let thisYear = Calendar.current.component(.year, from: last) == Calendar.current.component(.year, from: Date())
+        let day = thisYear ? ProjectPills.when(last, language: settings.language, time: false) : ProjectGroups.numericDay(last)
+        let count = items.count == 1 ? L.s("סרטון אחד") : L.s("%d סרטונים", items.count)
+        let unfinished = !locked && (runner.record(id).map { $0.hasUnfinished && !$0.cancelled } ?? false)
+        return VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
+                    VStack(spacing: 2) {
+                        ForEach(0..<2, id: \.self) { row in
+                            HStack(spacing: 2) {
+                                ForEach(0..<2, id: \.self) { col in
+                                    let i = row * 2 + col
+                                    Rectangle()
+                                        .fill(Pal.bg)
+                                        .frame(width: 23, height: 23)
+                                        .overlay {
+                                            if i < items.count {
+                                                ProjectThumb(url: store.thumbURL(items[i].id), faces: items[i].edit.faces)
+                                            }
+                                        }
+                                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                }
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(name).font(.allo(16, .bold, relativeTo: .headline)).lineLimit(2)
+                        HStack(spacing: 0) {
+                            Text(count + " · " + day)
+                                .font(.allo(13))
+                                .monospacedDigit()
+                                .foregroundColor(Pal.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if !locked {
+                                CardActions(name: name, onRename: { question = .renameFolder(id, name) },
+                                            onDelete: { question = .deleteFolder(id, name, items) })
+                            }
+                        }
+                        .frame(minHeight: 48)
+                    }
+                    OnitIcon(.keyboardArrowDown)
+                        .foregroundColor(Pal.muted)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                }
+                if locked, let e = runner.engine {
+                    OnitProgressBar(value: (Double(e.record.doneCount) + e.stepProgress) / Double(max(1, e.record.items.count)))
+                    Text(L.s("אי אפשר לשנות שם או למחוק בזמן שהעיבוד רץ"))
+                        .font(.allo(14))
+                        .foregroundColor(Pal.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.init(top: 12, leading: 12, bottom: 12, trailing: 8))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    if isOpen { list.openFolders.remove(id) } else { list.openFolders.insert(id) }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityValue(isOpen ? L.s("התיקייה פתוחה") : L.s("התיקייה סגורה"))
+            .accessibilityIdentifier("home-batch-folder")
+            if isOpen {
+                Rectangle().fill(Pal.outlineSoft).frame(height: 1)
+                VStack(spacing: 8) {
+                    projectGrid(items, inFolder: true)
+                    // iOS stops a batch when the app is ended: the way to go on with it (BatchQueueView).
+                    if unfinished {
+                        Button(L.s("המשך עיבוד")) { runner.screen = .queue(id) }
+                            .buttonStyle(SoftButtonStyle())
+                            .accessibilityIdentifier("home-batch-resume")
+                    }
+                }
+                .padding(asList ? 4 : 12)
+            }
+        }
+        .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pal.outlineSoft, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: Questions
+
+    @ViewBuilder
+    private func sheetBody(_ q: HomeQuestion) -> some View {
+        switch q {
+        case .rename(let p):
+            RenameSheetBody(title: L.s("שם הפרויקט"), initial: p.name,
+                            onSave: { store.rename(p.id, to: $0); question = nil }, onCancel: { question = nil })
+        case .renameFolder(let id, let name):
+            RenameSheetBody(title: L.s("שם התיקייה"), initial: name,
+                            onSave: { store.renameBatch(id, to: $0); question = nil }, onCancel: { question = nil })
+        case .delete(let p):
+            DeleteSheetBody(title: L.s("למחוק את הפרויקט?"), name: p.name,
+                            message: L.s("יפונו %@. הסרטון המקורי לא יימחק.", ProjectGroups.projectSize(folderSize(store.folder(p.id)))),
+                            hint: L.s("אפשר לבטל כמה שניות אחרי המחיקה."),
+                            onConfirm: { question = nil; deleteWithUndo(p) }, onCancel: { question = nil })
+        case .deleteFolder(let id, let name, let items):
+            let size = ProjectGroups.projectSize(items.reduce(Int64(0)) { $0 + folderSize(store.folder($1.id)) })
+            DeleteSheetBody(title: L.s("למחוק את התיקייה?"), name: name,
+                            message: items.count == 1
+                                ? L.s("פרויקט אחד יימחק (יפונו %@). הסרטונים ששמורים בגלריה, והסרטונים המקוריים, לא יימחקו.", size)
+                                : L.s("%d פרויקטים יימחקו (יפונו %@). הסרטונים ששמורים בגלריה, והסרטונים המקוריים, לא יימחקו.", items.count, size),
+                            hint: nil,
+                            onConfirm: { question = nil; store.deleteBatch(id) }, onCancel: { question = nil })
+        }
+    }
+
+    private func deleteWithUndo(_ p: Project) {
+        store.commitDeletes()
+        withAnimation(.easeOut(duration: 0.25)) {
+            store.hide(p.id)
+            undoable = p
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(homeUndoSeconds * 1_000_000_000))
+            guard undoable?.id == p.id else { return }
+            undoable = nil
+            store.commitDeletes()
+        }
+    }
+
+    private func undoToast(_ p: Project) -> some View {
+        HomeUndoToast {
+            store.restore(p.id)
+            undoable = nil
+        }
+        .id(p.id)
     }
 
     private func folderSize(_ url: URL) -> Int64 {
@@ -136,162 +675,6 @@ struct HomeView: View {
             total += Int64(v?.fileSize ?? 0)
         }
         return total
-    }
-
-    // MARK: Parts
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            OnitLogo(size: 34)
-            Text(settings.t(.appName))
-                .font(.allo(24, .bold, relativeTo: .title))
-            Spacer()
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 19))
-                    .foregroundColor(Pal.text)
-                    .frame(width: 44, height: 44)
-                    .background(Pal.surface2, in: Circle())
-            }
-            .accessibilityLabel(L.s("הגדרות"))
-            .accessibilityIdentifier("home-settings")
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-    }
-
-    /// The one primary action, as a picker of Photos videos.
-    private var chooseButton: some View {
-        PhotosPicker(selection: $pickerItem, matching: .videos, photoLibrary: .shared()) {
-            Label(L.s("בחר סרטון"), systemImage: "plus")
-                .font(.allo(16, .semibold))
-                .foregroundColor(Pal.onPrimary)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Pal.primary, in: Capsule())
-        }
-        .accessibilityIdentifier("home-new-video")
-    }
-
-    private var filesButton: some View {
-        Button {
-            showFiles = true
-        } label: {
-            Label(settings.t(.fromFiles), systemImage: "folder")
-                .font(.allo(14, .medium))
-                .foregroundColor(Pal.muted)
-                .frame(maxWidth: .infinity, minHeight: 36)
-        }
-        .accessibilityIdentifier("home-from-files")
-    }
-
-    /// A phone: the dock at the bottom. Room for "Several videos" under the button, later.
-    private var dock: some View {
-        VStack(spacing: 4) {
-            chooseButton
-            filesButton
-            BatchEntryButton()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
-        .background(Pal.surface.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) {
-            Rectangle().fill(Pal.outlineSoft).frame(height: 1)
-        }
-    }
-
-    /// An iPad: the start column beside the projects.
-    private var startColumn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(L.s("עורך וידאו פרטי"))
-                .font(.allo(24, .bold, relativeTo: .title2))
-            Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), systemImage: "lock.fill")
-                .font(.allo(13))
-                .foregroundColor(Pal.muted)
-            chooseButton
-            filesButton
-            BatchEntryButton()
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 12)
-    }
-
-    @ViewBuilder
-    private var projectsArea: some View {
-        if store.projects.isEmpty {
-            if store.loaded && !(sizeClass == .regular) {
-                VStack(spacing: 10) {
-                    Spacer()
-                    Text(L.s("עורך וידאו פרטי"))
-                        .font(.allo(24, .bold, relativeTo: .title2))
-                    Text(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."))
-                        .font(.allo(15))
-                        .foregroundColor(Pal.muted)
-                        .multilineTextAlignment(.center)
-                    Spacer()
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("home-empty")
-            } else {
-                Spacer()
-            }
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let lead = store.standalone.first {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(L.s("המשך מאיפה שעצרת"))
-                                .font(.allo(13, .medium))
-                                .foregroundColor(Pal.muted)
-                            card(lead, large: true)
-                                .accessibilityIdentifier("home-project-lead")
-                        }
-                    }
-                    if store.standalone.count > 1 {
-                        Text(L.s("הפרויקטים שלי"))
-                            .font(.allo(16, .semibold, relativeTo: .headline))
-                        LazyVGrid(columns: columns, spacing: 14) {
-                            ForEach(store.standalone.dropFirst()) { p in
-                                card(p, large: false)
-                            }
-                        }
-                    }
-                    BatchFoldersSection(columns: columns)
-                    Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), systemImage: "lock.fill")
-                        .font(.allo(12))
-                        .foregroundColor(Pal.muted)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-            }
-        }
-    }
-
-    private func card(_ p: Project, large: Bool) -> some View {
-        ProjectCard(project: p, large: large)
-            .onTapGesture { open(ProjectRoute(id: p.id)) }
-            .contextMenu {
-                Button {
-                    renameText = p.name
-                    renaming = p
-                } label: {
-                    Label(settings.t(.rename), systemImage: "pencil")
-                }
-                Button {
-                    open(ProjectRoute(id: p.id, openExport: true))
-                } label: {
-                    Label(settings.t(.exportTitle), systemImage: "square.and.arrow.up")
-                }
-                Button(role: .destructive) {
-                    deleting = p
-                } label: {
-                    Label(settings.t(.delete), systemImage: "trash")
-                }
-            }
     }
 
     // MARK: Import
@@ -346,113 +729,320 @@ struct HomeView: View {
     }
 }
 
-/// What a project has, as the web's pills (web/src/ui/Projects.tsx `pills`): a short text, an icon and a color.
-/// A feature that stores something in the EditModel adds its pill here, one line.
+/// "Project deleted" with Undo, above the dock, with the time left as a bar.
+private struct HomeUndoToast: View {
+    let undo: () -> Void
+    @State private var left: CGFloat = 1
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(L.s("הפרויקט נמחק")).font(.allo(14))
+                Spacer()
+                Button(L.s("בטל"), action: undo)
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("home-undo-delete")
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .frame(minHeight: 48)
+            GeometryReader { g in
+                Rectangle().fill(Pal.outline).frame(width: g.size.width * left)
+            }
+            .frame(height: 3)
+        }
+        .background(Pal.surface3)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(8)
+        .onAppear { withAnimation(.linear(duration: homeUndoSeconds)) { left = 0 } }
+    }
+}
+
+struct RenameSheetBody: View {
+    let title: String
+    let initial: String
+    let onSave: (String) -> Void
+    let onCancel: () -> Void
+    @State private var name = ""
+    @FocusState private var typing: Bool
+
+    private var blank: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.allo(20, .semibold, relativeTo: .title3)).accessibilityAddTraits(.isHeader)
+            TextField(title, text: $name)
+                .focused($typing)
+                .onitField(focused: typing)
+                .accessibilityIdentifier("rename-field")
+            Button { onSave(name) } label: { Text(L.s("שמור")) }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(blank)
+                .opacity(blank ? 0.4 : 1)
+            Button { onCancel() } label: { Text(L.s("ביטול")).frame(maxWidth: .infinity) }
+                .buttonStyle(OnitTextButtonStyle(color: Pal.text))
+        }
+        .onAppear { name = initial }
+    }
+}
+
+struct DeleteSheetBody: View {
+    let title: String
+    let name: String
+    let message: String
+    let hint: String?
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.allo(20, .semibold, relativeTo: .title3)).accessibilityAddTraits(.isHeader)
+            Text(name).font(.allo(16, .bold, relativeTo: .headline)).lineLimit(2)
+            Text(message).font(.allo(14))
+            if let h = hint { Text(h).font(.allo(14)).foregroundColor(Pal.muted) }
+            Button { onConfirm() } label: { Text(L.s("מחק")) }
+                .buttonStyle(PrimaryButtonStyle(tint: Pal.danger, fg: Pal.bg))
+                .padding(.top, 8)
+                .accessibilityIdentifier("delete-confirm")
+            Button { onCancel() } label: { Text(L.s("ביטול")).frame(maxWidth: .infinity) }
+                .buttonStyle(OnitTextButtonStyle(color: Pal.text))
+        }
+    }
+}
+
+/// What a project has (Projects/ProjectPills.swift), with its icon and color.
 struct ProjectPill {
     var text: String
-    var symbol: String
+    var glyph: OnitGlyph?
     var color: Color
+    var warning = false
 }
 
 func projectPills(_ p: Project) -> [ProjectPill] {
-    var out: [ProjectPill] = []
-    // Face blur asked for and never finished: the faces are NOT blurred, said first.
-    if p.edit.faces.faceBlurPending {
-        out.append(ProjectPill(text: L.s("זיהוי הפנים לא הסתיים"), symbol: "exclamationmark.shield.fill", color: Pal.amber))
-    } else if p.blurCount > 0 {
-        out.append(ProjectPill(text: p.blurCount == 1 ? L.s("טשטוש אחד") : L.s("%d טשטושים", p.blurCount),
-                               symbol: EditorGroup.faces.symbol, color: EditorGroup.faces.color))
+    ProjectPills.of(p.edit).map { spec in
+        switch spec.kind {
+        case .unfinished: return ProjectPill(text: spec.text, glyph: .shieldAlert, color: Pal.amber, warning: true)
+        case .blurs: return ProjectPill(text: spec.text, glyph: .face, color: EditorGroup.faces.color)
+        case .subs: return ProjectPill(text: spec.text, glyph: .subtitles, color: EditorGroup.subs.color)
+        case .bleeped: return ProjectPill(text: spec.text, glyph: .waveform, color: EditorGroup.subs.color)
+        case .voice: return ProjectPill(text: spec.text, glyph: .mic, color: EditorGroup.sound.color)
+        case .sounds: return ProjectPill(text: spec.text, glyph: .music, color: EditorGroup.sound.color)
+        case .background: return ProjectPill(text: spec.text, glyph: .background, color: EditorGroup.picture.color)
+        case .cuts: return ProjectPill(text: spec.text, glyph: .cut, color: EditorGroup.edit.color)
+        case .none: return ProjectPill(text: spec.text, glyph: nil, color: Pal.muted)
+        }
     }
-    if out.isEmpty {
-        out.append(ProjectPill(text: L.s("עדיין בלי עריכות"), symbol: "", color: Pal.muted))
+}
+
+enum ProjectCardShape {
+    case lead, square, row
+}
+
+/// Rename toward the name, delete at the card's outer edge.
+struct CardActions: View {
+    let name: String
+    let onRename: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            button(.edit, L.s("שנה שם") + ": " + name, "project-rename", onRename)
+            button(.delete, L.s("מחק") + ": " + name, "project-delete", onDelete)
+        }
     }
-    return out
+
+    private func button(_ glyph: OnitGlyph, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            OnitIcon(glyph, size: 20)
+                .foregroundColor(Pal.muted)
+                .frame(width: 44, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
 }
 
 struct ProjectCard: View {
     let project: Project
-    var large = false
+    let shape: ProjectCardShape
+    var locked = false
+    var inFolder = false
+    let onOpen: () -> Void
+    let onRename: () -> Void
+    let onDelete: () -> Void
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
-    @State private var image: UIImage?
-
-    private var durationText: String {
-        let s = Int(project.duration.rounded())
-        return String(format: "%d:%02d", s / 60, s % 60)
-    }
-
-    private var dateText: String {
-        let f = DateFormatter()
-        f.locale = settings.language.locale
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f.string(from: project.modified)
-    }
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         let pills = projectPills(project)
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .bottomLeading) {
-                Rectangle()
-                    .fill(Pal.surface3)
-                    .aspectRatio(large ? 16.0 / 9.0 : 4.0 / 3.0, contentMode: .fit)
-                    .overlay(
-                        Group {
-                            if let image = image {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                Image(systemName: "film")
-                                    .foregroundColor(Pal.muted)
-                            }
+        let main = pills[0]
+        let unfinished = project.edit.faces.faceBlurPending
+        Group {
+            switch shape {
+            case .lead:
+                VStack(alignment: .leading, spacing: 8) {
+                    picture
+                        .frame(height: sizeClass == .regular ? 200 : 140)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(alignment: .bottomLeading) { ProjectPillLabel(pill: main).padding(8) }
+                        .onTapGesture(perform: onOpen)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(L.s("המשך מאיפה שעצרת")).font(.allo(14)).foregroundColor(Pal.muted)
+                        Text(project.name).font(.allo(22, .semibold, relativeTo: .title2)).lineLimit(2)
+                        HStack(spacing: 0) {
+                            whenAndLength(time: true).frame(maxWidth: .infinity, alignment: .leading)
+                            actions
                         }
-                    )
-                    .clipped()
-                Text(durationText)
-                    .font(.allo(11, .medium))
-                    .monospacedDigit()
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.black.opacity(0.6), in: Capsule())
-                    .padding(8)
-                    .environment(\.layoutDirection, .leftToRight)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(project.name)
-                    .font(.allo(large ? 16 : 14, .semibold))
-                    .lineLimit(1)
-                Text(dateText)
-                    .font(.allo(12))
-                    .foregroundColor(Pal.muted)
-                    .lineLimit(1)
-                ForEach(pills.indices, id: \.self) { i in
-                    HStack(spacing: 4) {
-                        if !pills[i].symbol.isEmpty {
-                            Image(systemName: pills[i].symbol)
-                                .font(.system(size: 11))
-                        }
-                        Text(pills[i].text)
-                            .lineLimit(1)
                     }
-                    .font(.allo(12, .medium))
-                    .foregroundColor(pills[i].color)
+                    // The one card with room for the words and the numbers.
+                    if pills.count > 1 { EditsLine(pills: Array(pills.dropFirst()), worded: true) }
                 }
+                .padding(12)
+                .background(Pal.surface2)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pal.outlineSoft, lineWidth: 1))
+            case .square:
+                VStack(alignment: .leading, spacing: 8) {
+                    Rectangle()
+                        .fill(Pal.bg)
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay(picture)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        // Only the warning lies on the picture, in words.
+                        .overlay(alignment: .bottomLeading) { if unfinished { ProjectPillLabel(pill: main).padding(8) } }
+                        .onTapGesture(perform: onOpen)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(project.name).font(.allo(16, .bold, relativeTo: .headline)).lineLimit(1)
+                        whenAndLength(time: false)
+                    }
+                    let rest = unfinished ? Array(pills.dropFirst()) : pills
+                    EditsLine(pills: rest)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        actions
+                    }
+                }
+            case .row:
+                HStack(spacing: 12) {
+                    picture
+                        .frame(width: 64, height: 64)
+                        .background(Pal.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 0) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(project.name).font(.allo(16, .bold, relativeTo: .headline)).lineLimit(1)
+                                whenAndLength(time: false)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            actions
+                        }
+                        EditsLine(pills: pills, row: true)
+                    }
+                }
+                .padding(8)
+                .background(inFolder ? Color.clear : Pal.surface2)
             }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 4)
         }
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .task(id: project.id) {
-            let url = store.thumbURL(project.id)
-            let img = await Task.detached(priority: .utility) { () -> UIImage? in
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                return UIImage(data: data)
-            }.value
-            image = img
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture(perform: onOpen)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(([project.name, ProjectPills.when(project.modified, language: settings.language),
+                              ProjectGroups.durationText(project.duration)] + pills.map { $0.text }).joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var picture: some View {
+        Color.clear
+            .overlay(ProjectThumb(url: store.thumbURL(project.id), faces: project.edit.faces))
+            .clipped()
+            .contentShape(Rectangle())
+    }
+
+    /// The actions' place is kept while they're locked, so every card of a shape is as tall as the next.
+    @ViewBuilder
+    private var actions: some View {
+        if locked {
+            Color.clear.frame(width: 1, height: 48)
+        } else {
+            CardActions(name: project.name, onRename: onRename, onDelete: onDelete)
+        }
+    }
+
+    /// When and how long, on one line: a date too long loses its time of day, then is written as numbers.
+    private func whenAndLength(time: Bool) -> some View {
+        let length = " · \u{2066}" + ProjectGroups.durationText(project.duration) + "\u{2069}"
+        func line(_ text: String) -> some View {
+            Text(text + length).font(.allo(13)).monospacedDigit().foregroundColor(Pal.muted).lineLimit(1)
+        }
+        return ViewThatFits(in: .horizontal) {
+            line(ProjectPills.when(project.modified, language: settings.language, time: time))
+            line(ProjectPills.when(project.modified, language: settings.language, time: false))
+            line(ProjectGroups.numericDay(project.modified))
+        }
+    }
+}
+
+/// One label: icon and word, on a soft mix of its colour.
+struct ProjectPillLabel: View {
+    let pill: ProjectPill
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let glyph = pill.glyph { OnitIcon(glyph, size: 14) }
+            Text(pill.text).font(.allo(13, .semibold))
+        }
+        .foregroundColor(pill.color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(pill.color.opacity(0.14)).allowsHitTesting(false))
+    }
+}
+
+/// What a project has, on one line: an icon for each edit (`worded`: the words with their numbers). An unfinished face
+/// detection is first, in words, and never left out; what doesn't fit beside it is counted in a "+N".
+struct EditsLine: View {
+    let pills: [ProjectPill]
+    var worded = false
+    var row = false
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach((0..<max(1, pills.count)).map { pills.count - $0 }, id: \.self) { n in
+                HStack(spacing: 4) {
+                    ForEach(0..<min(n, pills.count), id: \.self) { i in edit(pills[i]) }
+                    if n < pills.count {
+                        Text("\u{2066}+\(pills.count - n)\u{2069}")
+                            .font(.allo(13))
+                            .foregroundColor(Pal.muted)
+                            .frame(width: 26, height: 26)
+                            .background(Pal.surface3, in: Circle())
+                    }
+                }
+                .fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func edit(_ pill: ProjectPill) -> some View {
+        if pill.glyph == nil {
+            Text(pill.text).font(.allo(13)).foregroundColor(Pal.muted).lineLimit(1)
+        } else if pill.warning {
+            ProjectPillLabel(pill: row ? ProjectPill(text: L.s("הפנים לא טושטשו"), glyph: pill.glyph, color: pill.color, warning: true) : pill)
+        } else if worded {
+            ProjectPillLabel(pill: pill)
+        } else if let glyph = pill.glyph {
+            OnitIcon(glyph, size: 16, label: pill.text)
+                .foregroundColor(pill.color)
+                .frame(width: 26, height: 26)
+                .background(pill.color.opacity(0.14), in: Circle())
         }
     }
 }

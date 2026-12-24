@@ -4,6 +4,8 @@ import Foundation
 
 enum PictureStrings {
     static let en: [String: String] = [
+        "בחר תמונה": "Pick an image",
+        "בולטות": "Stand out",
         "מה נשאר בתמונה": "What stays in the picture",
         "אנשים": "People",
         "מסך ירוק": "Green screen",

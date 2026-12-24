@@ -94,6 +94,12 @@ targets:
           - en
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
+        # A video shared into the app from Files, Mail, a messenger ("Open in ONIT"): App/OpenedVideo.swift.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Video
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie]
         ITSAppUsesNonExemptEncryption: false
         UIApplicationSupportsIndirectInputEvents: true
         # Background processing on iOS 26 (App/BackgroundWork.swift).

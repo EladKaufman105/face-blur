@@ -36,8 +36,24 @@ struct FacesFeature: FeatureHooks {
         var out: [FacesCaveat] = []
         if a.ranFast { out.append(FacesCaveat(id: "faces-fast", text: fastText())) }
         if a.ranSelfie { out.append(FacesCaveat(id: "faces-selfie", text: selfieText())) }
+        let (blurred, people) = blurredPeople(a.tracks)
+        if blurred > 0 && blurred < people {
+            out.append(FacesCaveat(id: "faces-partial", text: L.s("לבדיקה: %d מתוך %d פנים מטושטשות", blurred, people)))
+        }
         if a.needsFaceCheck && !a.ranFast && !a.ranSelfie { out.append(FacesCaveat(id: "faces-check", text: L.s("כדאי לבדוק את הפנים בעורך."))) }
         return out
+    }
+
+    /// The people whose every stretch is blurred, and all the people (Android `peopleBlurred` / `people`).
+    static func blurredPeople(_ tracks: [Track]) -> (blurred: Int, people: Int) {
+        let list = FacesReid.peopleOf(tracks)
+        return (list.filter { p in p.tracks.allSatisfy { !$0.off } }.count, list.count)
+    }
+
+    private static func check() -> AlertAction {
+        AlertAction(id: "faces-check", title: L.s("בדוק")) { model in
+            model.open(.faces)
+        }
     }
 
     /// Blur was turned on and the faces are not found: the faces are NOT blurred, so nothing is exported.
@@ -96,7 +112,9 @@ struct FacesFeature: FeatureHooks {
         var out = blurAlerts(model: model)
         // The detection's caveats are lines of the strip that cannot be closed (the other platforms' strip: the app's).
         for c in FacesFeature.caveats(model.edit.faces) {
-            out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: []))
+            // (A face left unblurred by hand is said with the way to it.)
+            let actions = c.id == "faces-partial" ? [FacesFeature.check()] : []
+            out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: actions))
         }
         return out
     }
@@ -193,8 +211,36 @@ struct FacesLane: TimelineLane {
     func tap(item: LaneItem?, time: Double, model: EditorModel) {
         guard let item = item, let id = Int(item.id), let t = analysis.tracks.first(where: { $0.id == id }) else { return }
         model.selectTrack(id)
-        let f = Analysis.frameAt(analysis.times, time)
         model.player.pause()
-        model.seek(frame: min(max(f, t.first), t.last))
+        // The playhead stays where it is inside the blur; outside it, it goes to the blur's start (Android `focus`).
+        let now = model.currentFrame
+        if now < t.first || now > t.last { model.seek(frame: t.first) }
+    }
+
+    var supportsDrag: Bool { true }
+
+    /// An edge of the selected blur dragged: it starts (or ends) at the finger's frame, one undo step. `analysis` is
+    /// the lane's as the drag began, so a piece trimmed and pulled back out keeps its boxes.
+    func drag(item: LaneItem, edge: LaneDragEdge, time: Double, phase: LaneDragPhase, model: EditorModel) {
+        guard edge != .move, let id = Int(item.id), let original = analysis.tracks.first(where: { $0.id == id }),
+              !model.faces.isFollowingTrack(id) else { return }
+        switch phase {
+        case .began:
+            model.beginGesture(edge == .start ? L.s("התחלה כאן") : L.s("סוף כאן"))
+        case .changed:
+            let f = Analysis.frameAt(analysis.times, time)
+            var t = edge == .start ? TrackEdits.setStart(original, f) : TrackEdits.setEnd(original, f)
+            // Back where it was: not a change (and no undo step).
+            if t.first == original.first && t.count == original.count { t = original } else { t.edited = true }
+            let next = t
+            model.mutateLive { e in
+                var list = e.faces.tracks
+                guard let i = list.firstIndex(where: { $0.id == id }), list[i] != next else { return }
+                list[i] = next
+                e.faces.setTracks(list)
+            }
+        case .ended:
+            model.endGesture()
+        }
     }
 }

@@ -204,7 +204,10 @@ final class TemplateRunner {
     private func subsStep(_ r: inout TemplateRunResult) async {
         let session = SubsSessions.shared.session(for: model.projectID)
         session.touch(model)
-        session.lang = SubsLang.speechCode(TemplateSettings.languageCode(settings.language))
+        session.setLangForRun(SubsLang.speechCode(TemplateSettings.languageCode(settings.language)))
+        // A template's language decides the model, as the batch does (BatchSpeech).
+        session.pickedNow = session.lang == SubsLang.hebrew ? .hebrew : .multilingual
+        session.translateAfter = false
         let store = SubsModelStore.shared
         store.refresh()
         guard let v = session.variant else {
@@ -222,8 +225,21 @@ final class TemplateRunner {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
             return
         }
-        let done = await wait(.subtitles, progress: { session.progress }, until: { !session.isRunning })
+        if session.downloadIsHeld {
+            // The model waits for the answer about mobile data, or for a connection: the template goes on without
+            // subtitles (the app's "model not ready" note). Nobody cancelled it.
+            session.leaveHeldDownload()
+            r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
+            return
+        }
+        let done = await wait(.subtitles, progress: { session.progress }, until: { !session.isRunning || session.downloadIsHeld })
         if !done { return }
+        if session.downloadIsHeld {
+            // The connection dropped while the model was downloading: the same note, the template goes on.
+            session.leaveHeldDownload()
+            r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
+            return
+        }
         // Cancelled in the status strip: the whole template is cancelled with it (web runTemplate).
         if session.endedByCancel {
             cancelled = true

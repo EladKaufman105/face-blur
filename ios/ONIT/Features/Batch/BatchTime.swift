@@ -33,7 +33,7 @@ enum BatchTime {
     /// "About 3 minutes" (web `estimateText`).
     static func text(_ ms: Double) -> String {
         let min = max(1, Int((ms / 60000).rounded(.up)))
-        if min < 60 { return L.s("כ-%d דקות", min) }
+        if min < 60 { return min == 1 ? L.s("כדקה") : L.s("כ-%d דקות", min) }
         return L.s("כ-%@ שעות", String(format: "%d:%02d", min / 60, min % 60))
     }
 }

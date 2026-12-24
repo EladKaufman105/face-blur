@@ -3,6 +3,18 @@ import Foundation
 
 enum FacesStrings {
     static let en: [String: String] = [
+        "זהירות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל.": "A higher caution level also blurs faces the system is less sure of, so it may blur things that aren't faces too. It never blurs less than the default.",
+        "%d מתוך %d אנשים מטושטשים": "%d of %d people blurred",
+        "בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.": "Pick two people who are the same person, or one person to separate.",
+        "הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן.": "Tap a face to remove or bring back its blur.",
+        "מזג והפרד ידנית": "Merge and separate by hand",
+        "חלקי": "Partly",
+        "אדם %d": "Person %d",
+        "טשטוש #%d": "Blur #%d",
+        "מעקב אחרי הפנים": "Follow the face",
+        "עדין": "Subtle",
+        "צמוד": "Tight",
+        "רחב": "Wide",
         "הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.": "The faces in this video haven't been found yet. You can find and blur them now; the subtitles, sound and watermark stay.",
         "זהה פנים": "Find faces",
         "זהה פנים מחדש": "Detect again",
@@ -115,5 +127,14 @@ enum FacesStrings {
         "לא נמצאו פנים של אותו אדם": "No faces of the same person were found",
         "איחוד הפנים נכשל. אפשר לנסות שוב.": "Grouping the faces failed. You can try again.",
         "האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.": "Grouping into people did not finish. The faces stay blurred.",
+        "לבדיקה: %d מתוך %d פנים מטושטשות": "To check: %d of %d faces blurred",
+        "בדוק": "Check",
+        "זכור את הבחירה שלי": "Remember my choice",
+        "בחירות שנשמרו": "Remembered choices",
+        "זיהוי פנים שוב: מה לעשות בטשטושים הקיימים": "Run detection again: what to do with existing blurs",
+        "להוסיף לטשטושים הקיימים": "Add to existing blurs",
+        "להחליף את הטשטושים הקיימים": "Replace existing blurs",
+        "כשתסמנו \"זכור את הבחירה שלי\" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.": "When you tick \"Remember my choice\" in a dialog, the choice shows up here, and you can clear it.",
+        "נקה": "Clear",
     ]
 }

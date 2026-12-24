@@ -50,8 +50,27 @@ final class SubsSession: ObservableObject {
     @Published private(set) var resumable = false
     /// The speech language the user picked ("auto", "he", "ar", "en", "fa").
     @Published var lang: String {
-        didSet { UserDefaults.standard.set(lang, forKey: "subs.lang") }
+        didSet { if keepsLang { UserDefaults.standard.set(lang, forKey: "subs.lang") } }
     }
+    private var keepsLang = true
+    /// The language and the model of the stopped run that "Continue" goes on with (not the panel's choice).
+    private var resumeLang: String?
+    /// The model whose download the session waits for, and a counter that retires an older wait.
+    private var downloading: SubsVariant?
+    private var downloadRound = 0
+
+    /// A template's language is for its run: it is not the person's choice for the next videos.
+    func setLangForRun(_ code: String) {
+        keepsLang = false
+        lang = code
+        keepsLang = true
+    }
+    /// The model picked (nil: the default rule, `SubsHebrewOffer.defaultFamily`).
+    @Published var familyPick: SubsModelFamily?
+    /// Chosen in this session (or by a template's language).
+    @Published var pickedNow: SubsModelFamily?
+    /// The create button asked for a translation once the words are in.
+    var translateAfter = false
     /// The model quality, per model family.
     @Published private(set) var tierChoice: [String: String] = [:]
     /// The line being edited.
@@ -95,6 +114,7 @@ final class SubsSession: ObservableObject {
     init(projectID: UUID) {
         self.projectID = projectID
         lang = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang"))
+        familyPick = UserDefaults.standard.string(forKey: "subs.family").flatMap(SubsModelFamily.init(rawValue:))
         for f in SubsModelFamily.allCases {
             if let t = UserDefaults.standard.string(forKey: "subs.tier.\(f.rawValue)") { tierChoice[f.rawValue] = t }
         }
@@ -126,7 +146,44 @@ final class SubsSession: ObservableObject {
 
     // MARK: model choice
 
-    var family: SubsModelFamily { lang == SubsLang.hebrew ? .hebrew : .multilingual }
+    var family: SubsModelFamily {
+        let store = SubsModelStore.shared
+        func ready(_ f: SubsModelFamily) -> Bool { SubsVariant.all.contains { $0.family == f && store.isReady($0) } }
+        let speech = hebrewSpeech
+        // A pick made now stands; a remembered multilingual one gives way to the Hebrew model for Hebrew speech.
+        if let p = pickedNow { return p }
+        // A language the Hebrew model can't write (kept between launches) is a choice of the multilingual one.
+        // A remembered choice of the Hebrew model stands.
+        if familyPick != .hebrew && SubsHebrewOffer.needsMultilingual(lang) && ready(.multilingual) { return .multilingual }
+        return SubsHebrewOffer.defaultFamily(hebrewReady: ready(.hebrew), multilingualReady: ready(.multilingual),
+                                             remembered: familyPick, hebrewSpeech: speech)
+    }
+
+    var hebrewSpeech: Bool { SubsHebrewOffer.resolvesToHebrew(lang, appIsHebrew: L.current == .he) }
+
+    /// The language the run decodes: the Hebrew model writes Hebrew (and English speech when asked).
+    var runLang: String {
+        if family != .hebrew { return lang }
+        return lang == SubsLang.english ? SubsLang.english : SubsLang.hebrew
+    }
+
+    /// The person's choice of model: kept for next time, the multilingual one only while the speech is not Hebrew.
+    func pickFamily(_ f: SubsModelFamily) {
+        familyPick = f
+        pickedNow = f
+        if f == .hebrew || !hebrewSpeech { UserDefaults.standard.set(f.rawValue, forKey: "subs.family") }
+    }
+
+    /// How far an interrupted run got (0...99).
+    var resumePercent: Int {
+        guard let j = SubsJournal.read(projectID.uuidString), !j.plan.isEmpty else { return 0 }
+        return min(99, j.doneChunks * 100 / j.plan.count)
+    }
+
+    func discardResume() {
+        SubsJournal.remove(projectID.uuidString)
+        resumable = false
+    }
 
     func tier(of f: SubsModelFamily) -> SubsTier {
         if let raw = tierChoice[f.rawValue], let t = SubsTier(rawValue: raw), SubsVariant.of(f, t) != nil { return t }
@@ -151,10 +208,23 @@ final class SubsSession: ObservableObject {
         resumable = SubsJournal.read(projectID.uuidString) != nil
     }
 
+    /// "Continue": goes on with the very model file and language of the stopped run, whatever is picked in the panel now,
+    /// so what it saved is used. Without that model on the phone nothing can be continued: the card goes.
+    func resume(_ m: EditorModel) {
+        guard !isRunning else { return }
+        guard let j = SubsJournal.read(projectID.uuidString),
+              let v = SubsVariant.all.first(where: { $0.fileName == j.model }), SubsModelStore.shared.isReady(v) else {
+            discardResume()
+            return
+        }
+        start(m, resuming: (v, j.lang))
+    }
+
     /// "Create subtitles". Downloads the model first when it is not on the device.
-    func start(_ m: EditorModel) {
+    func start(_ m: EditorModel, resuming: (variant: SubsVariant, lang: String)? = nil) {
         touch(m)
         guard !isRunning else { return }
+        resumeLang = resuming?.lang
         interrupted = false
         nothingToRecognize = false
         finished = false
@@ -163,7 +233,12 @@ final class SubsSession: ObservableObject {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
         }
-        guard let v = variant else { return }
+        guard let v = resuming?.variant ?? variant else { return }
+        // The length limits hold for every start (the panel, a resume, a template).
+        if recognition == nil, let why = SubsLongVideo.refusal(SubsLongVideo.check(audioSec: Int(m.sourceDuration), speed: SubsLongVideo.speed(v))) {
+            stage = .failed(why)
+            return
+        }
         let store = SubsModelStore.shared
         store.refresh()
         if recognition == nil && store.readyURL(v) == nil {
@@ -188,17 +263,25 @@ final class SubsSession: ObservableObject {
     private func download(_ v: SubsVariant, then go: Bool) {
         let store = SubsModelStore.shared
         stage = .downloading
+        downloading = v
+        downloadRound += 1
+        let round = downloadRound
         progress = store.progress[v.packID] ?? 0
         stageText = L.s("מוריד את המודל…")
         store.download(v, tasks: model?.tasks)
         Task { @MainActor [weak self] in
-            // Waits for the download to end (finished, failed or cancelled), then goes on to the run.
+            // Waits for the download to end (finished, failed or cancelled), then goes on to the run. A download that
+            // waits for the person's answer about mobile data, or for a connection, has not ended.
             try? await Task.sleep(nanoseconds: 300_000_000)
-            while let self = self, self.stage == .downloading, store.isDownloading(v) {
+            while let self = self, self.downloadRound == round, self.stage == .downloading,
+                  store.isDownloading(v) || store.question == v || store.waiting[v.packID] != nil {
+                let wifi = store.waiting[v.packID]
+                self.stageText = wifi == nil ? L.s("מוריד את המודל…") : (wifi == true ? L.s("ממתין ל-Wi-Fi") : L.s("ממתין לרשת"))
                 self.progress = store.progress[v.packID] ?? 0
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }
-            guard let self = self, self.stage == .downloading else { return }
+            guard let self = self, self.downloadRound == round, self.stage == .downloading else { return }
+            self.downloading = nil
             store.refresh()
             if store.readyURL(v) != nil {
                 self.stage = .idle
@@ -211,9 +294,27 @@ final class SubsSession: ObservableObject {
         }
     }
 
+    /// The model's download is not running: it waits for the answer about mobile data, or for a connection.
+    var downloadIsHeld: Bool {
+        guard stage == .downloading, let v = downloading else { return false }
+        let store = SubsModelStore.shared
+        return !store.isDownloading(v) && (store.question == v || store.waiting[v.packID] != nil)
+    }
+
+    /// Stops waiting for a held download without cancelling it: the question stays, and the model still comes when
+    /// the person says yes or a connection comes. Nothing runs after it (a template goes on without subtitles).
+    func leaveHeldDownload() {
+        guard downloadIsHeld else { return }
+        downloadRound += 1
+        downloading = nil
+        stage = .idle
+    }
+
     func cancelDownload() {
-        guard stage == .downloading, let v = variant else { return }
+        guard stage == .downloading, let v = downloading ?? variant else { return }
         SubsModelStore.shared.cancel(v)
+        downloadRound += 1
+        downloading = nil
         stage = .idle
     }
 
@@ -237,8 +338,12 @@ final class SubsSession: ObservableObject {
         let duration = m.sourceDuration
         let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))
         let key = projectID.uuidString
-        let pick = lang
+        let pick = resumeLang ?? runLang
+        resumeLang = nil
         let given = recognition
+        let began = Date()
+        // A resumed run does only part of the work: it teaches nothing about the speed.
+        let fresh = !resumable
         job = Task { [weak self] in
             do {
                 let res: SubsRunResult
@@ -255,6 +360,7 @@ final class SubsSession: ObservableObject {
                         },
                         onChunk: { _, _ in })
                 }
+                if given == nil && fresh { SubsLongVideo.learn(v, seconds: Date().timeIntervalSince(began), audioSec: duration) }
                 await MainActor.run { self?.finish(res, flag: flag) }
             } catch {
                 await MainActor.run { self?.fail(error, flag: flag) }
@@ -316,6 +422,11 @@ final class SubsSession: ObservableObject {
         splitRule = (0, 0)
         if let first = res.cues.map({ $0.start }).min() { m.seek(source: first + 0.01) }
         SubsJournal.remove(projectID.uuidString)
+        resumable = false
+        if translateAfter {
+            translateAfter = false
+            if SubsTranslateJob.platformSupported { SubsTranslateJobs.shared.job(for: projectID).start(m) }
+        }
     }
 
     private func fail(_ error: Error, flag: SubsActiveFlag) {

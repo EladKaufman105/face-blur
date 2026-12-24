@@ -109,7 +109,7 @@ struct SubsTranslateCard: View {
                     .buttonStyle(SoftButtonStyle())
                     .accessibilityIdentifier("subs-translate-cancel")
             }
-            ProgressView(value: job.progress).tint(EditorGroup.subs.color)
+            OnitProgressBar(value: job.progress)
         }
         .accessibilityIdentifier("subs-translate-running")
     }
@@ -156,12 +156,10 @@ struct SubsTranslateField: View {
         let hidden = SubsTranslate.hidden(model.edit.subsValue, cue, cutRanges: model.edit.cutRanges)
         return VStack(alignment: .leading, spacing: 6) {
             TextEditor(text: $draft)
-                .font(.allo(15))
                 .frame(minHeight: 56)
                 .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(Pal.surface3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .focused($focus)
+                .onitField(focused: focus)
                 .accessibilityLabel(L.s("תרגום"))
                 .accessibilityIdentifier("subs-line-translation")
                 .onChange(of: focus) { _, now in if !now { commit() } }

@@ -13,6 +13,9 @@ Ported from the web (`web/src/...`) and Android (`A/...`); the pure parts are te
 | `FacesDetectViews.swift` | `DetectControls.tsx`, `RerunSheet.tsx` (sheet + "add or replace" question), the export footer caveat. |
 | `FacesFeature.swift` | alert strip: fast / selfie notices (cannot be closed), "check the faces", the no-faces actions; one lane row per person. |
 
+`FacesRemembered.swift` is "Remember my choice" for add or replace (`A/prefs/RememberedChoices.kt`), shown and cleared in Settings.
+A face the person left unblurred is said in the alert strip and the export sheet ("check: N of M faces blurred").
+
 Grouping into people:
 
 - The analysis keeps the crops to compare (`Analysis.reidPlan`). Comparing is the last step of every search (first search, run
@@ -25,7 +28,6 @@ Grouping into people:
   after comparing, not during it.
 
 Not done:
-- "Remember my choice" for add/replace (the question is asked each time).
 - Hand-placed blurs on a video whose faces were never searched.
 - The web's Play lock on a low-memory device (there is no low-memory profile).
 - The re-run's toast has no Undo button (the editor's undo does the same, one step).

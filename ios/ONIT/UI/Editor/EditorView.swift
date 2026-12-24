@@ -1,81 +1,26 @@
+import Combine
 import SwiftUI
 import UIKit
 
-/// The phone's tool sheet snaps (docs/parity.md, the editor sheet): peek (the handle row and the groups only), half and full.
-enum EditorSheetSnap { case peek, half, full }
-
-/// The sheet's sizes (docs/parity.md "The numbers"; W/lib/sheet.ts, A/ui/EditorSheet.kt). `height` is the editor's
-/// height under the top bar, `strips` what the notice, task and alert strips take.
-struct EditorSheetSpec {
-    static let handleRow: CGFloat = 44
-    static let groupsRow: CGFloat = 60
-    static let peek: CGFloat = 104          // handle row + groups row
-    static let transport: CGFloat = 46
-    static let mini: CGFloat = 48           // the mini timeline
-    static let timelineMax: CGFloat = 160   // the full timeline at its tallest
-    static let gap: CGFloat = 6
-
-    let height: CGFloat
-    let strips: CGFloat
-
-    /// The video's minimum: max(140, 0.2 H).
-    var videoMin: CGFloat { return max(140, 0.2 * height) }
-    /// At peek the full timeline does not fit beside the video's minimum and the strips: it is the mini one then.
-    var tight: Bool {
-        return height < videoMin + EditorSheetSpec.transport + EditorSheetSpec.timelineMax + rest
-    }
-    /// The video's minimum as laid out: on a short screen with tall strips the video gives way, as the groups row and
-    /// the alerts rank above it (docs/parity.md "Full"), so the parts never add up to more than the screen.
-    var stageMin: CGFloat {
-        return min(videoMin, max(0, height - EditorSheetSpec.transport - EditorSheetSpec.mini - rest))
-    }
-    /// The strips, the sheet at peek and the column's gaps.
-    private var rest: CGFloat {
-        return strips + EditorSheetSpec.peek + EditorSheetSpec.gap * (strips > 0 ? 4 : 3)
-    }
-    /// With the keyboard up: clamp(0.22 H, 72, 120).
-    var videoMinKeyboard: CGFloat { return min(120, max(72, 0.22 * height)) }
-    /// There is no half under H = 600.
-    var hasHalf: Bool { return height >= 600 }
-    /// What is left under the video's minimum, the transport, the mini timeline and the strips, but never under the peek.
-    var full: CGFloat {
-        let gaps = EditorSheetSpec.gap * (strips > 0 ? 5 : 4)
-        return max(EditorSheetSpec.peek, height - EditorSheetSpec.transport - strips - videoMin - EditorSheetSpec.mini - gaps)
-    }
-    /// clamp(0.42 H, 260, 380), not more than full.
-    var half: CGFloat { return min(full, min(380, max(260, 0.42 * height))) }
-
-    func points(_ s: EditorSheetSnap) -> CGFloat {
-        switch s {
-        case .peek: return EditorSheetSpec.peek
-        case .half: return hasHalf ? half : full
-        case .full: return full
-        }
-    }
-
-    /// The snap whose height is nearest to `h`.
-    func nearest(to h: CGFloat) -> EditorSheetSnap {
-        var best = EditorSheetSnap.peek
-        var bestD = abs(h - points(.peek))
-        var list: [EditorSheetSnap] = [.full]
-        if hasHalf { list.insert(.half, at: 0) }
-        for s in list {
-            let d = abs(h - points(s))
-            if d < bestD { best = s; bestD = d }
-        }
-        return best
+/// The measured heights of the rows of the phone's stage, by name.
+private struct EditorRowHeightsKey: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { a, b in max(a, b) }
     }
 }
 
-private struct EditorStripsHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+private extension View {
+    func measured(_ name: String) -> some View {
+        background(GeometryReader { g in
+            Color.clear.preference(key: EditorRowHeightsKey.self, value: [name: g.size.height])
+        })
     }
 }
 
-/// The editor: a top bar, the video, the transport, the timeline, the strips, the open group's panel and the
-/// group bar (a phone: one column; an iPad: the groups in a rail, the panel beside the video).
+/// The editor: a top bar, the video, the status line, the transport, the timeline, the alerts, the selected piece's
+/// bar, the open group's panel and the group bar (a phone: one column; an iPad: the groups in a rail, the panel beside
+/// the video).
 struct EditorView: View {
     let openExport: Bool
     let close: () -> Void
@@ -93,8 +38,19 @@ struct EditorView: View {
     @State private var lastOpenSnap: EditorSheetSnap = .half
     @State private var dragDelta: CGFloat = 0
     @State private var dragging = false
-    @State private var stripsH: CGFloat = 0
+    @State private var rowHeights: [String: CGFloat] = [:]
+    @StateObject private var zoom = TimelineZoom()
+    @StateObject private var thumbs = TimelineThumbnails()
     @State private var keyboard = false
+    // What the faces' session is doing, for the status line (its progress alone does not redraw the editor).
+    @State private var facesRunning = false
+    @State private var facesFailed = false
+    @State private var facesFollowing = false
+    /// The safe-zone guides' chooser shows over the video.
+    @State private var safeMenu = false
+    @State private var showHint = false
+    /// The iPad's side panel was closed with its X.
+    @State private var panelHidden = false
 
     init(project: Project, store: ProjectStore, tasks: TaskCenter, openExport: Bool, close: @escaping () -> Void) {
         self.openExport = openExport
@@ -109,28 +65,35 @@ struct EditorView: View {
 
     var body: some View {
         GeometryReader { geo in
-            VStack(spacing: 0) {
-                topBar
-                if sizeClass == .regular && geo.size.width > 700 {
+            Group {
+                if isWide(geo.size) {
                     wideLayout(geo.size)
                 } else {
-                    phoneLayout(geo.size)
+                    VStack(spacing: 0) {
+                        topBar(geo.size, wide: false)
+                        phoneLayout(geo.size)
+                    }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("editor-root")
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showExport) {
-            ExportSheet(model: model)
+            ExportSheet(model: model, onHome: { close() })
                 .environmentObject(settings)
                 .environmentObject(store)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.language.locale)
-                .preferredColorScheme(settings.theme.colorScheme)
+                .preferredColorScheme(.dark)
+                .font(.allo(16))
+        }
+        .fullScreenCover(isPresented: $model.fullPreview) {
+            FullPreview(model: model, player: model.player, faces: model.faces)
                 .font(.allo(16))
         }
         .sheet(isPresented: $showTemplates) {
@@ -139,23 +102,34 @@ struct EditorView: View {
                 .environmentObject(store)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.language.locale)
-                .preferredColorScheme(settings.theme.colorScheme)
+                .preferredColorScheme(.dark)
                 .font(.allo(16))
         }
+        // (Read after the change: the publisher tells before it.)
+        .onReceive(model.faces.objectWillChange.receive(on: RunLoop.main)) { _ in readFaces() }
         .onAppear {
             let app = settings
+            app.editorOpen = true
+            readFaces()
+            // The hint is for a video nothing was done to yet, until it is dismissed.
+            showHint = !UserDefaults.standard.bool(forKey: EditorHint.seenKey) && !model.edit.faces.blurOn && !model.canUndo
             model.onLookChosen = { look in app.look = look }
             model.faces.resumeIfPending()
+            thumbs.throttle = thumbThrottle
+            thumbs.load(asset: model.asset, duration: model.sourceDuration)
             if openExport && !didAutoOpen {
                 didAutoOpen = true
                 showExport = true
             }
         }
         .onDisappear {
+            settings.editorOpen = false
             TemplateSession.shared.cancel(project: model.projectID)
             SubsTranslateJobs.shared.job(for: model.projectID).interrupt()
+            thumbs.cancel()
             model.close()
         }
+        .onChange(of: thumbThrottle) { thumbs.throttle = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboard = sizeClass != .regular
         }
@@ -167,8 +141,73 @@ struct EditorView: View {
             if snap == .peek && sizeClass != .regular { withAnimation(sheetAnimation) { snap = lastOpenSnap } }
         }
         .onChange(of: model.notice) { value in
-            guard value != nil else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { model.notice = nil }
+            guard let text = value else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + EditorNoticeCard.seconds(text)) {
+                if model.notice == text { model.notice = nil }
+            }
+        }
+        .onChange(of: model.undoNotice) { value in
+            guard let toast = value else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                if model.undoNotice == toast { model.undoNotice = nil }
+            }
+        }
+    }
+
+    private func isWide(_ size: CGSize) -> Bool {
+        return sizeClass == .regular && (size.width >= 840 || (size.width >= 600 && size.width > size.height))
+    }
+
+    private func readFaces() {
+        facesRunning = model.faces.isRunning
+        facesFailed = model.faces.issue != nil
+        facesFollowing = model.faces.isFollowing
+    }
+
+    private func dismissHint() {
+        if !showHint { return }
+        showHint = false
+        UserDefaults.standard.set(true, forKey: EditorHint.seenKey)
+    }
+
+    private var faceStatus: FaceStatus? {
+        let status = FaceStatus.of(model.edit.faces, running: facesRunning, failed: facesFailed, tasks: hasTasks)
+        // An alert that says the same, with its actions, is enough.
+        if let s = status, s.kind == .blocked, model.alerts.contains(where: { $0.message == s.text }) { return nil }
+        return status
+    }
+
+    private var shownAlerts: [EditorAlert] {
+        let check = faceStatus?.kind == .check
+        return model.alerts.filter { a in
+            // "%d of %d faces blurred" is on the status line, with the same way to it.
+            !(check && a.id == "faces-partial" && a.message == faceStatus?.text)
+        }
+    }
+
+    private func run(_ action: FaceStatus.Action) {
+        switch action {
+        case .detect:
+            model.open(.faces)
+            model.faces.startDetection()
+        case .enableAll:
+            model.setAllOff(false)
+        case .addBlur:
+            model.player.pause()
+            model.faces.addMode = true
+        case .openFaces:
+            model.open(.faces)
+            panelHidden = false
+            if snap == .peek && sizeClass != .regular { setSnap(lastOpenSnap) }
+        }
+    }
+
+    private var statusBlock: some View {
+        VStack(spacing: EditorSheetSpec.gap) {
+            StatusStrip(tasks: tasks, projectID: model.projectID)
+            if let s = faceStatus {
+                FaceStatusLine(status: s, run: run)
+            }
         }
     }
 
@@ -176,97 +215,181 @@ struct EditorView: View {
 
     private var sheetAnimation: Animation { return .spring(response: 0.32, dampingFraction: 0.86) }
 
-    private var hasStrips: Bool {
-        return model.notice != nil || !tasks.tasks(for: model.projectID).isEmpty || !model.alerts.isEmpty
+    /// The filmstrip stays out of the way: paused under the export sheet, slower beside heavy work.
+    private var thumbThrottle: TimelineThumbnails.Throttle {
+        if showExport { return .paused }
+        let heavy = tasks.tasks(for: model.projectID).contains { $0.kind == .faces || $0.kind == .subtitles || $0.kind == .picture }
+        return heavy ? .slow : .normal
+    }
+
+    private var hasTasks: Bool { return !tasks.tasks(for: model.projectID).isEmpty }
+    private var hasAlerts: Bool { return model.notice != nil || liveUndo != nil || !shownAlerts.isEmpty }
+    private var liveUndo: EditorUndoNotice? {
+        guard let n = model.undoNotice, n.step == model.undoCount else { return nil }
+        return n
+    }
+    private var hasBar: Bool { return EditorContextBar.subject(edit: model.edit, selection: model.selection) != nil }
+
+    /// The open tool's lane (the compact timeline shows only that one).
+    private var openLane: TimelineOpenLane {
+        switch model.group {
+        case .subs: return .subs
+        case .sound: return .sound
+        default: return .blur
+        }
+    }
+
+    private var fullTimelineHeight: CGFloat {
+        let c = TimelineContent.make(edit: model.edit)
+        return TimelineLanes.fullHeight(subs: !c.cues.isEmpty, sfx: !c.sounds.isEmpty, rows: c.rows.count)
     }
 
     private func phoneLayout(_ size: CGSize) -> some View {
-        let spec = EditorSheetSpec(height: max(300, size.height - 52), strips: hasStrips ? stripsH : 0)
-        let base = spec.points(snap)
-        let cur = min(spec.full, max(EditorSheetSpec.peek, base - dragDelta))
+        let status = hasTasks || faceStatus != nil, alerts = hasAlerts, bar = hasBar
+        let hint = showHint && snap == .peek && !keyboard && size.height >= 640
+        // The video, the status line, the transport, the timeline, the alerts, the bar and the sheet, and the gaps between.
+        let rows = 3 + (status ? 1 : 0) + (keyboard ? 0 : 1) + (alerts ? 1 : 0) + (bar ? 1 : 0) + (hint ? 1 : 0)
+        var extra = CGFloat(rows - 1) * EditorSheetSpec.gap
+        if status { extra += rowHeights["status"] ?? 48 }
+        if alerts { extra += rowHeights["alerts"] ?? 0 }
+        if bar { extra += rowHeights["bar"] ?? 56 }
+        if hint { extra += rowHeights["hint"] ?? 56 }
+        let spec = EditorSheetSpec(height: max(300, size.height), extra: extra, tlFull: fullTimelineHeight)
+        let shown: EditorSheetSnap = snap == .half && !spec.hasHalf ? .full : snap
+        let base = spec.points(shown)
+        let cur = min(spec.full, max(spec.peekHeight, base - dragDelta))
         let open = cur > EditorSheetSpec.peek + 1
-        let mini = keyboard || snap != .peek || (dragging && dragDelta < -20) || spec.tight
+        let timeline = spec.timeline(sheetHeight: cur)
+        let density: TimelineDensity = keyboard ? .mini : timeline.density
+        let videoKeyboard = min(120, max(72, 0.22 * size.height))
         return VStack(spacing: EditorSheetSpec.gap) {
-            stageView(minHeight: keyboard ? spec.videoMinKeyboard : spec.stageMin, maxHeight: keyboard ? spec.videoMinKeyboard : nil)
-                .padding(.horizontal, 16)
-            if !keyboard {
-                TransportBar(model: model, player: model.player)
-                    .padding(.horizontal, 16)
+            stageView(minHeight: keyboard ? videoKeyboard : max(0, spec.stageMin - 1), maxHeight: keyboard ? videoKeyboard : nil)
+                .padding(.horizontal, 8)
+            if status {
+                statusBlock
+                    .padding(.horizontal, 8)
+                    .measured("status")
             }
-            TimelineView(model: model, player: model.player, mini: mini)
-                .padding(.horizontal, 16)
-            if hasStrips {
-                strips
-                    .padding(.horizontal, 16)
-                    .background(GeometryReader { g in
-                        Color.clear.preference(key: EditorStripsHeightKey.self, value: g.size.height)
-                    })
+            if !keyboard {
+                TransportBar(model: model, player: model.player, zoom: zoom)
+                    .padding(.horizontal, 8)
+            }
+            timelineView(density: density, fitRows: true) { setSnap(spec.hasHalf ? .half : .full) }
+                .frame(height: keyboard ? spec.miniHeight : timeline.height, alignment: .top)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 8)
+            if alerts {
+                alertsView
+                    .padding(.horizontal, 8)
+                    .measured("alerts")
+            }
+            if hint {
+                EditorHint(dismiss: dismissHint)
+                    .padding(.horizontal, 8)
+                    .measured("hint")
+            }
+            if bar {
+                EditorContextBar(model: model, faces: model.faces) { if snap == .peek { setSnap(lastOpenSnap) } }
+                    .padding(.horizontal, 8)
+                    .measured("bar")
             }
             sheet(spec: spec, height: cur, open: open)
         }
-        .onPreferenceChange(EditorStripsHeightKey.self) { stripsH = $0 }
+        .onPreferenceChange(EditorRowHeightsKey.self) { rowHeights = $0 }
+    }
+
+    private func timelineView(density: TimelineDensity, fitRows: Bool, onMiniTap: (() -> Void)?) -> some View {
+        TimelineView(model: model, player: model.player, zoom: zoom, thumbs: thumbs, density: density, open: openLane,
+                     fitRows: fitRows, onMiniTap: onMiniTap)
     }
 
     // MARK: The tool sheet
 
-    /// The sheet: a handle row (drag, or tap to fold and unfold), the open group's panel, the groups row at the foot.
-    /// With the keyboard up only the panel is left (the web's and Android's keyboard sheet).
+    /// The sheet, as Android's: a handle row (drag, or tap to fold and unfold), the groups row, the open group's
+    /// panel. With the keyboard up only the panel is left.
     private func sheet(spec: EditorSheetSpec, height: CGFloat, open: Bool) -> some View {
-        let g = model.group
         return VStack(spacing: 0) {
             if !keyboard {
-                handleRow(spec: spec)
+                handleRow(spec: spec, folded: !open)
+                GroupBar(model: model, folded: !open, disabled: facesFollowing, onTap: { groupTapped($0) })
+                    .padding(.horizontal, 4)
+                    .frame(height: EditorSheetSpec.groupsRow)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(sheetDrag(spec: spec))
+                Rectangle()
+                    .fill(open ? Pal.outlineSoft : Color.clear)
+                    .frame(height: 1)
             }
-            sheetPanel(group: g)
-                .frame(height: keyboard ? nil : max(0, height - EditorSheetSpec.peek))
+            sheetPanel
+                .frame(height: keyboard ? nil : max(0, height - EditorSheetSpec.peek - 1))
                 .frame(maxHeight: keyboard ? CGFloat.infinity : nil)
                 .clipped()
                 .opacity(open || keyboard ? 1 : 0)
                 .allowsHitTesting(open || keyboard)
                 .accessibilityHidden(!(open || keyboard))
-            if !keyboard {
-                GroupBar(model: model, onTap: { groupTapped($0) })
-                    .padding(.horizontal, 4)
-                    .frame(height: EditorSheetSpec.groupsRow)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(sheetDrag(spec: spec))
-            }
         }
         .frame(height: keyboard ? nil : height, alignment: .top)
         .frame(maxHeight: keyboard ? CGFloat.infinity : nil)
         .background(alignment: .bottom) {
             UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
                 .fill(Pal.surface)
-                .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: -2)
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tool-sheet")
     }
 
-    private func handleRow(spec: EditorSheetSpec) -> some View {
+    private func handleRow(spec: EditorSheetSpec, folded: Bool) -> some View {
         let g = model.group
         return ZStack {
             Capsule()
-                .fill(g.color)
+                .fill(folded ? Pal.outline : g.color)
                 .frame(width: 36, height: 4)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: EditorSheetSpec.handleRow)
-        .contentShape(Rectangle())
-        .onTapGesture { toggleSheet() }
-        .gesture(sheetDrag(spec: spec))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(g.title)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: setSnap(snap == .peek ? (spec.hasHalf ? .half : .full) : .full)
-            case .decrement: setSnap(snap == .full && spec.hasHalf ? .half : .peek)
-            @unknown default: break
+                .frame(maxWidth: .infinity)
+                .frame(height: EditorSheetSpec.handleRow)
+                .contentShape(Rectangle())
+                .onTapGesture { toggleSheet() }
+                .gesture(sheetDrag(spec: spec))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(g.title)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: stepSnap(1, spec: spec)
+                    case .decrement: stepSnap(-1, spec: spec)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityIdentifier("sheet-handle")
+            // "Smaller" and "Bigger" at the row's end, as the Android app's.
+            HStack(spacing: 0) {
+                Spacer()
+                sizeButton(.keyboardArrowDown, L.s("הקטן"), id: "sheet-smaller", enabled: snap != .peek) { stepSnap(-1, spec: spec) }
+                sizeButton(.keyboardArrowUp, L.s("הגדל"), id: "sheet-bigger", enabled: snap != .full) { stepSnap(1, spec: spec) }
             }
+            .padding(.trailing, 4)
         }
-        .accessibilityIdentifier("sheet-handle")
+        .frame(height: EditorSheetSpec.handleRow)
+    }
+
+    private func sizeButton(_ glyph: OnitGlyph, _ label: String, id: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            OnitIcon(glyph, size: 24)
+                .foregroundColor(Pal.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func stepSnap(_ d: Int, spec: EditorSheetSpec) {
+        let list = spec.snaps
+        let now = list.firstIndex(of: snap) ?? (snap == .half ? list.count - 1 : 0)
+        setSnap(list[min(list.count - 1, max(0, now + d))])
     }
 
     /// Drag from the handle row or the groups row: after 8 pt, with fling projection, snapping on release.
@@ -278,7 +401,8 @@ struct EditorView: View {
             }
             .onEnded { v in
                 let start = spec.points(snap)
-                let projected = start - v.predictedEndTranslation.height
+                // Where it would stop if it went on at the speed it was let go with (180 ms ahead).
+                let projected = start - v.translation.height - v.velocity.height * 0.18
                 let target = spec.nearest(to: projected)
                 dragging = false
                 withAnimation(sheetAnimation) {
@@ -307,169 +431,255 @@ struct EditorView: View {
 
     /// A group tap: at peek it opens its panel at the kept snap; a tap on the open group folds the sheet to peek.
     private func groupTapped(_ g: EditorGroup) {
+        dismissHint()
+        safeMenu = false
         if g == model.group && snap != .peek {
             setSnap(.peek)
             return
         }
+        model.selection = nil
         model.open(g)
         if snap == .peek { setSnap(lastOpenSnap) }
     }
 
-    /// The panel inside the sheet: the group's tabs and its body, which scrolls.
-    private func sheetPanel(group g: EditorGroup) -> some View {
-        VStack(spacing: 8) {
-            if !g.tabs.isEmpty {
-                TabsRow(group: g, model: model)
-                    .padding(.horizontal, 16)
+    /// The panel inside the sheet: its header and its body, which scrolls.
+    private var sheetPanel: some View {
+        VStack(spacing: 4) {
+            if !keyboard {
+                EditorPanelHeader(group: model.group, model: model, faces: model.faces,
+                                  close: .done({ setSnap(.peek) }), onAddBlur: { setSnap(.peek) })
             }
-            ScrollView {
-                EditorPanels.view(for: g, tab: model.tab(for: g), model: model)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-            }
+            panelBody
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel")
     }
 
-    private func wideLayout(_ size: CGSize) -> some View {
-        HStack(spacing: 0) {
-            GroupBar(model: model, vertical: true)
-                .frame(width: 84)
-                .padding(.vertical, 8)
-                .background(Pal.surface)
-            VStack(spacing: 10) {
-                stage
-                TransportBar(model: model, player: model.player)
-                TimelineView(model: model, player: model.player)
-                strips
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity)
-            panel
-                .frame(width: min(400, size.width * 0.38))
-                .background(Pal.surface.opacity(0.5))
+    private var panelBody: some View {
+        let g = model.group
+        return ScrollView {
+            EditorPanels.view(for: g, tab: model.shownTab(for: g), model: model)
+                .environment(\.flatPanels, true)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
         }
     }
 
-    private var stage: some View { return stageView(minHeight: 120, maxHeight: nil) }
+    /// The iPad: the groups in a rail at the side, the panel beside the video. A tall video gets a column of its own,
+    /// with the panel, the transport and the timeline next to it (Android's tablet layout).
+    private func wideLayout(_ size: CGSize) -> some View {
+        let rail: CGFloat = 88
+        let video = model.uprightSize
+        let tall = video.height > 0 && video.width / video.height < 0.9
+        let side = min(400, max(320, (size.width - rail) * 0.34))
+        return HStack(spacing: 0) {
+            GroupBar(model: model, vertical: true, folded: panelHidden, disabled: facesFollowing, onTap: { g in
+                panelHidden = false
+                safeMenu = false
+                model.selection = nil
+                model.open(g)
+            })
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+            .frame(width: rail)
+            .frame(maxHeight: .infinity)
+            .background(Pal.surface2.ignoresSafeArea())
+            VStack(spacing: 0) {
+                topBar(size, wide: true)
+                if tall {
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(spacing: 8) {
+                            wideStage
+                            statusBlock
+                            alertsView
+                        }
+                        .frame(width: max(240, min((size.height - 56) * video.width / video.height, (size.width - rail) * 0.5)))
+                        VStack(spacing: 8) {
+                            if !panelHidden { sidePanel } else { Spacer(minLength: 0) }
+                            TransportBar(model: model, player: model.player, zoom: zoom)
+                            wideTimeline
+                            EditorContextBar(model: model, faces: model.faces)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .padding(8)
+                } else {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 8) {
+                            wideStage
+                            statusBlock
+                            alertsView
+                            TransportBar(model: model, player: model.player, zoom: zoom)
+                            wideTimeline
+                            EditorContextBar(model: model, faces: model.faces)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity)
+                        if !panelHidden {
+                            sidePanel
+                                .frame(width: side)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var wideStage: some View { return stageView(minHeight: 120, maxHeight: nil) }
+
+    private var wideTimeline: some View {
+        timelineView(density: .full, fitRows: false, onMiniTap: nil)
+            .frame(height: TimelineLanes.make(density: .full, open: openLane, hasSubs: !(model.edit.subs?.cues.isEmpty ?? true),
+                                              hasSfx: !model.edit.soundValue.sfx.isEmpty, rows: 4, fitRows: false).height)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var sidePanel: some View {
+        VStack(spacing: 4) {
+            EditorPanelHeader(group: model.group, model: model, faces: model.faces, close: .hide({ panelHidden = true }))
+                .padding(.trailing, 4)
+            panelBody
+        }
+        .background(Pal.surface.ignoresSafeArea(.container, edges: .bottom))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("panel")
+    }
 
     /// The video, taking what the rest leaves (`maxHeight` nil), but never less than `minHeight`.
     private func stageView(minHeight: CGFloat, maxHeight: CGFloat?) -> some View {
         VideoStage(model: model, player: model.player)
             .frame(minHeight: minHeight, maxHeight: maxHeight ?? .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .simultaneousGesture(TapGesture().onEnded { safeMenu = false })
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityIdentifier("video-stage")
-    }
-
-    private var strips: some View {
-        VStack(spacing: 6) {
-            noticeView
-            StatusStrip(tasks: tasks, projectID: model.projectID)
-            AlertStrip(alerts: model.alerts, model: model)
-        }
-    }
-
-    /// The open group's panel: its tabs (when it has any) and its body.
-    private var panel: some View {
-        let g = model.group
-        return VStack(spacing: 8) {
-            Capsule()
-                .fill(g.color)
-                .frame(width: 36, height: 4)
-                .padding(.top, 6)
-            if !g.tabs.isEmpty {
-                TabsRow(group: g, model: model)
-                    .padding(.horizontal, 16)
+            .overlay(alignment: .bottomTrailing) {
+                Button { model.fullPreview = true } label: {
+                    OnitIcon(.fullscreen, size: 22)
+                        .foregroundColor(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.black.opacity(0.45), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(2)
+                .accessibilityLabel(L.s("מסך מלא"))
+                .accessibilityIdentifier("editor-full")
             }
-            ScrollView {
-                EditorPanels.view(for: g, tab: model.tab(for: g), model: model)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+            .overlay(alignment: .top) {
+                if safeMenu {
+                    PictureSafeZoneChooser(model: model, close: { safeMenu = false })
+                        .padding(.top, 4)
+                }
             }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("panel")
     }
 
-    @ViewBuilder
-    private var noticeView: some View {
-        if let n = model.notice {
-            Text(n)
-                .font(.allo(13))
-                .foregroundColor(Pal.onPrimarySoft)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    private var alertsView: some View {
+        VStack(spacing: 4) {
+            if let toast = liveUndo {
+                EditorUndoToast(text: toast.text, undo: {
+                    model.undoNotice = nil
+                    model.undo()
+                }, dismiss: { model.undoNotice = nil })
+            }
+            if let n = model.notice {
+                EditorNoticeCard(text: n)
+            }
+            AlertStrip(alerts: shownAlerts, model: model)
         }
     }
 
     // MARK: Top bar
 
-    private var topBar: some View {
-        HStack(spacing: 2) {
-            Button {
-                close()
-            } label: {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 44, height: 44)
+    private func barButton(_ glyph: OnitGlyph, _ label: String, id: String, on: Bool = false, enabled: Bool = true,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            OnitIcon(glyph)
+                .foregroundColor(on ? Pal.primary : Pal.text)
+                .frame(width: 44, height: 44)
+                .background(on ? Pal.primary.opacity(0.14) : Color.clear, in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.38)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func openTemplates() {
+        model.player.pause()
+        showTemplates = true
+    }
+
+    private func topBar(_ size: CGSize, wide: Bool) -> some View {
+        let outlinesDot = model.edit.pic.safe.on && model.safeZoneAvailable
+            || (model.showOutlines && !model.tracks.isEmpty)
+        return HStack(spacing: 0) {
+            barButton(.arrowBack, L.s("חזרה לדף הבית"), id: "editor-back") { close() }
+            barButton(.undo, L.s("בטל"), id: "editor-undo", enabled: model.canUndo) { model.undo() }
+            barButton(.redo, L.s("בצע שוב"), id: "editor-redo", enabled: model.canRedo) { model.redo() }
+            if size.width > 440 {
+                Text(model.projectName)
+                    .font(.allo(16, .semibold, relativeTo: .headline))
+                    .lineLimit(1)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer(minLength: 4)
             }
-            .accessibilityLabel(L.s("חזרה"))
-            .accessibilityIdentifier("editor-back")
-            Text(model.projectName)
-                .font(.allo(16, .semibold, relativeTo: .headline))
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button { model.undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .frame(width: 38, height: 44)
-            }
-            .disabled(!model.canUndo)
-            .accessibilityLabel(L.s("בטל"))
-            .accessibilityIdentifier("editor-undo")
-            Button { model.redo() } label: {
-                Image(systemName: "arrow.uturn.forward")
-                    .frame(width: 38, height: 44)
-            }
-            .disabled(!model.canRedo)
-            .accessibilityLabel(L.s("בצע שוב"))
-            .accessibilityIdentifier("editor-redo")
-            Menu {
-                Picker(L.s("תצוגה: טשטוש או קווי מתאר"), selection: $model.showOutlines) {
-                    Text(L.s("טשטוש")).tag(false)
-                    Text(L.s("קווי מתאר")).tag(true)
+            if wide {
+                if model.safeZoneAvailable {
+                    barButton(.safeArea, L.s("אזור בטוח"), id: "editor-safe", on: model.edit.pic.safe.on) {
+                        PictureSafeZoneMenuItem.tap(model) { safeMenu = $0 }
+                    }
                 }
-                Button {
-                    model.player.pause()
-                    showTemplates = true
+                barButton(model.showOutlines ? .eyeOff : .eye, L.s("תצוגה"), id: "editor-view", on: !model.showOutlines) {
+                    model.showOutlines.toggle()
+                }
+                barButton(.template, L.s("תבנית"), id: "editor-template") { openTemplates() }
+                if panelHidden && model.selection != nil {
+                    Button { panelHidden = false } label: {
+                        Label(L.s("מאפיינים"), onit: .tune)
+                            .font(.allo(14, .semibold))
+                            .foregroundColor(Pal.text)
+                            .padding(.horizontal, 12)
+                            .frame(height: 44)
+                            .background(Pal.surface2, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("editor-properties")
+                }
+            } else {
+                OnitMenu { pick in
+                    PictureSafeZoneMenuItem(model: model, pick: pick) { safeMenu = $0 }
+                    OnitMenuItem(title: L.s("תצוגה: טשטוש או קווי מתאר"), glyph: model.showOutlines ? .eyeOff : .eye,
+                                 on: !model.showOutlines) { pick { model.showOutlines.toggle() } }
+                    OnitMenuItem(title: L.s("תבנית"), glyph: .template) { pick { openTemplates() } }
+                        .accessibilityIdentifier("editor-template")
                 } label: {
-                    Label(L.s("תבנית"), systemImage: "wand.and.stars")
+                    OnitIcon(.moreVert)
+                        .frame(width: 44, height: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if outlinesDot {
+                                Circle().fill(Pal.primary).frame(width: 7, height: 7).offset(x: -8, y: 8)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("editor-template")
-                PictureSafeZoneMenuItems(model: model)   // Picture: the safe-zone guides
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 38, height: 44)
+                .buttonStyle(.plain)
+                .foregroundColor(Pal.text)
+                .accessibilityLabel(L.s("עוד"))
+                .accessibilityIdentifier("editor-more")
             }
-            .accessibilityLabel(L.s("עוד"))
-            .accessibilityIdentifier("editor-more")
-            Button {
+            EditorExportButton(faces: model.faces, tasks: tasks, projectID: model.projectID) {
                 model.player.pause()
                 showExport = true
-            } label: {
-                Text(L.s("ייצוא"))
-                    .font(.allo(15, .semibold))
-                    .foregroundColor(Pal.onPrimary)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 36)
-                    .background(Pal.primary, in: Capsule())
             }
-            .padding(.leading, 4)
-            .accessibilityIdentifier("editor-export")
+            .padding(.trailing, 4)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 52)
+        .padding(.horizontal, 4)
+        .frame(height: 56)
     }
 }

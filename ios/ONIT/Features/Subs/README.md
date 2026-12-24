@@ -14,7 +14,7 @@
 | `SubsResample.swift` | resample.ts (Kaiser polyphase sinc, 16 kHz) |
 | `SubsChunk.swift`, `SubsEngine.swift`, `SubsPcm.swift` | Android `ChunkPlan`, `ChunkRunner`, `WordMerge`, `SubtitleEngine`, the journal |
 | `SubsWhisper.swift` | `whisper_jni.cpp` parameters on whisper.cpp v1.9.5 (`import whisper`) |
-| `SubsModels.swift`, `SubsModelsSettings.swift` | `model-registry.json` (bundled), tiers (Android `SpeechTiers`), resumable download with size + sha256 |
+| `SubsModels.swift`, `SubsNetwork.swift` | `model-registry.json` (bundled), tiers (Android `SpeechTiers`), resumable download with size + sha256 |
 | `SubsRender.swift`, `SubsFonts.swift` | web subrender.ts `drawCue` on CoreGraphics / CoreText |
 | `SubsFeature.swift` | hooks: bridges, export blocker, alert, timeline lane |
 | `SubsSession.swift`, `SubsOps.swift` | the run (TaskCenter), the list's edits as pure functions |
@@ -69,14 +69,12 @@
 ## Not done
 
 - The developer speed test (out of scope).
-- Speakers: the timeline lane has no bar in the speaker's colour under a line (the lane items have no colour yet).
 - Translation needs iOS 18 (Apple's framework; deployment target 17): below it the card says so, and "Add a translation by hand"
   still works. The translation session belongs to a view, so invisible host views sit at the app's root and on the batch
   screens: a translation goes on when the panel is left, and closing the editor stops it with a message. Persian (and maybe Hebrew)
   may be missing on a given iOS: `LanguageAvailability` is asked per pair, a missing pair goes through English when both
   halves exist, else its chip is dimmed and the card says the device does not translate between them.
-- Imported custom fonts.
-- Variable-font axes other than weight.
+- Variable-font axes other than weight and roundness.
 - Moving a whole line by dragging it on the timeline (the two edges drag).
 - Everything here is unverified by a compiler or a device.
 

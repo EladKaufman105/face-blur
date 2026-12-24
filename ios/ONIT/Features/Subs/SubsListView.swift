@@ -6,7 +6,6 @@ struct SubsListView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
     @State private var findOpen = false
-    @State private var byChars = false
     @State private var shared: SubsSharedFile?
     @State private var askUnmasked = false
     @Environment(\.layoutDirection) private var direction
@@ -45,12 +44,10 @@ struct SubsListView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-list")
         .sheet(item: $shared) { f in SubsShareSheet(urls: f.urls) }
-        .alert(L.s("להוריד SRT בלי הסתרה?"), isPresented: $askUnmasked) {
-            Button(L.s("שמור")) { share(unmasked: true) }
-            Button(L.s("ביטול"), role: .cancel) {}
-        } message: {
-            Text(L.s("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."))
-        }
+        .onitDialog(L.s("להוריד SRT בלי הסתרה?"), isPresented: $askUnmasked,
+                    message: L.s("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."),
+                    buttons: [OnitDialogButton(title: L.s("ביטול"), role: .cancel),
+                              OnitDialogButton(title: L.s("שמור"), role: .destructive) { share(unmasked: true) }])
     }
 
     // MARK: actions
@@ -113,19 +110,16 @@ struct SubsListView: View {
 
     @ViewBuilder
     private var toolsBlock: some View {
-        FlowChips {
-            SubsChip(title: L.s("חפש והחלף"), on: findOpen, identifier: "subs-find-toggle") {
-                findOpen.toggle()
-                session.findResult = nil
-            }
-            SubsChip(title: L.s("ייבוא קובץ SRT"), identifier: "subs-list-import") { session.importing = true }
+        SubsChip(title: L.s("חפש והחלף"), on: findOpen, identifier: "subs-find-toggle") {
+            findOpen.toggle()
+            session.findResult = nil
         }
         if findOpen {
             VStack(spacing: 8) {
                 TextField(L.s("חפש"), text: $session.findText)
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("subs-find")
+                    .onitField().accessibilityIdentifier("subs-find")
                 TextField(L.s("החלף ב…"), text: $session.replText)
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("subs-replace")
+                    .onitField().accessibilityIdentifier("subs-replace")
                 HStack {
                     Button(L.s("החלף הכל")) {
                         var n = 0
@@ -143,20 +137,37 @@ struct SubsListView: View {
                 }
             }
         }
-        if !subs.words.isEmpty {
-            HStack {
-                Text(L.s("חלוקת הכתוביות")).font(.allo(13)).foregroundColor(Pal.muted)
-                Spacer()
-                SubsChip(title: L.s("מילים"), on: !byChars, identifier: "subs-split-words") { byChars = false }
-                SubsChip(title: L.s("תווים"), on: byChars, identifier: "subs-split-chars") { byChars = true }
-            }
-            FlowChips {
-                ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
-                    let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
-                    SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
-                             identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
+        SubsSplitControls(model: model, session: session)
+        Button(L.s("ייבוא קובץ SRT")) { session.importing = true }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("subs-list-import")
+    }
+}
+
+/// How the lines are cut (Android `SplitControls`): by words or by characters, or whole sentences.
+struct SubsSplitControls: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var session: SubsSession
+    @State private var byChars = false
+
+    var body: some View {
+        if !model.edit.subsValue.words.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(L.s("חלוקת הכתוביות")).font(.allo(13)).foregroundColor(Pal.muted)
+                    Spacer()
+                    OnitSegmented(items: [(false, L.s("מילים")), (true, L.s("תווים"))], selected: byChars,
+                                  identifier: "subs-split", ids: ["subs-split-words", "subs-split-chars"]) { byChars = $0 }
+                        .frame(width: 180)
                 }
-                SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
+                FlowChips {
+                    ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
+                        let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
+                        SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
+                                 identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
+                    }
+                    SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
+                }
             }
         }
     }
@@ -208,8 +219,8 @@ struct SubsLineRow: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 SubsTranslateRowText(subs: subs, cue: cue, cutRanges: model.edit.cutRanges)
                             }
-                            if warned { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.amber) }
-                            if SubsAlign.hasBleeped(cue, subs.bleepedSet) { Image(systemName: "waveform").foregroundColor(Pal.muted) }
+                            if warned { OnitIcon(.warnLine, size: 18, label: L.s("ייתכן שמילה מצופצפת תופיע בכתוביות")).foregroundColor(Pal.amber) }
+                            if SubsAlign.hasBleeped(cue, subs.bleepedSet) { OnitIcon(.waveform, size: 18).foregroundColor(Pal.muted) }
                         }
                         .padding(10)
                         .background(now ? Pal.surface3 : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -254,7 +265,7 @@ struct SubsLineEditor: View {
                 Button(L.s("סגור")) { commit(); session.openCueID = nil }
                     .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-close")
                 Button(SubsFormat.clock(cue.start)) { model.seek(source: cue.start + 0.01) }
-                    .font(.allo(13)).environment(\.layoutDirection, .leftToRight)
+                    .buttonStyle(OnitTextButtonStyle()).environment(\.layoutDirection, .leftToRight)
                 SubsLineSpeakDot(model: model, session: session, cue: cue)
                 Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
                     commit()
@@ -263,12 +274,10 @@ struct SubsLineEditor: View {
                 .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-cut")
             }
             TextEditor(text: $draft)
-                .font(.allo(16))
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(Pal.surface3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .focused($focus)
+                .onitField(focused: focus)
                 .accessibilityLabel(L.s("טקסט השורה"))
                 .accessibilityIdentifier("subs-line-text")
                 .onChange(of: focus) { _, now in if !now { commit() } }
@@ -391,7 +400,25 @@ struct SubsBleepFold: View {
     var body: some View {
         let d = SubsDerived.of(subs, cutRanges: model.edit.cutRanges)
         let n = subs.bleeped.count
-        return DisclosureGroup(isExpanded: $open) {
+        // Android's fold: the title row with a chevron, the body under it.
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 8) {
+                    FlowChips {
+                        OnitIcon(.waveform, size: 18)
+                        Text(L.s("צפצוף\u{200E}")).font(.allo(14, .semibold))
+                        if n > 0 { Text(n == 1 ? L.s("מילה אחת") : L.s("%d מילים", n)).font(.allo(12)).foregroundColor(Pal.muted) }
+                        if !subs.style.maskBleeped { Text(L.s("מוצגות בכתוביות")).font(.allo(12)).foregroundColor(Pal.amber) }
+                        if !d.orphans.isEmpty { Text(L.s("%d בלי כתובית", d.orphans.count)).font(.allo(12)).foregroundColor(Pal.primary) }
+                    }
+                    OnitIcon(open ? .keyboardArrowUp : .keyboardArrowDown, size: 20)
+                        .foregroundColor(Pal.muted)
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L.s("כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט."))
                     .font(.allo(12)).foregroundColor(Pal.muted)
@@ -414,16 +441,8 @@ struct SubsBleepFold: View {
                 }
             }
             .padding(.top, 6)
-        } label: {
-            FlowChips {
-                Image(systemName: "waveform")
-                Text(L.s("צפצוף\u{200E}")).font(.allo(14, .semibold))
-                if n > 0 { Text(n == 1 ? L.s("מילה אחת") : L.s("%d מילים", n)).font(.allo(12)).foregroundColor(Pal.muted) }
-                if !subs.style.maskBleeped { Text(L.s("מוצגות בכתוביות")).font(.allo(12)).foregroundColor(Pal.amber) }
-                if !d.orphans.isEmpty { Text(L.s("%d בלי כתובית", d.orphans.count)).font(.allo(12)).foregroundColor(Pal.primary) }
             }
         }
-        .tint(Pal.text)
         .padding(10)
         .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onAppear { if !d.orphans.isEmpty { open = true } }

@@ -130,23 +130,6 @@ extension ExportModel {
 
 // MARK: - the export sheet's pieces
 
-/// "What to save": the video or only its sound.
-struct SoundExportFormatPicker: View {
-    @Binding var soundOnly: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L.s("מה לשמור")).font(.allo(15, .semibold))
-            Picker(L.s("מה לשמור"), selection: $soundOnly) {
-                Text(L.s("סרטון")).tag(false)
-                Text(L.s("סאונד בלבד (M4A)")).tag(true)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("export-format")
-        }
-    }
-}
-
 /// What a sound-only export is (shown instead of the video's resolution and codec).
 struct SoundExportNote: View {
     var body: some View {
@@ -156,44 +139,6 @@ struct SoundExportNote: View {
                 .foregroundColor(Pal.muted)
         }
         .accessibilityIdentifier("export-sound-note")
-    }
-}
-
-/// "The M4A is ready": its name and size, and Share (there is no Photos for a sound).
-struct SoundExportDone: View {
-    let name: String
-    let bytes: Int64
-    let onShare: () -> Void
-    let onDone: () -> Void
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 52))
-                .foregroundColor(Pal.primary)
-            Text(L.s("קובץ ה-M4A מוכן"))
-                .font(.allo(20, .semibold, relativeTo: .title3))
-            HStack(spacing: 6) {
-                Text(name).lineLimit(1)
-                Text("·")
-                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                    .environment(\.layoutDirection, .leftToRight)
-            }
-            .font(.allo(14))
-            .foregroundColor(Pal.muted)
-            Button {
-                onShare()
-            } label: {
-                Label(L.t(.share), systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .accessibilityIdentifier("export-sound-share")
-            Button(L.t(.done)) { onDone() }
-                .buttonStyle(SoftButtonStyle())
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 16)
-        .accessibilityIdentifier("export-sound-done")
     }
 }
 

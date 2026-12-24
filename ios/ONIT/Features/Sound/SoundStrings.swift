@@ -30,7 +30,7 @@ enum SoundStrings {
         "קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת": "A clear, even voice: no low rumble, crisper words, balanced volume",
         "קל": "Light",
         "שינוי קול": "Voice change",
-        "שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.": "A voice change makes the speaker harder to recognize, but doesn't guarantee full anonymity.",
+        "שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.": "A changed voice is harder to recognize, but it doesn't guarantee full anonymity.",
         "שיפור קול": "Enhance voice",
         "שלי": "Mine",
         "מה לשמור": "What to save",
