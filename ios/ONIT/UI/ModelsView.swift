@@ -124,7 +124,8 @@ private struct TranslationModelRow: View {
                 Text(L.s("תרגום עברית ↔ אנגלית")).font(.allo(14, .semibold))
                 Text(L.s("מאפשר: כתוביות בשתי השפות")).font(.allo(12)).foregroundColor(Pal.muted)
                 if state == .unsupported {
-                    Text(L.s("תרגום זמין מ-iOS 18")).font(.allo(11)).foregroundColor(Pal.muted)
+                    Text(SubsTranslateJob.platformSupported ? L.s("אין תרגום בין השפות האלה באייפון.") : L.s("תרגום זמין מ-iOS 18"))
+                        .font(.allo(11)).foregroundColor(Pal.muted)
                 }
                 if state == .downloading { OnitSpinner() }
                 if state == .missing || state == .failed {
