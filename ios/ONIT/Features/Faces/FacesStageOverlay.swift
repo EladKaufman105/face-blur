@@ -30,17 +30,12 @@ struct FacesStageOverlay: View {
         return StageMap(toStage: RenderPipeline.sourceToStage(toOut, output: out, rect: rect), source: up)
     }
 
-    /// A track's ellipse in SOURCE pixels at `frame`.
-    private func sourceEllipse(_ t: Track, frame: Int) -> FaceEllipse? {
-        guard let b = t.box(at: frame) else { return nil }
+    /// A track's ellipses in SOURCE pixels at `frame`: its own box and its guessed ones (Track.blurBoxes).
+    private func sourceEllipses(_ t: Track, frame: Int) -> [FaceEllipse] {
         let up = model.uprightSize
-        return FaceBlurRenderer.ellipse(box: b, width: up.width, height: up.height, padding: model.edit.faces.look.padding, scale: t.scale)
-    }
-
-    /// Pixel rect (in the stage's coordinates) of a track's ellipse at `frame`.
-    private func ellipseRect(_ t: Track, frame: Int, map: StageMap) -> CGRect? {
-        guard let e = sourceEllipse(t, frame: frame) else { return nil }
-        return map.stageEllipse(cx: e.cx, cy: e.cy, rx: e.rx, ry: e.ry)
+        return t.blurBoxes(at: frame).map {
+            FaceBlurRenderer.ellipse(box: $0, width: up.width, height: up.height, padding: model.edit.faces.look.padding, scale: t.scale)
+        }
     }
 
     private func hit(_ p: CGPoint, frame: Int, map: StageMap) -> Int? {
@@ -49,14 +44,15 @@ struct FacesStageOverlay: View {
         var best: Int?
         var bestArea = CGFloat.greatestFiniteMagnitude
         for t in model.tracks {
-            guard let e = sourceEllipse(t, frame: frame) else { continue }
-            let dx = (sp.x - e.cx) / e.rx
-            let dy = (sp.y - e.cy) / e.ry
-            if dx * dx + dy * dy <= 1 {
-                let area = e.rx * e.ry
-                if area < bestArea {
-                    bestArea = area
-                    best = t.id
+            for e in sourceEllipses(t, frame: frame) {
+                let dx = (sp.x - e.cx) / e.rx
+                let dy = (sp.y - e.cy) / e.ry
+                if dx * dx + dy * dy <= 1 {
+                    let area = e.rx * e.ry
+                    if area < bestArea {
+                        bestArea = area
+                        best = t.id
+                    }
                 }
             }
         }
@@ -113,11 +109,12 @@ struct FacesStageOverlay: View {
             for t in model.tracks {
                 let selected = t.id == model.selectedTrackID
                 if !model.showOutlines && !selected { continue }
-                guard let r = ellipseRect(t, frame: frame, map: map) else { continue }
-                let path = Path(ellipseIn: r)
                 let color: Color = selected ? Pal.amber : (t.off ? Color.white.opacity(0.55) : Pal.primary)
                 let style = StrokeStyle(lineWidth: selected ? 3 : 2, dash: t.off ? [6, 4] : [])
-                ctx.stroke(path, with: .color(color), style: style)
+                for e in sourceEllipses(t, frame: frame) {
+                    let r = map.stageEllipse(cx: e.cx, cy: e.cy, rx: e.rx, ry: e.ry)
+                    ctx.stroke(Path(ellipseIn: r), with: .color(color), style: style)
+                }
             }
         }
     }
@@ -173,7 +170,7 @@ struct FacesStageOverlay: View {
         MagnificationGesture()
             .onChanged { m in
                 guard !faces.addMode, !faces.isFollowing, let t = model.selectedTrack,
-                      t.box(at: model.currentFrame) != nil else { return }
+                      !t.blurBoxes(at: model.currentFrame).isEmpty else { return }
                 if pinchID == nil {
                     if moving {
                         model.endMove()

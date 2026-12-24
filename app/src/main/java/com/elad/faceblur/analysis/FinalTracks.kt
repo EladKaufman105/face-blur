@@ -19,6 +19,28 @@ object FinalTracks {
         selfie: Boolean,
         sensitivity: Float,
         cancelled: () -> Boolean = { false },
+        /** Those of [cuts] after which the frames' shapes are the same (see [CutDetector.soft]): coverage may run over them. */
+        softCuts: Collection<Int> = emptyList(),
+    ): HoleCover.Covered {
+        val soft = softCuts.filter { it in cuts }
+        val base = pipeline(n, dets, extraDets, motion, cuts, fps, aspect, sensitive, selfie, sensitivity, cancelled)
+        val loose = if (soft.isEmpty()) null else pipeline(n, dets, extraDets, motion, cuts.filter { it !in soft }, fps, aspect, sensitive, selfie, sensitivity, cancelled)
+        // Extra coverage of holes, once, last: it only adds to what the pipeline made.
+        return HoleCover.cover(base, loose, dets, n, motion, cuts, soft, fps, aspect)
+    }
+
+    private fun pipeline(
+        n: Int,
+        dets: Map<Int, List<Det>>,
+        extraDets: Map<Int, List<Det>>,
+        motion: FloatArray,
+        cuts: List<Int>,
+        fps: Float,
+        aspect: Float,
+        sensitive: Boolean,
+        selfie: Boolean,
+        sensitivity: Float,
+        cancelled: () -> Boolean,
     ): List<TreeMap<Int, Box>> {
         val tracks = OfflineTracker(fps, aspect, sensitive).run(n, dets, motion, cuts)
         // The tracks the default detections and the extras at [level] make together (the extras over that level's cut).

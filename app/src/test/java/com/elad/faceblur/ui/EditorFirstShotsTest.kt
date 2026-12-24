@@ -110,6 +110,54 @@ class EditorFirstShotsTest {
         assertEquals(StripFix.DETECT, tapped)
     }
 
+    private val whole = BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3)
+
+    /** The "check" notices beside a running task: suspected holes (several, one) and a lighter detection, each with its close button. */
+    private fun notices(name: String, hebrew: Boolean, fontScale: Float = 1f) {
+        org.robolectric.RuntimeEnvironment.setFontScale(fontScale)
+        show(hebrew) {
+            Column(Modifier.fillMaxSize()) {
+                StatusStrip(blurStatusOf(whole.copy(holes = 3)), onFix = {}, tasks = listOf(com.elad.faceblur.edit.detectionTask(0.4f)))
+                StatusStrip(blurStatusOf(whole.copy(holes = 1)), onFix = {})
+                StatusStrip(blurStatusOf(whole.copy(lowConfidence = true)), onFix = {})
+            }
+        }
+        shot(name)
+    }
+
+    @Test fun noticeHe() = notices("33-check-notice-he-360x640", true)
+
+    @Test fun noticeEn() = notices("34-check-notice-en-360x640", false)
+
+    @Test fun noticeLargeFont() = notices("35-check-notice-he-font13-360x640", true, 1.3f)
+
+    @Test
+    fun theNoticeHasACloseButton() {
+        var tapped: StripFix? = null
+        show { StatusStrip(blurStatusOf(whole.copy(holes = 2)), onFix = { tapped = it }) }
+        val b = rule.onNodeWithTag(Tags.STATUS_CLOSE).assertHasClickAction().getBoundsInRoot()
+        assertTrue("a touch target", (b.bottom - b.top).value >= 44f && (b.right - b.left).value >= 44f)
+        rule.onNodeWithTag(Tags.STATUS_CLOSE).performClick()
+        assertEquals(StripFix.CLOSE_CHECK, tapped)
+        rule.onNodeWithTag(Tags.STATUS_FIX).performClick()
+        assertEquals(StripFix.NEXT_HOLE, tapped)
+    }
+
+    @Test
+    fun whatSaysFacesAreNotBlurredCannotBeClosed() {
+        show {
+            Column {
+                for (f in listOf(
+                    whole.copy(blursOn = 0, peopleBlurred = 0, checkDone = true),
+                    whole.copy(blursOn = 2, peopleBlurred = 2, checkDone = true),
+                    BlurFacts(searched = false, wanted = true, failed = true, checkDone = true),
+                    BlurFacts(searched = false, wanted = true, blurs = 1, blursOn = 1, people = 1, peopleBlurred = 1, checkDone = true),
+                )) StatusStrip(blurStatusOf(f), onFix = {})
+            }
+        }
+        rule.onNodeWithTag(Tags.STATUS_CLOSE).assertDoesNotExist()
+    }
+
     @Composable
     private fun Phone() {
         val scheme = MaterialTheme.colorScheme

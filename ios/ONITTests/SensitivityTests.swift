@@ -84,13 +84,14 @@ final class SensitivityTests: XCTestCase {
         let root = try TestResources.json("final_tracks") as! [String: Any]
         let n = Fixture.i(root["n"]), fps = Fixture.d(root["fps"]), aspect = Fixture.d(root["aspect"])
         let cuts = (root["cuts"] as! [NSNumber]).map { $0.intValue }
+        let soft = (root["soft"] as! [NSNumber]).map { $0.intValue }
         let dets = Fixture.detMap(root["dets"]), extra = Fixture.detMap(root["extra"])
         let cases = root["cases"] as! [[String: Any]]
         XCTAssertEqual(cases.count, 7)
         for c in cases {
             let sensitive = c["sensitive"] as! Bool, selfie = c["selfie"] as! Bool, sens = Fixture.i(c["sensitivity"])
             let name = "sensitive \(sensitive) sensitivity \(sens) selfie \(selfie)"
-            let got = FinalTracks.make(n: n, dets: dets, extra: extra, cuts: cuts, fps: fps, aspect: aspect, sensitive: sensitive, sensitivity: sens, selfie: selfie)
+            let got = FinalTracks.make(n: n, dets: dets, extra: extra, cuts: cuts, fps: fps, aspect: aspect, sensitive: sensitive, sensitivity: sens, selfie: selfie, softCuts: soft)
             let want = c["tracks"] as! [[String: Any]]
             XCTAssertEqual(got.count, want.count, name)
             for (t, e) in zip(got, want) {
@@ -101,6 +102,13 @@ final class SensitivityTests: XCTestCase {
                 var worst: Float = 0
                 for k in 0..<min(t.boxes.count, boxes.count) { worst = max(worst, abs(t.boxes[k] - boxes[k])) }
                 XCTAssertLessThan(worst, 1e-3, "\(name): boxes of \(e["id"]!)")
+                let runs = e["guess"] as! [[String: Any]]
+                XCTAssertEqual((t.guess ?? []).map { $0.first }, runs.map { Fixture.i($0["first"]) }, "\(name): guesses of \(e["id"]!)")
+                for (g, r) in zip(t.guess ?? [], runs) {
+                    let gb = Fixture.floats(r["boxes"])
+                    XCTAssertEqual(g.boxes.count, gb.count, "\(name): guess length of \(e["id"]!)")
+                    for k in 0..<min(g.boxes.count, gb.count) { XCTAssertEqual(g.boxes[k], gb[k], accuracy: 1e-3, "\(name): guess of \(e["id"]!)") }
+                }
             }
         }
     }

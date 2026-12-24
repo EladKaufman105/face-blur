@@ -286,8 +286,11 @@ internal fun EditorAlertStrip(
         }
         if (blur != null) add(blur)
         if (sheet) addAll(sheetGateAlerts(ctrl))
-        if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
-        if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
+        // Said once: closed, they stay closed until a new detection (the export sheet still says them).
+        val closed = ctrl.session.lighterNoteClosed
+        val close = { ctrl.session.lighterNoteClosed = true }
+        if (fast && !closed) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק"), action = t("סגור"), onAction = close, actionInline = true))
+        if (selfie && !closed) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש"), action = t("סגור"), onAction = close, actionInline = true))
         if (sheet) addAll(sheetAlerts(ctrl))
         addAll(tasks)
     }

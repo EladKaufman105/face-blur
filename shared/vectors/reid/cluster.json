@@ -948,6 +948,272 @@
      5
     ]
    ]
+  },
+  {
+   "name": "a piece joins its person",
+   "why": "A short piece is put with the group it matches; one on screen with that group, and a stranger, stay out.",
+   "items": [
+    {
+     "id": 0,
+     "first": 0,
+     "last": 40,
+     "samples": [
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    {
+     "id": 1,
+     "first": 60,
+     "last": 90,
+     "samples": [
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    {
+     "id": 2,
+     "first": 100,
+     "last": 104,
+     "samples": [
+      [
+       0.9,
+       0.4358898943540673,
+       0,
+       0
+      ],
+      [
+       0.9,
+       0.4358898943540673,
+       0,
+       0
+      ]
+     ],
+     "piece": true
+    },
+    {
+     "id": 3,
+     "first": 30,
+     "last": 34,
+     "samples": [
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ],
+     "piece": true
+    },
+    {
+     "id": 4,
+     "first": 110,
+     "last": 114,
+     "samples": [
+      [
+       0.3,
+       0.9539392014169457,
+       0,
+       0
+      ],
+      [
+       0.3,
+       0.9539392014169457,
+       0,
+       0
+      ]
+     ],
+     "piece": true
+    }
+   ],
+   "groups": [
+    [
+     0,
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "a piece never joins two people",
+   "why": "1 and 2 (cosine 0.55) stay two; the piece between them, that would raise their average, joins only the one it is most like.",
+   "items": [
+    {
+     "id": 1,
+     "first": 0,
+     "last": 40,
+     "samples": [
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    {
+     "id": 2,
+     "first": 50,
+     "last": 90,
+     "samples": [
+      [
+       0.55,
+       0.8351646544245033,
+       0,
+       0
+      ],
+      [
+       0.55,
+       0.8351646544245033,
+       0,
+       0
+      ]
+     ]
+    },
+    {
+     "id": 3,
+     "first": 100,
+     "last": 104,
+     "samples": [
+      [
+       0.9,
+       0.4358898943540673,
+       0,
+       0
+      ],
+      [
+       0.9,
+       0.4358898943540673,
+       0,
+       0
+      ]
+     ],
+     "piece": true
+    }
+   ],
+   "groups": [
+    [
+     1,
+     3
+    ]
+   ]
+  },
+  {
+   "name": "pieces among themselves",
+   "why": "Two pieces of a face no longer track has are one person; a piece with one crop stays alone.",
+   "items": [
+    {
+     "id": 0,
+     "first": 0,
+     "last": 40,
+     "samples": [
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    {
+     "id": 1,
+     "first": 50,
+     "last": 54,
+     "samples": [
+      [
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ]
+     ],
+     "piece": true
+    },
+    {
+     "id": 2,
+     "first": 60,
+     "last": 64,
+     "samples": [
+      [
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ]
+     ],
+     "piece": true
+    },
+    {
+     "id": 3,
+     "first": 70,
+     "last": 74,
+     "samples": [
+      [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ],
+     "piece": true
+    }
+   ],
+   "groups": [
+    [
+     1,
+     2
+    ]
+   ]
   }
  ]
 }

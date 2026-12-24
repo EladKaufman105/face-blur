@@ -35,8 +35,9 @@ enum FaceBlurRenderer {
     static func ellipses(tracks: [Track], frame: Int, look: Look, width: CGFloat, height: CGFloat) -> [FaceEllipse] {
         var list: [FaceEllipse] = []
         for t in tracks where !t.off {
-            guard let b = t.box(at: frame) else { continue }
-            list.append(ellipse(box: b, width: width, height: height, padding: look.padding, scale: t.scale))
+            for b in t.blurBoxes(at: frame) {
+                list.append(ellipse(box: b, width: width, height: height, padding: look.padding, scale: t.scale))
+            }
         }
         return list
     }
