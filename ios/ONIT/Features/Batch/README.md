@@ -11,7 +11,8 @@ Up to 10 videos and ONE template, made one after the other: import -> apply the 
 | `BatchHost.swift` | Home screen parts: entry button, banner, folders in Projects, the screens. |
 | `BatchSetupView.swift`, `BatchQueueView.swift` | Pick videos and template; progress, cancel, skip and the end review. |
 | `BatchProjects.swift` | `ProjectStore` additions: `standalone`, `projects(inBatch:)`, `renameBatch`, `deleteBatch`. |
-| `BatchTime.swift` | The estimate (web `videoMs`, with its starting speeds) and the speech-model check. |
+| `BatchMath.swift` | The estimate, the time left and their texts, and the speeds learned on this phone (Android `BatchMath`, `AppPrefs.analysisRatio` / `renderRatio`; the subtitles' speed is the Subtitles feature's learned one). |
+| `BatchTime.swift` | The speech model a batch needs. |
 
 Privacy:
 - A video whose protective step did not finish is never exported: it is "failed" with the reason, and the review flags it.
@@ -33,4 +34,5 @@ what applies to the device.
 A template's translation runs here too (`TemplateTranslate`), with the language pack already on the phone; without it the
 video is saved in the spoken language with a note.
 
-Not done: the learned speeds of the estimate (web batchspeed.ts); a batch does not download the speech model by itself (the setup screen offers it).
+The analysis speed is learned from batch videos only (Android also learns it from a single video in the editor); the
+export speed likewise. A batch does not download the speech model by itself (the setup screen offers it).

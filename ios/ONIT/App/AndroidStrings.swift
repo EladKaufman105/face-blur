@@ -182,7 +182,7 @@ enum AndroidStrings {
         "פנוי במכשיר: %@": "Free on device: %@",
         "הורד את החסרים · %@": "Download missing · %@",
         "איחוד אוטומטי של פנים של אותו אדם": "Group the faces of one person automatically",
-        "חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד.": "Part of face detection. A one-time model download. The comparison runs on the device, and the faces are blurred even without it.",
+        "חלק מזיהוי הפנים. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד.": "Part of face detection. The comparison runs on the device, and the faces are blurred even without it.",
         "למחוק את \"%@\"?": "Delete \"%@\"?",
         "יתפנו %@. כדי להשתמש בכלי שוב צריך להוריד את המודל מחדש.": "Frees %@. To use the feature again you download the model again.",
         "רישיון": "Licence",
