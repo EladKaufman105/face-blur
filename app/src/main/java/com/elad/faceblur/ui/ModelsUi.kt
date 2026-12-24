@@ -236,6 +236,7 @@ private fun JobBar(s: PackStatus) {
  * it, then the download's progress, waiting, failure or an update. Shows nothing when the pack is
  * installed and current (or, with [showReady], a short "ready" line).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null) {
     val ctx = LocalContext.current
@@ -315,7 +316,8 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                     TextButton(onClick = { d.cancel(id) }) { Text(t("ביטול")) }
                 }
                 else -> if (s.installed != Installed.PENDING) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
+                    // "No connection" goes under the button where the two don't fit one line (large text): beside it, it was a column of letters.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                         Button(
                             onClick = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) },
                             enabled = !offline,
@@ -332,7 +334,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                                 },
                             )
                         }
-                        if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall)
+                        if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
                     }
                 }
             }
