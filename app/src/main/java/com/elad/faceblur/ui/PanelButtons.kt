@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -178,6 +180,7 @@ internal fun ActionItem(
             .fillMaxWidth()
             .background(back)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { if (on) selected = true }
             .heightIn(min = 52.dp)
             .padding(horizontal = Space.M, vertical = Space.S),
         verticalAlignment = Alignment.CenterVertically,

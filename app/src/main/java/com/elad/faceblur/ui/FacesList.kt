@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.heightIn
 import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,15 +18,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,7 +60,7 @@ import kotlinx.coroutines.withContext
  * for everyone at once. Each is one undo step. In a session opened without face detection it
  * offers "Find faces" in their place.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun FacesList(ctrl: EditorController) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
@@ -92,12 +98,27 @@ internal fun FacesList(ctrl: EditorController) {
     val grouping = canGroup && peopleProgress == null
     // Merging by hand is a mode of its own: the tiles choose people, and only its hint and its buttons are under them.
     val merging = grouping && editing
+    // The mode ends for good when merging is no longer possible (a comparison started, one blur left): it never comes back by itself.
+    LaunchedEffect(grouping) { if (!grouping) { editing = false; picked = emptyList() } }
+    // Its row is at the foot of the list: the tiles to choose from come into view.
+    val top = remember { BringIntoViewRequester() }
+    LaunchedEffect(merging) { if (merging) { withFrameNanos {}; top.bringIntoView() } }
+    val hint: @Composable () -> Unit = {
+        Text(
+            if (merging) t("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
+            else t("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         Text(
             if (grouped) t("%d מתוך %d אנשים מטושטשים").format(ctrl.model.peopleOn, people.size)
             else t("%d מתוך %d מטושטשות").format(ctrl.model.blursOn, tracks.size),
             style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.bringIntoViewRequester(top),
         )
+        if (merging) hint()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             people.forEachIndexed { k, p ->
                 val tr = p.tracks.first()
@@ -110,20 +131,15 @@ internal fun FacesList(ctrl: EditorController) {
                     manual = many == 1 && tr.manual,
                     partly = !p.allOn && !p.allOff,
                     many = many,
-                    picked = editing && p.key in picked,
+                    picked = merging && p.key in picked,
                     onToggle = {
-                        if (editing) picked = if (p.key in picked) picked - p.key else (picked + p.key).takeLast(2)
+                        if (merging) picked = if (p.key in picked) picked - p.key else (picked + p.key).takeLast(2)
                         else if (many == 1) ctrl.toggleBlurOff(tr.id) else ctrl.togglePersonOff(p.key)
                     },
                 )
             }
         }
-        Text(
-            if (merging) t("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
-            else t("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (!merging) hint()
         if (merging) {
             val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
             PanelPair {

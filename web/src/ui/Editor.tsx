@@ -2071,6 +2071,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const [mergeMode, setMergeMode] = useState(false)
   const [mergePick, setMergePick] = useState<number[]>([])
+  // With one blur left (or none) there is nothing to merge or separate: the mode ends.
+  const canMerge = tracks.length > 1
+  useEffect(() => { if (!canMerge) { setMergeMode(false); setMergePick([]) } }, [canMerge])
+  // Its row is at the foot of the list: the tiles to choose from come into view.
+  useLayoutEffect(() => { if (mergeMode) document.querySelector('.merge-hint')?.scrollIntoView({ block: 'center' }) }, [mergeMode])
   // Grouping the faces of one person is part of the detection (lib/identity.ts groupWithDetection). It runs here, on its own, only for blurs the
   // detection left without a person: the mobile-data rule said wait for Wi-Fi, it failed or was skipped, or a re-run's new faces (one tap, or by itself when the rule lets the model come).
   const [grouping, setGrouping] = useState<number | null>(null)
@@ -2399,7 +2404,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {tab === 'faces' && S('manual') && (
           <section class="card">
             <PanelActions>
-              <ActionItem cls="add-blur" icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לכל מה שלא נמצא, גם לוחית רישוי')} opens={!adding} pressed={adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
+              <ActionItem cls={'add-blur' + (adding ? ' on' : '')} icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לכל מה שלא נמצא, גם לוחית רישוי')} opens={!adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
             </PanelActions>
           </section>
         )}
@@ -2411,6 +2416,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
           ) : (
             <>
+              {mergeMode && <p class="small muted merge-hint" style="margin:0 0 8px">{t('בחר שני אנשים שהם אותו אדם')}</p>}
               <div class="faces">
                 {people.map((p, k) => {
                   const tr = p.tracks.find((x) => thumbOf.get(x.id)) ?? p.tracks[0]
@@ -2429,8 +2435,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               </div>
               {mergeMode ? (
                 <>
-                  <p class="small muted merge-hint" style="margin:8px 0">{t('בחר שני אנשים שהם אותו אדם')}</p>
-                  <div class="p-stack">
+                  <div class="p-stack" style="margin-top:8px">
                     {(() => {
                       const one = mergePick.length === 1 ? people.find((p) => p.key === mergePick[0]) : undefined
                       return <button class="btn tonal p-wide separate-all" disabled={!one || one.tracks.length < 2} onClick={() => separateAll(one!)}>{t('הפרד הכל')}</button>

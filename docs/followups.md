@@ -73,6 +73,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - Reopening the subtitle list with a line left open and a bleep that has no subtitle scrolls to the top instead of the line. [app] (from #155, round 2) — on re-entry only open the fold; scroll for new ones or the export's link.
 - "Remove these bleeps" on two bleeps with no subtitle that overlap only partly can need two taps (it fails safe). [app] (from #155, round 2) — leave all of the chosen words out of `keep` in `unbleepWords`.
+- Faces menu, web: the note under "Add blur" no longer says that the blur follows what was tapped. [web] (#178, round 1) — say it in the prompt over the video.
+- App: an open "Identify speakers" section folds, and its speaker count resets, when a translation starts or ends (`SubtitlesSheet.kt`, `more()` is composed in two places). [app] (#178, round 1) — keep the state above both.
 
 ## Alert strip
 

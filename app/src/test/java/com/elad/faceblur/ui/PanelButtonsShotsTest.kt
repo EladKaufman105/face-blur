@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
@@ -202,6 +204,40 @@ class PanelButtonsShotsTest {
     @Config(qualifiers = "w360dp-h2000dp-xhdpi")
     @Test fun facesLargeText() = faces("04-faces-large", scale = 1.8f)
     @Test fun facesMerge() = faces("05-faces-merge", merge = true)
+
+    /** Privacy: where merging stops being possible (one blur left) the mode ends, and a tile turns its blur off and on again, as its hint says. */
+    @Test fun mergeModeEndsWithOneBlurLeft() {
+        val ctrl = controller()
+        show { Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.L)) { FacesList(ctrl) } }
+        rule.onNodeWithText(t("מזג והפרד ידנית")).performClick()
+        rule.waitForIdle()
+        val ids = ctrl.model.tracks.map { it.id }
+        for (id in ids.drop(1)) rule.runOnUiThread { ctrl.select(id); ctrl.deleteSelected() }
+        rule.waitForIdle()
+        rule.onNodeWithText(t("סיום מיזוג")).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.FACE_TILE).performClick()
+        rule.waitForIdle()
+        assertEquals("a tap turns the blur off", 0, ctrl.model.blursOn)
+        rule.onNodeWithTag(Tags.FACE_TILE).performClick()
+        rule.waitForIdle()
+        assertEquals("a tap turns it back on", 1, ctrl.model.blursOn)
+        // Undo brings the other blurs back, not the mode.
+        rule.runOnUiThread { repeat(4) { ctrl.undo() } }
+        rule.waitForIdle()
+        assertEquals(3, ctrl.model.tracks.size)
+        rule.onNodeWithText(t("סיום מיזוג")).assertDoesNotExist()
+    }
+
+    /** The mode's row is at the foot of a long list: its hint and first tiles come into view. */
+    @Config(qualifiers = "w360dp-h260dp-xhdpi")
+    @Test fun mergeModeShowsItsTiles() {
+        val ctrl = controller()
+        show { Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.L)) { FacesList(ctrl) } }
+        rule.onNodeWithText(t("מזג והפרד ידנית")).performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(t("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")).assertIsDisplayed()
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag(Tags.FACE_TILE))[0].assertIsDisplayed()
+    }
 
     // ------------------------------------------------------------------ cut
 

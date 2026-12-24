@@ -599,7 +599,6 @@ internal val English: Map<String, String> = mapOf(
     "הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\"." to "Move the timeline to the end of the part and tap \"End here\".",
     "החזר את הקטע כאן" to "Bring back the part here",
     "החזר הכל" to "Bring back all",
-    "לפי הטקסט" to "By text",
     "כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת." to "To cut by text you need subtitles first: they mark when each word is said.",
     "הקש על מילה כדי לחתוך אותה מהסרטון, ושוב כדי להחזיר. המספריים חותכים משפט שלם." to "Tap a word to cut it from the video, and again to bring it back. The scissors cut a whole sentence.",
     "חתוך את כל המשפט" to "Cut the whole sentence",
