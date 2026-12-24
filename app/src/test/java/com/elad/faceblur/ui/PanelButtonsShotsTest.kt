@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -139,7 +141,15 @@ class PanelButtonsShotsTest {
         for (node in rule.onAllNodes(texts, useUnmergedTree = true).fetchSemanticsNodes()) {
             val results = mutableListOf<TextLayoutResult>()
             node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-            for (r in results) assertFalse("clipped: ${r.layoutInput.text}", r.hasVisualOverflow)
+            // Measured by the lines themselves (the layout's own overflow flag is set by rounding on a text that wraps its width).
+            for (r in results) {
+                val text = r.layoutInput.text
+                for (i in 0 until r.lineCount) {
+                    assertFalse("cut with an ellipsis: $text", r.isLineEllipsized(i))
+                    assertTrue("wider than its place: $text", r.getLineRight(i) - r.getLineLeft(i) <= r.size.width + 2f)
+                }
+                assertTrue("taller than its place: $text", r.getLineBottom(r.lineCount - 1) <= r.size.height + 2f)
+            }
         }
     }
 
@@ -147,7 +157,7 @@ class PanelButtonsShotsTest {
 
     private fun faces(name: String, he: Boolean = true, light: Boolean = false, scale: Float = 1f, merge: Boolean = false) {
         val ctrl = controller()
-        show(he, light, scale) { Column(Modifier.padding(Space.L)) { FacesList(ctrl) } }
+        show(he, light, scale) { Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.L)) { FacesList(ctrl) } }
         if (merge) {
             rule.onNodeWithText(t("מזג והפרד ידנית")).performClick()
             rule.waitForIdle()
@@ -162,6 +172,8 @@ class PanelButtonsShotsTest {
     @Test fun facesHe() = faces("01-faces-he")
     @Test fun facesEn() = faces("02-faces-en", he = false)
     @Test fun facesLight() = faces("03-faces-light", light = true)
+    /** A taller screen, so the whole list is on it with large text. */
+    @Config(qualifiers = "w360dp-h2000dp-xhdpi")
     @Test fun facesLargeText() = faces("04-faces-large", scale = 1.8f)
     @Test fun facesMerge() = faces("05-faces-merge", merge = true)
 
