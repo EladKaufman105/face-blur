@@ -104,7 +104,7 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
         ) : null))}
       </div>
       {w && !quick && (
-        <div class="word-acts" role="group" aria-label={w.text.trim()}>
+        <div class="word-acts p-pair" role="group" aria-label={w.text.trim()}>
           <button class={'btn act-cut ' + (isCut ? 'danger-btn' : 'tonal')} onClick={() => toggleCut(wordSpan(w))}><CutIcon size={18} /> {isCut ? t('החזר לסרטון') : t('חתוך מהסרטון')}</button>
           <button class={'btn act-beep ' + (isBeep ? 'primary' : 'tonal')} aria-pressed={isBeep} onClick={() => beep(k!)}>♪ {isBeep ? t('בטל צפצוף') : t('צפצף')}</button>
         </div>

@@ -2075,7 +2075,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const canMerge = tracks.length > 1
   useEffect(() => { if (!canMerge) { setMergeMode(false); setMergePick([]) } }, [canMerge])
   // Its row is at the foot of the list: the tiles to choose from come into view.
-  useLayoutEffect(() => { if (mergeMode) document.querySelector('.merge-hint')?.scrollIntoView({ block: 'center' }) }, [mergeMode])
+  // (In the phone's panel the card goes to its top; elsewhere the page itself would move, so only as far as needed.)
+  useLayoutEffect(() => {
+    const hint = mergeMode ? document.querySelector('.merge-hint') : null
+    if (narrow) hint?.closest('.card')?.scrollIntoView({ block: 'start' })
+    else hint?.scrollIntoView({ block: 'center' })
+  }, [mergeMode])
   // Grouping the faces of one person is part of the detection (lib/identity.ts groupWithDetection). It runs here, on its own, only for blurs the
   // detection left without a person: the mobile-data rule said wait for Wi-Fi, it failed or was skipped, or a re-run's new faces (one tap, or by itself when the rule lets the model come).
   const [grouping, setGrouping] = useState<number | null>(null)

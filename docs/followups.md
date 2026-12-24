@@ -106,6 +106,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The spec says the sound file is memory-mapped, but the code uses positional reads. [app] (from #85) — update the spec.
 - `storageNotice` shows `needBytes * 3 / 2`; check that it is the intended number (the free space the decode asks for). [app] (from #85) — confirm and name it in the code.
 - `AudioDecoder.decode` drops up to 250 ms of sound past the track's stated duration (the codec's end padding) to avoid a second full-size copy. [app] (from the subtitles OOM fix) — keep it if a real case shows lost words at the very end.
+- App: an SRT file that finished loading during a subtitle run is dropped with no message when the run ends well on a phone (the menu closes), and after a cancelled run it asks to replace subtitles that don't exist (`SrtImport.kt`). It fails safe: choose the file again. [app] (#178, round 2) — keep the waiting file above the menu, and import it at once when there is nothing to replace.
 
 ## Speech models / Hebrew model
 

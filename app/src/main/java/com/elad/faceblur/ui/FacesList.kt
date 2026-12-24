@@ -97,9 +97,10 @@ internal fun FacesList(ctrl: EditorController) {
     val canGroup = !ctrl.session.subtitlesOnly && tracks.size > 1
     val grouping = canGroup && peopleProgress == null
     // Merging by hand is a mode of its own: the tiles choose people, and only its hint and its buttons are under them.
-    val merging = grouping && editing
-    // The mode ends for good when merging is no longer possible (a comparison started, one blur left): it never comes back by itself.
-    LaunchedEffect(grouping) { if (!grouping) { editing = false; picked = emptyList() } }
+    val merging = canGroup && editing
+    // With one blur left the mode ends for good. Never when a comparison starts by itself: a tap meant to choose would turn a blur off.
+    LaunchedEffect(canGroup) { if (!canGroup) { editing = false; picked = emptyList() } }
+    LaunchedEffect(grouping) { picked = emptyList() }
     // Its row is at the foot of the list: the tiles to choose from come into view.
     val top = remember { BringIntoViewRequester() }
     LaunchedEffect(merging) { if (merging) { withFrameNanos {}; top.bringIntoView() } }
@@ -142,9 +143,11 @@ internal fun FacesList(ctrl: EditorController) {
         if (!merging) hint()
         if (merging) {
             val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
+            // Not while the faces are compared: its result makes people of its own.
+            if (!grouping) TaskPointer()
             PanelPair {
-                PanelButton(t("מזג"), { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() }, enabled = picked.size == 2)
-                PanelButton(t("הפרד"), { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() }, enabled = one != null && one.tracks.size > 1)
+                PanelButton(t("מזג"), { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() }, enabled = grouping && picked.size == 2)
+                PanelButton(t("הפרד"), { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() }, enabled = grouping && one != null && one.tracks.size > 1)
             }
             PanelQuiet(t("סיום מיזוג"), { editing = false; picked = emptyList() })
             if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }

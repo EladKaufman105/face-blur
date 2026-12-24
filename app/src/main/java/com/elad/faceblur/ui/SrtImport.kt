@@ -80,7 +80,7 @@ internal fun rememberSrtImport(ctrl: EditorController): SrtImport {
             val list = withContext(Dispatchers.Default) { text?.let { Srt.toNewCues(Srt.parse(it)) }.orEmpty() }
             when {
                 list.isEmpty() -> error = t("לא נמצאו כתוביות בקובץ")
-                // Read to its end during a run that writes subtitles: it waits, and asks when the run is over.
+                // Read to its end during a run that writes subtitles: never put in over it. It waits, and asks after the run while this menu is open.
                 ctrl.subsBusy || ctrl.model.cues.isNotEmpty() || ctrl.model.bleeps.isNotEmpty() -> pending = list
                 else -> ctrl.importSubtitles(list)
             }
