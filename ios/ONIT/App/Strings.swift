@@ -24,6 +24,7 @@ extension L {
         BatchStrings.en,
         LicencesStrings.en,
         AndroidStrings.en,
+        ExportStrings.en,
     ]
 
     /// Hebrew -> English over every table and the enum's pairs.
