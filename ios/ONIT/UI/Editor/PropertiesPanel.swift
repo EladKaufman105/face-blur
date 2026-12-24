@@ -151,7 +151,7 @@ private struct FaceProperties: View {
         if let t = model.tracks.first(where: { $0.id == id }) {
             let busy = faces.isFollowingTrack(id)
             let canFollow = !faces.isFollowing && !faces.isRunning
-            let a = time(t.start), b = time(t.end) + 1 / max(1, model.fps)
+            let a = time(t.first), b = time(t.last) + 1 / max(1, model.fps)
             PropTimes(range: PropTimes.span(a, b), seconds: b - a)
             FlowChips(spacing: 8) {
                 Button(L.s("התחלה כאן")) { model.startHere() }
