@@ -57,7 +57,7 @@ ios/
                          Templates, Batch; FeatureRegistry; Shared (FeatureBridge, lanes, GestureSlider)
     Projects/            ProjectStore: projects on disk (project.json, the video, thumb.jpg)
     Render/              the render chain (FrameEffect, VideoCompositionFactory, RenderPipeline, RenderGeometry, RenderResources),
-                         AudioPlan, CompositionBuilder, ExportPlan, Exporter, FaceBlurRenderer
+                         AudioPlan, CompositionBuilder, ExportPlan, Exporter, VideoExportSession, FaceBlurRenderer
     UI/                  Home, Settings, and Editor/ (EditorView with the tool sheet, EditorModel, groups, panels registry, timeline, strips, stage, export sheet)
     Resources/           Assets.xcassets, localized InfoPlist.strings, sfx/ (the sound effects and their credits)
   ONITTests/             unit tests, Fixtures/ and Media/ (Media/*.mp4 is filled by CI)

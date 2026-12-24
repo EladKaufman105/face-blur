@@ -30,9 +30,24 @@ final class ExportModel: ObservableObject {
     @Published var photosDenied = false
     /// The finished file's size in bytes (the done screen).
     @Published var outputBytes: Int64 = 0
+    /// The last exported picture (composed: blurred, as it is being written), for the progress screen.
+    @Published var preview: CGImage?
+    /// The progress screen's stats panel; nil until the export knows what it is making.
+    @Published var stats: ExportStats?
+    /// The file is HDR (the done screen says so).
+    @Published var keptHdr = false
+    /// The short side the encoder gave instead of the one asked for; 0: as asked.
+    @Published var resizedTo = 0
+    /// The .srt files the export saved by itself (`ExportPrefs.saveSrt`); nil: it was not asked to.
+    @Published var srt: ExportSrtSaved?
 
     // (internal, not private: the sound-only export, Features/Sound/SoundOnlyExport.swift, runs on the same state.)
     var session: AVAssetExportSession?
+    var writing: VideoExportSession?
+    private let counters = ExportCounters()
+    private var history = ExportHistory()
+    /// Which run a late preview frame belongs to.
+    private var run = 0
     var timer: Timer?
     var cancelRequested = false
 
@@ -40,26 +55,41 @@ final class ExportModel: ObservableObject {
 
     deinit {
         timer?.invalidate()
+        if let u = outputURL { ExportModel.discard(u) }
     }
 
     func cancel() {
         cancelRequested = true
         session?.cancelExport()
+        writing?.cancelExport()
     }
 
     func reset() {
+        removeOutput()
         phase = .idle
         progress = 0
-        outputURL = nil
         savedToPhotos = false
         photosDenied = false
         outputBytes = 0
+        preview = nil
+        stats = nil
+        keptHdr = false
+        resizedTo = 0
+        srt = nil
         cancelRequested = false
+        run += 1
     }
 
     func removeOutput() {
-        if let u = outputURL { try? FileManager.default.removeItem(at: u) }
+        if let u = outputURL { ExportModel.discard(u) }
         outputURL = nil
+    }
+
+    /// Deletes an export's file, with the folder that was made for that one export (`tmp/ONIT-<uuid>`).
+    static func discard(_ out: URL) {
+        try? FileManager.default.removeItem(at: out)
+        let dir = out.deletingLastPathComponent()
+        if dir.lastPathComponent.hasPrefix("ONIT-") { try? FileManager.default.removeItem(at: dir) }
     }
 
     /// Runs the whole export of `plan`. Messages for failures come back as `.failed` with an empty string
@@ -101,54 +131,88 @@ final class ExportModel: ObservableObject {
         let app = AppFront.shared
         let supported = BackgroundWork.isSupported
         var attempt = 0
+        // HDR and copying the sound as it is are tried first. A failed writing that used either is made once more without
+        // both, unless what stopped it has nothing to do with them (`failedFromOutside`).
+        var plain = false
         var out: URL
         var resources: RenderResources
         var status: AVAssetExportSession.Status
         var error: Error?
+        var made: VideoExportSession
         while true {
             let softwareOnly = ExportRedo.softwareOnly(attempt: attempt, inBackground: app.inBackground, supported: supported)
-            let made: (AVAssetExportSession, URL, RenderResources)
+            let built: (VideoExportSession, URL, RenderResources)
             do {
-                made = try ExportModel.makeSessionWithResources(plan: plan)
+                built = try ExportModel.makeSessionWithResources(plan: plan, plain: plain)
             } catch {
                 phase = .failed("")
                 return
             }
-            let session = made.0
-            out = made.1
-            resources = made.2
+            let writing = built.0
+            made = writing
+            out = built.1
+            resources = built.2
             resources.softwareOnly = softwareOnly
-            self.session = session
+            self.writing = writing
             let mark = app.mark()
             progress = 0
+            preview = nil
+            stats = nil
+
+            counters.reset()
+            counters.facts = ExportModel.facts(plan: plan, session: writing)
+            writing.counters = counters
+            writing.previewInSoftware = softwareOnly
+            run += 1
+            let thisRun = run
+            // No picture while the app is in the back (no GPU there), nor once a stage has failed to draw its part.
+            writing.wantsPreview = { [weak resources] in !app.inBackground && resources?.failed == false }
+            writing.onPreview = { [weak self] image in
+                DispatchQueue.main.async {
+                    guard let self = self, self.run == thisRun, self.phase == .exporting else { return }
+                    self.preview = image
+                }
+            }
 
             timer?.invalidate()
-            let t = Timer(timeInterval: 0.25, repeats: true) { [weak self, weak session] _ in
-                guard let self = self, let session = session else { return }
-                self.progress = Double(session.progress)
+            history = ExportHistory()
+            let t = Timer(timeInterval: 0.25, repeats: true) { [weak self, weak writing] _ in
+                guard let self = self, let writing = writing else { return }
+                self.progress = Double(writing.progress)
+                let ms = Int(ProcessInfo.processInfo.systemUptime * 1000)
+                if let s = self.history.add(self.counters.snapshot(atMs: ms)) { self.stats = s }
             }
             RunLoop.main.add(t, forMode: .common)
             timer = t
+            if cancelRequested { writing.cancelExport() }
 
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                session.exportAsynchronously {
+                writing.exportAsynchronously {
                     cont.resume()
                 }
             }
             timer?.invalidate()
             timer = nil
-            status = session.status
-            error = session.error
-            self.session = nil
+            status = writing.status
+            error = writing.error
+            self.writing = nil
 
             if ExportRedo.mustRedo(softwareOnly: softwareOnly, cancelled: cancelRequested,
                                    backgrounded: app.wasInBackground(since: mark), supported: supported) {
-                try? FileManager.default.removeItem(at: out)
+                ExportModel.discard(out)
                 attempt += 1
+                continue
+            }
+            if status == .failed && !cancelRequested && !plain && (writing.usedHDR || writing.usedPassthrough)
+                && !app.wasInBackground(since: mark) && !ExportModel.failedFromOutside(error) {
+                ExportModel.discard(out)
+                plain = true
                 continue
             }
             break
         }
+        preview = nil
+        stats = nil
 
         if let kept = await ExportModel.rejection(of: out, cancelled: cancelRequested, status: status, error: error,
                                                   resources: resources) {
@@ -159,12 +223,17 @@ final class ExportModel: ObservableObject {
         outputURL = out
         let attrs = try? FileManager.default.attributesOfItem(atPath: out.path)
         outputBytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        keptHdr = made.usedHDR
+        resizedTo = ExportModel.resized(plan: plan, session: made)
         phase = .saving
         do {
             try await ExportModel.saveToPhotos(out)
             savedToPhotos = true
         } catch {
             photosDenied = true
+        }
+        if plan.prefs.saveSrt {
+            srt = ExportSrt.saveAutomatic(edit: plan.edit, base: out.deletingPathExtension().lastPathComponent)
         }
         phase = .done
     }
@@ -210,45 +279,144 @@ final class ExportModel: ObservableObject {
         } else {
             return nil
         }
-        try? FileManager.default.removeItem(at: out)
+        discard(out)
         return phase
     }
 
-    /// Builds the export session: the render chain's picture, the audio plan, and the source's metadata (GPS
-    /// location, make, model, software ...) left out. Throws when the media cannot be prepared (the audio plan).
-    static func makeSession(plan: ExportPlan) throws -> (AVAssetExportSession, URL) {
+    /// The writing was stopped by the device, not by what it was asked to make: a full disk or an interruption.
+    static func failedFromOutside(_ error: Error?) -> Bool {
+        var next = error.map { $0 as NSError }
+        while let e = next {
+            switch (e.domain, e.code) {
+            case (AVFoundationErrorDomain, AVError.Code.diskFull.rawValue),
+                 (AVFoundationErrorDomain, AVError.Code.operationInterrupted.rawValue),
+                 (AVFoundationErrorDomain, AVError.Code.sessionWasInterrupted.rawValue),
+                 (NSCocoaErrorDomain, NSFileWriteOutOfSpaceError),
+                 (NSPOSIXErrorDomain, Int(ENOSPC)):
+                return true
+            default:
+                next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
+    }
+
+    /// Builds the export: the render chain's picture, the audio plan, the choices' size, codec and bitrate, and none
+    /// of the source's metadata (GPS location, make, model, software ...). Throws when the media cannot be prepared
+    /// (the audio plan).
+    static func makeSession(plan: ExportPlan) throws -> (VideoExportSession, URL) {
         let made = try makeSessionWithResources(plan: plan)
         return (made.0, made.1)
     }
 
     /// The same, and the render's resources: the export's own masks and stabilizer path (read once, here) and the failures
-    /// its stages report (checked after the session ends).
-    static func makeSessionWithResources(plan: ExportPlan) throws -> (AVAssetExportSession, URL, RenderResources) {
+    /// its stages report (checked after the writing ends). `plain`: no HDR and the sound encoded anew.
+    static func makeSessionWithResources(plan: ExportPlan, plain: Bool = false) throws -> (VideoExportSession, URL, RenderResources) {
         let source = AVURLAsset(url: plan.sourceURL)
         let resources = RenderResources(projectKey: plan.projectID.map { SteadyEngine.storeKey($0) } ?? "", isExport: true)
         resources.burnSubs = plan.prefs.burnSubs
         let state = RenderState(edit: plan.edit, outlinesOnly: false, resources: resources)
         let media = try RenderPipeline.prepare(source: source, edit: plan.edit, sourceDuration: plan.sourceDuration,
                                                state: state, upright: plan.uprightSize, renderSize: plan.renderSize, forExport: true)
-        var preset = plan.prefs.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-        let compatible = AVAssetExportSession.exportPresets(compatibleWith: media.asset)
-        if !compatible.contains(preset) { preset = AVAssetExportPresetHighestQuality }
-        guard let session = AVAssetExportSession(asset: media.asset, presetName: preset) else {
-            throw ExportFailure.cannotCreateSession
-        }
-        let fileType: AVFileType = plan.prefs.codec == .hevc ? .mov : .mp4
-        let ext = plan.prefs.codec == .hevc ? "mov" : "mp4"
-        let out = FileManager.default.temporaryDirectory.appendingPathComponent("ONIT-\(UUID().uuidString).\(ext)")
-        try? FileManager.default.removeItem(at: out)
-        session.outputURL = out
-        session.outputFileType = session.supportedFileTypes.contains(fileType) ? fileType : .mov
         ExportModel.limitFrameRate(media.videoComposition, to: plan.prefs.fps)
-        session.videoComposition = media.videoComposition
-        session.audioMix = media.audioMix
-        session.shouldOptimizeForNetworkUse = true
-        session.metadata = []
-        session.metadataItemFilter = AVMetadataItemFilter.forSharing()
-        return (session, out, resources)
+        // The encoders want even sides.
+        let asked = media.videoComposition.renderSize
+        let w = max(2, Int((asked.width / 2).rounded()) * 2), h = max(2, Int((asked.height / 2).rounded()) * 2)
+        media.videoComposition.renderSize = CGSize(width: w, height: h)
+
+        let info = ExportSourceInfo.probe(source, upright: plan.uprightSize, duration: plan.sourceDuration)
+        let options = ExportOptions(prefs: plan.prefs, aspect: plan.edit.pic.aspect)
+        var hdrTransfer: String?
+        var toneMapped = false
+        if info.isHdr {
+            if !plain && options.canKeepHdr(info) {
+                hdrTransfer = ExportSourceInfo.hdrTransfer(source)
+            }
+            let c = media.videoComposition
+            if let t = hdrTransfer {
+                c.colorPrimaries = AVVideoColorPrimaries_ITU_R_2020
+                c.colorTransferFunction = t
+                c.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_2020
+            } else {
+                c.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+                c.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+                c.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+                toneMapped = true
+            }
+        }
+        var sizes = [(w, h)]
+        for short in [1080, 720] where short < min(w, h) {
+            let k = Double(short) / Double(min(w, h))
+            sizes.append((Int((Double(w) * k / 2).rounded()) * 2, Int((Double(h) * k / 2).rounded()) * 2))
+        }
+        // The sound goes as it is only when nothing is done to it: no processing, no cuts, no volume, one AAC track.
+        let audioTracks = media.asset.tracks(withMediaType: .audio)
+        let passthrough = !plain && plan.audio.isIdentity && media.timeMap.isIdentity && media.audioMix == nil
+            && audioTracks.count == 1 && ExportSourceInfo.isAAC(audioTracks[0])
+        let spec = VideoExportSession.Spec(hevc: options.hevcOut(info), bitrate: options.videoBitrate(info), sizes: sizes,
+                                           hdrTransfer: hdrTransfer, toneMapped: toneMapped, passthroughAudio: passthrough)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ONIT-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let out = dir.appendingPathComponent(ExportModel.fileName(plan.name, at: Date()) + ".mp4")
+        do {
+            return (try VideoExportSession(media: media, url: out, spec: spec), out, resources)
+        } catch {
+            discard(out)
+            if hdrTransfer == nil { throw error }
+            return try makeSessionWithResources(plan: plan, plain: true)
+        }
+    }
+
+    /// "<name>_blur_yyyyMMdd_HHmmss" (Android).
+    static func fileName(_ name: String, at date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd_HHmmss"
+        // (Shorter than the default: "_blur_<time>" comes after it, and the SRT files take the whole as their stem.)
+        return "\(soundSafeFileName(name, maxBytes: 160))_blur_\(f.string(from: date))"
+    }
+
+    /// What the stats panel says is being made.
+    static func facts(plan: ExportPlan, session: VideoExportSession) -> ExportFacts {
+        let source = AVURLAsset(url: plan.sourceURL)
+        let info = ExportSourceInfo.probe(source, upright: plan.uprightSize, duration: plan.sourceDuration)
+        let options = ExportOptions(prefs: plan.prefs, aspect: plan.edit.pic.aspect)
+        #if targetEnvironment(simulator)
+        let hardware: Bool? = nil
+        #else
+        let hardware: Bool? = true
+        #endif
+        // The frames that will be written (cut ones are not rendered here, and a lower frame rate makes fewer).
+        let frames = Int((plan.timeMap.outputDuration * options.outputFps(info)).rounded())
+        var audio = ExportModel.audioSteps(plan: plan, hasAudio: info.hasAudio)
+        // Nothing done to the sound, but the writer encodes it anew (not AAC, several tracks, a second try).
+        if audio == [.copy] && !session.usedPassthrough { audio = [.reencode] }
+        return ExportFacts(srcWidth: Int(info.width.rounded()), srcHeight: Int(info.height.rounded()),
+                           width: session.width, height: session.height, hevc: session.hevc, hardware: hardware,
+                           bitrate: options.videoBitrate(info), fps: info.fps, outFps: options.outputFps(info),
+                           totalFrames: frames, audio: audio)
+    }
+
+    static func audioSteps(plan: ExportPlan, hasAudio: Bool) -> [AudioStep] {
+        let job = plan.audio.job
+        if let j = job, j.voice == .mute && j.sfx.isEmpty { return [.muted] }
+        if !hasAudio && (job?.sfx.isEmpty ?? true) { return [.muted] }
+        var steps: [AudioStep] = []
+        if let j = job {
+            let preset = SoundVoice.preset(j.voice)
+            if preset.pitch != 1 { steps.append(.pitch) }
+            if preset.ringHz != 0 || !j.bleeps.isEmpty || j.cleanup.isOn { steps.append(.voice) }
+            if !j.sfx.isEmpty { steps.append(.sfx) }
+        }
+        if !plan.timeMap.isIdentity { steps.append(.cuts) }
+        return steps.isEmpty ? [.copy] : steps
+    }
+
+    static func resized(plan: ExportPlan, session: VideoExportSession) -> Int {
+        let size = ExportOptions(prefs: plan.prefs, aspect: plan.edit.pic.aspect)
+            .outputSize(ExportSourceInfo.probe(AVURLAsset(url: plan.sourceURL), upright: plan.uprightSize,
+                                               duration: plan.sourceDuration))
+        return encoderResizedTo(askedW: size.w, askedH: size.h, gotW: session.width, gotH: session.height)
     }
 
     /// A lower frame rate than the source's was chosen: the composition makes that many frames a second. Never raises it.
