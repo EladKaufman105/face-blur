@@ -323,6 +323,67 @@ final class SubsRulesTests: XCTestCase {
 
     // MARK: a template's language
 
+    func testTheSmallFastFileAloneIsNotAReadyModelForATemplate() throws {
+        let fast = try models(installed: ["speech-any-small"])
+        // No template runs the Fast file, so a Hebrew template asks for the Hebrew model, not for the large multilingual one.
+        let choice = SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(language: "he"), to: bases().batch), store: fast)
+        XCTAssertEqual(choice, .init(family: .hebrew, lang: "he"))
+    }
+
+    /// A field as the editor has it, with `text` typed and not yet written.
+    private func typing(_ text: String, into id: Int, _ session: SubsSession, _ model: EditorModel) -> UUID {
+        let field = UUID()
+        var draft = CueDraft(model.edit.subsValue.cues.first { $0.id == id }?.text ?? "")
+        draft.text = text
+        PendingTextEdits.shared.register(field) {
+            guard let now = model.edit.subsValue.cues.first(where: { $0.id == id })?.text, let typed = draft.take(stored: now) else { return }
+            PendingTextEdits.shared.write { session.apply(model, "text") { SubsOps.setText(&$0, cue: id, text: typed) } }
+        }
+        return field
+    }
+
+    func testTypedTextIsWrittenBeforeAnotherLineIsDeleted() async throws {
+        let (model, store, project) = try await makeEditor()
+        defer { store.delete(project.id) }
+        let session = SubsSession(projectID: project.id)
+        let start = twoLines()
+        session.apply(model, "start") { $0 = start }
+        let field = typing("typed", into: 1, session, model)
+        defer { PendingTextEdits.shared.remove(field) }
+        session.tryApply(model, "delete") { s in
+            SubsOps.deleteCue(&s, cue: 2)
+            return true
+        }
+        XCTAssertEqual(model.edit.subsValue.cues.map { $0.text }, ["typed"])
+        model.undo()
+        XCTAssertEqual(model.edit.subsValue.cues.map { $0.text }, ["typed", "charlie delta"], "the typed text is a step of its own")
+        model.close()
+    }
+
+    func testTypedTextThatMayShowABleepedWordBlocksTheSrt() async throws {
+        let (model, store, project) = try await makeEditor()
+        defer { store.delete(project.id) }
+        let session = SubsSession(projectID: project.id)
+        let start = twoLines()
+        session.apply(model, "start") { $0 = start }
+        XCTAssertFalse(ExportSrt.blocked(model.edit))
+        // The bleeped word is typed away: the mask can no longer tell what it hides.
+        let field = typing("delta", into: 2, session, model)
+        defer { PendingTextEdits.shared.remove(field) }
+        PendingTextEdits.shared.flush()
+        XCTAssertTrue(ExportSrt.blocked(model.edit))
+        model.close()
+    }
+
+    func testAPairOfButtonsSitsSideBySideOnlyWhereBothNamesFit() {
+        let side = PanelPairLayout.frames(ideals: [100, 90], width: 300, spacing: 8, rtl: false) { _, _ in 48 }
+        XCTAssertEqual(side, [CGRect(x: 0, y: 0, width: 146, height: 48), CGRect(x: 154, y: 0, width: 146, height: 48)])
+        let rtl = PanelPairLayout.frames(ideals: [100, 90], width: 300, spacing: 8, rtl: true) { _, _ in 48 }
+        XCTAssertEqual(rtl.first?.minX, 154)
+        let stacked = PanelPairLayout.frames(ideals: [200, 90], width: 300, spacing: 8, rtl: true) { _, _ in 48 }
+        XCTAssertEqual(stacked, [CGRect(x: 0, y: 0, width: 300, height: 48), CGRect(x: 0, y: 56, width: 300, height: 48)])
+    }
+
     private func subsTemplate(model: String? = nil, language: String? = nil) -> Template {
         var t = Template(id: "t", name: "t")
         var p = TemplateSubs()

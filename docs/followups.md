@@ -650,7 +650,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS subtitles and templates as the app (PR #173): found in review, not fixed in the PR
 
-- "Multilingual model ready" counts the small Fast file, which a template or batch never runs (the app asks about the file it will run): with Hebrew + Fast installed, a template asks for the 574 MB multilingual file and Apply or the batch's start is off; with only Fast, a Hebrew template asks for the multilingual file and "Save as template" writes MULTILINGUAL. [ios] (round 3) — `ready(f) = store.isReady(variant(f, store))` in `SubsSpeechRules.swift` and `TemplateApply.swift`, with a test. Fix first.
 - A new run that reuses a journal updates the split but not `translateAfter`: "Continue" may translate when the switch is off, or not translate a template's run. [ios] (rounds 1, 3)
 - A line added during a recognition run gets the first recognized line's id (`firstID` is fixed at the start): a dialog open on it then saves into another line (undo restores it). [ios] (rounds 2, 3)
 - A built-in look renamed in the editor gets its old name back at the next launch (`TemplateStore.reload`). [ios] (round 3)
@@ -659,7 +658,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - An SRT import does not reset the project's split, which "Save as template" then stores. [ios] (round 2)
 - A line with no text: the note says "translate again", but such a line is skipped. [ios] (round 2)
 - With no model installed, the template and batch cards offer Standard; the app offers the phone's default tier. [ios] (round 2)
-- The split control's words / characters tab does not follow an undo. [ios] (round 2)
 - Once every line has a visible translation the translate card is empty: no other language, no delete (as the app's sheet). [ios] (round 1)
 - English UI, language auto, both models: a built-in look uses the Hebrew model in Hebrew, as the app's `settingsOf`. [both] (round 1)
 - `SubsSession.acceptAndStart` reuses a template's override after the runner moved on (no model needs acceptance today). [ios] (round 1)
@@ -675,8 +673,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS export as the app (PR #172): found in review, not fixed in the PR
 
-- Privacy, naming only: with a project name over about 96 Hebrew letters, the SRT saved "with every word" loses its "-unmasked" mark (the name is cut after the mark is added), in a folder the Files app shows. It needs the yes to the "do not publish" question. [ios] (round 2) — cut the name first, then add the mark (`ExportExtras.swift`, `ExportSrt.write`); test through `ExportSrt.write`.
-- iOS 17-25, the app sent to the background during an export: a file that still ends "completed" is kept though frames may have been drawn while the GPU was refused (broken frames, no path for a source frame was found). [ios] (round 2) — treat "completed, was in the background, unsupported" as failed; check on a device.
+- iOS 17-25: an export that ends "completed" after the app was in the background is now discarded and shown as failed (#184); not checked on a device (that the export really stops or breaks there, and that the message reads right). [ios] Needs device.
 - "Save SRT" through templates is not the app's: "Save as template" stores it off when the project never chose (the app and the web store on); a template with subtitles and no export part turns it on for the project for good; one with an export part and no subtitles part does not write it. The files are always masked. [ios] (round 2) — an optional choice, on by default in a template.
 - A template's "no subtitles in the video" does not reach the export's burn-in choice, in either direction. [ios] (round 2)
 - The launch sweep of `Documents/Inbox` could delete a file about to be opened when the hand-over is very slow, and falls back to the creation date. [ios] (round 2) — delay the first sweep, skip files with no added date.
@@ -715,7 +712,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS editor, Faces and Picture as the app (PR #174): found in review, not fixed in the PR
 
-- Typed subtitle text is not written before "Save subtitles (SRT)" (`SubsListView.share`: the file has the old text), before a line's delete (list, Properties, context bar: Undo brings the line back without the typed text), before regroup, or before Back (`EditorModel.close()`; it reaches the disk 0.5 s later). No bleeped word can leak (the SRT is built from the stored, masked text). [ios] (rounds 2, 3) — `PendingTextEdits.shared.flush()` first in these actions. Fix first.
 - `followsStoredText` watches a Bool: two changes of the stored text inside one SwiftUI transaction would not fire it. No user path found. [ios] (round 3) — observe the pair (stored, base).
 - A result that arrives in the background (for example "Translate again") replaces text being typed in that line without a word. [ios] (round 2) — keep the draft while focused with unsaved typing, or say so.
 - If a first search ends while the outlines view is on, the stage keeps "faces not blurred yet" instead of the red "Original" badge until that view is left. Errs on the safe side. [ios] (rounds 2, 3) — `.original` when `outlinesOnly`, there are tracks and nothing runs.
@@ -734,3 +730,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Templates drop the watermark's roundness (`TemplateApply`, the template codec). [ios] — carry it.
 - The X of a detection reminder (#175) and the notice of #168 are not ported or compared. [ios] — port; #168 is privacy, so first.
 - Not checked: that Allo's weight still changes when roundness is set (two `CTFontDescriptorCreateCopyWithVariation` calls), and that the toast's swipe follows the finger in right-to-left. [ios]
+
+## iOS menu buttons and typed subtitle text (PR #184): found in review, not fixed in the PR
+
+- A recognition that ends ("Create again", a template that makes subtitles) replaces every line without writing a text field being typed in first, so the typed text is lost, also from Undo (`SubsSession.finish`, the `m.mutate(L.s("צור כתוביות"))` call). [ios] (round 1) — `PendingTextEdits.shared.flush()` just before it. The same for a result that arrives in the background (the #174 line above).
+- Tapping the subtitle on the video opens the line dialog without writing the Properties text field first (`SubsCueStage.tap`): the dialog can load the old text, and a word split can use an offset of the old text (bounds-safe; Undo recovers). [ios] (round 1) — flush before setting `session.editorCueID`.
+- A pending SRT import survives a new, unreadable pick: the panel shows "no subtitles found" with "Replace the subtitles?", and Replace imports the earlier file (the app clears it on every pick, `SrtImport.kt`). [ios] (round 1) — `pendingImport = nil` at the start of `readSrt` and in the failed-read branch of `SubsMakeView.readFile`.
+- The Faces panel keeps its own buttons (All/None, group and merge-by-hand rows, "סיום מיזוג" and its quiet style, the re-run row, find faces, the identity model card). [ios] — move them to `ios/ONIT/UI/PanelButtons.swift`.
+- The line editor's cut/bleep word buttons have no icons and no filled "on" state, the quick bleep chip keeps its old style, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
+- `ios/DESIGN.md` still lists `SubsActionRow` (deleted) and its "Buttons" row does not name `PanelPrimaryStyle`, `PanelButtonStyle`, `PanelPair`, `PanelActions`. [ios]
+- No test for the list view's "replace subtitles?" question after an SRT import, nor for the split tab following undo; the new menus were not seen in a screenshot or on a device. [ios]

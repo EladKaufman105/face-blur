@@ -90,13 +90,19 @@ struct ExportOpenButton: View {
     }
 }
 
-/// "Save subtitles (SRT)" (Android ui/SrtSave.kt): after an export and under the subtitles' tools. The files are those
-/// of `edit` (the exported one), saved in "Download/ONIT" of the app's folder. Never while a line may show a bleeped word
-/// the mask cannot hide, and the unmasked file only after a yes. With `open`, "Open" sits beside it (the done screen).
+/// "Save subtitles (SRT)" (Android ui/SrtSave.kt): after an export (`ExportDoneSrt`) and as a row of the subtitles menu
+/// (`row`). The files are those of `edit` (the exported one), saved in "Download/ONIT" of the app's folder. Never while a
+/// line may show a bleeped word the mask cannot hide, and the unmasked file only after a yes. With `open`, "Open" sits
+/// beside it (the done screen).
 struct ExportDoneSrt: View {
     let edit: EditModel
     let name: String
     var open: (() -> Void)?
+    /// A row of the subtitles menu's card (Android `ActionItem`) instead of the done screen's button.
+    var row = false
+    var enabled = true
+    /// The project's edit now (the subtitles menu): typed text is written first and the files are made of this.
+    var current: (() -> EditModel)? = nil
     @State private var askUnmasked = false
     @State private var result: (saved: Bool, text: String)?
 
@@ -104,36 +110,42 @@ struct ExportDoneSrt: View {
         if let s = edit.subs, !s.cues.isEmpty {
             let hides = s.style.maskBleeped
             let doubtful = hides ? SubsDerived.of(s, cutRanges: edit.cutRanges).warned.count : 0
-            let warned = doubtful > 0
-            let unmasked = !hides && !s.bleeped.isEmpty
-            VStack(spacing: 8) {
-                if warned {
-                    Text(doubtful == 1
-                         ? L.s("בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.")
-                         : L.s("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.", doubtful))
-                        .font(.allo(13))
-                        .foregroundColor(Pal.primary)
-                        .multilineTextAlignment(.center)
-                }
-                HStack(spacing: 8) {
-                    if let open = open { ExportOpenButton(action: open) }
-                    Button {
-                        if unmasked { askUnmasked = true } else { save(false) }
-                    } label: {
-                        Label(L.s("שמור כתוביות (SRT)"), onit: .download)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity)
+            Group {
+                if row {
+                    VStack(spacing: 1) {
+                        if doubtful > 0 {
+                            warning(doubtful)
+                                .padding(12)
+                                .frame(maxWidth: .infinity)
+                                .background(Pal.surface2)
+                        }
+                        ActionItem(glyph: .download, title: L.s("שמור כתוביות (SRT)"),
+                                   note: L.s("קובצי SRT ב-Download/ONIT, בלי לייצא את הסרטון"),
+                                   enabled: enabled && doubtful == 0, tint: EditorGroup.subs.color,
+                                   identifier: "export-srt") { tap() }
                     }
-                    .buttonStyle(SoftButtonStyle())
-                    .disabled(warned)
-                    .accessibilityIdentifier("export-srt")
+                } else {
+                    VStack(spacing: 8) {
+                        if doubtful > 0 { warning(doubtful) }
+                        HStack(spacing: 8) {
+                            if let open = open { ExportOpenButton(action: open) }
+                            Button { tap() } label: {
+                                Label(L.s("שמור כתוביות (SRT)"), onit: .download)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(SoftButtonStyle())
+                            .disabled(doubtful > 0)
+                            .accessibilityIdentifier("export-srt")
+                        }
+                    }
                 }
             }
             .onitDialog(L.s("לשמור SRT בלי הסתרה?"), isPresented: $askUnmasked,
                         message: L.s("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."),
                         buttons: [OnitDialogButton(title: L.s("ביטול"), role: .cancel),
-                                  OnitDialogButton(title: L.s("שמור"), role: .destructive) { save(true) }])
+                                  OnitDialogButton(title: L.s("שמור"), role: .destructive) { save(true, written()) }])
             .background(Color.clear.onitDialog(result?.saved == true ? L.s("קובצי ה-SRT נשמרו") : L.s("ה-SRT לא נשמר"),
                                                isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } }),
                                                message: result?.text,
@@ -143,13 +155,40 @@ struct ExportDoneSrt: View {
         }
     }
 
-    private func save(_ unmasked: Bool) {
+    private func warning(_ doubtful: Int) -> some View {
+        Text(doubtful == 1
+             ? L.s("בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.")
+             : L.s("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.", doubtful))
+            .font(.allo(13))
+            .foregroundColor(Pal.primary)
+            .multilineTextAlignment(.center)
+    }
+
+    /// The edit to save: with what is being typed written into it.
+    private func written() -> EditModel {
+        guard let current else { return edit }
+        PendingTextEdits.shared.flush()
+        return current()
+    }
+
+    private func tap() {
+        let e = written()
+        // The typed text may have brought back a word the mask cannot hide: the warning shows, nothing is saved.
+        if ExportSrt.blocked(e) { return }
+        if let s = e.subs, !s.style.maskBleeped && !s.bleeped.isEmpty {
+            askUnmasked = true
+        } else {
+            save(false, e)
+        }
+    }
+
+    private func save(_ unmasked: Bool, _ edit: EditModel) {
         let files = ExportSrt.files(edit, unmasked: unmasked)
         if files.isEmpty {
             result = (false, L.s("אין טקסט בכתוביות לשמירה."))
             return
         }
-        let names = ExportSrt.write(files, base: unmasked ? "\(name)-unmasked" : name)
+        let names = ExportSrt.write(files, base: name, mark: unmasked ? "-unmasked" : "")
         result = names.isEmpty ? (false, L.s("לא ניתן לשמור את קובצי ה-SRT."))
             : (true, L.s("נשמר ב-Download/ONIT:") + "\n" + names.map { "\u{2066}\($0)\u{2069}" }.joined(separator: "\n"))
     }

@@ -127,7 +127,7 @@ final class ExportModel: ObservableObject {
         }
 
         // No GPU in the background: an attempt that drew on it while the app moved there is not kept, whatever it said
-        // (RenderContexts.swift). On iOS 17-25 there is one attempt, as before.
+        // (RenderContexts.swift). On iOS 17-25 there is one attempt, and a file finished after the app was left is not kept.
         let app = AppFront.shared
         let supported = BackgroundWork.isSupported
         var attempt = 0
@@ -139,6 +139,7 @@ final class ExportModel: ObservableObject {
         var status: AVAssetExportSession.Status
         var error: Error?
         var made: VideoExportSession
+        var leftApp = false
         while true {
             let softwareOnly = ExportRedo.softwareOnly(attempt: attempt, inBackground: app.inBackground, supported: supported)
             let built: (VideoExportSession, URL, RenderResources)
@@ -196,6 +197,7 @@ final class ExportModel: ObservableObject {
             status = writing.status
             error = writing.error
             self.writing = nil
+            leftApp = app.wasInBackground(since: mark)
 
             if ExportRedo.mustRedo(softwareOnly: softwareOnly, cancelled: cancelRequested,
                                    backgrounded: app.wasInBackground(since: mark), supported: supported) {
@@ -214,6 +216,11 @@ final class ExportModel: ObservableObject {
         preview = nil
         stats = nil
 
+        if !cancelRequested && ExportRedo.untrusted(completed: status == .completed, backgrounded: leftApp, supported: supported) {
+            ExportModel.discard(out)
+            phase = .failed(L.t(.exportFailed))
+            return
+        }
         if let kept = await ExportModel.rejection(of: out, cancelled: cancelRequested, status: status, error: error,
                                                   resources: resources) {
             phase = kept
