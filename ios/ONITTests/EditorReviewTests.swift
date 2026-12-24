@@ -99,9 +99,9 @@ final class EditorReviewTests: XCTestCase {
             self.history = history
             draft = CueDraft(history[history.count - 1])
             edits.register(UUID()) { [unowned self] in
-                guard let text = draft.take(stored: stored) else { return }
-                history.append(text)
-                draft.follow(stored)
+                guard let text = self.draft.take(stored: self.stored) else { return }
+                self.history.append(text)
+                self.draft.follow(self.stored)
             }
         }
 
