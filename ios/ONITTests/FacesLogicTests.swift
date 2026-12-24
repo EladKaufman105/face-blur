@@ -286,7 +286,8 @@ final class FacesLogicTests: XCTestCase {
         a.mode = "normal"
         a.lowConfidence = 2
         f.analysis = a
-        XCTAssertEqual(FacesFeature.caveats(f).map { $0.id }, ["faces-check"])
+        // A face that was found and is blurred is no reason to check, however weak its detections were.
+        XCTAssertTrue(FacesFeature.caveats(f).isEmpty)
         f.blurOn = false
         XCTAssertTrue(FacesFeature.caveats(f).isEmpty)
         XCTAssertEqual(FacesDetectText.summary(FacesDetectChoice(mode: .fast, sensitivity: 40)).contains("40%"), true)

@@ -7,6 +7,12 @@ enum AlertStripLogic {
     /// Under this the strip is never squeezed: a headline and its action.
     static let floor: CGFloat = 96
 
+    /// The X of an alert that can be closed (Android `AlertCard` `onClose`): a full touch target that reaches over the card's
+    /// own padding, so it takes hardly any height or width from the headline and a one-line card is as high as the X.
+    static let closeSize: CGFloat = 44
+    static let cardPadH: CGFloat = 12
+    static let cardPadV: CGFloat = 8
+
     /// The most the strip takes of `height` before it scrolls, beside what stays on screen.
     static func cap(height: CGFloat, kept: [CGFloat]) -> CGFloat {
         max(floor, height - kept.reduce(0, +))
@@ -68,7 +74,7 @@ struct AlertStrip: View {
         return ScrollView(.vertical) {
             VStack(spacing: 4) {
                 ForEach(alerts) { a in
-                    row(a)
+                    AlertCard(alert: a) { $0.run(model) }
                         .background(GeometryReader { g in
                             Color.clear.preference(key: AlertCardsKey.self, value: [a.id: g.size.height])
                         })
@@ -124,11 +130,16 @@ struct AlertStrip: View {
         // (VoiceOver reaches every card by itself.)
         .accessibilityHidden(true)
     }
+}
 
-    /// Android's card (ui/AlertStrip.kt): the line, and what it offers as text buttons under it, always in view.
-    /// A severe one keeps its shield here (Android has none): it is never quieter than the other apps'.
-    private func row(_ a: EditorAlert) -> some View {
-        let strong = a.severity == .blocking
+/// Android's card (ui/AlertStrip.kt): the line, its X where it can be closed, and what it offers as text buttons under it,
+/// always in view. A severe one keeps its shield here (Android has none): it is never quieter than the other apps'.
+struct AlertCard: View {
+    let alert: EditorAlert
+    let run: (AlertAction) -> Void
+
+    var body: some View {
+        let strong = alert.severity == .blocking
         let ink = strong ? Pal.onErrorContainer : Pal.text
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -136,18 +147,31 @@ struct AlertStrip: View {
                     OnitIcon(.shieldAlert, size: 20)
                         .foregroundColor(ink)
                 }
-                Text(a.message)
+                Text(alert.message)
                     .font(.allo(14, .semibold))
                     .foregroundColor(ink)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let close = alert.close {
+                    Button { run(close) } label: {
+                        OnitIcon(.close, size: 20)
+                            .foregroundColor(ink)
+                            .frame(width: AlertStripLogic.closeSize, height: AlertStripLogic.closeSize)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -AlertStripLogic.cardPadV)
+                    .padding(.trailing, -AlertStripLogic.cardPadH)
+                    .accessibilityLabel(close.title)
+                    .accessibilityIdentifier("alert-close-\(alert.id)")
+                }
             }
-            if !a.actions.isEmpty {
+            if !alert.actions.isEmpty {
                 FlowChips {
-                    ForEach(a.actions) { act in
+                    ForEach(alert.actions) { act in
                         Button {
-                            act.run(model)
+                            run(act)
                         } label: {
                             Text(act.title)
                                 .font(.allo(14, .bold))
@@ -162,10 +186,10 @@ struct AlertStrip: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, AlertStripLogic.cardPadH)
+        .padding(.vertical, AlertStripLogic.cardPadV)
         .background(strong ? Pal.errorContainer : Pal.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alert-\(a.id)")
+        .accessibilityIdentifier("alert-\(alert.id)")
     }
 }
