@@ -14,6 +14,8 @@ Ported from `web/src/ui/CutTab.tsx`, `CutBar.tsx`, `lib/cutmap.ts`, `lib/silence
   filler lists (Hebrew, English, Arabic). The sound is read as a streamed 16 kHz mono envelope.
 - `CutSession.swift`, `CutPanel.swift`: the Cut tab (silences, filler words, a stretch by hand, by text -> opens the
   subtitles tabs, "Bring back here / all") and the selected cut's bar, and the Stabilize tab.
+The panel draws no progress of its own: while pauses are searched or the camera motion is measured it points at the
+task strip (`task-pointer`), which has the percent and Cancel.
 - `CutFeature.swift`: hooks and the cuts lane (a mark at each seam; a tap selects the cut, opens Edit > Cut with its bar).
 - `Steady*.swift`: `SteadyMath` is camera.ts `steady` (Float32 like the web); `SteadyMotion` is the picture worker's camera pass
   (median Lucas-Kanade flow of a 10 x 14 grid on a 320 px frame, forward-backward checked, hard-cut detector between shots);

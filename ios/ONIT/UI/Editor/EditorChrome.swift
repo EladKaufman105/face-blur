@@ -151,9 +151,13 @@ struct EditorUndoToast: View {
     let undo: () -> Void
     let dismiss: () -> Void
     @State private var offset: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let tint = EditorGroup.faces.color
+        let tint: Color = EditorGroup.faces.color
+        let fill: Color = tint.opacity(0.24), edge: Color = tint.opacity(0.7)
+        let dim = Double(max(0.3, 1 - abs(offset) / 240))
         HStack(spacing: 8) {
             OnitIcon(.facesLine, size: 20)
                 .foregroundColor(tint)
@@ -183,14 +187,27 @@ struct EditorUndoToast: View {
         .padding(.trailing, 4)
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Pal.surface2)
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.opacity(0.24))
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill)
         }
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.7), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(edge, lineWidth: 1))
         .offset(x: offset)
+        .opacity(dim)
+        // (The finger's direction on the screen, whatever the language's.)
         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged { offset = $0.translation.width }
+            .onChanged { offset = direction == .rightToLeft ? -$0.translation.width : $0.translation.width }
             .onEnded { v in
-                if abs(v.translation.width) >= 56 { dismiss() } else { offset = 0 }
+                let x = direction == .rightToLeft ? -v.translation.width : v.translation.width
+                if abs(x) >= 56 {
+                    // It flies out the way it was thrown.
+                    if reduceMotion {
+                        dismiss()
+                    } else {
+                        withAnimation(.easeIn(duration: 0.16)) { offset = x > 0 ? 600 : -600 }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { dismiss() }
+                    }
+                } else {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { offset = 0 }
+                }
             })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rerun-toast")

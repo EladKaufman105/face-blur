@@ -17,6 +17,12 @@ struct CutPanels: View {
 }
 
 struct CutPanel: View {
+    /// "1:05": minutes and seconds, to the nearest second (A/ui/Format.kt `mmss` with half a second added).
+    static func length(_ seconds: Double) -> String {
+        let s = Int(max(0, seconds) + 0.5)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
     @ObservedObject var model: EditorModel
     @ObservedObject var player: PlayerController
     @ObservedObject var session: CutSession
@@ -46,7 +52,7 @@ struct CutPanel: View {
         let n = model.edit.cutRanges.count
         return Text(n == 0
              ? L.s("עדיין לא נחתך כלום. חיתוך לא מוחק מהמקור, ואפשר להחזיר כל קטע.")
-             : L.s("נחתכו %d קטעים · הסרטון %@ במקום %@", n, clockString(max(0, model.sourceDuration - total)), clockString(model.sourceDuration)))
+             : L.s("נחתכו %d קטעים · הסרטון %@ במקום %@", n, CutPanel.length(model.sourceDuration - total), CutPanel.length(model.sourceDuration)))
             .font(.allo(14))
             .accessibilityIdentifier("cut-summary")
     }
@@ -85,8 +91,9 @@ struct CutPanel: View {
             .buttonStyle(SoftButtonStyle())
             .disabled(session.busy || !hasWords)
             .accessibilityIdentifier("cut-fillers")
-            if session.busy { OnitSpinner(color: EditorGroup.edit.color) }
         }
+        // The strip under the video draws the progress and has its Cancel (A/ui/TaskStack.kt `TaskPointer`).
+        if session.busy { CutTaskPointer() }
     }
 
     @ViewBuilder
@@ -162,6 +169,16 @@ struct CutPanel: View {
     }
 }
 
+/// "Progress is shown under the video", where a panel used to draw its own bar.
+struct CutTaskPointer: View {
+    var body: some View {
+        Text(L.s("ההתקדמות מוצגת מתחת לסרטון"))
+            .font(.allo(13))
+            .foregroundColor(Pal.muted)
+            .accessibilityIdentifier("task-pointer")
+    }
+}
+
 struct StabilizePanel: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var engine: SteadyEngine
@@ -193,27 +210,7 @@ struct StabilizePanel: View {
     @ViewBuilder
     private var info: some View {
         if level > 0, engine.phase(for: model.projectID) == .measuring {
-            HStack(spacing: 10) {
-                OnitSpinner(color: EditorGroup.edit.color)
-                Text(L.s("מודד את תנועת המצלמה…"))
-                    .font(.allo(13, .medium))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                Text("\(min(99, Int((engine.progress(for: model.projectID) * 100).rounded())))%")
-                    .font(.allo(13, .semibold))
-                    .monospacedDigit()
-                    .environment(\.layoutDirection, .leftToRight)
-                Spacer(minLength: 4)
-                Button(L.s("ביטול")) {
-                    engine.cancel(model)
-                    choose(0)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("steady-cancel")
-            }
-            Text(L.s("המעקב רץ ברקע. אפשר להמשיך לערוך."))
-                .font(.allo(12))
-                .foregroundColor(Pal.muted)
+            CutTaskPointer()
         } else if level > 0, engine.phase(for: model.projectID) == .failed {
             Text(L.s("מעקב תנועת המצלמה נכשל, הייצוב לא הופעל"))
                 .font(.allo(13, .medium))

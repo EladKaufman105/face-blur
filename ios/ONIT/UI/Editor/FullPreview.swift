@@ -29,6 +29,14 @@ struct FullPreview: View {
                     shown.toggle()
                     touches += 1
                 }
+            if faces.awaitingBlurredFrame && model.edit.faces.blurOn {
+                FacesPreparingCover()
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        shown.toggle()
+                        touches += 1
+                    }
+            }
             VStack(spacing: 8) {
                 if let w = FullPreview.warning(edit: model.edit.faces, notice: notice) {
                     Text(w)

@@ -138,7 +138,7 @@ struct TimelineContent: Equatable {
                     let first = a.times[min(max(0, t.first), n - 1)]
                     // The bar ends where the track's last frame ends: at the next frame's time.
                     let end = t.last + 1 < n ? a.times[max(0, t.last + 1)] : a.times[n - 1] + 1 / max(1, a.fps)
-                    return (TimelineClip(id: String(t.id), start: first, end: end, label: "#\(t.id + 1)",
+                    return (TimelineClip(id: String(t.id), start: first, end: end, label: "#\(BlurNumber.of(t.id))",
                                          off: t.off, manual: t.manual), t.first, t.last)
                 }
             })

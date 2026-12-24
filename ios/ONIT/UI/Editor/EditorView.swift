@@ -51,6 +51,8 @@ struct EditorView: View {
     @State private var showHint = false
     /// The iPad's side panel was closed with its X.
     @State private var panelHidden = false
+    /// The phone's sheet shows the selected thing's properties ("Properties" on the context bar).
+    @State private var propsOpen = false
 
     init(project: Project, store: ProjectStore, tasks: TaskCenter, openExport: Bool, close: @escaping () -> Void) {
         self.openExport = openExport
@@ -109,7 +111,7 @@ struct EditorView: View {
         .onReceive(model.faces.objectWillChange.receive(on: RunLoop.main)) { _ in readFaces() }
         .onAppear {
             let app = settings
-            app.editorOpen = true
+            app.editorAppeared()
             readFaces()
             // The hint is for a video nothing was done to yet, until it is dismissed.
             showHint = !UserDefaults.standard.bool(forKey: EditorHint.seenKey) && !model.edit.faces.blurOn && !model.canUndo
@@ -123,7 +125,7 @@ struct EditorView: View {
             }
         }
         .onDisappear {
-            settings.editorOpen = false
+            settings.editorDisappeared()
             TemplateSession.shared.cancel(project: model.projectID)
             SubsTranslateJobs.shared.job(for: model.projectID).interrupt()
             thumbs.cancel()
@@ -136,7 +138,16 @@ struct EditorView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboard = false
         }
+        .onChange(of: snap) { if $0 == .peek { propsOpen = false } }
+        .onChange(of: propsSubject == nil) { if $0 { propsOpen = false } }
+        // A tool asked for by name (an alert's action, a status line): its panel, not the properties or a closed one.
+        .onChange(of: model.panelRequest) { _ in
+            propsOpen = false
+            panelHidden = false
+            if snap == .peek && sizeClass != .regular { withAnimation(sheetAnimation) { snap = lastOpenSnap } }
+        }
         .onChange(of: model.group) { _ in
+            propsOpen = false
             // A group opened by something other than the group bar (an alert's action, "make subtitles") shows its panel.
             if snap == .peek && sizeClass != .regular { withAnimation(sheetAnimation) { snap = lastOpenSnap } }
         }
@@ -145,6 +156,10 @@ struct EditorView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + EditorNoticeCard.seconds(text)) {
                 if model.notice == text { model.notice = nil }
             }
+        }
+        // Another edit (or an undo) ends the toast: its "Undo" would undo something else.
+        .onChange(of: model.undoCount) { count in
+            if let n = model.undoNotice, n.step != count { model.undoNotice = nil }
         }
         .onChange(of: model.undoNotice) { value in
             guard let toast = value else { return }
@@ -156,6 +171,12 @@ struct EditorView: View {
 
     private func isWide(_ size: CGSize) -> Bool {
         return sizeClass == .regular && (size.width >= 840 || (size.width >= 600 && size.width > size.height))
+    }
+
+    /// The selected thing that has properties (a blur, a subtitle, a sound effect).
+    private var propsSubject: EditorContextBar.Subject? {
+        let s = EditorContextBar.subject(edit: model.edit, selection: model.selection)
+        return EditorPropertiesPanel.has(s) ? s : nil
     }
 
     private func readFaces() {
@@ -223,7 +244,7 @@ struct EditorView: View {
     }
 
     private var hasTasks: Bool { return !tasks.tasks(for: model.projectID).isEmpty }
-    private var hasAlerts: Bool { return model.notice != nil || liveUndo != nil || !shownAlerts.isEmpty }
+    private var hasAlerts: Bool { return model.notice != nil || !shownAlerts.isEmpty }
     private var liveUndo: EditorUndoNotice? {
         guard let n = model.undoNotice, n.step == model.undoCount else { return nil }
         return n
@@ -262,6 +283,19 @@ struct EditorView: View {
         let timeline = spec.timeline(sheetHeight: cur)
         let density: TimelineDensity = keyboard ? .mini : timeline.density
         let videoKeyboard = min(120, max(72, 0.22 * size.height))
+        // What the alerts may take before they scroll: all but the top bar, the rows that stay and the folded sheet (with
+        // the keyboard up, all but the video's and the sheet's floor); the video and the timeline give way (Android
+        // `SheetSpec.alertMax`).
+        let kept: [CGFloat] = [
+            EditorSheetSpec.top,
+            keyboard ? videoKeyboard + 56 : EditorSheetSpec.transport + EditorSheetSpec.peek,
+            status ? rowHeights["status"] ?? 48 : 0,
+            bar ? rowHeights["bar"] ?? 56 : 0,
+            hint ? rowHeights["hint"] ?? 56 : 0,
+            model.notice != nil ? (rowHeights["notice"] ?? 48) + 4 : 0,
+            CGFloat(rows - 1) * EditorSheetSpec.gap,
+        ]
+        let alertCap = AlertStripLogic.cap(height: size.height, kept: kept)
         return VStack(spacing: EditorSheetSpec.gap) {
             stageView(minHeight: keyboard ? videoKeyboard : max(0, spec.stageMin - 1), maxHeight: keyboard ? videoKeyboard : nil)
                 .padding(.horizontal, 8)
@@ -279,7 +313,7 @@ struct EditorView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 8)
             if alerts {
-                alertsView
+                alertsView(cap: alertCap)
                     .padding(.horizontal, 8)
                     .measured("alerts")
             }
@@ -289,13 +323,30 @@ struct EditorView: View {
                     .measured("hint")
             }
             if bar {
-                EditorContextBar(model: model, faces: model.faces) { if snap == .peek { setSnap(lastOpenSnap) } }
+                EditorContextBar(model: model, faces: model.faces, openPanel: { if snap == .peek { setSnap(lastOpenSnap) } },
+                                 openProperties: {
+                    propsOpen = true
+                    if snap == .peek { setSnap(lastOpenSnap) }
+                })
                     .padding(.horizontal, 8)
                     .measured("bar")
             }
             sheet(spec: spec, height: cur, open: open)
         }
+        .overlay(alignment: .bottom) {
+            // Folded, over the timeline, above the warnings and the sheet (which stay in view); open, over the panel.
+            undoToast.padding(.bottom, open ? 0 : cur + belowTimeline(alerts: alerts, hint: hint, bar: bar))
+        }
         .onPreferenceChange(EditorRowHeightsKey.self) { rowHeights = $0 }
+    }
+
+    /// The height of the rows between the timeline and the sheet.
+    private func belowTimeline(alerts: Bool, hint: Bool, bar: Bool) -> CGFloat {
+        var h: CGFloat = 0
+        if alerts { h += (rowHeights["alerts"] ?? 0) + EditorSheetSpec.gap }
+        if hint { h += (rowHeights["hint"] ?? 56) + EditorSheetSpec.gap }
+        if bar { h += (rowHeights["bar"] ?? 56) + EditorSheetSpec.gap }
+        return h
     }
 
     private func timelineView(density: TimelineDensity, fitRows: Bool, onMiniTap: (() -> Void)?) -> some View {
@@ -351,8 +402,10 @@ struct EditorView: View {
                 .onTapGesture { toggleSheet() }
                 .gesture(sheetDrag(spec: spec))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(g.title)
+                .accessibilityLabel(L.s("גודל לוח הכלים") + ": " + sizeName)
                 .accessibilityAddTraits(.isButton)
+                .accessibilityAction(named: Text(L.s("הרחב"))) { stepSnap(1, spec: spec) }
+                .accessibilityAction(named: Text(L.s("כווץ"))) { stepSnap(-1, spec: spec) }
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment: stepSnap(1, spec: spec)
@@ -370,6 +423,14 @@ struct EditorView: View {
             .padding(.trailing, 4)
         }
         .frame(height: EditorSheetSpec.handleRow)
+    }
+
+    private var sizeName: String {
+        switch snap {
+        case .peek: return L.s("מכווץ")
+        case .half: return L.s("חצי")
+        case .full: return L.s("מלא")
+        }
     }
 
     private func sizeButton(_ glyph: OnitGlyph, _ label: String, id: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -433,7 +494,10 @@ struct EditorView: View {
     private func groupTapped(_ g: EditorGroup) {
         dismissHint()
         safeMenu = false
-        if g == model.group && snap != .peek {
+        // Over the properties a group's button shows that group's panel.
+        let overProperties = propsOpen && propsSubject != nil
+        propsOpen = false
+        if g == model.group && snap != .peek && !overProperties {
             setSnap(.peek)
             return
         }
@@ -443,7 +507,17 @@ struct EditorView: View {
     }
 
     /// The panel inside the sheet: its header and its body, which scrolls.
-    private var sheetPanel: some View {
+    @ViewBuilder private var sheetPanel: some View {
+        if propsOpen, let subject = propsSubject {
+            EditorPropertiesPanel(model: model, faces: model.faces, subject: subject, close: .done({ setSnap(.peek) }),
+                                  header: !keyboard)
+                .environment(\.flatPanels, true)
+        } else {
+            groupPanel
+        }
+    }
+
+    private var groupPanel: some View {
         VStack(spacing: 4) {
             if !keyboard {
                 EditorPanelHeader(group: model.group, model: model, faces: model.faces,
@@ -472,8 +546,16 @@ struct EditorView: View {
         let video = model.uprightSize
         let tall = video.height > 0 && video.width / video.height < 0.9
         let side = min(400, max(320, (size.width - rail) * 0.34))
+        let videoColumn = tall ? max(240, min((size.height - 56) * video.width / video.height, (size.width - rail) * 0.5)) : 0
+        let status = rowHeights["status"] ?? 48
+        // Beside a tall video the column holds the video, the status and the alerts; else the transport, the timeline and
+        // the bar too.
+        let alertCap = AlertStripLogic.cap(height: size.height, kept: [
+            EditorSheetSpec.top, 120, status, model.notice != nil ? 52 : 0, 24,
+            tall ? 0 : EditorSheetSpec.transport + TimelineLanes.compact + 56,
+        ])
         return HStack(spacing: 0) {
-            GroupBar(model: model, vertical: true, folded: panelHidden, disabled: facesFollowing, onTap: { g in
+            GroupBar(model: model, vertical: true, folded: panelHidden || propsSubject != nil, disabled: facesFollowing, onTap: { g in
                 panelHidden = false
                 safeMenu = false
                 model.selection = nil
@@ -491,14 +573,15 @@ struct EditorView: View {
                         VStack(spacing: 8) {
                             wideStage
                             statusBlock
-                            alertsView
+                                .measured("status")
+                            alertsView(cap: alertCap)
                         }
-                        .frame(width: max(240, min((size.height - 56) * video.width / video.height, (size.width - rail) * 0.5)))
+                        .frame(width: videoColumn)
                         VStack(spacing: 8) {
                             if !panelHidden { sidePanel } else { Spacer(minLength: 0) }
                             TransportBar(model: model, player: model.player, zoom: zoom)
                             wideTimeline
-                            EditorContextBar(model: model, faces: model.faces)
+                            wideContextBar
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -508,10 +591,11 @@ struct EditorView: View {
                         VStack(spacing: 8) {
                             wideStage
                             statusBlock
-                            alertsView
+                                .measured("status")
+                            alertsView(cap: alertCap)
                             TransportBar(model: model, player: model.player, zoom: zoom)
                             wideTimeline
-                            EditorContextBar(model: model, faces: model.faces)
+                            wideContextBar
                         }
                         .padding(8)
                         .frame(maxWidth: .infinity)
@@ -523,6 +607,17 @@ struct EditorView: View {
                 }
             }
         }
+        // Beside the rail and a tall video's column (which ends with the warnings), never over them.
+        .overlay(alignment: .bottom) {
+            undoToast
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+                .padding(.leading, rail + videoColumn)
+        }
+    }
+
+    private var wideContextBar: some View {
+        EditorContextBar(model: model, faces: model.faces, openProperties: { panelHidden = false })
     }
 
     private var wideStage: some View { return stageView(minHeight: 120, maxHeight: nil) }
@@ -536,9 +631,15 @@ struct EditorView: View {
 
     private var sidePanel: some View {
         VStack(spacing: 4) {
-            EditorPanelHeader(group: model.group, model: model, faces: model.faces, close: .hide({ panelHidden = true }))
-                .padding(.trailing, 4)
-            panelBody
+            if let subject = propsSubject {
+                EditorPropertiesPanel(model: model, faces: model.faces, subject: subject,
+                                      close: .hide({ panelHidden = true }))
+                    .environment(\.flatPanels, true)
+            } else {
+                EditorPanelHeader(group: model.group, model: model, faces: model.faces, close: .hide({ panelHidden = true }))
+                    .padding(.trailing, 4)
+                panelBody
+            }
         }
         .background(Pal.surface.ignoresSafeArea(.container, edges: .bottom))
         .accessibilityElement(children: .contain)
@@ -574,18 +675,26 @@ struct EditorView: View {
             }
     }
 
-    private var alertsView: some View {
+    private func alertsView(cap: CGFloat) -> some View {
         VStack(spacing: 4) {
-            if let toast = liveUndo {
-                EditorUndoToast(text: toast.text, undo: {
-                    model.undoNotice = nil
-                    model.undo()
-                }, dismiss: { model.undoNotice = nil })
-            }
             if let n = model.notice {
                 EditorNoticeCard(text: n)
+                    .measured("notice")
             }
-            AlertStrip(alerts: shownAlerts, model: model)
+            AlertStrip(alerts: shownAlerts, model: model, maxHeight: cap)
+        }
+    }
+
+    /// "N faces found" with Undo, for as long as nothing else is edited. It floats at the bottom edge and moves
+    /// nothing (A/ui/NoticeToast.kt).
+    @ViewBuilder private var undoToast: some View {
+        if let toast = liveUndo, !keyboard {
+            EditorUndoToast(text: toast.text, undo: {
+                model.undoNotice = nil
+                model.undo()
+            }, dismiss: { model.undoNotice = nil })
+                .id(toast.step)
+                .padding(8)
         }
     }
 
@@ -616,9 +725,33 @@ struct EditorView: View {
         let outlinesDot = model.edit.pic.safe.on && model.safeZoneAvailable
             || (model.showOutlines && !model.tracks.isEmpty)
         return HStack(spacing: 0) {
-            barButton(.arrowBack, L.s("חזרה לדף הבית"), id: "editor-back") { close() }
-            barButton(.undo, L.s("בטל"), id: "editor-undo", enabled: model.canUndo) { model.undo() }
-            barButton(.redo, L.s("בצע שוב"), id: "editor-redo", enabled: model.canRedo) { model.redo() }
+            // On a wide screen with room the way back says where it goes.
+            if wide && size.width - 88 >= 640 {
+                Button { close() } label: {
+                    HStack(spacing: 4) {
+                        OnitIcon(.arrowBack)
+                        Text(L.s("לדף הבית")).font(.allo(14, .semibold))
+                    }
+                    .foregroundColor(Pal.text)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L.s("חזרה לדף הבית"))
+                .accessibilityIdentifier("editor-back")
+            } else {
+                barButton(.arrowBack, L.s("חזרה לדף הבית"), id: "editor-back") { close() }
+            }
+            barButton(.undo, L.s("בטל"), id: "editor-undo", enabled: model.canUndo && !facesFollowing) {
+                // (Text being typed is written first, so that it is what is undone.)
+                PendingTextEdits.shared.flush()
+                model.undo()
+            }
+            barButton(.redo, L.s("בצע שוב"), id: "editor-redo", enabled: model.canRedo && !facesFollowing) {
+                PendingTextEdits.shared.flush()
+                model.redo()
+            }
             if size.width > 440 {
                 Text(model.projectName)
                     .font(.allo(16, .semibold, relativeTo: .headline))
@@ -634,7 +767,7 @@ struct EditorView: View {
                         PictureSafeZoneMenuItem.tap(model) { safeMenu = $0 }
                     }
                 }
-                barButton(model.showOutlines ? .eyeOff : .eye, L.s("תצוגה"), id: "editor-view", on: !model.showOutlines) {
+                barButton(model.showOutlines ? .eyeOff : .eye, L.s("תצוגה"), id: "editor-view") {
                     model.showOutlines.toggle()
                 }
                 barButton(.template, L.s("תבנית"), id: "editor-template") { openTemplates() }
@@ -675,6 +808,7 @@ struct EditorView: View {
             }
             EditorExportButton(faces: model.faces, tasks: tasks, projectID: model.projectID) {
                 model.player.pause()
+                PendingTextEdits.shared.flush()
                 showExport = true
             }
             .padding(.trailing, 4)

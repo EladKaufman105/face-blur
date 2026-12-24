@@ -81,10 +81,12 @@ struct PictureWatermark: Codable, Equatable {
     var font: String = "rubik"
     /// 0: the font's own weight.
     var weight: Int = 0
+    /// Allo's roundness, 0...100 (nil: the font's own, 50).
+    var round: Int? = nil
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case text, image, position, size, opacity, color, look, font, weight }
+    enum CodingKeys: String, CodingKey { case text, image, position, size, opacity, color, look, font, weight, round }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -97,6 +99,7 @@ struct PictureWatermark: Codable, Equatable {
         look = (try? c.decodeIfPresent(PictureWmLook.self, forKey: .look)) ?? .shadow
         font = (try? c.decodeIfPresent(String.self, forKey: .font)) ?? "rubik"
         weight = (try? c.decodeIfPresent(Int.self, forKey: .weight)) ?? 0
+        round = (try? c.decodeIfPresent(Int.self, forKey: .round)) ?? nil
     }
 
     /// web watermarkOn: a logo or some text.

@@ -191,7 +191,7 @@ struct HomeView: View {
                     .padding(.bottom, 4)
                 }
             }
-            if let p = undoable { undoToast(p) }
+            if let p = undoable, store.canRestore(p.id) { undoToast(p) }
             dock
         }
     }
@@ -203,7 +203,7 @@ struct HomeView: View {
                 ScrollView {
                     startColumn.frame(maxWidth: 440).padding(24).frame(maxWidth: .infinity)
                 }
-                if let p = undoable { undoToast(p) }
+                if let p = undoable, store.canRestore(p.id) { undoToast(p) }
             } else {
                 HStack(alignment: .top, spacing: 32) {
                     ScrollView { startColumn.padding(.vertical, 16) }
@@ -221,7 +221,7 @@ struct HomeView: View {
                                 .padding(.vertical, 16)
                             }
                         }
-                        if let p = undoable { undoToast(p) }
+                        if let p = undoable, store.canRestore(p.id) { undoToast(p) }
                     }
                 }
                 .padding(.horizontal, 24)

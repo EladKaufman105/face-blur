@@ -60,7 +60,7 @@ enum PictureWatermarkRender {
         if text.isEmpty { return nil }
         let short = min(W, H)
         let fontSize = CGFloat(short * 0.04 * wm.size)
-        let font = PictureFonts.ctFont(id: wm.font, weight: wm.weight, size: fontSize)
+        let font = PictureFonts.ctFont(id: wm.font, weight: wm.weight, round: wm.round, size: fontSize)
         // The colour comes from the context (fill, or stroke for the outline pass), not from CoreText's own default.
         let attrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,

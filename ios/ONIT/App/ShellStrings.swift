@@ -108,5 +108,20 @@ enum ShellStrings {
         "מקור (%@)": "Original (%@)",
         "צא ממסך מלא": "Exit full screen",
         "מסך מלא": "Full screen",
+        // The background tasks' strip and the sheet's handle (A/i18n/English.kt).
+        "משימות ברקע": "Background tasks",
+        "משימה %d מתוך %d": "Task %d of %d",
+        "המשימה הבאה (%d מתוך %d)": "Next task (%d of %d)",
+        "המשימה הקודמת (%d מתוך %d)": "Previous task (%d of %d)",
+        "לדף הבית": "Home",
+        "גודל לוח הכלים": "Tool panel size",
+        "מכווץ": "Collapsed",
+        "חצי": "Half",
+        "מלא": "Full",
+        "הרחב": "Expand",
+        "כווץ": "Collapse",
+        "מתחיל ב-%@": "Starts at %@",
+        "%.1f שנ׳": "%.1f s",
+        "ההתקדמות מוצגת מתחת לסרטון": "Progress is shown under the video",
     ]
 }
