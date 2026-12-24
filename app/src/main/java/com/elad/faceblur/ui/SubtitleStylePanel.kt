@@ -206,7 +206,7 @@ private fun FontsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelActions {
-            ActionItem(AppIcons.Upload, t("ייבוא גופן מהמכשיר (TTF / OTF)"), { picker.launch(arrayOf("*/*")) }, opens = true, tint = Feature.SUBTITLES.tint)
+            ActionItem(AppIcons.Upload, t("ייבוא גופן מהמכשיר (TTF / OTF)"), { picker.launch(arrayOf("*/*")) }, tint = Feature.SUBTITLES.tint)
         }
         message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         if (imported.isNotEmpty()) {

@@ -134,7 +134,7 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
             PanelActions {
                 ActionItem(
                     null, if (logo == null) t("בחר תמונה") else t("החלף תמונה"),
-                    { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, opens = true, tint = Feature.BACKGROUND.tint,
+                    { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, tint = Feature.BACKGROUND.tint,
                     thumb = {
                         Box(
                             Modifier.size(40.dp).clip(RoundedCornerShape(Radius.Control)).background(Color(0xFF3A3F4B)),

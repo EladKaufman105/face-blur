@@ -141,7 +141,7 @@ fun BackgroundPanel(ctrl: EditorController) {
                             }
                         }
                         PanelActions {
-                            ActionItem(null, t("החלף תמונה"), ::pickImage, opens = true, thumb = {
+                            ActionItem(null, t("החלף תמונה"), ::pickImage, thumb = {
                                 Box(Modifier.size(54.dp, 36.dp).clip(RoundedCornerShape(Radius.Control)).background(Color(0xFF3A3F4B))) {
                                     img?.let { Image(it, null, Modifier.size(54.dp, 36.dp), contentScale = ContentScale.Crop) }
                                 }

@@ -77,7 +77,7 @@ internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifi
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         // Any file type: SRT files have no one MIME type across the pickers of different phones.
         PanelActions {
-            ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), opens = true, tint = Feature.SUBTITLES.tint)
+            ActionItem(AppIcons.Upload, t("ייבוא קובץ SRT"), { picker.launch(arrayOf("*/*")) }, Modifier.testTag(Tags.SRT_IMPORT), tint = Feature.SUBTITLES.tint)
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         error?.let {
