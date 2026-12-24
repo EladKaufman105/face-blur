@@ -1,0 +1,229 @@
+{
+  "schema": 1,
+  "packs": [
+    {
+      "id": "faces",
+      "feature": "face blur, batches and templates with blur",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "retinaface_mv2.onnx", "size": 6288551, "sha256": "f0798d00b32dd3aadf8641a9e5126d1435873425371ea1d911b780d314378dda", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/d220a0844af436c50d65ece712c3254c31c57805/app/src/main/assets/retinaface_mv2.onnx",
+          "title": "RetinaFace (MobileNetV2)", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Trained on WIDER FACE. Architecture after biubug6/Pytorch_Retinaface (MIT).", "unverified": "The weights' terms are taken from the repository's MIT licence; the WIDER FACE dataset's own terms (shuoyang1213.me) could not be reached." },
+        { "name": "face_detection_yunet_2023mar.onnx", "size": 232589, "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/d220a0844af436c50d65ece712c3254c31c57805/app/src/main/assets/face_detection_yunet_2023mar.onnx",
+          "title": "YuNet (OpenCV Zoo)", "licence": "MIT", "copyright": "Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false },
+        { "name": "retinaface-mv2-1280x736.tflite", "size": 6314616, "sha256": "e3d003315300f7297c28db24736d7465fa88e5407dc528942e5aff4693fc9d96", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/1fa4412c520bc4b3ffada79e07f36252fd14afb5/retinaface-mv2-1280x736.tflite",
+          "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+        { "name": "retinaface-mv2-736x1280.tflite", "size": 6314616, "sha256": "cdc93a8e1af969314ffa6d39e704bff6323c136569051f75be4a396acfd7f293", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/1fa4412c520bc4b3ffada79e07f36252fd14afb5/retinaface-mv2-736x1280.tflite",
+          "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." }
+      ]
+    },
+    {
+      "id": "people",
+      "feature": "background removal",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "human_segmentation_pphumanseg_2023mar.onnx", "size": 3102392, "sha256": "3e62d73d0146bb4eae1c9964dacd808f670092b3b4c99e3e3168522b5cbbc58f", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/d220a0844af436c50d65ece712c3254c31c57805/app/src/main/assets/human_segmentation_pphumanseg_2023mar.onnx",
+          "title": "PP-HumanSeg (OpenCV Zoo)", "licence": "Apache-2.0", "copyright": "Copyright (c) 2021 PaddlePaddle Authors. All Rights Reserved", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false },
+        { "name": "lraspp_mbv3_512x288_fp16.onnx", "size": 6481264, "sha256": "9f639c4dd0288bdafe736a2c62ee55d4f7fd26dc55af52ecc86fdbe68e2ae73a", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/187ecd0f0bdb7e082b132a0e844e3a6785fb463b/seg/lraspp_mbv3_512x288_fp16.onnx",
+          "title": "LR-ASPP MobileNetV3", "licence": "BSD-3-Clause", "copyright": "Copyright (c) Soumith Chintala 2016", "source": "https://github.com/pytorch/vision", "licenceFile": "licences/BSD-3-Clause.txt", "requiresAcceptance": false, "note": "torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.", "unverified": "The code's licence is torchvision's BSD-3-Clause; whether the pretrained weights (trained on a COCO subset) carry any further terms could not be checked (pytorch.org unreachable)." },
+        { "name": "lraspp_mbv3_288x512_fp16.onnx", "size": 6481264, "sha256": "b14720feee109c688b4639c73efa7a09063119ceefdc383308f45790af045a3b", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/187ecd0f0bdb7e082b132a0e844e3a6785fb463b/seg/lraspp_mbv3_288x512_fp16.onnx",
+          "title": "LR-ASPP MobileNetV3", "licence": "BSD-3-Clause", "copyright": "Copyright (c) Soumith Chintala 2016", "source": "https://github.com/pytorch/vision", "licenceFile": "licences/BSD-3-Clause.txt", "requiresAcceptance": false, "note": "torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.", "unverified": "The code's licence is torchvision's BSD-3-Clause; whether the pretrained weights (trained on a COCO subset) carry any further terms could not be checked (pytorch.org unreachable)." }
+      ]
+    },
+    {
+      "id": "speakers",
+      "feature": "speaker colors in subtitles",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "speaker-wespeaker-r34lm-fp16.onnx", "size": 13274831, "sha256": "3d70b71bab69dc5896fafc930394df5d0c03f4c3959aec67790fcd0c1cc27097", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/bb8e2afa2a37a3db68956504d149ad0c616689cf/speaker-wespeaker-r34lm-fp16.onnx",
+          "title": "WeSpeaker ResNet34-LM (VoxCeleb)", "licence": "CC-BY-4.0", "copyright": "WeSpeaker authors (wenet-e2e); trained on the VoxCeleb dataset", "source": "https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "Modified: exported by sherpa-onnx, input fixed to 1 x 300 x 80, weights stored as float16, for OpenCV.", "unverified": "WeSpeaker's docs say the VoxCeleb models follow CC BY 4.0, but name no copyright holder; the holder line is a description, not a quoted notice." }
+      ]
+    },
+    {
+      "id": "identity",
+      "feature": "grouping the faces of one person",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "face_recognition_sface_2021dec.onnx", "size": 38696353, "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/3e7b079bd76f2b40c33cfa717cc279039544ac0b/face_recognition_sface_2021dec.onnx",
+          "title": "SFace (OpenCV Zoo)", "licence": "Apache-2.0", "copyright": "Copyright (C) 2021 Shenzhen Institute of Artificial Intelligence and Robotics for Society", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged." }
+      ]
+    },
+    {
+      "id": "selfie",
+      "feature": "selfie detection mode (one close face)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "blaze_face_full_range.tflite", "size": 1083786, "sha256": "3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b", "url": "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite",
+          "title": "BlazeFace full range (MediaPipe)", "licence": "Apache-2.0", "copyright": "Copyright Google LLC", "source": "https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "MediaPipe BlazeFace full-range model card (V. Bazarevsky, Y. Kartynnik, Google): licensed under Apache License 2.0.", "unverified": "The model card states Apache-2.0 and names its authors at Google, but no copyright line; 'Google LLC' is the usual holder of MediaPipe, not quoted." }
+      ]
+    },
+    {
+      "id": "speech-he",
+      "feature": "Hebrew subtitles (ivrit.ai Whisper)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "ggml-ivrit-large-v3-turbo-q5_0.bin", "size": 574041195, "sha256": "c8108b5546e255e385b1edbd45d319f4b4bf91d67d21cc524b6005ed7b749b54", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-1/ggml-ivrit-large-v3-turbo-q5_0.bin",
+          "title": "ivrit.ai Whisper large-v3-turbo (Hebrew)", "licence": "Apache-2.0", "copyright": "Copyright ivrit.ai", "source": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml and quantized to q5_0.", "unverified": "Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read." }
+      ]
+    },
+    {
+      "id": "speech-any",
+      "feature": "subtitles in any language (multilingual Whisper)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q5_0.bin",
+          "size": 574041195,
+          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+          "title": "Whisper large-v3-turbo (multilingual)",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q5_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp; size and SHA-256 from the models workflow (verify mode).",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "speech-he-q8",
+      "feature": "Hebrew subtitles, more accurate (ivrit.ai Whisper q8_0)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-ivrit-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "123a936e686b06d45b52dc1790251a1418841352ca94079ae643d57893ffc9a6",
+          "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin",
+          "title": "ivrit.ai Whisper large-v3-turbo (Hebrew)",
+          "licence": "Apache-2.0",
+          "copyright": "Copyright ivrit.ai",
+          "source": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml",
+          "licenceFile": "licences/Apache-2.0.txt",
+          "requiresAcceptance": false,
+          "note": "A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1).",
+          "unverified": "Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read."
+        }
+      ]
+    },
+    {
+      "id": "speech-any-q8",
+      "feature": "subtitles in any language, more accurate (multilingual Whisper q8_0)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin",
+          "title": "Whisper large-v3-turbo (multilingual), q8_0",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q8_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "speech-any-small",
+      "feature": "subtitles in any language, faster (multilingual Whisper small q5_1)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-small-q5_1.bin",
+          "size": 190085487,
+          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+          "title": "Whisper small (multilingual), q5_1",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q5_1 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    }
+  ],
+  "gpuModels": [
+    { "name": "retinaface-mv2-480x832.tflite", "width": 480, "height": 832, "size": 6314616, "sha256": "346abb723b8b16abdbba7c0852d2c6159a2b344769b74f4a5d2fe7481f6f5e7e", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-480x832.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-480x864.tflite", "width": 480, "height": 864, "size": 6314616, "sha256": "82f5b8b2eba7d5e691749c7719109d389efc5ebbd8a4caf25b075f21bd7f7b72", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-480x864.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-544x960.tflite", "width": 544, "height": 960, "size": 6314616, "sha256": "cabebd3a5524f071b67ebdb2c47dfdb01e332666552be66004ee5502d072edb2", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-544x960.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-544x1280.tflite", "width": 544, "height": 1280, "size": 6314616, "sha256": "22d95510ee97bcb7833391e4e7e2cce393bbdd96e3e91243137187cdfd0d381a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-544x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-576x1280.tflite", "width": 576, "height": 1280, "size": 6314616, "sha256": "2c10803e4915db5a28e4149dd61d3faef72822478b4a82c3791b31750ba6b1a3", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-576x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-640x1280.tflite", "width": 640, "height": 1280, "size": 6314616, "sha256": "7a2fd1d5292643faa023f1691d03d9485ddc80e7783b703d32ceb9fc258a4485", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-640x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-800x1280.tflite", "width": 800, "height": 1280, "size": 6314616, "sha256": "66dde2e36793e17f6437e967c0738db4600c30748987fb40de63cba22f924582", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-800x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-832x480.tflite", "width": 832, "height": 480, "size": 6314616, "sha256": "fff2c6ec719f0ca4229143e01a8838be9b62058099c30c40e10385ac3ee9abcb", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-832x480.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-864x480.tflite", "width": 864, "height": 480, "size": 6314616, "sha256": "6cb1067ce1b7ac5b479ce4d7da4ef92494169ae196e1343aa8b4a009350ad17d", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-864x480.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-864x1280.tflite", "width": 864, "height": 1280, "size": 6314616, "sha256": "9a76de0be4775b791ba168123d754e12cb7d0904effd12376de6bf7c85a2201e", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-864x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-960x544.tflite", "width": 960, "height": 544, "size": 6314616, "sha256": "b714f3a145682eec6ac2f4f3cbd7a004ced4227eb1c40c8e5435398d116c6468", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-960x544.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-960x1280.tflite", "width": 960, "height": 1280, "size": 6314616, "sha256": "44f52802d0c31cc7a1fe67c9a01addd3c52137f8fb6d4bbdd50ed7c47569de40", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-960x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1024x1280.tflite", "width": 1024, "height": 1280, "size": 6314616, "sha256": "05d744570afda5a6f53aa69039f9bd791829cee95eb6ffa63d1cae755491e56a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1024x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1088x1088.tflite", "width": 1088, "height": 1088, "size": 6314616, "sha256": "1fe033205e63441495b13668ae9f9d2f1c4dc0e6967287a23d3c0a2bac85786a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1088x1088.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x544.tflite", "width": 1280, "height": 544, "size": 6314616, "sha256": "cef1b472d131568f67156c4ebb3d4fb2d8d97842d1a79d1d47dcb869b7bc4e21", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x544.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x576.tflite", "width": 1280, "height": 576, "size": 6314616, "sha256": "1f49118df8859186f3124a3eb8866c77b711df7a903377d07edd3004ee352abb", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x576.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x640.tflite", "width": 1280, "height": 640, "size": 6314616, "sha256": "7c1ca0f2e9eba056d77b87f1f29621f7fc17f62038cba630262e0a7031594359", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x640.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x800.tflite", "width": 1280, "height": 800, "size": 6314616, "sha256": "924158dd101363a95462038d7b3d65f067ef5eb4e39a2bed8d3f47e49308089b", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x800.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x864.tflite", "width": 1280, "height": 864, "size": 6314616, "sha256": "16f8aedaba8e381b444286e0bfed1d0145999ba937337011d09cac9d5c1a297f", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x864.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x960.tflite", "width": 1280, "height": 960, "size": 6314616, "sha256": "80a9eb188b06e7ae24abc42e673f5dacf8a31a2facc09beafe16660e1743f47b", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x960.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x1024.tflite", "width": 1280, "height": 1024, "size": 6314616, "sha256": "4d56f879d305a852188bc3afe02bbdfd0bef405e8b147163847f9135dfeea05a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x1024.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x1280.tflite", "width": 1280, "height": 1280, "size": 6314616, "sha256": "02619bb24eaff7f7ea7e13242c0f1d4f62b1a8be4d6d84c7e0429e97c3bc0593", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." }
+  ]
+}
