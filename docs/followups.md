@@ -702,3 +702,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #177
 
 - Web status line (`web/src/ui/StatusStrip.tsx` `useSwipeAway`): a second drag within 200 ms of a spring-back lags, then jumps, and the old animation's `onfinish` removes `data-moving` in the middle of the drag.
+- `web/src/ui/Editor.tsx`: `seenHoles.flat()` is rebuilt for every hole on every render while the notice shows. [web] (round 2) — build a Set once, as the app does.

@@ -1408,7 +1408,9 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .hebrew-offer-title { flex: 1 1 7rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .hebrew-offer-use { white-space: nowrap; }
 .hebrew-offer-sum { white-space: nowrap; flex: none; }
-.hebrew-offer-btns { flex: 1 1 100%; }
+/* "Use" and "Not now" always side by side (on a computer the column is narrow): smaller text rather than one under the other. */
+.p-pair.hebrew-offer-btns { flex: 1 1 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.p-pair.hebrew-offer-btns > .btn { font-size: 14px; padding-inline: 4px; }
 .hebrew-offer .p-pair > .btn { background: var(--surface-3); }
 
 /* The full-screen preview: the video's own screen, fixed over the page (the Fullscreen API puts it in the top layer; this is the same picture where there is none). No outlines, no safe zone, no handles. */
