@@ -13,9 +13,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../web"
 # ?coi=0: the service worker doesn't isolate the page (no reload on the first visit): the same pages as before it was added. coi.cjs and the subs job test the isolated page.
 U="http://localhost:4173/?backend=wasm&coi=0"
-# The phone editor's tool sheet: off on this (the release) channel by default, so every test below runs the old phone editor unless it says
-# otherwise. U0 pins the old one (the tests of its geometry); U1 turns the tool sheet on (the flows that must work in both). sheet.cjs tests the sheet.
-U0="$U&sheet=0"
+# The phone editor is the tool sheet everywhere; ?sheet=0 (the last sheet= in the address counts) shows the layout before it, for the tests only.
+# Most tests below were written on that layout and still run on it. U1 turns the tool sheet on (the flows that must work in it). sheet.cjs tests the sheet.
+U="$U&sheet=0"
+U0="$U"
 U1="$U&sheet=1"
 S=/tmp/samples
 R=/tmp/web-results

@@ -71,9 +71,12 @@ class ProjectsVoiceTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
-    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
+    @org.junit.Before
+    fun sheetOff() { com.elad.faceblur.ui.SheetFlag.on = false }
+
     @org.junit.After
-    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+    fun sheetBack() { com.elad.faceblur.ui.SheetFlag.on = true }
 
     @get:Rule
     val rule = createComposeRule()
@@ -135,7 +138,7 @@ class ProjectsVoiceTest {
         }
         val style = SubPresets.all.first { it.name == "טיקטוק" }.style
         // The new phone editor: the speakers' list is a page of the tool sheet.
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

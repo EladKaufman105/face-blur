@@ -1,12 +1,10 @@
-// Settings, one flat page in sections (General, Editor, Privacy and data, Templates, About). "Models" is the one sub-page (ui/Models.tsx),
+// Settings, one flat page in sections (General, Privacy and data, Templates, About). "Models" is the one sub-page (ui/Models.tsx),
 // the licences and the remembered choices open over it. A full page on a phone, a centred panel on a wide screen.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentType } from 'preact'
 import { lang, setLang, t } from '../i18n'
 import { setTheme, theme, type Theme } from '../theme'
 import { BackIcon, LockIcon } from './icons'
-import { SwitchRow } from './EditorTabs'
-import { setSheetFlag, sheetFlag } from '../lib/sheet'
 import { TemplatesManager } from './TemplateEditor'
 import { RememberedChoicesRow } from './RememberedChoices'
 import { ModelsRow } from './Models'
@@ -19,13 +17,7 @@ declare const __BUILD__: string
 
 export const RELEASES = 'https://github.com/EladKaufman105/face-blur/releases/latest'
 
-/** The phone editor's new layout (the tool sheet): on in the beta, off in the release; this turns it off or on (from the next video opened). */
-function SheetSwitch() {
-  const [on, setOn] = useState(sheetFlag)
-  return <SwitchRow cls="sheet-switch" title={t('עורך חדש בטלפון')} text={t('לוח כלים שמשנה את גודלו, ועל המסך תמיד הסרטון וציר הזמן. כבו כדי לחזור לעורך הקודם. נכנס לתוקף כשפותחים סרטון.')} on={on} onChange={(v) => { setSheetFlag(v); setOn(v) }} />
-}
-
-/** Language, light / dark mode, the editor's switch, models, remembered choices, templates, and About. */
+/** Language, light / dark mode, models, remembered choices, templates, and About. */
 export function Settings({ onClose }: { onClose: () => void }) {
   // The licences open over the settings, as in the app.
   const [licences, setLicences] = useState<ComponentType<{ onClose: () => void }> | null>(null)
@@ -67,10 +59,6 @@ export function Settings({ onClose }: { onClose: () => void }) {
                 <button class={theme.value === v ? 'on' : ''} role="radio" aria-checked={theme.value === v} onClick={() => setTheme(v)}>{label}</button>
               ))}
             </div>
-          </section>
-          <section class="set-sec" aria-labelledby="set-editor">
-            <h3 class="set-h" id="set-editor">{t('עורך')}</h3>
-            <SheetSwitch />
           </section>
           <section class="set-sec" aria-labelledby="set-data">
             <h3 class="set-h" id="set-data">{t('נתונים ופרטיות')}</h3>

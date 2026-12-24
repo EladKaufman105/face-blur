@@ -398,7 +398,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const narrow = phone || tablet
   /** The wide screen's compact top row (the site header gives way to the brand and settings in it). */
   const compact = wideScreen && !narrow
-  // The phone's pinned stage and resizing tool sheet (lib/sheet.ts): on in the beta, off in the release, a switch in Settings.
+  // The phone's pinned stage and resizing tool sheet (lib/sheet.ts).
   const sheetOn = useMemo(sheetFlag, [])
   const sheet = sheetOn && phone && !tablet
   const edRef = useRef<HTMLElement>(null)

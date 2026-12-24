@@ -472,8 +472,8 @@ fun EditorScreen(
     }
     val wide = isWide()
     SideEffect { ctrl.sidePanels = wide }
-    // The new phone editor (see SheetFlag): ONIT Beta has it on, the release off, Settings has a switch.
-    val sheetOn = !wide && SheetFlag.enabled(LocalContext.current)
+    // A phone's editor: the tool sheet (off only in tests, see SheetFlag).
+    val sheetOn = !wide && SheetFlag.on
 
     // A Surface gives text and icons the theme's light-on-dark content color.
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize()) {
