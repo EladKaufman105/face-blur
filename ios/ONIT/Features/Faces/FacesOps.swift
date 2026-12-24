@@ -131,7 +131,7 @@ extension EditorModel {
         let f = min(currentFrame, last)
         var box: TrackEdits.Box?
         for t in analysis.tracks where !t.manual {
-            if let b = t.box(at: f), abs(Float(x) - b.cx) < b.w / 2, abs(Float(y) - b.cy) < b.h / 2 { box = b }
+            for b in t.blurBoxes(at: f) where abs(Float(x) - b.cx) < b.w / 2 && abs(Float(y) - b.cy) < b.h / 2 { box = b }
         }
         if box == nil {
             let w: Float = 0.12

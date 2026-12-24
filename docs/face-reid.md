@@ -16,6 +16,7 @@ The five landmarks come from YuNet (the faces pack) run on a padded 160 px crop 
 2. Landmarks, similarity alignment onto SFace's template (equal to OpenCV `alignCrop`), embedding.
 3. A track's embedding is the normalised mean of its crops'; fewer than 2 crops: never grouped.
 4. Average-linkage clustering: join the closest groups while the mean cosine is at least 0.60, every cross pair at least 0.50, and no two tracks share a frame.
+5. The short pieces the extra coverage adds (`Track.piece`: a stretch a soft cut had cut too short to be a track) come after, so they never change steps 1 to 4: they have their own 48, and each joins the group or lone track it is most like, by the same two thresholds against its tracks that are not pieces, sharing a frame with none. The rest are clustered among themselves.
 
 The constants are in `shared/detect/reid.json` (generated into both platforms by `ci/shared_gen.py`). `shared/vectors/reid/` has the vectors both platforms' tests read; the arithmetic is double precision in the same order on both.
 

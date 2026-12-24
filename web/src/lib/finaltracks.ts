@@ -1,4 +1,5 @@
 // The finished detection's tracks, made by one function in every mode. Pure (no browser).
+import { coverHoles } from './cover.ts'
 import { track } from './tracker.ts'
 import { combineTracks, selfieThreshold, thresholds, widen } from './sensitivity.ts'
 import type { Det, Track } from './types'
@@ -19,6 +20,8 @@ export interface FinalIn {
   /** The faces only a lower threshold finds (a sensitivity above 0, extended detection's tiles, selfie's pool), by frame. */
   extra?: Map<number, Det[]>
   cuts: number[]
+  /** Those of [cuts] after which the frames' shapes are the same (lib/cuts.ts): the coverage may run over them (lib/cover.ts). */
+  softCuts?: number[]
   fps: number
   aspect: number
   /** Extended detection. */
@@ -33,6 +36,14 @@ export interface FinalIn {
  * thresholds make (lib/sensitivity.ts); extended detection at sensitivity 0 adds its tiles' faces at the default thresholds.
  */
 export function finalTracks(o: FinalIn): Track[] {
+  const soft = (o.softCuts ?? []).filter((c) => o.cuts.includes(c))
+  const isSoft = new Set(soft)
+  const loose = soft.length ? pipeline({ ...o, cuts: o.cuts.filter((c) => !isSoft.has(c)) }) : null
+  // Extra coverage of holes, once, last: it only adds to what the pipeline made.
+  return coverHoles(pipeline(o), loose, o.dets, o.cuts, soft, o.fps, o.aspect)
+}
+
+function pipeline(o: FinalIn): Track[] {
   const { n, dets, cuts, fps, aspect } = o
   const extra = o.extra ?? new Map<number, Det[]>()
   const selfie = !!o.selfie

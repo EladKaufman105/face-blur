@@ -8,6 +8,7 @@
 //    come in. Manual blurs, and automatic ones the user changed or turned off, stay (the new run's
 //    face that is mostly one of those is not added twice).
 import type { Analysis, Det, Track } from './types'
+import { trackBoxes } from './boxes.ts'
 import { SAME_FACE_IOU, sameFace } from './sensitivity.ts'
 import { iou } from './fusion.ts'
 import { joinReducedBy } from './reducedby.ts'
@@ -85,6 +86,7 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
     // (The boxes a blur shows, its size as set: as the app compares them.)
     const same = keep.filter((k) => sameFace(shownTrack(k), f))
     if (same.length === 0) {
+      // (Its guessed boxes come with it.)
       const tr = { ...f, id: id++, person: personFor(f) }
       added.push(tr)
       from.set(tr.id, f.id)
@@ -112,9 +114,33 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
     }
     flush()
   }
+  // A frame a blur that was on covered never comes back turned off: where only a turned-off blur is there now, the old box stays, on.
+  const allOff = new Set([...off, ...newOff])
+  const result = [...keep, ...added]
+  const covers = (t: Track, i: number, b: Det) => trackBoxes(t, i).some(([cx, cy, w, h]) => iou({ cx, cy, w: w * (t.scale ?? 1), h: h * (t.scale ?? 1), score: 0, verify: 0 }, b) > SAME_FACE_IOU)
+  for (const r of removed) {
+    if (off.has(r.id)) continue
+    const runs = [r, ...(r.guess ?? [])]
+    for (const g of runs) {
+      let from = -1
+      const n = g.boxes.length / 4
+      for (let k = 0; k <= n; k++) {
+        const i = g.first + k
+        const b = k < n ? { cx: g.boxes[k * 4], cy: g.boxes[k * 4 + 1], w: g.boxes[k * 4 + 2], h: g.boxes[k * 4 + 3], score: 0, verify: 0 } : null
+        const back = !!b && !result.some((t) => !allOff.has(t.id) && covers(t, i, b)) && result.some((t) => allOff.has(t.id) && covers(t, i, b))
+        if (back && from < 0) from = k
+        if (!back && from >= 0) {
+          const tr: Track = { id: id++, first: g.first + from, boxes: g.boxes.slice(from * 4, k * 4), best: g.first + from, ...(r.scale !== undefined ? { scale: r.scale } : {}) }
+          added.push(tr)
+          result.push(tr)
+          from = -1
+        }
+      }
+    }
+  }
   const gone = new Set(removed.map((t) => t.id))
   return {
-    tracks: [...keep, ...added],
+    tracks: result,
     off: new Set([...[...off].filter((x) => !gone.has(x)), ...newOff]),
     added, removed, from,
   }
@@ -171,5 +197,8 @@ export function resample(t: Track, from: Float64Array, to: Float64Array): Track 
     const k = old(nearest(from, to[j]))
     boxes.set(t.boxes.subarray(k * 4, k * 4 + 4), (j - first) * 4)
   }
-  return { ...t, first, boxes, best: Math.min(last, Math.max(first, nearest(to, from[Math.min(from.length - 1, t.best)]))) }
+  return {
+    ...t, first, boxes, best: Math.min(last, Math.max(first, nearest(to, from[Math.min(from.length - 1, t.best)]))),
+    ...(t.guess ? { guess: t.guess.map((r) => resample({ id: t.id, best: r.first, ...r }, from, to)).map((r) => ({ first: r.first, boxes: r.boxes })) } : {}),
+  }
 }
