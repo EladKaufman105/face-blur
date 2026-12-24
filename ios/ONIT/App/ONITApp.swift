@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ONITApp: App {
@@ -31,9 +32,36 @@ struct ONITApp: App {
                 .tint(Pal.primary)
         }
         .onChange(of: scenePhase) { phase in
-            if phase != .active { store.flushPendingSaves() }
-            // Leaving the app ends the undo of a delete.
-            if phase == .background { store.commitDeletes() }
+            if phase != .active {
+                // (Text still being typed first, so that it is saved too.)
+                PendingTextEdits.shared.flush()
+                store.flushPendingSaves()
+            }
+            // Leaving the app ends the undo of a delete, at once (Android `onStop`): swiping the app away would bring a
+            // project that only waits to be erased back. The home screen's "Undo" goes with it (`canRestore`).
+            if phase == .background {
+                store.commitDeletes()
+                // (The files are removed on a queue: time for it to finish.)
+                BackgroundGrace.hold(seconds: 4)
+            }
+        }
+    }
+}
+
+/// Keeps the app running a little after it is left (no more than the system allows).
+@MainActor
+enum BackgroundGrace {
+    static func hold(seconds: Double) {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if id != .invalid { app.endBackgroundTask(id) }
+            id = .invalid
+        }
+        id = app.beginBackgroundTask(withName: "onit.delete") { end() }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            end()
         }
     }
 }

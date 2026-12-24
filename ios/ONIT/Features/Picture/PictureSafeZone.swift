@@ -112,25 +112,52 @@ struct PictureSafeZoneChooser: View {
     }
 }
 
+/// The mock over the picture. Which elements are drawn follows the platform at once; where they are is animated.
+private struct SafeZoneDrawing: View, Animatable {
+    let rect: CGRect
+    var zone: PictureZone
+    let platform: PictureSafePlatform
+    let mirrored: Bool
+
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(AnimatablePair(zone.top, zone.bottom), AnimatablePair(zone.left, zone.right)) }
+        set {
+            zone.top = newValue.first.first
+            zone.bottom = newValue.first.second
+            zone.left = newValue.second.first
+            zone.right = newValue.second.second
+        }
+    }
+
+    var body: some View {
+        Canvas { ctx, _ in
+            PictureSafeZoneOverlay.draw(&ctx, rect: rect, zone: zone, platform: platform, mirrored: mirrored)
+        }
+    }
+}
+
 /// The guides over the picture (`rect` is where the picture is inside the stage).
 struct PictureSafeZoneOverlay: View {
     @ObservedObject var model: EditorModel
     let rect: CGRect
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         let safe = model.edit.pic.safe
         if safe.on && model.safeZoneAvailable && rect.width > 0 && rect.height > 0 {
-            Canvas { ctx, _ in
-                PictureSafeZoneOverlay.draw(&ctx, rect: rect, zone: PictureSafeZones.zone(safe.platform),
-                                            platform: safe.platform, mirrored: safe.mirrored)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .accessibilityIdentifier("picture-safe-overlay")
+            SafeZoneDrawing(rect: rect, zone: PictureSafeZones.zone(safe.platform), platform: safe.platform,
+                            mirrored: safe.mirrored)
+                // The margins glide to the next platform's (260 ms, easing out), so the shade, the dashed frame and
+                // the mock move instead of jumping (A/ui/SafeZoneMock.kt `glidingSafeZone`).
+                .animation(reduceMotion ? nil : .timingCurve(0, 0, 0.2, 1, duration: 0.26), value: safe.platform)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .accessibilityIdentifier("picture-safe-overlay")
         }
     }
 
-    private static func draw(_ ctx: inout GraphicsContext, rect: CGRect, zone: PictureZone, platform: PictureSafePlatform, mirrored: Bool) {
+    fileprivate static func draw(_ ctx: inout GraphicsContext, rect: CGRect, zone: PictureZone, platform: PictureSafePlatform, mirrored: Bool) {
         let w = rect.width, h = rect.height
         let topH = h * CGFloat(zone.top), botH = h * CGFloat(zone.bottom)
         let leftW = w * CGFloat(zone.left), rightW = w * CGFloat(zone.right)

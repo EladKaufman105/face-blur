@@ -13,7 +13,7 @@ Tests compare the pure parts with the web's output: `ios/scripts/make_fixtures_p
 | `PictureEdit.swift` | the edit slot (`edit.picture`): background, aspect, watermark, `maskKey`, safe-zone view setting. Old JSON loads. |
 | `PictureGeometry.swift` | `cropFraction`, `reframePath` (the virtual camera operator), `viewRect`, `outputSize` (camera.ts, exportopts.ts); `PictureMaskPolicy` (MaskPolicy.kt); safe zones (safezone.ts) |
 | `PicturePeople.swift` | PeopleSeg on Core ML (`PicturePeopleFinder`), the 3-tile cover and feathered blend (`PicturePeopleMath`, seg.ts), `PictureMaskSmoother` (seg.ts `MaskSmoother`) |
-| `PictureSession.swift` | the "find the people" pass (`PicturePeopleRun`): a background task in the TaskCenter strip, ~15 masks a second (max 1500), 256 px masks, saved on disk; `PictureSession` is created per editor (`PictureSession.of(model)`, kept as an associated object of the `EditorModel`) |
+| `PictureSession.swift` | the "find the people" pass (`PicturePeopleRun`): a background task in the TaskCenter strip (which has its progress and Cancel), ~15 masks a second (max 1500), 256 px masks, saved on disk; `PictureSession` is created per editor (`PictureSession.of(model)`, kept as an associated object of the `EditorModel`) |
 | `PictureStore.swift` | the masks file (`PictureMaskStore`, one binary file per run, key in `edit.picture.maskKey`) and the picked pictures (`PictureStore`: background picture <= 1920 px JPEG, logo <= 512 px PNG, the last logo remembered) |
 | `PictureStages.swift` | the three render stages (below) |
 | `PictureWatermarkLayout.swift`, `PictureWatermarkRender.swift`, `PictureFonts.swift` | the watermark: layout (watermark.ts), CoreText/CoreGraphics drawing, the web's SUB_FONTS from the bundled font files |
@@ -43,7 +43,7 @@ Green / blue screen need no masks.
   filter without a custom kernel; the edge is softer than the web's. Everything else (tiling, smoothing, rates) is the web's.
 - The web blurs the grey frame 2 px before the motion test; here the grey frame is the high-quality downscale.
 - Cut detection of the mask pass: the analysis' cuts (when the faces were found) or a big change of the mean grey level (the web's `CutDetector` is not ported).
-- The web's "Allo roundness" axis (`round`, pre-built `_rN.ttf` files) is not offered; weight is.
+- Allo's roundness (`round`, the font's `ROND` axis) is a second slider beside the weight (`picture-mark-weight`, `picture-mark-round`). Templates do not carry it yet.
 - The web's per-user "last watermark" memory (localStorage) is kept only for the logo picture.
 - A custom colour from the colour picker is one undo step per change of the picker (it reports no end of drag).
 - Safe zone: the platform's mock is simplified (shade, button column, caption bars, the tab strip's text, the dashed clear middle, the mirror); there is no floating
@@ -54,6 +54,6 @@ Green / blue screen need no masks.
 ## Accessibility identifiers
 
 `picture-panel`, `picture-background`, `picture-bg-key-0..2`, `picture-bg-fill-0..3`, `picture-bg-tolerance`, `picture-bg-colors`, `picture-bg-image`,
-`picture-find-people`, `picture-find-people-again`, `picture-people-cancel`, `picture-frame`, `picture-aspect-0..3`, `picture-watermark`,
+`picture-find-people`, `picture-find-people-again`, `picture-frame`, `picture-aspect-0..3`, `picture-watermark`,
 `picture-mark-text-mode`, `picture-mark-logo-mode`, `picture-mark-text`, `picture-mark-image`, `picture-mark-font-<id>`, `picture-mark-positions`,
 `picture-mark-size`, `picture-mark-opacity`, `picture-safe-overlay`; alert `picture-people-block` (actions `picture-find-people`, `picture-bg-off`).

@@ -35,6 +35,8 @@ final class EditorModel: ObservableObject {
     @Published var group: EditorGroup = .faces
     @Published private(set) var tabs: [EditorGroup: EditorTab] = [:]
     @Published var selection: EditorSelection?
+    /// Counts `open`: the editor brings the panel into view (an iPad's closed side panel, a folded sheet).
+    @Published private(set) var panelRequest = 0
     /// The editor's "blur view": false shows the blur, true shows outlines over the unblurred picture.
     @Published var showOutlines = false {
         didSet {
@@ -361,8 +363,11 @@ final class EditorModel: ObservableObject {
 
     // MARK: Groups, tabs
 
+    /// Shows a tool's panel. The selection ends: its properties would be in the panel's place.
     func open(_ g: EditorGroup) {
+        selection = nil
         group = g
+        panelRequest &+= 1
     }
 
     func tab(for g: EditorGroup) -> EditorTab {

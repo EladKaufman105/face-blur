@@ -22,6 +22,12 @@ final class FaceEngine {
     private var tileImage: BGRAImage? = nil
     /// Tiles run (not flat) over the engine's life, for the stats.
     private(set) var tilesRun = 0
+    /// Where the detections' time goes, summed over the engine's life (the statistics panel), in nanoseconds.
+    struct Timing {
+        var fine: UInt64 = 0, coarse: UInt64 = 0, yunet: UInt64 = 0, crop: UInt64 = 0
+        var crops = 0
+    }
+    private(set) var timing = Timing()
 
     private var priorCache: [Int: [Float]] = [:]
     private var tensor: UnsafeMutablePointer<Float>
@@ -98,10 +104,14 @@ final class FaceEngine {
         var out: [Det] = []
         // Below ~800 px the fine pass's biggest anchors (512 px) already cover the biggest faces.
         let big = max(src.width, src.height) > 800
+        var mark = DispatchTime.now().uptimeNanoseconds
         out.append(contentsOf: try runRetina(src, threshold: rfThreshold, minBox: 0, pool: &rfPool))
+        timing.fine &+= DispatchTime.now().uptimeNanoseconds - mark
         if big {
+            mark = DispatchTime.now().uptimeNanoseconds
             let coarse = shrink(src)
             out.append(contentsOf: try runRetina(coarse, threshold: rfThreshold, minBox: DetectConst.COARSE_MIN_BOX, pool: &rfPool))
+            timing.coarse &+= DispatchTime.now().uptimeNanoseconds - mark
         }
         // Extended: the frame's own size in tiles (their faces are only ever extra detections).
         var tilePool: [Det] = []
@@ -111,7 +121,9 @@ final class FaceEngine {
                                     yunetOnly: more ? DetectConst.POOL_YUNET_ONLY : DetectConst.FUSE_YUNET_ONLY)
         }
         let rf = Fusion.nmsIou(out, 0.4)
+        mark = DispatchTime.now().uptimeNanoseconds
         let ynAll = try runYunet(src, threshold: ynThr)
+        timing.yunet &+= DispatchTime.now().uptimeNanoseconds - mark
         let yn = more ? ynAll.filter { $0.score >= ynThreshold } : ynAll
         var kept = Fusion.fuse(rf, yn)
         // The uncertain ones (the tracker counts them from 0.4, but they aren't clear by themselves), the lowest scores first, at most 12.
@@ -216,6 +228,11 @@ final class FaceEngine {
         if indices.isEmpty { return }
         let S = DetectConst.VERIFY_SIDE
         let w = Double(frame.width), h = Double(frame.height)
+        let started = DispatchTime.now().uptimeNanoseconds
+        defer {
+            timing.crop &+= DispatchTime.now().uptimeNanoseconds - started
+            timing.crops += indices.count
+        }
         for i in indices {
             let d = dets[i]
             let cx = Double(d.cx) * w, cy = Double(d.cy) * h

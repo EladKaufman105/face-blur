@@ -71,6 +71,12 @@ struct FacesStageOverlay: View {
                     .gesture(dragGesture)
                     .simultaneousGesture(pinchGesture)
             }
+            // (Never in the outlines view, which shows the video without its blur on purpose.)
+            if faces.awaitingBlurredFrame && model.edit.faces.blurOn && !model.showOutlines {
+                FacesPreparingCover()
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+            }
             notices
                 .allowsHitTesting(false)
         }
@@ -87,7 +93,7 @@ struct FacesStageOverlay: View {
             if notice == .original { FacesOriginalBadge() }
             if notice == .notYetBlurred && !atFoot { FacesNotYetLabel() }
             if faces.addMode {
-                Text(L.s("הקש על הסרטון במקום שצריך לטשטש"))
+                Text(L.s("הקש על הפנים שצריך לטשטש"))
                     .font(.allo(13, .medium))
                     .foregroundColor(Pal.onPrimary)
                     .padding(.horizontal, 12)

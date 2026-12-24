@@ -1,115 +1,152 @@
-// The two strips between the timeline and the panel: the ONE status strip for background tasks (progress and
-// Cancel), and the alert strip (privacy alerts first).
+// The alert strip between the timeline and the panel (privacy alerts first). The status strip of the background tasks
+// is TaskDeckView.swift.
 import SwiftUI
 
-struct StatusStrip: View {
-    @ObservedObject var tasks: TaskCenter
-    let projectID: UUID
-    @State private var index = 0
+/// The strip's rules (Android ui/AlertStrip.kt and `SheetSpec.alertMax`), apart from the views.
+enum AlertStripLogic {
+    /// Under this the strip is never squeezed: a headline and its action.
+    static let floor: CGFloat = 96
 
-    var body: some View {
-        let list = tasks.tasks(for: projectID)
-        if !list.isEmpty {
-            let i = min(index, list.count - 1)
-            let t = list[i]
-            let color = t.kind.group?.color ?? Pal.primary
-            HStack(spacing: 10) {
-                if t.progress == nil {
-                    OnitSpinner(color: color)
-                } else {
-                    OnitIcon(t.kind.group?.glyph ?? .download, size: 20)
-                        .foregroundColor(color)
-                }
-                if let p = t.progress {
-                    Text("\(min(99, Int((p * 100).rounded(.down))))%")
-                        .font(.allo(15, .bold))
-                        .monospacedDigit()
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                Text(t.title)
-                    .font(.allo(14, .medium))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if list.count > 1 {
-                    Text("\(i + 1)/\(list.count)")
-                        .font(.allo(11))
-                        .foregroundColor(Pal.muted)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                if let cancel = t.cancel {
-                    Button(L.s("ביטול"), action: cancel)
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("status-cancel")
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 48)
-            .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if list.count > 1 { index = (i + 1) % list.count }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("status-strip")
-        }
+    /// The most the strip takes of `height` before it scrolls, beside what stays on screen.
+    static func cap(height: CGFloat, kept: [CGFloat]) -> CGFloat {
+        max(floor, height - kept.reduce(0, +))
+    }
+
+    /// The alert to bring into view when the list changes from `old`: the first privacy one that came in; when alerts
+    /// went away, the first privacy one (an earlier arrival may have pushed it out). One that only informs never moves the
+    /// strip.
+    static func scrollTarget(old: [String], now: [(id: String, blocking: Bool)]) -> String? {
+        if let new = now.first(where: { $0.blocking && !old.contains($0.id) }) { return new.id }
+        let ids = now.map { $0.id }
+        if old.contains(where: { !ids.contains($0) }) { return now.first(where: { $0.blocking })?.id }
+        return nil
+    }
+
+    /// Whether something is out of view above, and below: the content's frame in a viewport of `height`.
+    static func hidden(content: CGRect, height: CGFloat) -> (above: Bool, below: Bool) {
+        (content.minY < -1, content.maxY > height + 1)
+    }
+}
+
+private struct AlertContentKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
+private struct AlertCardsKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 
 struct AlertStrip: View {
     let alerts: [EditorAlert]
     let model: EditorModel
-    @State private var open: String?
+    var maxHeight: CGFloat = 240
+    @State private var content: CGRect = .zero
+    @State private var cards: [String: CGFloat] = [:]
+    @State private var seen: [String] = []
+
+    private static let space = "alert-strip"
 
     var body: some View {
         if !alerts.isEmpty {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 4) {
-                    ForEach(alerts) { a in
-                        row(a)
-                    }
-                }
+            ScrollViewReader { scroll in
+                list(scroll)
             }
-            .frame(maxHeight: 150)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("alert-strip")
         }
     }
 
-    /// Android's card: the line, a chevron when it has something to do, and its actions as text buttons under it.
+    private func list(_ scroll: ScrollViewProxy) -> some View {
+        let ids = alerts.map { $0.id }
+        let height = min(content.height, maxHeight)
+        let out = AlertStripLogic.hidden(content: content, height: height)
+        return ScrollView(.vertical) {
+            VStack(spacing: 4) {
+                ForEach(alerts) { a in
+                    row(a)
+                        .background(GeometryReader { g in
+                            Color.clear.preference(key: AlertCardsKey.self, value: [a.id: g.size.height])
+                        })
+                }
+            }
+            .background(GeometryReader { g in
+                Color.clear.preference(key: AlertContentKey.self, value: g.frame(in: .named(AlertStrip.space)))
+            })
+        }
+        .coordinateSpace(name: AlertStrip.space)
+        .frame(maxHeight: maxHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .onPreferenceChange(AlertContentKey.self) { content = $0 }
+        .onPreferenceChange(AlertCardsKey.self) { cards = $0 }
+        // An alert out of view always shows: an arrow on the side it is on.
+        .overlay(alignment: .topTrailing) {
+            if out.above {
+                more(.keyboardArrowUp) { scroll.scrollTo(ids.first ?? "", anchor: .top) }
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if out.below {
+                more(.keyboardArrowDown) { scroll.scrollTo(ids.last ?? "", anchor: .bottom) }
+            }
+        }
+        .onAppear { seen = ids }
+        .onChange(of: ids) { _, now in
+            let target = AlertStripLogic.scrollTarget(old: seen, now: alerts.map { ($0.id, $0.severity == .blocking) })
+            seen = now
+            guard let id = target else { return }
+            // (After the new card is laid out.)
+            DispatchQueue.main.async {
+                // The least move that shows it; a card taller than the strip from its headline.
+                let tall = (cards[id] ?? 0) > maxHeight
+                withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(id, anchor: tall ? .top : nil) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alert-strip")
+    }
+
+    private func more(_ glyph: OnitGlyph, _ action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { action() }
+        } label: {
+            OnitIcon(glyph, size: 20)
+                .foregroundColor(Pal.onPrimary)
+                .frame(width: 28, height: 28)
+                .background(Pal.primary, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        // (VoiceOver reaches every card by itself.)
+        .accessibilityHidden(true)
+    }
+
+    /// Android's card (ui/AlertStrip.kt): the line, and what it offers as text buttons under it, always in view.
     /// A severe one keeps its shield here (Android has none): it is never quieter than the other apps'.
     private func row(_ a: EditorAlert) -> some View {
         let strong = a.severity == .blocking
-        let isOpen = open == a.id
         let ink = strong ? Pal.onErrorContainer : Pal.text
         return VStack(alignment: .leading, spacing: 4) {
-            Button {
-                open = isOpen ? nil : a.id
-            } label: {
-                HStack(spacing: 8) {
-                    if strong {
-                        OnitIcon(.shieldAlert, size: 20)
-                            .foregroundColor(ink)
-                    }
-                    Text(a.message)
-                        .font(.allo(14, .semibold))
+            HStack(spacing: 8) {
+                if strong {
+                    OnitIcon(.shieldAlert, size: 20)
                         .foregroundColor(ink)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if !a.actions.isEmpty {
-                        OnitIcon(isOpen ? .keyboardArrowUp : .keyboardArrowDown, size: 20)
-                            .foregroundColor(ink)
-                    }
                 }
-                .contentShape(Rectangle())
+                Text(a.message)
+                    .font(.allo(14, .semibold))
+                    .foregroundColor(ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
-            if isOpen {
+            if !a.actions.isEmpty {
                 FlowChips {
                     ForEach(a.actions) { act in
                         Button {
-                            open = nil
                             act.run(model)
                         } label: {
                             Text(act.title)

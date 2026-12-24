@@ -41,7 +41,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The export end-to-end test (`RenderE2ETests`) uses the "solid" style: it proves where and when a face is covered, not the blur's strength. [ios] — also check a blurred style's strength.
 - `convert_models.py --verify` now runs the models on CPU_AND_GPU too, but the CI Mac is a virtual machine: the log of operations planned for the GPU is the only sign the GPU was used. [ios] — verify on a real Mac or a device.
 - New Hebrew sentences from the follow-ups cleanup need the owner's review: "התרגום נעצר כי העורך נסגר.", "אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא." (shown for any save failure), "יש אפקט קולי שלא זמין בגרסה הזו, ולכן הוא לא יישמע.", "זיהוי האנשים נעצר ברקע". [ios]
-- While paused, the "not blurred yet" label clears only for a composed frame at or after the playhead's frame: with a variable frame rate or rounding it can stay over a blurred picture until play or seek. [ios] (#165, round 1) — accept a frame within one frame interval of the playhead.
+- While paused, the "not blurred yet" label clears only for a composed frame at or after the playhead's frame: with a variable frame rate or rounding it can stay over a blurred picture until play or seek; the "Loading picture…" cover of #174 stays the same way. [ios] (#165, round 1) — accept a frame within one frame interval of the playhead.
 - A shot with no people mask of its own becomes entirely the fill (the person vanishes, no notice, the export passes): when the people pass ran before the cuts were known, or on short shots of a long video. Safe for privacy, a wrong picture. [ios] (#165, round 1) — a "find people again" notice, or run the pass again when the cuts change.
 - Above about 25 minutes the people pass's samples are more than 1 s apart, so one unreadable frame always fails the pass. [ios] (#165, round 1) — try a neighbouring frame first, or `max(1 s, 1.5 × the spacing)`.
 - A following left by a closed editor is dropped silently when the project is reopened, and goes on (writing nothing) after the project is deleted. [ios] (#165, round 1) — a notice on reopen; cancel it on delete.
@@ -637,8 +637,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS alignment with the Android app (PR #170): found in review, not fixed in the PR
 
-- The undo toast is not cleared after deletes are committed in the background: "Undo" stays and does nothing. [ios] (round 1) — clear it on commit.
-- Timeline labels number a blur `#(id+1)`, the Faces panel `#id` (it can show "#0"). [ios] (round 1) — one numbering.
 - The iOS table of `docs/parity.md` and `ios/ONIT/Features/Faces/README.md` are out of date: the full-screen button on the stage (`editor-full`), the first-run hint (`EditorHint`), the re-run toast's Undo (`EditorUndoToast`), the speaker colour bar, the same-person Settings switch (`FacesIdentity`), the safe zones' platform pill (`PictureSafeZoneChooser`). [ios] (rounds 1 to 3) — refresh the rows.
 - The no-faces panel lost its explaining sentence and "Try extended detection" (the alert strip still offers it). [ios] (round 1)
 - `TemplateText.summary` lists "Face blur" for a template with the blur off, as the app does. [both] (round 1)
@@ -668,7 +666,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A template's language "auto" always means the multilingual model, so someone with only the Hebrew model gets a 574 MB download offered by a built-in look. [ios] (round 3) — the app's `fitSpeechModel` rule.
 - "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
 - No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
-- The `he-dark-11-home-project` screenshot of the e2e run shows the export sheet, not the home screen with a project. [ios] — find out whether the test or the app is wrong.
 
 ## iOS export as the app (PR #172): found in review, not fixed in the PR
 
@@ -702,3 +699,25 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #177
 
 - Web status line (`web/src/ui/StatusStrip.tsx` `useSwipeAway`): a second drag within 200 ms of a spring-back lags, then jumps, and the old animation's `onfinish` removes `data-moving` in the middle of the drag.
+
+## iOS editor, Faces and Picture as the app (PR #174): found in review, not fixed in the PR
+
+- Typed subtitle text is not written before "Save subtitles (SRT)" (`SubsListView.share`: the file has the old text), before a line's delete (list, Properties, context bar: Undo brings the line back without the typed text), before regroup, or before Back (`EditorModel.close()`; it reaches the disk 0.5 s later). No bleeped word can leak (the SRT is built from the stored, masked text). [ios] (rounds 2, 3) — `PendingTextEdits.shared.flush()` first in these actions. Fix first.
+- `followsStoredText` watches a Bool: two changes of the stored text inside one SwiftUI transaction would not fire it. No user path found. [ios] (round 3) — observe the pair (stored, base).
+- A result that arrives in the background (for example "Translate again") replaces text being typed in that line without a word. [ios] (round 2) — keep the draft while focused with unsaved typing, or say so.
+- If a first search ends while the outlines view is on, the stage keeps "faces not blurred yet" instead of the red "Original" badge until that view is left. Errs on the safe side. [ios] (rounds 2, 3) — `.original` when `outlinesOnly`, there are tracks and nothing runs.
+- The cover has no way out if no blurred frame is composed (a video that played to its end during the search, audio longer than the picture): the picture stays hidden until play or seek. Fails closed. [ios] (round 1) — one retry that seeks to the last frame; try on a device.
+- The alert strip, its scroll-into-view and arrows, the focused-field behaviour and the deck were never run on a device or seen in a screenshot. [ios] — check on a phone, small screen and large text included.
+- Small phone with the keyboard up: status row, a 96 pt alert floor and a selected subtitle leave about 16 pt for the sheet (estimate). The app hides the status row then, and its floor is 48. [ios] (round 2) — do the same.
+- iPad landscape with the keyboard up may overflow (fixed minimums: stage, alerts, transport, full timeline, bar), pushing the top bar off. Not verified. [ios] (round 2) — compact or mini timeline when short.
+- The iPad status height is measured but never read (`onPreferenceChange` is on the phone layout only), so the alert cap can be too high. [ios] (round 2) — move the handler to the common parent.
+- The alert strip's arrow is 28 x 28 pt and lies over the card's corner. [ios] (round 2) — 44 pt hit area, pad the cards while it shows.
+- "Mark by hand" from the no-faces alert unfolds a folded sheet; the panel's "Add blur" folds it. [ios] (round 2) — fold it here too.
+- A short sound render still makes the layout jump: the strip hides it for 700 ms but `hasTasks` counts it at once. [ios] (round 1) — one filtered list for both.
+- The export and the batch show in the deck as a download in the subtitles colour (`TaskCard.of`, kind `.other`). [ios] (round 1) — their own icon.
+- Closing Properties with the X on iPad hides the side panel and keeps the selection; the app deselects and shows the group's panel. [ios] (round 1)
+- "לא נמצאו פנים של אותו אדם" also shows when nothing was compared (no saved crops). [ios] (round 1)
+- "Find faces" is not disabled during a people search; sound cleanup and the stabilize failure word things differently from the app; the safe-zone tab strip does not reserve the chooser's height; the add-blur prompt has no Cancel. [ios] — align.
+- Templates drop the watermark's roundness (`TemplateApply`, the template codec). [ios] — carry it.
+- The X of a detection reminder (#175) and the notice of #168 are not ported or compared. [ios] — port; #168 is privacy, so first.
+- Not checked: that Allo's weight still changes when roundness is set (two `CTFontDescriptorCreateCopyWithVariation` calls), and that the toast's swipe follows the finger in right-to-left. [ios]

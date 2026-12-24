@@ -224,16 +224,8 @@ struct PictureBackgroundCard: View {
     @ViewBuilder
     private var peopleBlock: some View {
         if session.isRunning {
-            HStack(spacing: 10) {
-                OnitProgressBar(value: session.progress)
-                Text("\(min(99, Int((session.progress * 100).rounded())))%")
-                    .font(.allo(14, .semibold))
-                    .monospacedDigit()
-                    .environment(\.layoutDirection, .leftToRight)
-                Button(L.s("ביטול")) { session.cancel() }
-                    .buttonStyle(SoftButtonStyle())
-                    .accessibilityIdentifier("picture-people-cancel")
-            }
+            // The strip under the video draws the progress and has its Cancel.
+            CutTaskPointer()
         } else if !masksReady {
             Text(L.s("קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר."))
                 .font(.allo(13))
@@ -347,6 +339,26 @@ struct PictureWatermarkCard: View {
             return
         }
         set(L.s("לוגו")) { $0.image = name }
+    }
+
+    private func axis(_ title: String, value: Double, range: ClosedRange<Double>, shown: String, id: String,
+                      apply: @escaping (inout PictureWatermark, Double) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.allo(14, .semibold))
+            HStack(spacing: 6) {
+                GestureSlider(model: model, label: title, value: value, range: range) { e, v in
+                    var p = e.picture ?? PictureEdit()
+                    apply(&p.watermark, v)
+                    e.picture = p
+                }
+                .accessibilityIdentifier(id)
+                Text(shown)
+                    .font(.allo(12))
+                    .monospacedDigit()
+                    .foregroundColor(Pal.muted)
+                    .frame(width: 44)
+            }
+        }
     }
 
     private func valueSlider(_ title: String, value: Double, range: ClosedRange<Double>, id: String,
@@ -517,16 +529,15 @@ struct PictureWatermarkCard: View {
                 .accessibilityIdentifier("picture-mark-font-\(f.id)")
             }
         }
+        // A variable font's own controls (A/ui/FontAxes.kt): weight in steps of 50, and Allo's roundness in steps of 5.
         if let f = PictureFonts.entry(wm.font), let lo = f.min, let hi = f.max {
-            HStack(spacing: 10) {
-                Text(L.s("עובי")).font(.allo(14)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 64, alignment: .leading)
-                GestureSlider(model: model, label: L.s("עובי"),
-                              value: Double(PictureFonts.effectiveWeight(id: wm.font, weight: wm.weight)),
-                              range: Double(lo)...Double(hi)) { e, v in
-                    var p = e.picture ?? PictureEdit()
-                    p.watermark.weight = Int(v.rounded())
-                    e.picture = p
-                }
+            let weight = PictureFonts.effectiveWeight(id: wm.font, weight: wm.weight)
+            axis(L.s("עובי"), value: Double(weight), range: Double(lo)...Double(hi), shown: "\(weight)",
+                 id: "picture-mark-weight") { wm, v in wm.weight = Int((v / 50).rounded()) * 50 }
+            if PictureFonts.isRounded(wm.font) {
+                let round = PictureFonts.effectiveRound(wm.round)
+                axis(L.s("עיגול"), value: Double(round), range: 0...100, shown: "\u{2066}\(round)%\u{2069}",
+                     id: "picture-mark-round") { wm, v in wm.round = Int((v / 5).rounded()) * 5 }
             }
         }
     }

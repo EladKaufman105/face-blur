@@ -13,6 +13,14 @@ Ported from the web (`web/src/...`) and Android (`A/...`); the pure parts are te
 | `FacesDetectViews.swift` | `DetectControls.tsx`, `RerunSheet.tsx` (sheet + "add or replace" question), the export footer caveat. |
 | `FacesFeature.swift` | alert strip: fast / selfie notices (cannot be closed), "check the faces", the no-faces actions; one lane row per person. |
 
+`FacesStats.swift`, `FacesStatsPanel.swift` (`A/analysis/AnalysisStats.kt`, `A/ui/AnalysisStatsPanel.kt`): a tap on the
+detection's percentage (`faces-percent`) opens the statistics (`faces-stats`, `stats-copy`). One detector runs and Core ML
+does not report GPU time, so the app's wait, GPU-call and queue numbers are left out.
+
+The selected blur's tools are in the Properties panel (`UI/Editor/PropertiesPanel.swift`), as in the app. Blurs are
+numbered from 1 (`BlurNumber.swift`), on the timeline and in the panel alike. A search that found nothing offers the
+extended one (`faces-try-extended`). While grouping runs the panel points at the task strip (`faces-group-pointer`).
+
 `FacesRemembered.swift` is "Remember my choice" for add or replace (`A/prefs/RememberedChoices.kt`), shown and cleared in Settings.
 A face the person left unblurred is said in the alert strip and the export sheet ("check: N of M faces blurred").
 

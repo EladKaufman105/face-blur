@@ -364,7 +364,11 @@ final class ProjectStore: ObservableObject {
         projects.sort { $0.modified > $1.modified }
     }
 
+    /// Whether a deleted project can still be brought back (the "Undo" shows only then).
+    func canRestore(_ id: UUID) -> Bool { hidden[id] != nil }
+
     func commitDeletes() {
+        if !hidden.isEmpty { objectWillChange.send() }
         let gone = Array(hidden.values)
         hidden = [:]
         for p in gone {
