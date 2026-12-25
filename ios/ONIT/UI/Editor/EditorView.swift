@@ -539,11 +539,14 @@ struct EditorView: View {
 
     private var panelBody: some View {
         let g = model.group
-        return ScrollView {
-            EditorPanels.view(for: g, tab: model.shownTab(for: g), model: model)
-                .environment(\.flatPanels, true)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+        return ScrollViewReader { scroll in
+            ScrollView {
+                EditorPanels.view(for: g, tab: model.shownTab(for: g), model: model)
+                    .environment(\.flatPanels, true)
+                    .environment(\.panelScrollTo, { id in withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(id, anchor: .top) } })
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
         }
     }
 

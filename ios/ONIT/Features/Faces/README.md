@@ -21,6 +21,9 @@ does not report GPU time, so the app's wait, GPU-call and queue numbers are left
 The selected blur's tools are in the Properties panel (`UI/Editor/PropertiesPanel.swift`), as in the app. Blurs are
 numbered from 1 (`BlurNumber.swift`), on the timeline and in the panel alike. A search that found nothing offers the
 extended one (`faces-try-extended`). While grouping runs the panel points at the task strip (`faces-group-pointer`).
+The panel's buttons are the menus' one system (`UI/PanelButtons.swift`, A `FacesList.kt`): All / None side by side, then
+one card of rows (group, merge by hand, run again). Merging by hand is a mode: merge and separate side by side and the
+quiet "done merging" (`faces-merge-done`); it ends by itself when one blur is left.
 
 `FacesRemembered.swift` is "Remember my choice" for add or replace (`A/prefs/RememberedChoices.kt`), shown and cleared in Settings.
 A face the person left unblurred is said in the alert strip and the export sheet ("check: N of M faces blurred").

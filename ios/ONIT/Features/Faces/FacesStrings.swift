@@ -123,6 +123,7 @@ enum FacesStrings {
         "משווה פנים…": "Comparing faces…",
         "משווה פנים… %d%%": "Comparing faces… %d%%",
         "אחד פנים של אותו אדם": "Group faces of the same person",
+        "סיום מיזוג": "Done merging",
         "פנים אוחדו לאנשים. אפשר לבטל.": "Faces grouped into people. You can undo.",
         "לא נמצאו פנים של אותו אדם": "No faces of the same person were found",
         "איחוד הפנים נכשל. אפשר לנסות שוב.": "Grouping the faces failed. You can try again.",

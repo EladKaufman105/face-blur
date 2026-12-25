@@ -32,6 +32,7 @@ The source of truth is the Android app (`app/src/main/java/com/elad/faceblur/ui/
 | Preview cards | `SubsStylePreview`, `TemplatePickerView(cards: true)` | styles, fonts, effects, templates |
 | Close | `OnitCloseButton` | a plain X |
 | Buttons | `PrimaryButtonStyle`, `SoftButtonStyle`, `OnitTextButtonStyle` | filled, tonal, text |
+| Buttons in a menu (`UI/PanelButtons.swift`) | `PanelPrimaryStyle`, `PanelButtonStyle`, `PanelPair`, `PanelActions`, `PanelQuietStyle` | corners 12; one primary, equal pairs, one card of rows, outlined to leave a mode |
 
 ## Direction
 Follow the environment's `layoutDirection`. Force left to right only for what is a picture of the video (the watermark

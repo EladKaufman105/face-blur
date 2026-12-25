@@ -122,17 +122,12 @@ struct FacesRerunSheet: View {
             ScrollView {
                 FacesDetectControls(choice: $choice)
             }
-            HStack(spacing: 10) {
-                Spacer()
+            HStack(spacing: 8) {
                 Button(L.s("ביטול")) { faces.rerunSheet = false }
-                    .buttonStyle(.plain)
-                    .font(.allo(14, .semibold))
-                    .foregroundColor(Pal.primary)
-                    .frame(minWidth: 64, minHeight: 44)
+                    .buttonStyle(OnitTextButtonStyle())
                     .accessibilityIdentifier("rerun-cancel")
                 Button(L.s("הרץ")) { faces.chosen(choice) }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .fixedSize()
+                    .buttonStyle(PanelPrimaryStyle())
                     .accessibilityIdentifier("rerun-run")
             }
         }
@@ -214,15 +209,17 @@ struct FacesRerunAskSheet: View {
             .accessibilityAddTraits(keep ? .isSelected : [])
             .accessibilityIdentifier("rerun-remember")
             Spacer(minLength: 0)
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Spacer()
                 Button(L.s("ביטול")) { faces.rerunAsk = nil }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(OnitTextButtonStyle())
                 Button(L.s("המשך")) {
                     if keep { faces.remembered.remember(mode) }
                     faces.rerunAsk = nil
                     faces.rerun(choice: choice, mode: mode)
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(PanelPrimaryStyle())
+                .fixedSize()
                 .accessibilityIdentifier("rerun-ask-go")
             }
         }

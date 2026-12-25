@@ -2,7 +2,8 @@
 //  - at most one primary (`PanelPrimaryStyle`): its main job;
 //  - equal alternatives side by side (`PanelPair` of `PanelButtonStyle` buttons);
 //  - every other action as a row of one grouped card (`PanelActions` of `ActionItem`s);
-//  - choices of one of several in `OnitSegmented` (chips when there are more than four).
+//  - choices of one of several in `OnitSegmented` (chips when there are more than four);
+//  - the button that leaves a mode is quiet (`PanelQuietStyle`).
 // All with the same corners (`PanelShape`). Text buttons stay for a quiet cancel beside something.
 import SwiftUI
 
@@ -51,6 +52,9 @@ struct PanelButtonStyle: ButtonStyle {
     var tint: Color = Pal.primary
     var danger = false
     var onCard = false
+    /// A state that is on (a word cut or bleeped): filled with this, the label in `fillText`.
+    var fill: Color? = nil
+    var fillText: Color = Pal.onPrimary
 
     func makeBody(configuration: Configuration) -> some View {
         Face(configuration: configuration, style: self)
@@ -65,17 +69,34 @@ struct PanelButtonStyle: ButtonStyle {
             configuration.label
                 .font(.allo(14, .semibold))
                 .multilineTextAlignment(.center)
-                .foregroundColor(style.danger ? Pal.danger : (style.on ? style.tint : Pal.text))
+                .foregroundColor(style.fill != nil ? style.fillText
+                                 : (style.danger ? Pal.danger : (style.on ? style.tint : Pal.text)))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 // (A pair gives both its buttons the taller one's height.)
                 .frame(maxWidth: .infinity, minHeight: 48, maxHeight: .infinity)
-                .background((style.onCard ? Pal.surface3 : Pal.surface2).opacity(configuration.isPressed ? 0.7 : 1),
+                .background((style.fill ?? (style.onCard ? Pal.surface3 : Pal.surface2)).opacity(configuration.isPressed ? 0.7 : 1),
                             in: PanelShape.corners)
                 .overlay(PanelShape.corners.strokeBorder(style.on && enabled ? style.tint : Color.clear, lineWidth: 1))
                 .contentShape(PanelShape.corners)
                 .opacity(enabled ? 1 : 0.4)
         }
+    }
+}
+
+/// The quiet button that leaves a mode: outlined, the whole width (Android `PanelQuiet`).
+struct PanelQuietStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.allo(14, .semibold))
+            .multilineTextAlignment(.center)
+            .foregroundColor(Pal.text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .overlay(PanelShape.corners.strokeBorder(Pal.outline, lineWidth: 1))
+            .contentShape(PanelShape.corners)
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 

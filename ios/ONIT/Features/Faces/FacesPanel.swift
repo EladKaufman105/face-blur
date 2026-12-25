@@ -41,27 +41,53 @@ struct FacesPanel: View {
     }
 }
 
-/// Never searched, running, or pending.
-struct DetectionCard: View {
-    @ObservedObject var model: EditorModel
+/// What the faces menu shows for its people (Android `FacesList`).
+enum FacesMenu {
+    enum Row: Equatable { case group, merge, rerun }
+
+    /// There is something to merge or separate.
+    static func canMerge(blurs: Int) -> Bool { blurs > 1 }
+
+    /// Merging by hand is a mode of its own: the tiles choose people, and only its hint and its buttons are under them.
+    static func merging(blurs: Int, editing: Bool) -> Bool { editing && canMerge(blurs: blurs) }
+
+    /// The rows of the card under All / None. While the faces are compared the grouping rows are away.
+    static func rows(blurs: Int, comparing: Bool) -> [Row] {
+        canMerge(blurs: blurs) && !comparing ? [.group, .merge, .rerun] : [.rerun]
+    }
+
+    /// Who is chosen after a tap in the merging mode: two at most, the newest ones.
+    static func picking(_ picked: [Int], tapped key: Int) -> [Int] {
+        if picked.contains(key) { return picked.filter { $0 != key } }
+        return Array((picked + [key]).suffix(2))
+    }
+}
+
+/// Scrolls the panel's page to the view with this id (set by the editor around the panel).
+private struct PanelScrollKey: EnvironmentKey {
+    static let defaultValue: (String) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var panelScrollTo: (String) -> Void {
+        get { self[PanelScrollKey.self] }
+        set { self[PanelScrollKey.self] = newValue }
+    }
+}
+
+/// A running detection: how far it is and Cancel; a tap on the percentage shows how it is doing.
+struct DetectionProgress: View {
     @ObservedObject var faces: FacesSession
-    @State private var showOptions = false
-    @State private var choice = FacesDetectChoice()
-    @State private var loadedChoice = false
     @State private var showStats = false
 
-    private var issueText: String? {
-        guard let i = faces.issue else { return nil }
-        switch i {
-        case .cannotOpen: return L.s("לא ניתן לפתוח את הסרטון")
-        case .modelMissing: return L.s("מודל זיהוי הפנים חסר באפליקציה. התקן את האפליקציה מחדש.")
-        case .selfieMissing: return L.s("מודל מצב סלפי חסר באפליקציה. התקן את האפליקציה מחדש.")
-        case .readFailed: return L.s("לא הצלחתי לקרוא או לכתוב את הקובץ. בדוק שיש מקום פנוי במכשיר ונסה שוב.")
-        case .other(let s): return s.isEmpty ? L.s("משהו השתבש") : s
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row
+            if showStats && faces.comparing == nil { FacesStatsPanel(faces: faces) }
         }
     }
 
-    private func progressRow() -> some View {
+    private var row: some View {
         HStack(spacing: 8) {
             if let c = faces.comparing {
                 Text(String(format: L.s("משווה פנים… %d%%"), min(99, Int(c * 100))))
@@ -93,12 +119,31 @@ struct DetectionCard: View {
                 .accessibilityIdentifier("faces-cancel")
         }
     }
+}
+
+/// Never searched, running, or pending.
+struct DetectionCard: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var faces: FacesSession
+    @State private var showOptions = false
+    @State private var choice = FacesDetectChoice()
+    @State private var loadedChoice = false
+
+    private var issueText: String? {
+        guard let i = faces.issue else { return nil }
+        switch i {
+        case .cannotOpen: return L.s("לא ניתן לפתוח את הסרטון")
+        case .modelMissing: return L.s("מודל זיהוי הפנים חסר באפליקציה. התקן את האפליקציה מחדש.")
+        case .selfieMissing: return L.s("מודל מצב סלפי חסר באפליקציה. התקן את האפליקציה מחדש.")
+        case .readFailed: return L.s("לא הצלחתי לקרוא או לכתוב את הקובץ. בדוק שיש מקום פנוי במכשיר ונסה שוב.")
+        case .other(let s): return s.isEmpty ? L.s("משהו השתבש") : s
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if faces.isRunning {
-                progressRow()
-                if showStats && faces.comparing == nil { FacesStatsPanel(faces: faces) }
+                DetectionProgress(faces: faces)
                 Text(L.s("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
@@ -120,7 +165,7 @@ struct DetectionCard: View {
                     FacesDetectionWarning(text: FacesDetectText.description(choice.mode))
                 }
                 Button(L.s("זהה פנים")) { faces.startDetection(choice: choice) }
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(PanelPrimaryStyle())
                     .accessibilityIdentifier("faces-find")
                 if model.edit.faces.faceBlurPending {
                     Button { faces.dropFaceBlur() } label: {
@@ -146,23 +191,24 @@ struct DetectionCard: View {
 }
 
 /// The people: one square picture each (a face seen in several stretches is ONE tile with the number of stretches), a
-/// tap turns the whole person's blur off or on; merging and separating by hand; "Run detection again".
+/// tap turns the whole person's blur off or on; All / None, grouping, merging and separating by hand, and "Run
+/// detection again", in the menus' button style (Android `FacesList`).
 struct FaceList: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var faces: FacesSession
     @State private var editing = false
     @State private var picked: [Int] = []
+    @Environment(\.panelScrollTo) private var scrollTo
+
+    /// The count's line: where the merging mode scrolls to.
+    private static let topID = "faces-count"
 
     private func tap(_ p: FacesPerson) {
-        if !editing {
+        if !FacesMenu.merging(blurs: model.tracks.count, editing: editing) {
             model.togglePerson(p.key)
             return
         }
-        if picked.contains(p.key) {
-            picked.removeAll { $0 == p.key }
-        } else {
-            picked = Array((picked + [p.key]).suffix(2))
-        }
+        picked = FacesMenu.picking(picked, tapped: p.key)
     }
 
     private func merge() {
@@ -175,44 +221,106 @@ struct FaceList: View {
         }
     }
 
-    private func tonal(_ title: String, id: String, wide: Bool = false, enabled: Bool = true,
-                       action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .monospacedDigit()
-                .frame(maxWidth: wide ? .infinity : nil)
-        }
-        .buttonStyle(SoftButtonStyle())
-        .disabled(!enabled)
-        .accessibilityIdentifier(id)
+    private func leaveMerging() {
+        editing = false
+        picked = []
+    }
+
+    private func hint(_ merging: Bool) -> some View {
+        Text(merging ? L.s("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
+             : L.s("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."))
+            .font(.allo(12))
+            .foregroundColor(Pal.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The same-person search runs: the strip under the video draws its progress and has its Cancel.
+    private var taskPointer: some View {
+        Text(L.s("ההתקדמות מוצגת מתחת לסרטון"))
+            .font(.allo(12))
+            .foregroundColor(Pal.muted)
+            .accessibilityIdentifier("faces-group-pointer")
     }
 
     /// A search that found no face offers the extended one (until it ran).
-    @ViewBuilder private var extendedOffer: some View {
-        if let a = model.edit.faces.analysis, a.detectMode != .extended, !faces.isRunning {
-            Text(L.s("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מורחב, או סמן אותן ידנית."))
-                .font(.allo(13))
-                .foregroundColor(Pal.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            tonal(L.s("נסה עם זיהוי מורחב"), id: "faces-try-extended", wide: true, enabled: !faces.isFollowing) {
-                model.player.pause()
-                let sens = model.edit.faces.analysis?.sensitivityPercent ?? 0
-                faces.rerun(choice: FacesDetectChoice(mode: .extended, sensitivity: sens), mode: .add)
-            }
+    private var offersExtended: Bool {
+        guard let a = model.edit.faces.analysis else { return false }
+        return a.detectMode != .extended && !faces.isRunning
+    }
+
+    private var extendedRow: some View {
+        ActionItem(glyph: .search, title: L.s("נסה עם זיהוי מורחב"), enabled: !faces.isFollowing,
+                   tint: EditorGroup.faces.color, identifier: "faces-try-extended") {
+            model.player.pause()
+            let sens = model.edit.faces.analysis?.sensitivityPercent ?? 0
+            faces.rerun(choice: FacesDetectChoice(mode: .extended, sensitivity: sens), mode: .add)
         }
     }
 
-    private var rerun: some View {
-        tonal(L.s("זהה פנים שוב"), id: "faces-rerun", wide: true, enabled: !(faces.isRunning || faces.isFollowing)) {
+    private var rerunRow: some View {
+        ActionItem(glyph: .refresh, title: L.s("זהה פנים שוב"), enabled: !(faces.isRunning || faces.isFollowing),
+                   opens: true, tint: EditorGroup.faces.color, identifier: "faces-rerun") {
             model.player.pause()
             model.selectTrack(nil)
             faces.rerunSheet = true
         }
     }
 
+    @ViewBuilder
+    private func row(_ r: FacesMenu.Row) -> some View {
+        switch r {
+        case .group:
+            ActionItem(glyph: .person, title: L.s("אחד פנים של אותו אדם"), enabled: !faces.isRunning,
+                       tint: EditorGroup.faces.color, identifier: "faces-group-people") {
+                if faces.canGroup {
+                    faces.groupNow()
+                } else {
+                    model.notice = L.s("לא נמצאו פנים של אותו אדם")
+                }
+            }
+        case .merge:
+            ActionItem(glyph: .mergeDown, title: L.s("מזג והפרד ידנית"), opens: true, tint: EditorGroup.faces.color,
+                       identifier: "faces-merge") {
+                editing = true
+                picked = []
+            }
+        case .rerun:
+            rerunRow
+        }
+    }
+
+    /// Merge and separate, and the way out of the mode.
+    @ViewBuilder
+    private func mergeButtons(_ people: [FacesPerson]) -> some View {
+        let comparing = faces.isGrouping
+        let one = picked.count == 1 ? people.first(where: { $0.key == picked[0] }) : nil
+        // Not while the faces are compared: its result makes people of its own.
+        if comparing { taskPointer }
+        PanelPair {
+            Button(L.s("מזג")) { merge() }
+                .buttonStyle(PanelButtonStyle())
+                .disabled(comparing || picked.count != 2)
+                .accessibilityIdentifier("faces-merge-picked")
+            Button(L.s("הפרד")) {
+                guard let p = one else { return }
+                model.separateAll(p.key)
+                picked = []
+                model.notice = L.s("הקטעים הופרדו. אפשר לבטל.")
+            }
+            .buttonStyle(PanelButtonStyle())
+            .disabled(comparing || (one?.tracks.count ?? 0) <= 1)
+            .accessibilityIdentifier("faces-separate-all")
+        }
+        Button(L.s("סיום מיזוג")) { leaveMerging() }
+            .buttonStyle(PanelQuietStyle())
+            .accessibilityIdentifier("faces-merge-done")
+        if faces.isRunning { DetectionProgress(faces: faces) }
+    }
+
     var body: some View {
         let list = model.tracks
         let people = model.people
+        let merging = FacesMenu.merging(blurs: list.count, editing: editing)
         VStack(alignment: .leading, spacing: 8) {
             if faces.addMode {
                 Text(L.s("לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו."))
@@ -223,67 +331,61 @@ struct FaceList: View {
                 Text(L.s("לא נמצאו פנים בסרטון."))
                     .font(.allo(14))
                     .foregroundColor(Pal.muted)
-                if faces.isRunning { DetectionCard(model: model, faces: faces) }
-                extendedOffer
-                rerun
+                if faces.isRunning { DetectionProgress(faces: faces) }
+                if offersExtended {
+                    Text(L.s("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מורחב, או סמן אותן ידנית."))
+                        .font(.allo(13))
+                        .foregroundColor(Pal.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                PanelActions {
+                    if offersExtended { extendedRow }
+                    rerunRow
+                }
             } else {
                 Text(people.count < list.count
                      ? L.s("%d מתוך %d אנשים מטושטשים", people.filter { FacesReid.allOn($0) }.count, people.count)
                      : L.s("%d מתוך %d מטושטשות", list.filter { !$0.off }.count, list.count))
                     .font(.allo(14, .semibold))
+                    .id(FaceList.topID)
+                if merging { hint(true) }
                 FlowChips(spacing: 8) {
                     ForEach(Array(people.enumerated()), id: \.element.key) { k, p in
-                        FacePersonTile(model: model, faces: faces, person: p, index: k, picked: editing && picked.contains(p.key)) {
+                        FacePersonTile(model: model, faces: faces, person: p, index: k, picked: merging && picked.contains(p.key)) {
                             tap(p)
                         }
                     }
                 }
-                Text(editing ? L.s("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
-                     : L.s("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."))
-                    .font(.allo(12))
-                    .foregroundColor(Pal.muted)
-                HStack(spacing: 8) {
-                    tonal(L.s("הכל"), id: "faces-all") { model.setAllOff(false) }
-                    tonal(L.s("אף אחד"), id: "faces-none") { model.setAllOff(true) }
-                }
-                if list.count > 1 {
-                    if faces.isGrouping {
-                        // The strip under the video draws the progress and has its Cancel.
-                        Text(L.s("ההתקדמות מוצגת מתחת לסרטון"))
-                            .font(.allo(13))
-                            .foregroundColor(Pal.muted)
-                            .accessibilityIdentifier("faces-group-pointer")
-                    } else {
-                        tonal(L.s("אחד פנים של אותו אדם"), id: "faces-group-people", wide: true, enabled: !faces.isRunning) {
-                            if faces.canGroup {
-                                faces.groupNow()
-                            } else {
-                                model.notice = L.s("לא נמצאו פנים של אותו אדם")
-                            }
-                        }
-                        FlowChips {
-                            tonal(editing ? L.s("סיום") : L.s("מזג והפרד ידנית"), id: "faces-merge") {
-                                editing.toggle()
-                                picked = []
-                            }
-                            if editing {
-                                tonal(L.s("מזג"), id: "faces-merge-picked", enabled: picked.count == 2) { merge() }
-                                let one = picked.count == 1 ? people.first(where: { $0.key == picked[0] }) : nil
-                                tonal(L.s("הפרד"), id: "faces-separate-all", enabled: (one?.tracks.count ?? 0) > 1) {
-                                    guard let p = one else { return }
-                                    model.separateAll(p.key)
-                                    picked = []
-                                    model.notice = L.s("הקטעים הופרדו. אפשר לבטל.")
-                                }
-                            }
-                        }
+                if !merging { hint(false) }
+                if merging {
+                    mergeButtons(people)
+                } else {
+                    PanelPair {
+                        Button(L.s("הכל")) { model.setAllOff(false) }
+                            .buttonStyle(PanelButtonStyle())
+                            .accessibilityIdentifier("faces-all")
+                        Button(L.s("אף אחד")) { model.setAllOff(true) }
+                            .buttonStyle(PanelButtonStyle())
+                            .accessibilityIdentifier("faces-none")
+                    }
+                    if FacesMenu.canMerge(blurs: list.count) && faces.isGrouping { taskPointer }
+                    if faces.isRunning { DetectionProgress(faces: faces) }
+                    PanelActions {
+                        ForEach(FacesMenu.rows(blurs: list.count, comparing: faces.isGrouping), id: \.self) { row($0) }
                     }
                 }
-                if faces.isRunning { DetectionCard(model: model, faces: faces) }
-                rerun
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // With one blur left the mode ends for good.
+        .onChange(of: FacesMenu.canMerge(blurs: list.count)) { _, can in
+            if !can { leaveMerging() }
+        }
+        .onChange(of: faces.isGrouping) { _, _ in picked = [] }
+        // Its row is at the foot of the list: the tiles to choose from come into view.
+        .onChange(of: merging) { _, now in
+            if now { DispatchQueue.main.async { scrollTo(FaceList.topID) } }
+        }
     }
 }
 

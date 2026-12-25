@@ -344,11 +344,17 @@ struct SubsLineEditor: View {
                     .buttonStyle(OnitTextButtonStyle()).environment(\.layoutDirection, .leftToRight)
                 SubsLineSpeakDot(model: model, session: session, cue: cue)
             }
-            Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
+            Button {
                 commit()
                 session.toggleCut(model, line)
+            } label: {
+                HStack(spacing: 4) {
+                    OnitIcon(.cut, size: 18).accessibilityHidden(true)
+                    Text(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה"))
+                }
             }
-            .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-line-cut")
+            .buttonStyle(PanelButtonStyle(onCard: true, fill: lineCut ? Pal.danger : nil))
+            .accessibilityIdentifier("subs-line-cut")
             TextEditor(text: $draft.text)
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
@@ -405,17 +411,43 @@ struct SubsLineEditor: View {
         if ids.isEmpty {
             Text(L.s("אין כאן מילים מזוהות. אפשר לחתוך את כל השורה.")).font(.allo(13)).foregroundColor(Pal.muted)
         } else {
-            Text(L.s("בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים."))
-                .font(.allo(12)).foregroundColor(Pal.muted)
-            SubsChip(title: L.s("צפצוף מהיר"), on: session.quickBleep, identifier: "subs-quick-bleep") { session.quickBleep.toggle() }
-            if session.quickBleep {
-                Text(L.s("צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.")).font(.allo(12)).foregroundColor(Pal.muted)
+            HStack(spacing: 8) {
+                Text(session.quickBleep ? L.s("צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.")
+                     : L.s("בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים."))
+                    .font(.allo(12)).foregroundColor(Pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                quickBleepToggle
             }
             SubsFlow(rtl: direction == .rightToLeft) {
                 ForEach(ids, id: \.self) { k in wordChip(k) }
             }
-            if let k = picked, k < subs.words.count { pickedActions(k) }
+            if let k = picked, !session.quickBleep, k < subs.words.count { pickedActions(k) }
         }
+    }
+
+    /// "Quick bleep": a switch in the menus' shape, filled and ticked while on (Android `WordPicker`).
+    private var quickBleepToggle: some View {
+        let on = session.quickBleep
+        return Button {
+            session.quickBleep.toggle()
+            picked = nil
+        } label: {
+            HStack(spacing: 4) {
+                if on { OnitIcon(.check, size: 18).accessibilityHidden(true) }
+                Text("♪ " + L.s("צפצוף מהיר")).font(.allo(14, .semibold)).lineLimit(1)
+            }
+            .foregroundColor(on ? Pal.onPrimarySoft : Pal.text)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(on ? Pal.primarySoft : Color.clear, in: PanelShape.corners)
+            .overlay(PanelShape.corners.strokeBorder(on ? Pal.text : Pal.outline, lineWidth: on ? 2 : 1))
+            .contentShape(PanelShape.corners)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+        .accessibilityIdentifier("subs-quick-bleep")
     }
 
     private func wordChip(_ k: Int) -> some View {
@@ -449,16 +481,26 @@ struct SubsLineEditor: View {
         let span = session.wordSpan(subs, k)
         let cut = span.map { session.isCut(model, $0) } ?? false
         VStack(alignment: .leading, spacing: 6) {
+            // Android's order: the cut first, then the bleep; each filled while it is on.
             PanelPair {
+                if let sp = span {
+                    Button {
+                        session.toggleCut(model, sp)
+                    } label: {
+                        HStack(spacing: 4) {
+                            OnitIcon(.cut, size: 18).accessibilityHidden(true)
+                            Text(cut ? L.s("החזר לסרטון") : L.s("חתוך מהסרטון"))
+                        }
+                    }
+                    .buttonStyle(PanelButtonStyle(onCard: true, fill: cut ? Pal.danger : nil))
+                    .accessibilityIdentifier("subs-word-cut")
+                }
                 if st != .covered {
-                    Button(st == .on ? L.s("בטל צפצוף") : L.s("צפצף")) {
+                    Button("♪ " + (st == .on ? L.s("בטל צפצוף") : L.s("צפצף"))) {
                         session.tryApply(model, L.s("צפצף")) { SubsOps.toggleBleep(&$0, k) }
                     }
-                    .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-word-bleep")
-                }
-                if let sp = span {
-                    Button(cut ? L.s("החזר לסרטון") : L.s("חתוך מהסרטון")) { session.toggleCut(model, sp) }
-                        .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-word-cut")
+                    .buttonStyle(PanelButtonStyle(onCard: true, fill: st == .on ? Pal.primary : nil))
+                    .accessibilityIdentifier("subs-word-bleep")
                 }
             }
             if st == .covered {
