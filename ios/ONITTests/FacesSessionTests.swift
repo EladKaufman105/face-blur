@@ -328,4 +328,53 @@ final class FacesSessionTests: XCTestCase {
         now += 2
         XCTAssertTrue(budget.isSpent())
     }
+
+    // MARK: The notices (Android DetectionHistoryTest)
+
+    /// One face lost for over a second and found again: one place to check.
+    private func lostFace() -> Analysis {
+        let box: [Float] = [0.5, 0.4, 0.08, 0.08]
+        let boxes = (0..<60).flatMap { _ in box }
+        return Analysis(times: (0..<200).map { Double($0) / 30 }, width: 1080, height: 1920, fps: 30,
+                        tracks: [Track(id: 0, first: 0, boxes: boxes, best: 0), Track(id: 1, first: 100, boxes: boxes, best: 100)])
+    }
+
+    func testAPlaceGoneToStaysSeenThroughUndoUntilANewDetection() async throws {
+        let (model, store, project, fake, _) = try await makeEditor()
+        defer { store.delete(project.id) }
+        fake.result = lostFace()
+        model.faces.startDetection()
+        await waitUntil { !model.faces.isRunning }
+        XCTAssertEqual(model.faces.openHoles().places.map { $0.frame }, [60])
+        model.mutate("x") { $0.faces.analysis?.tracks[0].scale = 1.1 }
+        let steps = model.undoCount
+        model.faces.nextHole()
+        XCTAssertEqual(model.undoCount, steps)
+        XCTAssertTrue(model.faces.openHoles().places.isEmpty)
+        model.faces.closeOk()
+        model.undo()
+        XCTAssertTrue(model.faces.openHoles().places.isEmpty)
+        XCTAssertTrue(model.edit.faces.notices.okDone)
+        XCTAssertEqual(store.project(project.id)?.edit.faces.notices, model.edit.faces.notices)
+        // Run again: everything is said again.
+        model.faces.rerun(choice: model.edit.faces.detect, mode: .add)
+        await waitUntil { !model.faces.isRunning }
+        XCTAssertEqual(model.edit.faces.notices, FacesNotices())
+        XCTAssertFalse(model.faces.openHoles().places.isEmpty)
+        model.close()
+    }
+
+    func testClosingTheNoticeClosesOnlyWhatItSaid() async throws {
+        let (model, store, project, fake, _) = try await makeEditor()
+        defer { store.delete(project.id) }
+        fake.result = lostFace()
+        model.faces.startDetection()
+        await waitUntil { !model.faces.isRunning }
+        let said = model.faces.openHoles().keys
+        XCTAssertEqual(said.count, 1)
+        model.faces.closeCheck(shown: said)
+        XCTAssertTrue(model.faces.openHoles().places.isEmpty)
+        XCTAssertFalse(model.edit.faces.notices.checkDone)
+        model.close()
+    }
 }

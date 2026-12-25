@@ -25,4 +25,6 @@ struct EditorAlert: Identifiable, Equatable {
     var severity: Severity
     var message: String
     var actions: [AlertAction] = []
+    /// The alert can be closed: an X at the end of its headline (only a reminder, never a privacy gate).
+    var close: AlertAction? = nil
 }

@@ -178,6 +178,18 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)
         shoot("\(prefix)-07-faces-found")
 
+        // The status line thrown away by a swipe (only "protected" and a closable notice have the X): the gesture itself.
+        let close = element(app, "face-status-close")
+        if found && close.exists {
+            let text = element(app, "face-status-text")
+            let before = text.label
+            element(app, "face-status").swipeRight()
+            sleep(2)
+            XCTAssertTrue(!close.exists || text.label != before, "the status line did not go: \(before)")
+            shoot("\(prefix)-07b-status-swiped")
+        }
+        print("[ONIT] \(prefix) status swipe tried: \(found)")
+
         if found {
             chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(2)

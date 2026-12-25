@@ -92,6 +92,11 @@ final class FacesSession: ObservableObject {
     private var keptModel: EditorModel?
 
     private weak var model: EditorModel?
+    /// The editor the session belongs to (FacesNotice.swift).
+    var editor: EditorModel? { model }
+    /// The suspected hole gone to last, and the holes as last worked out.
+    var holeLast = -1
+    var holeCache: FacesHoleCache?
     private var tasks: TaskCenter?
     private var taskID = "faces"
     private var followTaskID = "faces-follow"
@@ -420,6 +425,11 @@ final class FacesSession: ObservableObject {
         }
         next.reidPlan = plan.isEmpty ? nil : plan
         FacesRerun.apply(flags, to: &next)
+        // The soft cuts of the new run (a project made before they were kept has none).
+        if same { next.softCuts = fresh.softCuts ?? old.softCuts }
+        // A new detection: its notices are said again (in every step, so no undo closes them).
+        holeLast = -1
+        model.mutateEverywhere { $0.faces.notices = FacesNotices() }
         if same && m.added.isEmpty && m.removed.isEmpty {
             // Nothing new. The flags still follow, so a weaker run never hides a notice; they go into every undo and redo
             // step too, so no undo brings back weaker ones.
@@ -427,6 +437,7 @@ final class FacesSession: ObservableObject {
                 guard var a = e.faces.analysis else { return }
                 let f = FacesRerun.mergeFlags(old: a, fresh: fresh, mode: mode == .add ? .add : .replace)
                 FacesRerun.apply(f, to: &a)
+                if a.cuts == fresh.cuts { a.softCuts = fresh.softCuts ?? a.softCuts }
                 e.faces.analysis = a
                 e.faces.detect = FacesDetectChoice.of(a)
             }
@@ -454,7 +465,10 @@ final class FacesSession: ObservableObject {
     /// pending state back). Never over an analysis that is already there.
     private func adopt(_ a: Analysis) {
         guard let model = model else { return }
+        holeLast = -1
         model.mutateEverywhere { e in
+            // A new detection: its notices are said again.
+            e.faces.notices = FacesNotices()
             if e.faces.blurOn && e.faces.analysis == nil {
                 e.faces.analysis = a
             }
@@ -534,6 +548,7 @@ final class FacesSession: ObservableObject {
         if let model = model, let id = model.selectedTrackID, !model.edit.faces.tracks.contains(where: { $0.id == id }) {
             model.selection = nil
         }
+        forgetGoneHoles()
     }
 
     /// Undo or redo replaced the whole edit.

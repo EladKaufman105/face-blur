@@ -209,6 +209,9 @@ final class EditorModel: ObservableObject {
         redoCount = 0
     }
 
+    /// A drag-like edit is going on (`beginGesture` ... `endGesture`).
+    var inGesture: Bool { gestureStart != nil }
+
     var canUndo: Bool { undoCount > 0 }
     var canRedo: Bool { redoCount > 0 }
     var undoLabel: String? { undoStack.last?.label }

@@ -133,7 +133,8 @@ final class TemplateRunner {
         // The last word is the edit's own state, not what the steps said.
         r.failures += BatchGate.missingProtection(settings: gateSettings, edit: model.edit)
         if on(.blur), !s.blurOff, let a = model.edit.faces.analysis, model.edit.faces.blurOn {
-            r.faceCheck = a.needsFaceCheck
+            // A lighter detection, or a face that may have gone unblurred for a moment.
+            r.faceCheck = a.needsFaceCheck || !FacesHoles.of(a, padding: model.edit.faces.look.padding).isEmpty
             r.noFaces = model.edit.faces.enabledCount == 0
         }
         return r

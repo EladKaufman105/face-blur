@@ -48,12 +48,6 @@ enum TrackEdits {
         return out.isEmpty ? nil : out
     }
 
-    private static func withGuess(_ t: Track, _ a: Int, _ b: Int) -> Track {
-        var r = t
-        r.guess = clipRuns(t.guess, a, b)
-        return r
-    }
-
     /// `t` without the guessed boxes of the frames first...last (following found the face there); the others stay.
     static func followed(_ t: Track, first: Int, last: Int) -> Track {
         if t.guess == nil { return t }
@@ -63,26 +57,34 @@ enum TrackEdits {
         return r
     }
 
-    /// `t` starting at frame `i` (shorter, or longer holding its first box).
+    /// `t` starting at frame `i` (shorter, or longer holding its first box). The guessed boxes before it go only when the
+    /// blur is made shorter there (Android `trimmedOff`): moving the start outwards never takes a guessed box away.
     static func setStart(_ t: Track, _ i: Int) -> Track {
         let last = t.last
         let a = min(i, last)
-        return withGuess(span(t, a, last), a, Int.max)
+        var r = span(t, a, last)
+        if a > t.first { r.guess = clipRuns(t.guess, a, Int.max) }
+        return r
     }
 
-    /// `t` ending at frame `i`.
+    /// `t` ending at frame `i` (the guessed boxes after it: as `setStart`).
     static func setEnd(_ t: Track, _ i: Int) -> Track {
         let b = max(i, t.first)
-        return withGuess(span(t, t.first, b), Int.min, b)
+        var r = span(t, t.first, b)
+        if b < t.last { r.guess = clipRuns(t.guess, Int.min, b) }
+        return r
     }
 
     /// `t` in two at frame `i`: first...i-1 keeps its id, i...last gets `newId`. Nil when `i` is not inside the track.
     static func split(_ t: Track, at i: Int, newId: Int) -> (Track, Track)? {
         let last = t.last
         if i <= t.first || i > last { return nil }
-        var second = withGuess(span(t, i, last), i, Int.max)
+        var head = span(t, t.first, i - 1)
+        head.guess = clipRuns(t.guess, Int.min, i - 1)
+        var second = span(t, i, last)
+        second.guess = clipRuns(t.guess, i, Int.max)
         second.id = newId
-        return (withGuess(span(t, t.first, i - 1), Int.min, i - 1), second)
+        return (head, second)
     }
 
     /// Every box of `t` moved by (dx, dy) (fractions of the frame).

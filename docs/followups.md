@@ -627,10 +627,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - `BatchMath.lowConfidenceTracks` has no caller outside its test now (the batch flag follows the suspected holes). [app] (round 1) — remove it with its test.
 - A face gone for more than 3 s (up to 4 s) gets no guessed cover, only a place in the notice; detections under 0.4 are not used to keep a face through such a stretch. [both] (round 1) — measure on more real footage first.
-- A project made before this keeps no list of soft cuts, so its notice treats every cut as hard, also after detection is run again. [both] (round 1) — take the new run's list.
+- A project made before this keeps no list of soft cuts, so its notice treats every cut as hard; in the app and web also after detection is run again (iOS takes the new run's list). [both] (round 1) — take the new run's list.
 - With one suspected place, a single tap on Check closes the notice for good, so an accidental tap ends it. [both] (round 1) — mark a place as visited only after the person stayed there or edited, or keep the line until it is closed by hand.
 - The hole search runs on the UI thread on every pointer move of a drag or a trim (175 ms on desktop for 5 minutes of video and 294 blurs). [both] (round 2) — wait for the gesture's end, index the blurs by frame.
-- Moving a blur's end outward deletes its later guessed boxes (`web/src/lib/tracks.ts`, `ios` `TrackEdits.swift`). [web, iOS] (round 2) — clip only when the new end is earlier.
+- Moving a blur's end outward deletes its later guessed boxes (`web/src/lib/tracks.ts`). [web] (round 2) — clip only when the new end is earlier.
 - The notice's "covered" counts the blur's soft edge as full cover (at radius 1 the mask is about 26% opaque). [both] (round 3) — count up to about 0.93 of the ellipse in blur mode.
 - A hole already seen that grows keeps its key and stays seen. [both] (round 3) — put the end frame in the key, or un-see it.
 - A hole covered for half its length is never said, however long the bare rest is. [both] (round 3) — say it when one bare run is over about 1 s.
@@ -728,7 +728,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "לא נמצאו פנים של אותו אדם" also shows when nothing was compared (no saved crops). [ios] (round 1)
 - "Find faces" is not disabled during a people search; sound cleanup and the stabilize failure word things differently from the app; the safe-zone tab strip does not reserve the chooser's height; the add-blur prompt has no Cancel. [ios] — align.
 - Templates drop the watermark's roundness (`TemplateApply`, the template codec). [ios] — carry it.
-- The X of a detection reminder (#175) and the notice of #168 are not ported or compared. [ios] — port; #168 is privacy, so first.
 - Not checked: that Allo's weight still changes when roundness is set (two `CTFontDescriptorCreateCopyWithVariation` calls), and that the toast's swipe follows the finger in right-to-left. [ios]
 
 ## iOS menu buttons and typed subtitle text (PR #184): found in review, not fixed in the PR
@@ -740,3 +739,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The line editor's cut/bleep word buttons have no icons and no filled "on" state, the quick bleep chip keeps its old style, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
 - `ios/DESIGN.md` still lists `SubsActionRow` (deleted) and its "Buttons" row does not name `PanelPrimaryStyle`, `PanelButtonStyle`, `PanelPair`, `PanelActions`. [ios]
 - No test for the list view's "replace subtitles?" question after an SRT import, nor for the split tab following undo; the new menus were not seen in a screenshot or on a device. [ios]
+
+## iOS holes notice and closing the status line (PR #185): found in review, not fixed in the PR
+
+- `DetectorE2ETests.swift:76` still asserts the old rule (`lowConfidence > 0 || fast || selfie`); it passes only because no normal or extended test clip has a weak track. [ios] (round 1) — drop `analysis.lowConfidence > 0 ||`.
+- A hole that "Check" visited, closed by a drag and opened again within the same drag, is not said again (`FacesNotice.forgetGoneHoles` does nothing during a gesture; the app and web forget it on every change). The end state is the one already visited. [ios] (round 1) — record the keys that vanish during the gesture and drop their groups in `endGesture`.
+- Guessed boxes cut by a finished trim do not come back when the edge is dragged out again (`TrackEdits.setStart`, `setEnd`; the app reads `trimmedOff` from the range, the web loses them too). Another blur's copy of the bridge still draws unless that blur is off or deleted. [ios, web] (round 1) — keep the untrimmed boxes and apply the trim when drawing.
+- The hole search runs on the main thread on every live change of a blur or of the blur area (`FacesNotice.holes()`); a drag in a long crowd video can stutter (the web's `holes.ts` in Node: 300 blurs over 18,000 frames about 100 ms, 800 over 36,000 about 670 ms). The app and web search on the UI thread too. [all] (round 1) — while `model.inGesture` keep the last result and search at `endGesture` (with the line above), or search off the main thread.
+- Not tried: on a device; the swipe leftwards, in English and with reduced motion; the mid-swipe cancel on the rendered view; taps near the alert X's edges (`AlertCloseTest.kt`). The batch flag for holes has no test of its own. [ios] Needs device.
+- Older differences in this area: a severe alert keeps its shield, a blocked status line is hidden when an alert says the same, and there is no "faces not scanned: only the blurs you added are active" state. [ios]
