@@ -633,8 +633,10 @@ final class SubsSession: ObservableObject {
         return TimeSpan(start: c.start, end: c.end)
     }
 
+    /// At least half of the span is cut (Android `cutCovers`, web `covers`). Not its midpoint: with one cut word in the
+    /// middle of a line, "bring back the whole line" would put that word back.
     func isCut(_ model: EditorModel, _ span: TimeSpan) -> Bool {
-        FeatureBridge.isCut(model.edit, (span.start + span.end) / 2)
+        CutRanges.covers(model.edit.cutRanges, span.start, span.end)
     }
 
     func toggleCut(_ model: EditorModel, _ span: TimeSpan) {

@@ -41,6 +41,48 @@ final class SubsSessionTests: XCTestCase {
         XCTAssertTrue(s.finished)
     }
 
+    /// A 9 s clip with the cut bridge in place, for the "cut" state of a word or a line.
+    private func makeCutEditor() async throws -> (EditorModel, ProjectStore, Project) {
+        CutOps.installBridge()
+        let clip = try await TestClip.make(frames: 90)
+        let store = ProjectStore()
+        let project = try await store.importVideo(from: clip, name: "subs-cut")
+        let model = EditorModel(project: project, store: store, tasks: TaskCenter())
+        return (model, store, project)
+    }
+
+    func testACutMiddleWordDoesNotMakeTheLineCutAndCuttingTheLineCutsAllOfIt() async throws {
+        let (model, store, project) = try await makeCutEditor()
+        defer { store.delete(project.id) }
+        let s = SubsSessions.shared.session(for: project.id)
+        let line = TimeSpan(start: 0.2, end: 2.0), middle = TimeSpan(start: 0.9, end: 1.3)
+        s.toggleCut(model, middle)
+        XCTAssertTrue(s.isCut(model, middle))
+        // The line's midpoint is inside the cut word, but less than half of the line is cut.
+        XCTAssertFalse(s.isCut(model, line))
+        s.toggleCut(model, line)
+        XCTAssertTrue(s.isCut(model, line))
+        XCTAssertEqual(model.edit.cutRanges.count, 1)
+        let cut = try XCTUnwrap(model.edit.cutRanges.first)
+        XCTAssertEqual(cut.start, line.start, accuracy: 0.05)
+        XCTAssertEqual(cut.end, line.end, accuracy: 0.05)
+    }
+
+    func testAWordIsCutOnlyWhenAtLeastHalfOfItIs() async throws {
+        let (model, store, project) = try await makeCutEditor()
+        defer { store.delete(project.id) }
+        let s = SubsSessions.shared.session(for: project.id)
+        let word = TimeSpan(start: 1.0, end: 2.0)
+        model.mutate("cut") { CutOps.set(&$0, [TimeSpan(start: 1.3, end: 1.7)]) }
+        XCTAssertFalse(s.isCut(model, word), "0.4 of 1 s, over its midpoint")
+        model.mutate("cut") { CutOps.set(&$0, [TimeSpan(start: 0.5, end: 1.5)]) }
+        XCTAssertTrue(s.isCut(model, word), "exactly half")
+        model.mutate("cut") { CutOps.set(&$0, [TimeSpan(start: 1.0, end: 1.6)]) }
+        XCTAssertTrue(s.isCut(model, word))
+        s.toggleCut(model, word)
+        XCTAssertTrue(model.edit.cutRanges.isEmpty)
+    }
+
     func testFinishedIsFalseAfterACancelAndIsResetByTheNextStart() async throws {
         let (model, store, project) = try await makeEditor()
         defer { store.delete(project.id) }
