@@ -758,3 +758,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A line typed by hand can, rarely, show a bleeped word on its own line with no warning where the old times hid it, mostly when the same word is also said unbleeped next to it, so the text cannot tell which of the two was typed. [all] — decide ownership and masking from where each token was typed, or warn on any repeated bleeped text near a hand-made line.
 - After lines are deleted, an untouched neighbour more often has a namesake of the bleeped word masked than with the old times (the wider look). [all] — record that a line's text is as generated and judge such a line by its own words only.
 - `Cue.handEnd` and `Cue.keptFrom` are not saved: in a project opened again, regrouping can lengthen an end set by hand. [app]
+- An end set by hand is kept through 1 word per subtitle and back, but a second change to 1 word loses it: a subtitle that is not cut gets neither `handEnd` nor `keptFrom` (`Subtitles.splitAt`, the single-piece return). [app] — copy both there.
+- A line typed by hand and then left empty still owns the bleeped word it was over, so a very different spelling typed into its neighbour gets no warning (the old code too). [all] — treat the words of an empty line as unowned.
+- A line typed by hand that holds no word does not look past its own end for a bleeped word that starts just after it. [all]
+- The warning for a namesake of a bleeped word near an edited line, and two hand lines sharing a word (`handWords`), have no test that fails when the rule is removed. [all]
+- More false warnings than with the old times when a bleeped word has a namesake close by. [all]
+- App and web differ on a word exactly at a 10 ms edge of a hand line (rounding). [all] — 3 of 20,000 random cases.

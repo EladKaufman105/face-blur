@@ -428,6 +428,45 @@ class CueHoldTest {
         }
     }
 
+    @Test
+    fun theLastWordSplitOffByHandIsShown() {
+        // No pause before the next sentence: the first subtitle leaves before its last word starts.
+        val ws = listOf(w(500, 800, "We"), w(800, 1200, "want"), w(1200, 1350, "to"), w(1350, 1460, "go."), w(1460, 1800, "Then"), w(1800, 2300, "stop."))
+        for (db in listOf(null, env(4000, 500L..2299L))) {
+            val m = model()
+            m.setSentences(SubtitleEngine.sentences(ws, db).map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) })
+            val end = m.cues[0].endMs
+            assertTrue(end <= 1350)
+            assertTrue(m.splitCueAtWord(m.cues[0].id, 3) >= 0)
+            assertEquals(listOf("We want to", "go.", "Then stop."), m.cues.map { it.en })
+            assertEquals(listOf(end - 200, end), listOf(m.cues[1].startMs, m.cues[1].endMs))
+            assertEquals(end - 200, m.cues[0].endMs)
+        }
+    }
+
+    @Test
+    fun aSplitByHandNeverMakesASubtitleOfNoLengthOrOverTheNext() {
+        val random = java.util.Random(6)
+        fun rnd() = random.nextDouble()
+        repeat(3000) { r ->
+            var t = (rnd() * 1000).toLong()
+            val ws = (0 until 4 + random.nextInt(9)).map { i ->
+                if (i > 0 && rnd() < 0.3) t += (rnd() * 900).toLong()
+                val len = 60 + (rnd() * 500).toLong()
+                w(t, t + len, "w$i" + if (rnd() < 0.25) "." else "").also { t += len }
+            }
+            val db = if (rnd() < 0.3) null else env(t + 1000, *ws.map { (it.first - 100 + (rnd() * 200).toLong()) until (it.second - 100 + (rnd() * 200).toLong()) }.toTypedArray())
+            val m = model()
+            m.setSentences(SubtitleEngine.sentences(ws, db).map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) })
+            m.regroup(SplitRule(words = random.nextInt(5)), true, db)
+            val whole = m.cues.filter { it.words!!.size > 1 }.let { if (it.isEmpty()) return@repeat else it[random.nextInt(it.size)] }
+            val k = 1 + random.nextInt(whole.words!!.size - 1)
+            assertTrue(m.splitCueAtWord(whole.id, k) >= 0)
+            val c = m.cues
+            for (i in c.indices) assertTrue("run $r, split at $k, words $ws: ${c.map { it.startMs to it.endMs }}", c[i].endMs > c[i].startMs && (i == 0 || c[i].startMs >= c[i - 1].endMs))
+        }
+    }
+
     // ---- effects that show words one by one
 
     @Test

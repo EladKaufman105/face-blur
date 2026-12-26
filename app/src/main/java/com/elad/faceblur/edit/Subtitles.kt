@@ -156,7 +156,7 @@ object Subtitles {
         val env = envelope?.takeIf { it.isNotEmpty() && wt != null }
         val thr = if (env == null) 0f else thr0 ?: SilenceFinder.quietBelow(env)
         // Pieces of recognized words are timed as sentences are ([CueHold.pieces]; display only). With no sound ([envelope] null: the sound is
-        // gone) by the words' times. A split by hand ([byHand]) starts exactly at its word, where the user split.
+        // gone) by the words' times. A split by hand ([byHand]) starts at its word, where the user split, or 0.2 s before [c]'s end when the word is later.
         val timed = wt?.let { t ->
             val parts = (0 until k).map { j ->
                 val a = bounds[j]
@@ -168,7 +168,9 @@ object Subtitles {
             } else {
                 val starts = LongArray(k)
                 starts[0] = c.startMs
-                for (j in 1 until k) starts[j] = max(starts[j - 1], parts[j].start)
+                // The subtitle may leave before its last word is over (or even starts), so the last piece keeps 0.2 s of it, as on the web (`splitCue`).
+                val room = min(200L, (c.endMs - c.startMs) / 2)
+                for (j in 1 until k) starts[j] = max(starts[j - 1], min(parts[j].start, c.endMs - room))
                 (0 until k).map { j ->
                     val p = parts[j]
                     starts[j] to if (j == k - 1) max(c.endMs, starts[j]) else CueHold.leaves(starts[j], CueHold.speechEnd(env, thr, p.lastStart, p.end, null), starts[j + 1])
