@@ -822,13 +822,16 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
 }
 /**
  * [analyseBoth] as it is, and again with the cue's time stretched over its own words and CUE_ORPHAN_REACH_MS past them, when that takes in
- * another bleeped word no subtitle holds: a cue appears before its first word and leaves before its last one is over, so its display time
- * alone says too little of which words were said under it. What either run masks is masked, and either run's warning is the warning.
+ * another bleeped word no subtitle holds and the cue is shifted from its words (starts before its first or ends before its last): a cue
+ * appears before its first word and leaves before its last one is over, so its display time alone says too little of which words were said
+ * under it. What either run masks is masked, and either run's warning is the warning.
  */
 function analyseReach(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
   const r = analyseBoth(cue, words, bleeped, orphans, sd)
   const own = cueWi(cue).filter((k) => words[k])
   if (!orphans?.length || !own.length) return r
+  // A cue that lasts through all its own words says what was said under it by itself.
+  if (cue.start >= Math.min(...own.map((k) => words[k].start)) - 0.0005 && cue.end >= Math.max(...own.map((k) => words[k].end)) - 0.0005) return r
   const start = Math.min(cue.start, ...own.map((k) => words[k].start))
   const end = Math.max(cue.end, Math.max(...own.map((k) => words[k].end)) + CUE_ORPHAN_REACH_MS / 1000)
   const inside = (a: number, b: number) => (k: number) => !!words[k] && !own.includes(k) && words[k].start >= a - 0.01 && words[k].start < b + 0.01

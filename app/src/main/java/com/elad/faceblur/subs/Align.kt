@@ -395,10 +395,13 @@ object Align {
         val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
         val r = analyseBoth(text, wi, startMs, endMs, words, bleeped, orphans, sd)
         // Again with the cue's time stretched over its own words and CUE_ORPHAN_REACH_MS past them, when that takes in another bleeped word no
-        // subtitle holds: a cue appears before its first word and leaves before its last one is over, so its display time alone says too little
-        // of which words were said under it. What either run masks is masked, and either run's warning is the warning.
+        // subtitle holds and the cue is shifted from its words (starts before its first or ends before its last): a cue appears before its
+        // first word and leaves before its last one is over, so its display time alone says too little of which words were said under it.
+        // What either run masks is masked, and either run's warning is the warning.
         val own = wi.filter { words.getOrNull(it) != null }
         if (orphans.isEmpty() || own.isEmpty()) return r
+        // A cue that lasts through all its own words says what was said under it by itself.
+        if (startMs >= own.minOf { words[it].t.startMs } && endMs >= own.maxOf { words[it].t.endMs }) return r
         val lo = min(startMs, own.minOf { words[it].t.startMs })
         val hi = max(endMs, own.maxOf { words[it].t.endMs } + CueConst.CUE_ORPHAN_REACH_MS)
         fun inside(a: Long, b: Long) = orphans.count { k -> words.getOrNull(k) != null && k !in own && words[k].t.startMs >= a - 10 && words[k].t.startMs < b + 10 }

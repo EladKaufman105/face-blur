@@ -2,7 +2,8 @@
 // not be flagged (under 3% for a typo, an ASR fix, an added word and a deleted filler). Pure: no browser. Run: node tests/warnrate.cjs
 let seed = 3
 const path = require('path'), fs = require('fs'), ts = require('typescript')
-const S = (() => { const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/subtitles.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText; const m = { exports: {} }; new Function('module', 'exports', 'require', code)(m, m.exports, () => ({})); return m.exports })()
+const load = (f) => { const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/', f), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText; const m = { exports: {} }; new Function('module', 'exports', 'require', code)(m, m.exports, (name) => (name.startsWith('.') && name.endsWith('.ts') ? load(path.join(path.dirname(f), name)) : {})); return m.exports }
+const S = load('subtitles.ts')
 const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 const pick = (a) => a[Math.floor(rnd() * a.length)]
 const SENT = [

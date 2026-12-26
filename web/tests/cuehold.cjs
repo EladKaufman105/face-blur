@@ -163,6 +163,15 @@ for (let r = 0; r < 4000; r++) {
 }
 
 // ---- effects that show words one by one: no blank inside a subtitle, every word drawn, a subtitle with no lead as before
+// A cue that leaves before its own last word is over still takes the bleeped word said just after it as said under it; one that lasts
+// through its own words does not.
+{
+  const ws = W([['שרון', 0, 0.5], ['ראתה', 0.5, 1], ['את', 1, 1.5], ['רון', 1.5, 2]])
+  const shown = (end) => maskCue({ id: 1, start: 0, end, text: 'שרון ראתה רון', wi: [0, 1] }, ws, new Set([3]), [3])
+  same('lasts through its words', shown(1), 'שרון ראתה ****')
+  same('leaves before its last word is over', shown(0.9), '**** ראתה ****')
+}
+
 const { drawCue, cueWordTimes, revealStarts } = lib('subrender.ts')
 const { DEFAULT_SUB_STYLE } = lib('substyle.ts')
 {
