@@ -35,5 +35,7 @@ export const CUE_MIN_PIECE_MS = 40
 export const CUE_WORD_LEAD_MAX_MS = 150
 /** Effects that show words one by one: each word gets at least this long inside its subtitle (less when the subtitle is too short for all of them). */
 export const CUE_WORD_SHOW_MS = 120
-/** Masking: a bleeped word no subtitle holds that starts this long after a subtitle's last word counts as inside it too (only ever masks or warns more). */
-export const CUE_ORPHAN_REACH_MS = 1000
+/** Masking: a bleeped word no subtitle holds that starts this long before a subtitle's first word counts as inside it too (only ever masks or warns more). */
+export const CUE_ORPHAN_LEAD_MS = 600
+/** Masking: a bleeped word no subtitle holds that starts this long after a subtitle's end or last word counts as inside it too (only ever masks or warns more). */
+export const CUE_ORPHAN_REACH_MS = 2000

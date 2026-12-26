@@ -1,5 +1,5 @@
 import type { CutMap } from './cutmap'
-import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
+import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
 import type { Envelope } from './silence'
 import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
@@ -56,7 +56,7 @@ export function cueRoom(cues: Cue[], c: Cue, duration: number): [number, number]
  */
 export function mergeCues(a: Cue, b: Cue): Cue {
   const tr = a.tr || b.tr ? [a.tr ?? '', b.tr ?? ''].join(' ').trim() : undefined
-  const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...cueWi(a), ...cueWi(b)] }
+  const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...new Set([...cueWi(a), ...cueWi(b)])] }
   if (tr !== undefined) merged.trm = [a.trm ?? a.text, b.trm ?? b.text].join(' ').trim()
   else delete merged.trm
   return merged
@@ -556,10 +556,10 @@ export function unownedIn(cues: Cue[], words: Word[], start: number, end: number
 }
 
 /**
- * The words with no subtitle yet that a new line made by hand at [start, end] holds (the app's `handWords`). A subtitle appears before its
- * first word and leaves before its last one is over, so the line also takes the words up to where the next subtitle's own first word starts
- * (at most CUE_ORPHAN_REACH_MS past its end), and from where the one before's last word ends (when it starts where that one left). Only words
- * no subtitle holds: they can only be masked more.
+ * The words with no subtitle yet that a new line made by hand at [start, end] holds (the app's `handWords`): those said in its time
+ * ([unownedIn]), one still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first
+ * own word (a subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length
+ * takes nothing past its end: that is left for the next line made by hand.
  */
 export function handWords(cues: Cue[], words: Word[], start: number, end: number): number[] {
   const own = (c: Cue) => cueWi(c).filter((k) => words[k])
@@ -568,12 +568,22 @@ export function handWords(cues: Cue[], words: Word[], start: number, end: number
     if (c.start > start) { if (!next || c.start < next.start) next = c }
     else if (!prev || c.start > prev.start) prev = c
   }
-  // (The next one's first own word, however far past the line's end up to CUE_ORPHAN_REACH_MS: the line appeared earlier too, so its end came earlier.)
-  const limit = next && own(next).length ? Math.min(...own(next).map((k) => words[k].start)) : Infinity
   let lo = start
-  const hi = Math.max(end, Math.min(limit, end + CUE_ORPHAN_REACH_MS / 1000))
+  let hi = end
+  // (10 ms past its start, as a word in a line's time is judged.)
+  if (next && end >= next.start - 0.001 && own(next).length) hi = Math.max(end, Math.min(Math.min(...own(next).map((k) => words[k].start)) + 0.01, end + CUE_ORPHAN_REACH_MS / 1000))
   if (prev && start - prev.end <= CUE_JOIN_GAP_MS / 1000 && own(prev).length) lo = Math.min(start, Math.max(...own(prev).map((k) => words[k].end)))
-  return unownedIn(cues, words, lo, hi)
+  // A word some line's text shows is that line's. Else it is held by this line too when which of the two it is typed into can't be told:
+  // its holder appears only after it is said, or it is said mostly under this line.
+  const owners = new Map<number, Cue[]>()
+  for (const c of cues) for (const k of cueWi(c)) if (words[k]) owners.set(k, [...(owners.get(k) ?? []), c])
+  const free = (w: Word, k: number) => {
+    const held = owners.get(k)
+    if (!held) return w.start >= lo - 0.01 || w.end > start + 0.001
+    if (held.some((c) => c.text.split(/\s+/).some((t) => keyOf(t) === keyOf(w.text)))) return false
+    return (w.start < start && (w.start + w.end) / 2 > start) || (w.start >= lo - 0.01 && held.every((c) => c.start > w.start + 0.01))
+  }
+  return words.map((w, k) => (!isNoise(w.text) && w.start < hi && free(w, k) ? k : -1)).filter((k) => k >= 0)
 }
 
 /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
@@ -820,36 +830,75 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
   return result
 }
+/** For tests (splitmask.cjs): a line judged over its own shown time only, the rule [analyseReach] adds to. */
+export function analyseOwnTime(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
+  const bleeped = withCovered(words, bleepedSet)
+  const r = analyseBoth(cue, words, bleeped, orphans, bleeped.size > 0 ? saidOf(words, bleeped) : null)
+  return { masked: r.masked, warn: r.warn }
+}
 /**
- * [analyseBoth] as it is, and again with the cue's time stretched over its own words and CUE_ORPHAN_REACH_MS past them, when that takes in
- * another bleeped word no subtitle holds and the cue is shifted from its words (starts before its first or ends before its last): a cue
- * appears before its first word and leaves before its last one is over, so its display time alone says too little of which words were said
- * under it. What either run masks is masked, and either run's warning is the warning.
+ * [analyseBoth] as it is (the line's own time). A line may also hold words that do not start in that time (see [handWords]), so it is then
+ * judged once more as holding only those that do. And again over the time its words say it covers: from CUE_ORPHAN_LEAD_MS before its first own
+ * word to CUE_ORPHAN_REACH_MS past the later of its end and its last own word's. A line appears and leaves apart from its words, so its
+ * display time alone says too little of which words were said under it. What either run masks is masked, and either run's warning is the
+ * warning, but the second run does not warn on a line whose every token is, exactly, an unbleeped word the line holds (nothing was typed
+ * into it). A line that starts and ends exactly with its own words is taken as it is.
  */
 function analyseReach(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
-  const r = analyseBoth(cue, words, bleeped, orphans, sd)
+  let r = analyseBoth(cue, words, bleeped, orphans, sd)
   const own = cueWi(cue).filter((k) => words[k])
-  if (!orphans?.length || !own.length) return r
-  // A cue that lasts through all its own words says what was said under it by itself.
-  if (cue.start >= Math.min(...own.map((k) => words[k].start)) - 0.0005 && cue.end >= Math.max(...own.map((k) => words[k].end)) - 0.0005) return r
-  const start = Math.min(cue.start, ...own.map((k) => words[k].start))
-  const end = Math.max(cue.end, Math.max(...own.map((k) => words[k].end)) + CUE_ORPHAN_REACH_MS / 1000)
+  // (A line with no word of its own already takes every bleeped word of the video as said in it.)
+  if (!own.length) return r
+  const toks = r.tokens
+  // Every token is, exactly, an unbleeped word the line holds, in their order: nothing was typed into it.
+  const wi = cueWi(cue), al = alignCue(toks.map((x) => x.t), wi, words)
+  const asSaid = toks.length > 0 && toks.every((x, p) => { const q = al.tok[p]; return q >= 0 && (p === 0 || q > al.tok[p - 1]) && !bleeped.has(wi[q]) && !!words[wi[q]] && keyOf(x.t) === keyOf(words[wi[q]].text) })
+  // A line may hold words that do not start in its own time (one said across its start, or past its end): a token typed into it must
+  // not pass as one of those, so the line is also judged as holding only the words that do, the bleeped ones among the others as
+  // words no subtitle holds.
+  const inTime = own.filter((k) => words[k].start >= cue.start - 0.01 && words[k].start < cue.end + 0.01)
+  // (Only for words said partly in its time, or up to 1 s past its end: one a retime left wholly behind is the line's as before.)
+  const rest = own.filter((k) => !inTime.includes(k))
+  const across = rest.every((k) => (words[k].start < cue.start && words[k].end > cue.start) || (inTime.length > 0 && words[k].start >= cue.end && words[k].start < cue.end + 1))
+  // (Not needed for a text that is the line's own words, all of them, at least one said in its time: an untouched line.)
+  const untouched = asSaid && inTime.length > 0 && (toks.length === own.length || toks.every((_, p) => inTime.includes(wi[al.tok[p]])))
+  if (rest.length && across && !untouched) {
+    const out = rest.filter((k) => bleeped.has(k))
+    const x = analyseBoth({ ...cue, wi: inTime }, words, bleeped, [...(orphans ?? []), ...out], sd)
+    r = { tokens: toks, masked: new Set([...r.masked, ...x.masked]), warn: r.warn || x.warn }
+  }
+  if (!orphans?.length) return r
+  const first = Math.min(...own.map((k) => words[k].start)), last = Math.max(...own.map((k) => words[k].end))
+  if (Math.abs(cue.start - first) <= 0.001 && Math.abs(cue.end - last) <= 0.001) return r
+  const start = Math.min(cue.start, first - CUE_ORPHAN_LEAD_MS / 1000), end = Math.max(cue.end, last) + CUE_ORPHAN_REACH_MS / 1000
   const inside = (a: number, b: number) => (k: number) => !!words[k] && !own.includes(k) && words[k].start >= a - 0.01 && words[k].start < b + 0.01
   if (orphans.filter(inside(start, end)).length === orphans.filter(inside(cue.start, cue.end)).length) return r
-  const w = analyseBoth({ ...cue, start, end }, words, bleeped, orphans, sd)
-  return { tokens: r.tokens, masked: new Set([...r.masked, ...w.masked]), warn: r.warn || w.warn }
+  const w = analyseBoth({ ...cue, start, end }, words, bleeped, orphans, sd, true)
+  const masked = new Set([...r.masked, ...w.masked])
+  let warn = r.warn || (!asSaid && w.warn)
+  // Bleeped words no subtitle holds, said after the line left but soon after its own words: it may have been typed for them too, so it is also judged as holding them.
+  const after = orphans.filter((k) => !!words[k] && !own.includes(k) && words[k].start >= cue.end - 0.01 && words[k].start < last + CUE_ORPHAN_LEAD_MS / 1000)
+  if (!asSaid && after.length) {
+    // (With every word between its own and them, so that a word for a word still lines up.)
+    const wi = [...cueWi(cue)]
+    for (let k = Math.max(...own) + 1; k <= Math.max(...after); k++) if (words[k] && !isNoise(words[k].text) && !wi.includes(k)) wi.push(k)
+    const x = analyseBoth({ ...cue, start, end, wi }, words, bleeped, orphans, sd, true)
+    for (const p of x.masked) masked.add(p)
+    warn ||= x.warn
+  }
+  return { tokens: toks, masked, warn }
 }
 /** [analyseNow] as it is, and again in [legacyMode]: what either run masks is masked, and either run's warning is the warning. */
-function analyseBoth(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
-  const r = analyseNow(cue, words, bleeped, orphans, sd)
+function analyseBoth(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null, stretched = false) {
+  const r = analyseNow(cue, words, bleeped, orphans, sd, stretched)
   if (!sd || sd.keys.size === 0) return r
   // The old run is skipped only when nothing in the raw text can be normalised differently (a part-agnostic check: parts of a hyphen or maqaf word are normalised on their own).
   // (Tested on the NFC form, as [normWord] works on it: U+1FEF and U+1FFD become ` and ´.)
   if (!sd.legacy && !QUOTE_ANY.test(cue.text.normalize('NFC'))) return r
-  const l = inLegacy(() => analyseNow(cue, words, bleeped, orphans, sd.legacy ?? sd))
+  const l = inLegacy(() => analyseNow(cue, words, bleeped, orphans, sd.legacy ?? sd, stretched))
   return { tokens: r.tokens, masked: new Set([...r.masked, ...l.masked]), warn: r.warn || l.warn }
 }
-function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
+function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null, stretched: boolean) {
   const tokens = tokensOf(cue.text)
   const masked = new Set<number>()
   const wi = cueWi(cue)
@@ -894,6 +943,11 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
           tokens.forEach((x, p) => { if (al.tok[p] < 0 && looksLike(x.t, w)) masked.add(p) })
         }
       })
+      // A bleeped word with a namesake among the unbleeped words, and a token that is none of the words: which of the two was typed over can't be told.
+      // (The namesake may also be the neighbour's, said within 1 s of the line: a line typed by hand can hold its text.)
+      const mineKeys = new Set(mine.map((k) => keyOf(words[k].text)))
+      const twin = words.some((w, j) => !bleeped.has(j) && (wi.includes(j) || (w.end > cue.start - 1 && w.start < cue.end + 1)) && mineKeys.has(keyOf(w.text)))
+      if (twin && tokens.some((_, p) => al.tok[p] < 0 || al.weak.has(al.tok[p]))) warn = true
       // The count changed and a bleeped word's text is in fewer tokens than the words that said it (as develop's rule).
       if (tokens.length !== wi.length) {
         for (const key of keys) {
@@ -932,7 +986,10 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
   if (orph.length > 0) {
     const keys = new Set(orph.map((k) => keyOf(words[k].text)))
     tokens.forEach((x, p) => { if (hit(x.t, keys)) masked.add(p) })
-    const noHit = (k: number) => !tokens.some((x) => hit(x.t, new Set([keyOf(words[k].text)])))
+    // (Over a stretched time, a token that is, exactly, an unbleeped word of the line's own does not stand for that word's namesake.)
+    const al = stretched && wi.some((k) => words[k]) ? alignCue(tokens.map((x) => x.t), wi, words) : null
+    const ownWord = (p: number) => { const q = al ? al.tok[p] : -1; return q >= 0 && !bleeped.has(wi[q]) && !!words[wi[q]] && keyOf(tokens[p].t) === keyOf(words[wi[q]].text) }
+    const noHit = (k: number) => !tokens.some((x, p) => !ownWord(p) && hit(x.t, new Set([keyOf(words[k].text)])))
     if (orph.some(noHit)) warn = true
   }
   if (typed && any.length === 0) {

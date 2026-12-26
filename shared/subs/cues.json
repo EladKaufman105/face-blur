@@ -18,6 +18,7 @@
     { "name": "CUE_MIN_PIECE_MS", "type": "int", "value": 40, "doc": "A subtitle appears at least this long after the one before it, so none has no length (a frame at 25 a second)." },
     { "name": "CUE_WORD_LEAD_MAX_MS", "type": "int", "value": 150, "doc": "Effects that show words one by one: each later word shows this much before its recognized start at most, as early as its subtitle appears before its first word." },
     { "name": "CUE_WORD_SHOW_MS", "type": "int", "value": 120, "doc": "Effects that show words one by one: each word gets at least this long inside its subtitle (less when the subtitle is too short for all of them)." },
-    { "name": "CUE_ORPHAN_REACH_MS", "type": "int", "value": 1000, "doc": "Masking: a bleeped word no subtitle holds that starts this long after a subtitle's last word counts as inside it too (only ever masks or warns more)." }
+    { "name": "CUE_ORPHAN_LEAD_MS", "type": "int", "value": 600, "doc": "Masking: a bleeped word no subtitle holds that starts this long before a subtitle's first word counts as inside it too (only ever masks or warns more)." },
+    { "name": "CUE_ORPHAN_REACH_MS", "type": "int", "value": 2000, "doc": "Masking: a bleeped word no subtitle holds that starts this long after a subtitle's end or last word counts as inside it too (only ever masks or warns more)." }
   ]
 }

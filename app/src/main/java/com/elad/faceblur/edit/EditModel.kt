@@ -144,7 +144,16 @@ class Cue(
      */
     var wi: List<Int>? = null,
 ) {
-    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi)
+    /** The end the user gave this subtitle by moving its edge (-1: none). Holds while [endMs] is still it: a regrouping keeps it. */
+    var handEnd: Long = -1
+
+    /**
+     * On a last piece a regrouping kept longer than its sentence: the end it gave the piece, and the sentence's own end, which joining the
+     * pieces again restores while the piece's end is still that. Neither this nor [handEnd] is saved with the project.
+     */
+    var keptFrom: Pair<Long, Long>? = null
+
+    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom }
 
     /** The text in the spoken language (Hebrew if unknown). */
     val srcText get() = when (src) {
@@ -1467,21 +1476,32 @@ class EditModel(
     }
 
     /**
-     * The words with no subtitle yet that a new line made by hand at [start]..[end] holds (the web's `handWords`). A subtitle appears before
-     * its first word and leaves before its last one is over, so the line also takes the words up to where the next subtitle's own first word
-     * starts (at most CUE_ORPHAN_REACH_MS past its end), and from where the one before's last word ends (when it starts where that one left).
-     * Only words no subtitle holds: they can only be masked more.
+     * The words that a new line made by hand at [start]..[end] holds (the web's `handWords`): those said in its time with no subtitle yet, one
+     * still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first own word (a
+     * subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length takes
+     * nothing past its end: that is left for the next line made by hand.
      */
     private fun handWords(start: Long, end: Long): List<Int> {
         fun own(c: Cue) = c.wi.orEmpty().filter { it in words.indices }
         val next = cues.filter { it.startMs > start }.minByOrNull { it.startMs }
         val prev = cues.filter { it.startMs <= start }.maxByOrNull { it.startMs }
-        // (The next one's first own word, however far past the line's end up to CUE_ORPHAN_REACH_MS: the line appeared earlier too, so its end came earlier.)
-        val limit = next?.let { n -> own(n).minOfOrNull { words[it].t.startMs } } ?: Long.MAX_VALUE
         var lo = start
-        val hi = max(end, min(limit, end + CueConst.CUE_ORPHAN_REACH_MS))
+        var hi = end
+        // (10 ms past its start, as a word in a line's time is judged.)
+        if (next != null && end >= next.startMs - 1) own(next).minOfOrNull { words[it].t.startMs }?.let { hi = max(end, min(it + 10, end + CueConst.CUE_ORPHAN_REACH_MS)) }
         if (prev != null && start - prev.endMs <= CueConst.CUE_JOIN_GAP_MS) own(prev).maxOfOrNull { words[it].t.endMs }?.let { lo = min(start, it) }
-        return Align.unownedIn(ownedWords(), words, lo, hi)
+        // A word some line's text shows is that line's. Else it is held by this line too when which of the two it is typed into can't be told:
+        // its holder appears only after it is said, or it is said mostly under this line.
+        val owners = HashMap<Int, MutableList<Cue>>()
+        for (c in cues) for (k in own(c)) owners.getOrPut(k) { ArrayList() } += c
+        return words.indices.filter { k ->
+            val w = words[k].t
+            if (!Align.hasLetters(words[k].text) || w.startMs >= hi) return@filter false
+            val held = owners[k] ?: return@filter w.startMs >= lo - 10 || w.endMs > start + 1
+            val key = Align.keyOf(words[k].text)
+            if (held.any { c -> Align.tokensOf(c.srcText).any { Align.keyOf(it.t) == key } }) return@filter false
+            (w.startMs < start && (w.startMs + w.endMs) / 2 > start) || (w.startMs >= lo - 10 && held.all { it.startMs > w.startMs + 10 })
+        }
     }
 
     /** Joins a subtitle with the next one. */
@@ -1494,6 +1514,8 @@ class EditModel(
         val b = sorted[i + 1]
         val m = Subtitles.merge(listOf(a, b))
         a.endMs = m.endMs
+        a.handEnd = m.handEnd
+        a.keptFrom = m.keptFrom
         a.he = m.he
         a.en = m.en
         a.trm = m.trm
@@ -1618,7 +1640,7 @@ class EditModel(
     /** Moves a subtitle edge; no undo snapshot (see [beginGesture]). */
     fun setCueEdge(id: Int, start: Boolean, ms: Long) {
         val c = cue(id) ?: return
-        if (start) c.startMs = ms.coerceIn(0, max(0L, c.endMs - 100)) else c.endMs = ms.coerceAtLeast(c.startMs + 100)
+        if (start) c.startMs = ms.coerceIn(0, max(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
         cues.sortBy { it.startMs }
         changed()
     }

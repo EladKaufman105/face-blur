@@ -111,12 +111,13 @@ object CueHold {
      * A sentence cut into pieces (the web's `pieceTimes`): [start, end] is the sentence's time, [nextStart] when the next sentence appears
      * (null: the last), [soundEnd] the sound's length (null unknown). The first piece appears with the sentence, each later one just before
      * its speech and before the next sentence; the last one stays as the sentence did, and at least 0.8 s where there is room.
+     * [fixedEnd]: [end] was set by hand, so no piece leaves later than it.
      */
-    fun pieces(start: Long, end: Long, parts: List<Words>, db: FloatArray?, thr: Float, nextStart: Long?, soundEnd: Long?): List<Pair<Long, Long>> {
+    fun pieces(start: Long, end: Long, parts: List<Words>, db: FloatArray?, thr: Float, nextStart: Long?, soundEnd: Long?, fixedEnd: Boolean = false): List<Pair<Long, Long>> {
         val k = parts.size
         if (k <= 1) return listOf(start to end)
         val next = nextStart?.takeIf { it > start }
-        val bound = next ?: soundEnd?.let { max(it, end) }
+        val bound = if (fixedEnd) end else next ?: soundEnd?.let { max(it, end) }
         val step = if (bound == null) CueConst.CUE_MIN_PIECE_MS.toLong() else min(CueConst.CUE_MIN_PIECE_MS.toLong(), Math.floorDiv(bound - start, k.toLong()))
         val onsets = LongArray(k)
         val starts = LongArray(k)
@@ -134,6 +135,8 @@ object CueHold {
             val s = starts[j]
             s to when {
                 j < k - 1 -> leaves(s, speechEnd(db, thr, p.lastStart, p.end, onsets[j + 1]), starts[j + 1])
+                // An end the user set stays where they put it.
+                fixedEnd -> max(end, s)
                 next != null -> leaves(s, end + CueConst.CUE_TRIM_MS, next)
                 // The last one never outlasts the sound.
                 else -> max(end, min(s + CueConst.CUE_MIN_SHOW_MS, soundEnd?.let { max(it, s + CueConst.CUE_LAST_MIN_MS) } ?: Long.MAX_VALUE))

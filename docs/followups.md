@@ -752,3 +752,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The hole search runs on the main thread on every live change of a blur or of the blur area (`FacesNotice.holes()`); a drag in a long crowd video can stutter (the web's `holes.ts` in Node: 300 blurs over 18,000 frames about 100 ms, 800 over 36,000 about 670 ms). The app and web search on the UI thread too. [all] (round 1) — while `model.inGesture` keep the last result and search at `endGesture` (with the line above), or search off the main thread.
 - Not tried: on a device; the swipe leftwards, in English and with reduced motion; the mid-swipe cancel on the rendered view; taps near the alert X's edges (`AlertCloseTest.kt`). The batch flag for holes has no test of its own. [ios] Needs device.
 - Older differences in this area: a severe alert keeps its shield, a blocked status line is hidden when an alert says the same, and there is no "faces not scanned: only the blurs you added are active" state. [ios]
+
+## Cue times apart from the words (PR #187): known limits, not fixed in the PR
+
+- A line typed by hand can, rarely, show a bleeped word on its own line with no warning where the old times hid it, mostly when the same word is also said unbleeped next to it, so the text cannot tell which of the two was typed. [all] — decide ownership and masking from where each token was typed, or warn on any repeated bleeped text near a hand-made line.
+- After lines are deleted, an untouched neighbour more often has a namesake of the bleeped word masked than with the old times (the wider look). [all] — record that a line's text is as generated and judge such a line by its own words only.
+- `Cue.handEnd` and `Cue.keptFrom` are not saved: in a project opened again, regrouping can lengthen an end set by hand. [app]

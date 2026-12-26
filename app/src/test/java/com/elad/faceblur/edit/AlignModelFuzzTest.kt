@@ -262,4 +262,236 @@ class AlignModelFuzzTest {
         assertTrue("the random test did too little: $checked", checked > 1000)
         assertEquals(shows.take(3).joinToString("\n"), 0, shows.size)
     }
+
+    /**
+     * Cue times apart from the words: nothing the old rule hid may show after lines are deleted, typed again by hand or edited. The old
+     * rule, frozen here: a line is shown from its first word to its last (held to the next line when close, else half a second on), a
+     * line made by hand holds the unowned words that start in its own time, and a line is judged over its own time only. The same user
+     * actions with the same typed text are done on both and compared case by case. The sound is not the word times: the recognizer's
+     * times are off by up to 0.2 s either way, a word can start in silence and speech can run on for up to a second.
+     */
+    @Test
+    fun nothingTheOldRuleHidShowsAfterRetypingAndEditing() {
+        class Line(val text: String, val wi: List<Int>, val start: Long, val end: Long)
+        class Seen(val said: String, val mask: Boolean, val warn: Boolean, val any: Boolean)
+        val vocab = ("Dan Daniel friend met our Then we left secret house river table window seven yellow דני לדני שרון בית שולחן כן " +
+            "חלון ירוק Ron office yesterday").split(' ')
+        var judged = 0
+        var warnsNew = 0
+        var warnsOld = 0
+        val lost = ArrayList<String>()
+        val ownLine = ArrayList<String>()
+        val untouchedLost = ArrayList<String>()
+        lateinit var playScene: (Boolean) -> Scene
+        seed = 1
+        for (no in 0 until 2500) {
+            var t = if (rnd() < 0.15) 0L else 300L + ri(1000)
+            val ws = ArrayList<Triple<Long, Long, String>>()
+            repeat(2 + ri(3)) {
+                val n = 1 + ri(9)
+                for (i in 0 until n) {
+                    val len = if (rnd() < 0.25) 60L + ri(140) else 200L + ri(400)
+                    ws += Triple(t, t + len, pick(vocab) + if (i == n - 1) "." else "")
+                    t += len + if (rnd() < 0.8) 0 else ri(300)
+                }
+                if (rnd() < 0.6) t += ri(1800)
+            }
+            val tot = t + 2000
+            val speech = ArrayList<LongArray>()
+            for (w in ws) { val p = speech.lastOrNull(); if (p != null && w.first - p[1] < 50) p[1] = w.second else speech += longArrayOf(w.first, w.second) }
+            for (s in speech) {
+                s[0] += if (rnd() < 0.15) 200L + ri(250) else ri(400) - 200L
+                s[1] += ri(400) - 200L + if (rnd() < 0.25) ri(1000) else 0
+            }
+            val db = FloatArray((tot / 20).toInt() + 1) { i -> if (speech.any { i * 20L >= it[0] && i * 20L < it[1] }) -20f else -60f }
+            val sentences = SubtitleEngine.sentences(ws, if (rnd() < 0.85) db else null, tot)
+            val perLine = pick(listOf(0, 0, 0, 1, 3, 5))
+            // (A video long enough for every line: what is past its end is not exported.)
+            fun model() = EditModel(LongArray(300) { it * 333_333L }, IntArray(0), FloatArray(600), 16f / 9f, emptyMap(), 30f, emptyList()).also { m ->
+                m.setSentences(sentences.map { NewCue(it.startMs, it.endMs, it.text, "", "he", it.words) })
+                if (perLine > 0) m.regroup(SplitRule(words = perLine))
+            }
+            val base = model()
+            val words = base.words
+            val made = base.cues.map { Line(it.srcText, it.wi!!.toList(), it.startMs, it.endMs) }
+            fun first(c: Line) = words[c.wi.first()].t.startMs
+            fun last(c: Line) = c.wi.maxOf { words[it].t.endMs }
+            val old = made.mapIndexed { i, c ->
+                val next = made.getOrNull(i + 1)?.let { first(it) }
+                val e = maxOf(if (next != null && next - last(c) < 1000) next else last(c) + 500, first(c) + if (next == null) 200 else 800)
+                Line(c.text, c.wi, first(c), if (next == null) e else maxOf(min(e, next), first(c)))
+            }
+            // What the user does, the same on both.
+            val d = ri(made.size)
+            val gone = sortedSetOf(d)
+            if (rnd() < 0.2 && d > 0) gone += d - 1
+            if (rnd() < 0.2 && d + 1 < made.size) gone += d + 1
+            val wiD = made[d].wi
+            val at0 = if (rnd() < 0.6) (if (rnd() < 0.5) 0 else wiD.size - 1) else ri(wiD.size)
+            val bw = wiD[at0]
+            val b = setOf(bw)
+            val plain = words[bw].text.trimEnd('.')
+            val typed = pick(listOf(plain, plain + "iel", plain.take(3) + "x", "D-man", "דניאל", "Bob", "the-boss"))
+            val spoken = gone.flatMap { made[it].wi }
+            fun mid(k: Int) = (words[k].t.startMs + words[k].t.endMs) / 2
+            fun text(list: List<Int>) = list.joinToString(" ") { if (it == bw) typed else words[it].text }
+            val where = ri(3)
+            val off = ri(1100) - 600L
+            val frac = rnd()
+            val lines = 1 + ri(4)
+            val gap = ri(1600).toLong()
+            val atEnd = rnd() < 0.8
+            val wordStart = words[wiD.first()].t.startMs
+            val span = words[wiD.last()].t.endMs - wordStart
+            val at = when (where) { 0 -> -1L; 1 -> maxOf(0, wordStart + off); else -> wordStart + (frac * span).toLong() }
+
+            fun play(useOld: Boolean): Pair<Map<String, Seen>, List<Pair<List<String>, Boolean>>> {
+                val from = if (useOld) old else made
+                val out = LinkedHashMap<String, Seen>()
+                // One scene: the kept lines, with lines made or edited by [act]; the lines it returns are judged.
+                fun scene(act: (Scene) -> List<Pair<String, Pair<Int, Int>>>) {
+                    val s = playScene(useOld)
+                    for ((kind, ref) in act(s)) {
+                        val (id, pos) = ref
+                        val j = s.judge()
+                        val line = j.getValue(id)
+                        out[kind] = Seen(line.third, line.first.getOrNull(pos)?.contains("****") == true, line.second, j.values.any { it.second })
+                    }
+                }
+                val untouched = playScene(useOld).judge().values.map { it.first to it.second }
+                val kept = from.indices.filter { it !in gone }
+                for ((kind, k) in listOf("editPrev" to kept.lastOrNull { it < d }, "editNext" to kept.firstOrNull { it > d })) {
+                    if (k == null) continue
+                    scene { s ->
+                        val id = s.idOf(k)
+                        val tk = Subtitles.words(from[k].text).toMutableList()
+                        val pos = if ((kind == "editPrev") == atEnd) tk.size else 0
+                        tk.add(pos, typed)
+                        s.type(id, tk.joinToString(" "))
+                        listOf(kind to (id to pos))
+                    }
+                }
+                val start = if (at < 0) from[d].start else at
+                // The deleted lines typed again: as one line, as several, as several short ones (an edge dragged in).
+                for ((kind, n, len) in listOf(Triple("one", 1, 2500L), Triple("many", lines + 1, 2500L), Triple("short", 8, 600L + (frac * 1000).toLong()))) {
+                    scene { s ->
+                        var time = start
+                        val saidSoFar = HashSet<Int>()
+                        val found = ArrayList<Pair<String, Pair<Int, Int>>>()
+                        for (i in 0 until n) {
+                            val id = s.add(time, len, tot)
+                            if (id < 0) break
+                            val list = spoken.filter { it !in saidSoFar && mid(it) >= time && mid(it) < time + len }
+                            saidSoFar += list
+                            time = s.endOf(id)
+                            if (list.isEmpty()) continue
+                            s.type(id, text(list))
+                            if (bw in list) found += kind to (id to list.indexOf(bw))
+                        }
+                        found
+                    }
+                }
+                // The word typed into a new line before the deleted words, inside them, or after them.
+                for ((kind, time) in listOf("before" to wordStart - 1200 - gap, "inside" to wordStart + (frac * span).toLong(), "after" to words[wiD.last()].t.endMs + gap)) {
+                    scene { s ->
+                        val from0 = maxOf(0, time)
+                        val id = s.add(from0, 2500, tot)
+                        if (id < 0) return@scene emptyList()
+                        val list = spoken.filter { mid(it) >= from0 && mid(it) < from0 + 2000 }.toMutableList()
+                        if (bw !in list) list += bw
+                        s.type(id, text(list))
+                        listOf(kind to (id to list.indexOf(bw)))
+                    }
+                }
+                return out to untouched
+            }
+            // The two sides: the model as it is, or the old rule played by hand on the same words.
+            playScene = { useOld ->
+                if (!useOld) {
+                    val m = model()
+                    val ids = m.cues.map { it.id }
+                    m.toggleBleep(ids[d], at0)
+                    for (i in gone) m.deleteCue(ids[i])
+                    object : Scene {
+                        override fun idOf(k: Int) = ids[k]
+                        override fun type(id: Int, text: String) { m.editCueTexts(id, text, "") }
+                        override fun add(at: Long, len: Long, tot: Long): Int {
+                            if (m.cues.any { at >= it.startMs && at < it.endMs }) return -1
+                            val id = m.addCueInGap(at, tot)
+                            if (id >= 0 && m.cue(id)!!.endMs > at + len) { m.beginGesture(); m.setCueEdge(id, false, at + len) }
+                            return id
+                        }
+                        override fun endOf(id: Int) = m.cue(id)!!.endMs
+                        override fun judge(): Map<Int, Triple<List<String>, Boolean, String>> {
+                            val warned = m.maskWarned().map { it.id }.toSet()
+                            val written = m.exportCues(true).associate { it.id to it.he }
+                            return m.cues.sortedBy { it.startMs }.associate { c -> c.id to Triple(Subtitles.words(written.getValue(c.id)), c.id in warned, c.srcText) }
+                        }
+                    }
+                } else {
+                    val cs = LinkedHashMap<Int, Line>()
+                    old.forEachIndexed { i, c -> if (i !in gone) cs[i] = c }
+                    var next = 100000
+                    object : Scene {
+                        override fun idOf(k: Int) = k
+                        override fun type(id: Int, text: String) { val c = cs.getValue(id); cs[id] = Line(text, c.wi, c.start, c.end) }
+                        override fun add(at: Long, len: Long, tot: Long): Int {
+                            if (cs.values.any { at >= it.start && at < it.end }) return -1
+                            val after = cs.values.filter { it.start >= at }.minOfOrNull { it.start } ?: tot
+                            val whole = min(after, at + 2500)
+                            if (whole - at < 400) return -1
+                            val wi = Align.unownedIn(cs.values.flatMapTo(HashSet()) { it.wi }, words, at, whole)
+                            // (As an edge dragged in: the words stay.)
+                            cs[next] = Line("", wi, at, min(whole, at + len))
+                            return next++
+                        }
+                        override fun endOf(id: Int) = cs.getValue(id).end
+                        override fun judge(): Map<Int, Triple<List<String>, Boolean, String>> {
+                            val owned = cs.values.flatMapTo(HashSet()) { it.wi }
+                            val orphans = b.filter { it !in owned }
+                            val said = Align.saidOf(words, b)
+                            return cs.entries.sortedBy { it.value.start }.associate { (id, c) ->
+                                val r = Align.analyseBoth(c.text, c.wi, c.start, c.end, words, b, orphans, said)
+                                id to Triple(Subtitles.words(Align.maskText(c.text, r.masked)), r.warn, c.text)
+                            }
+                        }
+                    }
+                }
+            }
+            val now = play(false)
+            val was = play(true)
+            for ((kind, z) in was.first) {
+                val a = now.first[kind] ?: continue
+                // A line's words depend on its time: only the same typed text is the same action.
+                if (a.said != z.said) continue
+                judged++
+                if ((z.mask || z.warn) && !a.mask && !a.any) lost += "$no:$kind '${a.said}'"
+                if ((z.mask || z.warn) && !a.mask && !a.warn) ownLine += "$no:$kind '${a.said}'"
+            }
+            now.second.forEachIndexed { i, (toks, warn) ->
+                val (wasToks, wasWarn) = was.second[i]
+                if (warn) warnsNew++
+                if (wasWarn) warnsOld++
+                wasToks.forEachIndexed { p, x -> if ("****" in x && toks.getOrNull(p)?.contains("****") != true) untouchedLost += "$no:$i.$p" }
+            }
+        }
+        val seen = "judged $judged, lost ${lost.size} ${lost.take(8)}, own line ${ownLine.size} ${ownLine.take(8)}, untouched lost ${untouchedLost.size}, warnings $warnsNew / $warnsOld"
+        println("against the old rule: $seen")
+        assertTrue(seen, judged > 8000)
+        assertEquals(seen, 0, lost.size)
+        assertEquals(seen, 0, ownLine.size)
+        assertEquals(seen, 0, untouchedLost.size)
+        assertTrue(seen, warnsNew <= warnsOld)
+    }
+
+    /** One side of the comparison above: the lines left after the deletion, and what the user can do to them. */
+    private interface Scene {
+        fun idOf(k: Int): Int
+        fun type(id: Int, text: String)
+        /** A new line at [at], at most [len] long; -1 when there is no room. */
+        fun add(at: Long, len: Long, tot: Long): Int
+        fun endOf(id: Int): Long
+        /** Each line's shown words, whether it warns, and its text. */
+        fun judge(): Map<Int, Triple<List<String>, Boolean, String>>
+    }
 }

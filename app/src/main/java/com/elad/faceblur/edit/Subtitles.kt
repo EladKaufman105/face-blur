@@ -73,10 +73,14 @@ object Subtitles {
         if (cs.size == 1) return f.copy()
         val src = cs.map { it.src }.distinct().singleOrNull() ?: ""
         val timed = cs.all { c -> c.words != null && c.words!!.size == words(c.srcText).size }
+        // The last to end: a piece a regrouping kept longer than its sentence gives back the sentence's end.
+        val latest = cs.maxBy { it.endMs }
+        val own = latest.keptFrom?.takeIf { it.first == latest.endMs }?.second
+        val end = max(own ?: latest.endMs, cs.maxOf { if (it === latest) 0L else it.endMs })
         return Cue(
             f.id,
             cs.minOf { it.startMs },
-            cs.maxOf { it.endMs },
+            end,
             cs.map { it.he.trim() }.filter { it.isNotEmpty() }.joinToString(" "),
             cs.map { it.en.trim() }.filter { it.isNotEmpty() }.joinToString(" "),
             f.group,
@@ -84,8 +88,8 @@ object Subtitles {
             if (timed) cs.flatMap { it.words!! } else null,
             f.speaker,
             cs.map { it.trm }.distinct().singleOrNull(),
-            if (cs.all { it.wi != null }) cs.flatMap { it.wi!! } else null,
-        )
+            if (cs.all { it.wi != null }) cs.flatMap { it.wi!! }.distinct() else null,
+        ).also { if (latest.handEnd == latest.endMs) it.handEnd = end }
     }
 
     /** Word index bounds of the pieces of [ws] under [rule]. */
@@ -160,7 +164,7 @@ object Subtitles {
                 CueHold.Words(t[a].startMs, t[a].endMs, t[e - 1].startMs, (a until e).maxOf { t[it].endMs })
             }
             if (!byHand) {
-                CueHold.pieces(c.startMs, c.endMs, parts, env, thr, nextStart, soundEnd)
+                CueHold.pieces(c.startMs, c.endMs, parts, env, thr, nextStart, soundEnd, fixedEnd = c.handEnd == c.endMs)
             } else {
                 val starts = LongArray(k)
                 starts[0] = c.startMs
@@ -188,6 +192,9 @@ object Subtitles {
             val en = if (srcIsEnglish) srcText else otherText
             out += Cue(newId(), start, end, he, en, group, c.src, wt?.subList(a, e)?.toList(), c.speaker, c.trm, wis?.get(j))
         }
+        val tail = out.last()
+        if (c.handEnd == c.endMs && tail.endMs == c.endMs) tail.handEnd = c.endMs
+        else if (timed != null && !byHand && tail.endMs != c.endMs) tail.keptFrom = tail.endMs to c.endMs
         return out
     }
 
