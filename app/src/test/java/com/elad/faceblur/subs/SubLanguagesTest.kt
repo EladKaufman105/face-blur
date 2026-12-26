@@ -122,9 +122,11 @@ class ArabicSubtitlesTest {
         val s = SubtitleEngine.sentences(words)
         assertEquals(listOf("كيف حالك؟", "أنا بخير", "شكرا"), s.map { it.text })
         assertEquals(2, s[0].words.size)
-        // At least 0.8 s on screen, none over the next one.
-        assertTrue(s[0].endMs - s[0].startMs >= 800)
-        assertTrue(s[0].endMs <= s[1].startMs)
+        // The next appears 0.15 s before its word (no sound here), and the one before leaves then: none over the next one, else at least 0.8 s on screen.
+        assertEquals(listOf(0L, 750L, 2850L), s.map { it.startMs })
+        assertEquals(750L, s[0].endMs)
+        assertTrue(s[1].endMs - s[1].startMs >= 800)
+        assertTrue(s[1].endMs <= s[2].startMs)
     }
 
     @Test
