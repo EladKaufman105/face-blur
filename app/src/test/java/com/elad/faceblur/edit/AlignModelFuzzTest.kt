@@ -1,7 +1,11 @@
 package com.elad.faceblur.edit
 
+import com.elad.faceblur.subs.Align
+import com.elad.faceblur.subs.SubtitleEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.min
 
 /**
  * A seeded fuzz of the model's operations (edit a subtitle's text, copy a word of another subtitle in whole, respelled or joined to
@@ -181,5 +185,81 @@ class AlignModelFuzzTest {
         if (System.getenv("FUZZ_STATS") != null) println("STATS $stats\n$report")
         val bad = stats.filter { (k, _) -> !k.startsWith("own") && !k.contains("(heard)") }
         assertEquals("a bleeped word shows with no warning, or in a subtitle that does not warn while another does, ${seeds.size} seeds of $runs runs: $stats\n$report", emptyMap<String, Int>(), bad)
+    }
+
+    /**
+     * A short bleeped last word in continuous speech, with the sound: a subtitle appears before the word before it is over. Nothing the old
+     * cue times (from the first word to the last, held to the next) masked in a line made by hand or edited over it may be readable.
+     */
+    @Test
+    fun aShortLastWordTheOldTimesMaskedIsStillMasked() {
+        val vocab = listOf("Dan", "Daniel", "friend", "met", "our", "Then", "we", "left", "I", "secret", "דני", "לדני", "שרון", "כן", "Ron")
+        var checked = 0
+        val shows = ArrayList<String>()
+        seed = 11
+        repeat(6000) {
+            var t = 300L + ri(1000)
+            val ws = ArrayList<Triple<Long, Long, String>>()
+            repeat(2 + ri(3)) {
+                val n = 1 + ri(5)
+                for (i in 0 until n) {
+                    val last = i == n - 1
+                    val len = if (last || rnd() < 0.3) 60L + ri(140) else 200L + ri(400)
+                    ws += Triple(t, t + len, pick(vocab) + if (last) "." else "")
+                    t += len + if (rnd() < 0.7) 0 else ri(300)
+                }
+            }
+            val db = FloatArray(((t + 2000) / 20).toInt()) { i -> if (ws.any { i * 20L >= it.first && i * 20L < it.second }) -20f else -60f }
+            val sentences = SubtitleEngine.sentences(ws, if (rnd() < 0.8) db else null, t + 2000)
+            fun cues() = sentences.map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) }
+            val d = ri(sentences.size)
+            fun model() = this.model().also { it.setSentences(cues()) }
+            val m = model()
+            val wis = m.cues.map { it.wi!! }
+            val dw = wis[d].last()
+            val bleeped = { x: EditModel -> x.toggleBleep(x.cues[d].id, wis[d].size - 1) }
+            bleeped(m)
+            val b = m.bleepedSet()
+            // The same subtitles with the old times.
+            val first = wis.map { m.words[it.first()].t.startMs }
+            val last = wis.map { m.words[it.last()].t.endMs }
+            val old = wis.indices.map { i -> first[i] to if (i + 1 < wis.size && first[i + 1] - last[i] < 1000) first[i + 1] else last[i] + 500 }
+            fun respelled(w: String) = w.trimEnd('.').let { x -> pick(listOf(w, w, x, x + "iel", x.take(3) + "x", "D-man", "דניאל", "Bob")) }
+            val typed = Subtitles.words(m.cues[d].srcText).mapIndexed { p, x -> if (wis[d][p] == dw) respelled(x) else x }.joinToString(" ")
+            val extra = respelled(m.words[dw].text)
+            val orphans = { owned: Set<Int> -> b.filter { it !in owned }.sorted() }
+            fun masked(text: String, wi: List<Int>, a: Long, z: Long, owned: Set<Int>) = Subtitles.words(Align.maskCue(text, wi, a, z, m.words, b, orphans(owned)))
+            fun compare(what: String, was: List<String>, now: List<String>, ofTheWord: (Int) -> Boolean) = was.forEachIndexed { p, x ->
+                if ("****" !in x || !ofTheWord(p)) return@forEachIndexed
+                checked++
+                if (now.getOrNull(p)?.contains("****") != true) shows += "$what deleted $d, words $ws: was $was now $now"
+            }
+            // A line made by hand where the deleted one was.
+            run {
+                val at = old[d].first
+                val next = old.indices.filter { it != d && old[it].first > at }.minOfOrNull { old[it].first }
+                val end = min(next ?: Long.MAX_VALUE, at + 2000)
+                val rest = wis.indices.filter { it != d }.flatMapTo(HashSet()) { wis[it] }
+                val n = model().also { bleeped(it) }
+                val start = n.cues[d].startMs
+                n.deleteCue(n.cues[d].id)
+                if (old.indices.any { it != d && at >= old[it].first && at < old[it].second } || end - at < 300) return@run
+                val id = n.addCueInGap(start, t + 2000)
+                if (id < 0) return@run
+                val c = n.cue(id)!!
+                val wi = Align.unownedIn(rest, m.words, at, end)
+                val mine = c.wi!!
+                compare("hand", masked(typed, wi, at, end, rest + wi), masked(typed, mine, c.startMs, c.endMs, rest + mine)) { p -> wis[d].getOrNull(p) in b }
+            }
+            // A neighbour's text edited to hold it.
+            for (k in listOf(d - 1, d + 1)) {
+                if (k !in wis.indices) continue
+                val rest = wis.indices.filter { it != d }.flatMapTo(HashSet()) { wis[it] }
+                val text = m.cues[k].srcText + " " + extra
+                compare("edit", masked(text, wis[k], old[k].first, old[k].second, rest), masked(text, wis[k], m.cues[k].startMs, m.cues[k].endMs, rest)) { p -> p >= wis[k].size }
+            }
+        }
+        assertTrue("the random test did too little: $checked", checked > 1000)
+        assertEquals(shows.take(3).joinToString("\n"), 0, shows.size)
     }
 }

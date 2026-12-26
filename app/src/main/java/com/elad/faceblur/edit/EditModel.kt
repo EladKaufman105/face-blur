@@ -5,6 +5,7 @@ import com.elad.faceblur.analysis.Det
 import com.elad.faceblur.analysis.Geometry
 import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
+import com.elad.faceblur.gen.CueConst
 import com.elad.faceblur.subs.Align
 import com.elad.faceblur.subs.SpokenWord
 import com.elad.faceblur.subs.SubLanguages
@@ -176,11 +177,11 @@ class Cue(
         }
     }
 
-    /** Start times (µs) of the spoken text's words, if known and still matching the text. */
+    /** When each of the spoken text's words shows (µs; [CueHold.revealStarts]), if their times are known and still match the text. */
     fun wordStartsUs(): LongArray? {
         val w = words ?: return null
         if (w.size != Subtitles.words(srcText).size) return null
-        return LongArray(w.size) { w[it].startMs * 1000 }
+        return CueHold.revealStarts(LongArray(w.size) { w[it].startMs * 1000 }, w.maxOfOrNull { it.endMs * 1000 } ?: 0L, startMs * 1000, endMs * 1000)
     }
 
     /** [blocks] with each one's word start times (only the spoken text has them). */
@@ -1356,7 +1357,10 @@ class EditModel(
         var kept = 0
         if (undoable) snapshot()
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
-        for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
+        val sorted = cues.sortedBy { it.startMs }
+        for (c in sorted) groups.getOrPut(c.group) { ArrayList() } += c
+        // The video's end: a last subtitle is not kept past it.
+        val soundEnd = times.lastOrNull()?.let { (it + (1_000_000f / fps).toLong()) / 1000 }
         val out = ArrayList<Cue>()
         for ((g, cs) in groups) {
             // A subtitle never mixes speakers: each speaker's run is cut on its own.
@@ -1365,7 +1369,9 @@ class EditModel(
                 var b = a + 1
                 while (b < cs.size && cs[b].speaker == cs[a].speaker) b++
                 val run = cs.subList(a, b)
-                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words, envelope, thr) { nextCueId++ }
+                // When the subtitle after this run appears: the run's last piece stays for it and no piece starts past it.
+                val next = sorted.getOrNull(sorted.indexOfFirst { it === run.last() } + 1)?.startMs
+                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words, envelope, thr, next, soundEnd) { nextCueId++ }
                 // A run that warns, or whose pieces would hide less than it did or warn, stays as it was (the words could not tell where they
                 // went). It is counted (for the notice) only when the regrouping would have changed it: pieces that equal the run leave nothing out.
                 if (keepsMask(run, pieces)) out += pieces else { out += run; if (differs(run, pieces)) kept++ }
@@ -1453,11 +1459,29 @@ class EditModel(
         if (end - start < 400) return -1
         snapshot()
         val c = Cue(nextCueId++, start, end, "", "")
-        c.wi = Align.unownedIn(ownedWords(), words, start, end)
+        c.wi = handWords(start, end)
         cues += c
         cues.sortBy { it.startMs }
         changed()
         return c.id
+    }
+
+    /**
+     * The words with no subtitle yet that a new line made by hand at [start]..[end] holds (the web's `handWords`). A subtitle appears before
+     * its first word and leaves before its last one is over, so the line also takes the words up to where the next subtitle's own first word
+     * starts (at most CUE_ORPHAN_REACH_MS past its end), and from where the one before's last word ends (when it starts where that one left).
+     * Only words no subtitle holds: they can only be masked more.
+     */
+    private fun handWords(start: Long, end: Long): List<Int> {
+        fun own(c: Cue) = c.wi.orEmpty().filter { it in words.indices }
+        val next = cues.filter { it.startMs > start }.minByOrNull { it.startMs }
+        val prev = cues.filter { it.startMs <= start }.maxByOrNull { it.startMs }
+        // (The next one's first own word, however far past the line's end up to CUE_ORPHAN_REACH_MS: the line appeared earlier too, so its end came earlier.)
+        val limit = next?.let { n -> own(n).minOfOrNull { words[it].t.startMs } } ?: Long.MAX_VALUE
+        var lo = start
+        val hi = max(end, min(limit, end + CueConst.CUE_ORPHAN_REACH_MS))
+        if (prev != null && start - prev.endMs <= CueConst.CUE_JOIN_GAP_MS) own(prev).maxOfOrNull { words[it].t.endMs }?.let { lo = min(start, it) }
+        return Align.unownedIn(ownedWords(), words, lo, hi)
     }
 
     /** Joins a subtitle with the next one. */
@@ -1584,7 +1608,7 @@ class EditModel(
         snapshot()
         val next = cues.filter { it.startMs > ms }.minOfOrNull { it.startMs } ?: maxMs
         val c = Cue(nextCueId++, ms, min(next, ms + 2000).coerceAtLeast(ms + 300), "", "")
-        c.wi = Align.unownedIn(ownedWords(), words, c.startMs, c.endMs)
+        c.wi = handWords(c.startMs, c.endMs)
         cues += c
         cues.sortBy { it.startMs }
         changed()

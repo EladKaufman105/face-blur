@@ -14,6 +14,10 @@
     { "name": "CUE_MIN_WORD_MS", "type": "int", "value": 40, "doc": "The end of speech is never put closer than this to the last word's start." },
     { "name": "CUE_UNSURE_LEAD_MS", "type": "int", "value": 50, "doc": "When the sound can't tell where the speech starts (no pause before the word, or no sound at all): it is taken to start this long before the recognizer's word start." },
     { "name": "CUE_NO_SOUND_TAIL_MS", "type": "int", "value": 100, "doc": "With no sound to look at, the speech is taken to end this long after the recognizer's last word end." },
-    { "name": "CUE_STEP_APART_MS", "type": "int", "value": 100, "doc": "Two subtitles whose words start apart appear at least this far apart (or as far apart as the words, when less)." }
+    { "name": "CUE_STEP_APART_MS", "type": "int", "value": 100, "doc": "Two subtitles whose words start apart appear at least this far apart (or as far apart as the words, when less, but never less than CUE_MIN_PIECE_MS)." },
+    { "name": "CUE_MIN_PIECE_MS", "type": "int", "value": 40, "doc": "A subtitle appears at least this long after the one before it, so none has no length (a frame at 25 a second)." },
+    { "name": "CUE_WORD_LEAD_MAX_MS", "type": "int", "value": 150, "doc": "Effects that show words one by one: each later word shows this much before its recognized start at most, as early as its subtitle appears before its first word." },
+    { "name": "CUE_WORD_SHOW_MS", "type": "int", "value": 120, "doc": "Effects that show words one by one: each word gets at least this long inside its subtitle (less when the subtitle is too short for all of them)." },
+    { "name": "CUE_ORPHAN_REACH_MS", "type": "int", "value": 1000, "doc": "Masking: a bleeped word no subtitle holds that starts this long after a subtitle's last word counts as inside it too (only ever masks or warns more)." }
   ]
 }

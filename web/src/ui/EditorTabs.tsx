@@ -10,7 +10,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
@@ -464,7 +464,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     const end = Math.min(time + 2, next ? next.start : time + 2)
     if (end - time < 0.3) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     setListNote(null)
-    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: unownedIn(cues, words, time, end) }].sort((a, b) => a.start - b.start), true)
+    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: handWords(cues, words, time, end) }].sort((a, b) => a.start - b.start), true)
   }
   const splitAt = (c: Cue) => {
     const parts = splitCue(c, caret.current.get(c.id) ?? Math.floor(c.text.length / 2), words, bleeped, orphans)

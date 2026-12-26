@@ -1,5 +1,5 @@
 import type { CutMap } from './cutmap'
-import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
+import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
 import type { Envelope } from './silence'
 import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
@@ -145,7 +145,7 @@ export function speechEnd(env: Envelope | undefined, lastStart: number, lastEnd:
 /** When a subtitle whose speech starts at [onset] appears; after the one that appeared at [prevStart], whose word started [wordGap] ms before its own. */
 export function cueAppears(onset: number, prevStart?: number, wordGap = 0): number {
   const s = Math.max(0, onset - CUE_LEAD_MS)
-  return prevStart === undefined ? s : Math.max(s, prevStart + Math.min(CUE_STEP_APART_MS, Math.max(0, wordGap)))
+  return prevStart === undefined ? s : Math.max(s, prevStart + Math.max(CUE_MIN_PIECE_MS, Math.min(CUE_STEP_APART_MS, wordGap)))
 }
 
 /**
@@ -180,6 +180,36 @@ export function cueTimes(groups: CueWords[], env?: Envelope, duration = 0): [num
   })
 }
 
+/**
+ * A sentence cut into pieces (words per subtitle), as the app's `CueHold.pieces`: [start, end] is the sentence's time, [nextStart] when the
+ * next sentence appears (none: the last), [soundEnd] the sound's length (0 unknown). The first piece appears with the sentence, each later
+ * one just before its speech and before the next sentence; the last one stays as the sentence did, and at least 0.8 s where there is room.
+ */
+export function pieceTimes(start: number, end: number, parts: CueWords[], env?: Envelope, nextStart?: number, soundEnd = 0): [number, number][] {
+  const k = parts.length
+  if (k <= 1) return [[start, end]]
+  const next = nextStart !== undefined && nextStart > start ? nextStart : undefined
+  const bound = next ?? (soundEnd > 0 ? Math.max(soundEnd, end) : undefined)
+  const step = bound === undefined ? CUE_MIN_PIECE_MS : Math.min(CUE_MIN_PIECE_MS, Math.floor((bound - start) / k))
+  const onsets: number[] = [start], starts: number[] = [start]
+  let before = parts[0].end
+  for (let j = 1; j < k; j++) {
+    const p = parts[j]
+    onsets[j] = speechOnset(env, p.start, Math.min(p.firstEnd, parts[j + 1]?.start ?? Infinity), before)
+    before = Math.max(before, p.end)
+    let s = cueAppears(onsets[j], starts[j - 1], p.start - parts[j - 1].start)
+    if (bound !== undefined) s = Math.min(s, bound - (k - j) * step)
+    starts[j] = Math.max(s, starts[j - 1] + step)
+  }
+  return parts.map((p, j) => {
+    const s = starts[j]
+    if (j < k - 1) return [s, cueLeaves(s, speechEnd(env, p.lastStart, p.end, onsets[j + 1]), starts[j + 1])]
+    if (next !== undefined) return [s, cueLeaves(s, end + CUE_TRIM_MS, next)]
+    // The last one never outlasts the sound.
+    return [s, Math.max(end, Math.min(s + CUE_MIN_SHOW_MS, soundEnd > 0 ? Math.max(soundEnd, s + CUE_LAST_MIN_MS) : Infinity))]
+  })
+}
+
 let nextCue = 1
 
 export function isNoise(t: string) {
@@ -211,34 +241,36 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration 
       chars = 0
     }
   })
-  if (maxWords > 0) {
-    // Each sentence in nearly equal parts of at most [maxWords].
-    const split: typeof groups = []
-    for (const g of groups) {
-      const parts = Math.ceil(g.length / maxWords)
-      const size = Math.ceil(g.length / parts)
-      for (let i = 0; i < g.length; i += size) split.push(g.slice(i, i + size))
-    }
-    groups.splice(0, groups.length, ...split)
-  } else if (maxChars > 0) {
-    // Each sentence cut before the word that would pass [maxChars] (as the app's split by characters).
-    const split: typeof groups = []
-    for (const g of groups) {
-      let part: typeof g = []
+  // The sentences are timed first, then each is cut into its pieces (as the app: sentences(), then Subtitles.split).
+  type Group = typeof groups[number]
+  const cut = (g: Group): Group[] => {
+    const out: Group[] = []
+    if (maxWords > 0) {
+      // Nearly equal parts of at most [maxWords].
+      const size = Math.ceil(g.length / Math.ceil(g.length / maxWords))
+      for (let i = 0; i < g.length; i += size) out.push(g.slice(i, i + size))
+    } else if (maxChars > 0) {
+      // Cut before the word that would pass [maxChars] (as the app's split by characters).
+      let part: Group = []
       let len = 0
       for (const x of g) {
         const n = x.w.text.trim().length
         const add = len === 0 ? n : len + 1 + n
-        if (len > 0 && add > maxChars) { split.push(part); part = [x]; len = n }
+        if (len > 0 && add > maxChars) { out.push(part); part = [x]; len = n }
         else { part.push(x); len = add }
       }
-      if (part.length) split.push(part)
-    }
-    groups.splice(0, groups.length, ...split)
+      if (part.length) out.push(part)
+    } else out.push(g)
+    return out
   }
   const ms = (s: number) => Math.round(s * 1000)
-  const times = cueTimes(groups.map((g) => ({ start: ms(g[0].w.start), firstEnd: ms(g[0].w.end), lastStart: ms(g[g.length - 1].w.start), end: Math.max(...g.map((x) => ms(x.w.end))) })), env, ms(duration))
-  return groups.map((g, i) => ({ id: nextCue++, start: times[i][0] / 1000, end: times[i][1] / 1000, text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }))
+  const wordsOfCue = (g: Group): CueWords => ({ start: ms(g[0].w.start), firstEnd: ms(g[0].w.end), lastStart: ms(g[g.length - 1].w.start), end: Math.max(...g.map((x) => ms(x.w.end))) })
+  const times = cueTimes(groups.map(wordsOfCue), env, ms(duration))
+  return groups.flatMap((g, i) => {
+    const parts = cut(g)
+    const at = pieceTimes(times[i][0], times[i][1], parts.map(wordsOfCue), env, times[i + 1]?.[0], ms(duration))
+    return parts.map((p, j) => ({ id: nextCue++, start: at[j][0] / 1000, end: at[j][1] / 1000, text: p.map((x) => x.w.text.trim()).join(' '), wi: p.map((x) => x.i) }))
+  })
 }
 
 /**
@@ -523,6 +555,27 @@ export function unownedIn(cues: Cue[], words: Word[], start: number, end: number
   return words.map((w, k) => (!owned.has(k) && !isNoise(w.text) && w.start >= start - 0.01 && w.start < end ? k : -1)).filter((k) => k >= 0)
 }
 
+/**
+ * The words with no subtitle yet that a new line made by hand at [start, end] holds (the app's `handWords`). A subtitle appears before its
+ * first word and leaves before its last one is over, so the line also takes the words up to where the next subtitle's own first word starts
+ * (at most CUE_ORPHAN_REACH_MS past its end), and from where the one before's last word ends (when it starts where that one left). Only words
+ * no subtitle holds: they can only be masked more.
+ */
+export function handWords(cues: Cue[], words: Word[], start: number, end: number): number[] {
+  const own = (c: Cue) => cueWi(c).filter((k) => words[k])
+  let next: Cue | undefined, prev: Cue | undefined
+  for (const c of cues) {
+    if (c.start > start) { if (!next || c.start < next.start) next = c }
+    else if (!prev || c.start > prev.start) prev = c
+  }
+  // (The next one's first own word, however far past the line's end up to CUE_ORPHAN_REACH_MS: the line appeared earlier too, so its end came earlier.)
+  const limit = next && own(next).length ? Math.min(...own(next).map((k) => words[k].start)) : Infinity
+  let lo = start
+  const hi = Math.max(end, Math.min(limit, end + CUE_ORPHAN_REACH_MS / 1000))
+  if (prev && start - prev.end <= CUE_JOIN_GAP_MS / 1000 && own(prev).length) lo = Math.min(start, Math.max(...own(prev).map((k) => words[k].end)))
+  return unownedIn(cues, words, lo, hi)
+}
+
 /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
 function near(a: string, b: string): boolean {
   if (!a || !b || a === b) return false
@@ -763,9 +816,25 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
   if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
-  const result = analyseBoth(cue, words, bleeped, orphans, said)
+  const result = analyseReach(cue, words, bleeped, orphans, said)
   if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
   return result
+}
+/**
+ * [analyseBoth] as it is, and again with the cue's time stretched over its own words and CUE_ORPHAN_REACH_MS past them, when that takes in
+ * another bleeped word no subtitle holds: a cue appears before its first word and leaves before its last one is over, so its display time
+ * alone says too little of which words were said under it. What either run masks is masked, and either run's warning is the warning.
+ */
+function analyseReach(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
+  const r = analyseBoth(cue, words, bleeped, orphans, sd)
+  const own = cueWi(cue).filter((k) => words[k])
+  if (!orphans?.length || !own.length) return r
+  const start = Math.min(cue.start, ...own.map((k) => words[k].start))
+  const end = Math.max(cue.end, Math.max(...own.map((k) => words[k].end)) + CUE_ORPHAN_REACH_MS / 1000)
+  const inside = (a: number, b: number) => (k: number) => !!words[k] && !own.includes(k) && words[k].start >= a - 0.01 && words[k].start < b + 0.01
+  if (orphans.filter(inside(start, end)).length === orphans.filter(inside(cue.start, cue.end)).length) return r
+  const w = analyseBoth({ ...cue, start, end }, words, bleeped, orphans, sd)
+  return { tokens: r.tokens, masked: new Set([...r.masked, ...w.masked]), warn: r.warn || w.warn }
 }
 /** [analyseNow] as it is, and again in [legacyMode]: what either run masks is masked, and either run's warning is the warning. */
 function analyseBoth(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {

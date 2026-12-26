@@ -738,7 +738,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         const st = state.current.subStyle
         const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped, state.current.orphans)
         const blocks = shownText(cue, text, st.show, st.maskBleeped !== false).split('\n')
-        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.wi, state.current.words)]
+        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.wi, state.current.words, cue.start, cue.end)]
         drawCue(tc, blocks, cue.start, cue.end, state.current.mediaTime, { ...st, color: speakerColor(st.color, cue.speaker, st.speakerColors) }, fw, fh, times)
       }
       tc.restore()

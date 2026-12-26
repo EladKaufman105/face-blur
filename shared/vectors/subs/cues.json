@@ -1,5 +1,5 @@
 {
- "about": "Subtitle times from recognized words and the sound (CueHold.kt / cueTimes in lib/subtitles.ts), run by both platforms: CueHoldTest and tests/cuehold.cjs. words: [start ms, end ms, text]. The sound is loud (-20 dB) in the speech stretches [from, to) ms and quiet (-60 dB) elsewhere, one value each 20 ms for totalMs (noEnvelope: no sound). maxWords: words per subtitle. cues: [appears ms, leaves ms].",
+ "about": "reveal: words [start ms, end ms], cue [appears, leaves], out: when each word shows in the word-reveal effects (ms). cases: Subtitle times from recognized words and the sound (CueHold.kt / cueTimes in lib/subtitles.ts), run by both platforms: CueHoldTest and tests/cuehold.cjs. words: [start ms, end ms, text]. The sound is loud (-20 dB) in the speech stretches [from, to) ms and quiet (-60 dB) elsewhere, one value each 20 ms for totalMs (noEnvelope: no sound). maxWords: words per subtitle. cues: [appears ms, leaves ms].",
  "cases": [
   {"name":"clean pauses: in before the speech, out before its end, blank in the pause","totalMs":8000,"speech":[[1000,2500],[3500,5000]],"words":[[1000,1600,"one"],[1700,2400,"two."],[3500,4200,"three"],[4300,5000,"four."]],"cues":[[900,2460],[3400,4960]]},
   {"name":"recognizer starts late and ends early: the sound decides","totalMs":8000,"speech":[[1000,2500],[3500,5000]],"words":[[1200,1600,"one"],[1700,2200,"two."],[3800,4200,"three"],[4300,4700,"four."]],"cues":[[900,2460],[3400,4960]]},
@@ -18,6 +18,20 @@
   {"name":"one word per subtitle","totalMs":8000,"maxWords":1,"speech":[[1000,2000],[3000,4000],[4100,5200]],"words":[[1100,2000,"one"],[2800,4000,"two"],[4100,5200,"three."]],"cues":[[900,1960],[2900,4000],[4000,5160]]},
   {"name":"two words per subtitle","totalMs":12000,"maxWords":2,"speech":[[1000,3000],[4000,6000]],"words":[[1000,1900,"a"],[2000,3000,"b"],[4200,5000,"c"],[5100,5900,"d."]],"cues":[[900,2960],[3900,5960]]},
   {"name":"one word per subtitle, short words in continuous speech","totalMs":3000,"maxWords":1,"speech":[[0,3000]],"words":[[1000,1100,"a"],[1100,1200,"b"],[1200,1300,"c"],[1300,2300,"d."]],"cues":[[850,950],[950,1050],[1050,1150],[1150,2960]]},
-  {"name":"one word per subtitle, no sound","noEnvelope":true,"maxWords":1,"words":[[100,900,"a"],[1000,1900,"b"],[3000,3900,"c"],[4000,4900,"d."]],"cues":[[0,850],[850,1960],[2850,3850],[3850,4960]]}
+  {"name":"one word per subtitle, no sound","noEnvelope":true,"maxWords":1,"words":[[100,900,"a"],[1000,1900,"b"],[3000,3900,"c"],[4000,4900,"d."]],"cues":[[0,850],[850,1960],[2850,3850],[3850,4960]]},
+  {"name":"short last word, one word per subtitle: the sentence's last piece","totalMs":5000,"noEnvelope":true,"words":[[1620,2186,"one"],[2186,2339,"two"],[2339,2419,"three."],[2419,2890,"four"],[3403,3488,"five."]],"maxWords":1,"cues":[[1470,2036],[2036,2189],[2189,2269],[2269,3253],[3253,4053]]},
+  {"name":"short last word before a pause, one word per subtitle","totalMs":8000,"speech":[[1000,2000],[4000,5000]],"words":[[1000,1500,"one"],[1500,1900,"two"],[1900,2000,"three."],[4000,5000,"four."]],"maxWords":1,"cues":[[900,1350],[1350,1750],[1750,2550],[3900,4960]]},
+  {"name":"words with no length","totalMs":6000,"speech":[[1000,3000]],"words":[[1000,1000,"a."],[1000,1000,"b."],[1000,1600,"c"],[1600,1600,"d"],[1600,1600,"e."],[2500,2500,"f."]],"maxWords":1,"cues":[[900,940],[940,980],[980,1450],[1450,1490],[1490,2350],[2350,3150]]},
+  {"name":"words with no length, whole sentences","totalMs":6000,"speech":[[1000,3000]],"words":[[1000,1000,"a."],[1000,1000,"b."],[1000,1600,"c"],[1600,1600,"d"],[1600,1600,"e."]],"cues":[[900,940],[940,980],[980,1780]]},
+  {"name":"a sound shorter than the words","totalMs":2000,"speech":[[500,2000]],"words":[[500,900,"one."],[1800,2600,"two"],[3000,3600,"three."],[4200,4400,"four."]],"maxWords":1,"cues":[[400,1650],[1650,2450],[2850,3650],[4050,4850]]}
+ ],
+ "reveal": [
+  {"name":"no lead, lasting through the last word: as recognized","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[1000,2300],"out":[1000,1400,1900]},
+  {"name":"moved by hand to start later: as recognized","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[1200,3000],"out":[1000,1400,1900]},
+  {"name":"a lead of 0.1 s","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[900,2260],"out":[900,1300,1800]},
+  {"name":"at most 0.15 s","words":[[1000,1300],[1400,1800]],"cue":[400,2000],"out":[400,1250]},
+  {"name":"a short last word the subtitle leaves before","words":[[1000,1500],[1500,2000],[2000,2100]],"cue":[850,1950],"out":[850,1350,1830]},
+  {"name":"no lead at the video's start, the last word starting at the end","words":[[0,500],[500,900],[900,1000]],"cue":[0,860],"out":[0,500,740]},
+  {"name":"too short for all the words","words":[[1000,1100],[1100,1200],[1200,1300],[1300,1400]],"cue":[900,1100],"out":[900,950,1000,1050]}
  ]
 }

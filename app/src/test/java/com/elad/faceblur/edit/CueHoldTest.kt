@@ -64,8 +64,10 @@ class CueHoldTest {
         assertEquals(0L, CueHold.appears(40))
         // The one before appeared at 950 and its word started 300 ms earlier: at least 100 ms apart.
         assertEquals(1050L, CueHold.appears(1000, 950, 300))
-        // Words 30 ms apart: 30 ms apart.
-        assertEquals(980L, CueHold.appears(1000, 950, 30))
+        // Words 30 ms apart: the least there is, 40 ms.
+        assertEquals(990L, CueHold.appears(1000, 950, 30))
+        // Never at the same moment, even for words given the same start: no subtitle of no length.
+        assertEquals(990L, CueHold.appears(1000, 950, 0))
     }
 
     // ---- where the speech starts
@@ -169,10 +171,11 @@ class CueHoldTest {
             }
             val sentences = SubtitleEngine.sentences(ws, db, if (c.has("duration")) c.getLong("duration") else null)
             val perCue = c.optInt("maxWords")
-            val got = sentences.flatMap { s ->
+            val got = sentences.flatMapIndexed { i, s ->
                 if (perCue == 0) listOf(s.startMs to s.endMs) else {
                     val cue = Cue(1, s.startMs, s.endMs, s.text, "", 1, "he", s.words)
-                    Subtitles.split(cue, SplitRule(words = perCue), 1, null, db) { 0 }.map { it.startMs to it.endMs }
+                    val soundEnd = if (c.has("duration")) c.getLong("duration") else null
+                    Subtitles.split(cue, SplitRule(words = perCue), 1, null, db, null, sentences.getOrNull(i + 1)?.startMs, soundEnd) { 0 }.map { it.startMs to it.endMs }
                 }
             }
             val ca = c.getJSONArray("cues")
@@ -289,10 +292,13 @@ class CueHoldTest {
         val q = Subtitles.splitAt(o, intArrayOf(0, 1, 2, 3), 1) { 0 }
         for (i in 0 until q.size - 1) assertTrue(q[i].startMs <= q[i + 1].startMs)
         for (x in q) assertTrue(x.endMs >= x.startMs)
-        // The last piece ends where the cue ends, with no 100 ms floor over the next cue.
+        // The last piece ends where the next subtitle starts, with no 100 ms floor over it; with none after it, it stays its 0.8 s,
+        // though not past the end of the sound.
         val d = Cue(1, 0, 150, "a b", "", 1, "he", listOf(TimedWord(0, 100), TimedWord(100, 150)))
+        assertEquals(150L, Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1, nextStart = 150) { 0 }.last().endMs)
         val r = Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1) { 0 }
-        assertEquals(150L, r.last().endMs)
+        assertEquals(r.last().startMs + 800, r.last().endMs)
+        assertEquals(500L, Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1, soundEnd = 500) { 0 }.last().endMs)
     }
 
     @Test
@@ -391,6 +397,74 @@ class CueHoldTest {
         m.setCueEdge(id, false, 1300)
         assertEquals(1300L, m.cue(id)!!.endMs)
         assertEquals(0L, m.cue(id)!!.startMs)
+    }
+
+    // ---- words per subtitle: none of no length, none out of order, none over the next
+
+    @Test
+    fun noPieceOrSentenceHasNoLengthOrRunsIntoTheNext() {
+        val random = java.util.Random(5)
+        fun rnd() = random.nextDouble()
+        repeat(4000) { r ->
+            var t = if (rnd() < 0.3) 0L else (rnd() * 1000).toLong()
+            val ws = (0 until 1 + random.nextInt(12)).map { i ->
+                if (i > 0) t += if (rnd() < 0.5) 0L else if (rnd() < 0.7) (rnd() * 200).toLong() else 300 + (rnd() * 1500).toLong()
+                val len = if (rnd() < 0.1) 0L else if (rnd() < 0.3) 20 + (rnd() * 100).toLong() else 150 + (rnd() * 500).toLong()
+                w(t, t + len, "w$i" + if (rnd() < 0.25) "." else "").also { t += len }
+            }
+            val total = (t * if (rnd() < 0.2) 0.6 else 1.0).toLong() + 1000
+            val db = if (rnd() < 0.3) null else env(total, *ws.filter { rnd() < 0.9 }.map { (it.first - 100 + (rnd() * 200).toLong()) until (it.second - 100 + (rnd() * 200).toLong()) }.toTypedArray())
+            val m = model()
+            m.setSentences(SubtitleEngine.sentences(ws, db).map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) })
+            fun check(what: String) {
+                val c = m.cues
+                for (i in c.indices) assertTrue("$what, run $r, words $ws: ${c.map { it.startMs to it.endMs }}", c[i].endMs > c[i].startMs && (i == 0 || c[i].startMs >= c[i - 1].endMs))
+            }
+            check("sentences")
+            for (rule in listOf(SplitRule(words = 1), SplitRule(words = 1 + random.nextInt(3)), SplitRule(chars = 8), SplitRule(), SplitRule(words = 2))) {
+                m.regroup(rule, true, db)
+                check("regroup $rule")
+            }
+        }
+    }
+
+    // ---- effects that show words one by one
+
+    @Test
+    fun theSharedRevealVectorsGiveTheSameTimesAsTheWeb() {
+        val cases = vectors().getJSONArray("reveal")
+        assertTrue(cases.length() >= 7)
+        for (n in 0 until cases.length()) {
+            val c = cases.getJSONObject(n)
+            val wa = c.getJSONArray("words")
+            val times = (0 until wa.length()).map { wa.getJSONArray(it).let { x -> x.getLong(0) to x.getLong(1) } }
+            val cue = c.getJSONArray("cue")
+            val got = CueHold.revealStarts(LongArray(times.size) { times[it].first * 1000 }, times.maxOf { it.second } * 1000, cue.getLong(0) * 1000, cue.getLong(1) * 1000)
+            val want = c.getJSONArray("out")
+            assertEquals(c.getString("name"), (0 until want.length()).map { want.getLong(it) }, got.map { Math.round(it / 1000.0) })
+        }
+    }
+
+    @Test
+    fun everyWordShowsInsideItsSubtitleAndKeepsItsTime() {
+        val ws = (0 until 9).map { w(1000 + it * 250L, if (it == 8) 3080L else 1250 + it * 250L, "w$it" + if (it == 8) "." else "") }
+        val db = env(5000, 1000L..3079L)
+        val s = SubtitleEngine.sentences(ws, db, 5000)
+        for (perCue in listOf(0, 1, 3)) {
+            val cues = s.flatMap { x ->
+                val cue = Cue(1, x.startMs, x.endMs, "", x.text, 1, "en", x.words)
+                if (perCue == 0) listOf(cue) else Subtitles.split(cue, SplitRule(words = perCue), 1, null, db, null, null, 5000) { 0 }
+            }
+            for (c in cues) {
+                val shown = c.blockTimes(SubLang.ORIGINAL, false).single()!!
+                // The first word shows with the subtitle, each after the one before, all inside it: never a blank, every word drawn.
+                assertEquals(c.startMs * 1000, shown.first())
+                for (i in 1 until shown.size) assertTrue(shown[i] > shown[i - 1])
+                assertTrue(shown.last() < c.endMs * 1000)
+                // The words keep the times they were given.
+                assertEquals(c.words!!.map { it.startMs }, c.words!!.map { ws.first { w -> w.second == it.endMs }.first })
+            }
+        }
     }
 
     // ---- privacy: bleeps are made from the words' times, never the cue's

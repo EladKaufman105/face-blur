@@ -11,7 +11,7 @@ const load = (file) => {
   return mod.exports
 }
 const lib = (name) => load(path.join(__dirname, '../src/lib', name))
-const { speechOnset, speechEnd, cueAppears, cueLeaves, wordsToCues, bleepSpan, maskCue, maskWarning, orphansOf } = lib('subtitles.ts')
+const { speechOnset, speechEnd, cueAppears, cueLeaves, wordsToCues, bleepSpan, maskCue, maskWarning, orphansOf, handWords } = lib('subtitles.ts')
 const { quietBelow } = lib('silence.ts')
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
 const near = (name, got, want) => { if (!(Math.abs(got - want) < 1e-9)) fail(`${name}: ${got} (wanted ${want})`) }
@@ -39,7 +39,8 @@ near('the cap is last, tiny cue', cueLeaves(2000, 2050, 2010), 2010)
 near('just before the speech', cueAppears(1000), 900)
 near('never before 0', cueAppears(40), 0)
 near('after the one before', cueAppears(1000, 950, 300), 1050)
-near('words 30 ms apart', cueAppears(1000, 950, 30), 980)
+near('words 30 ms apart', cueAppears(1000, 950, 30), 990)
+near('words at the same start', cueAppears(1000, 950, 0), 990)
 
 // ---- where the speech starts and ends
 {
@@ -127,4 +128,78 @@ const oldCues = (cues, ws) => cues.map((c, i) => {
   }
   if (JSON.stringify(ws.map((w) => bleepSpan(w))) !== spans) fail('bleep spans changed')
 }
+// ---- no cue of no length, none out of order, none over the next, whatever the words and the sound (whole sentences and words per subtitle)
+let seed = 5
+const rnd = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+const randomWords = () => {
+  let t = rnd() < 0.3 ? 0 : rnd()
+  return W(Array.from({ length: 1 + Math.floor(rnd() * 12) }, (_, i) => {
+    if (i) t += rnd() < 0.5 ? 0 : rnd() < 0.7 ? rnd() * 0.2 : 0.3 + rnd() * 1.5
+    const len = rnd() < 0.1 ? 0 : rnd() < 0.3 ? 0.02 + rnd() * 0.1 : 0.15 + rnd() * 0.5
+    const w = ['w' + i + (rnd() < 0.25 ? '.' : ''), Math.round(t * 1000) / 1000, Math.round((t + len) * 1000) / 1000]
+    t += len
+    return w
+  }))
+}
+const randomSound = (words) => rnd() < 0.3 ? undefined : env(Math.round((words[words.length - 1].end * (rnd() < 0.2 ? 0.6 : 1) + rnd()) * 1000), words.filter(() => rnd() < 0.9).map((w) => [w.start * 1000 - 100 + rnd() * 200, w.end * 1000 - 100 + rnd() * 200]))
+for (let r = 0; r < 4000; r++) {
+  const words = randomWords(), mw = Math.floor(rnd() * 4), dur = rnd() < 0.5 ? 0 : words[words.length - 1].end + rnd()
+  const c = times(wordsToCues(words, mw, 0, dur, randomSound(words)))
+  c.forEach(([a, b], i) => { if (b <= a || (i && a < c[i - 1][1])) fail(`cue ${i} of no length or out of order: ${JSON.stringify(c)} words ${JSON.stringify(words)} per cue ${mw}`) })
+}
+
+// ---- a line made by hand: it also takes the words the next subtitle's earlier appearance would leave out
+{
+  const ws = W([['I', 1, 1.3], ['met', 1.3, 1.7], ['our', 1.7, 2], ['friend', 2, 2.64], ['Dan.', 2.64, 2.74], ['Then', 2.74, 3.1], ['we', 3.1, 3.4], ['left.', 3.4, 4]])
+  const made = wordsToCues(ws, 0, 0, 6, env(6000, [[1000, 4000]]))
+  same('the next line appears before the short last word is over', [made[1].start < ws[4].start], [true])
+  same('the line made by hand takes it all the same', handWords(made.slice(1), ws, made[0].start, made[1].start), [0, 1, 2, 3, 4])
+  for (const typed of ['I met our friend Daniel', 'I met our friend D-man', 'I met our friend דני']) {
+    const cues = made.slice(1), b = new Set([4])
+    const c = { id: 1e6, start: made[0].start, end: cues[0].start, text: typed, wi: handWords(cues, ws, made[0].start, cues[0].start) }
+    const all = [c, ...cues]
+    if (!maskCue(c, ws, b, orphansOf(all, b)).endsWith('****')) fail('a bleeped short last word typed in another spelling shows: ' + maskCue(c, ws, b, orphansOf(all, b)))
+  }
+}
+
+// ---- effects that show words one by one: no blank inside a subtitle, every word drawn, a subtitle with no lead as before
+const { drawCue, cueWordTimes, revealStarts } = lib('subrender.ts')
+const { DEFAULT_SUB_STYLE } = lib('substyle.ts')
+{
+  let drawn
+  const ctx = new Proxy({ globalAlpha: 1, measureText: (t) => ({ width: t.length * 10 }), fillText(t) { if (this.globalAlpha > 0.01) drawn.push(t) } }, { get: (o, k) => (k in o ? o[k] : () => ({ addColorStop() {} })), set: (o, k, v) => { o[k] = v; return true } })
+  const draw = (c, words, t, effect) => { drawn = []; drawCue(ctx, [c.text], c.start, c.end, t, { ...DEFAULT_SUB_STYLE, effect, shadow: false, outline: 0 }, 1000, 1000, [cueWordTimes(c.text, c.wi, words, c.start, c.end)]); return drawn.join(' ') }
+  // 250 ms words one after the other, a short last one
+  const ws = W(Array.from({ length: 9 }, (_, i) => ['w' + i + 'x' + (i === 8 ? '.' : ''), 1 + i * 0.25, i === 8 ? 3.08 : 1.25 + i * 0.25]))
+  const e = env(5000, [[1000, 3080]])
+  for (const effect of ['oneWord', 'wordPop', 'wordFade', 'typewriter', 'letters']) {
+    for (const mw of [0, 1, 3]) {
+      for (const c of wordsToCues(ws, mw, 0, 5, e)) {
+        const seen = new Set()
+        for (let t = c.start; t < c.end - 1e-9; t += 0.005) {
+          const d = draw(c, ws, t, effect)
+          // (A word that fades in is not to be seen at the very moment it starts.)
+          if (!d && !(effect === 'wordFade' && t - c.start < 0.01)) fail(`${effect} ${mw}: blank at ${t} in ${c.start}..${c.end}`)
+          for (const k of c.wi) if (d.includes('w' + k + (effect === 'letters' ? '' : 'x'))) seen.add(k)
+        }
+        if (seen.size !== c.wi.length) fail(`${effect} ${mw}: words never drawn: ${c.wi.filter((k) => !seen.has(k))} of ${c.start}..${c.end}`)
+      }
+    }
+  }
+  // every word of any subtitle gets its time inside it, in order
+  for (let r = 0; r < 3000; r++) {
+    const words = randomWords(), mw = Math.floor(rnd() * 4)
+    for (const c of wordsToCues(words, mw, 0, 0, randomSound(words))) {
+      const s = cueWordTimes(c.text, c.wi, words, c.start, c.end)
+      const moved = JSON.stringify(s) !== JSON.stringify(c.wi.map((k) => words[k].start))
+      if (s.some((x, i) => x >= c.end || (i && x < s[i - 1]) || (moved && x < c.start - 1e-9))) fail('a word outside its subtitle: ' + JSON.stringify([c.start, c.end, s]))
+      if (moved && s[0] !== c.start) fail('the first word does not show with its subtitle: ' + JSON.stringify([c.start, c.end, s]))
+    }
+  }
+  same('no lead, lasting through the last word: as recognized', revealStarts([1, 1.4, 1.9], 2.3, 1, 2.3), [1, 1.4, 1.9])
+  same('moved by hand to start later: as recognized', revealStarts([1, 1.4, 1.9], 2.3, 1.2, 3), [1, 1.4, 1.9])
+  same('a lead of 0.1 s', revealStarts([1, 1.4, 1.9], 2.3, 0.9, 2.3).map((x) => ms(x)), [900, 1300, 1800])
+  same('at most 0.15 s', revealStarts([1, 1.4], 1.8, 0.4, 2).map((x) => ms(x)), [400, 1250])
+}
+
 console.log('PASS')

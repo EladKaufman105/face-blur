@@ -2,6 +2,7 @@ package com.elad.faceblur.subs
 
 import com.elad.faceblur.edit.CutMap
 import com.elad.faceblur.edit.TimedWord
+import com.elad.faceblur.gen.CueConst
 import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.max
@@ -392,6 +393,21 @@ object Align {
      */
     fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Analysis {
         val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
+        val r = analyseBoth(text, wi, startMs, endMs, words, bleeped, orphans, sd)
+        // Again with the cue's time stretched over its own words and CUE_ORPHAN_REACH_MS past them, when that takes in another bleeped word no
+        // subtitle holds: a cue appears before its first word and leaves before its last one is over, so its display time alone says too little
+        // of which words were said under it. What either run masks is masked, and either run's warning is the warning.
+        val own = wi.filter { words.getOrNull(it) != null }
+        if (orphans.isEmpty() || own.isEmpty()) return r
+        val lo = min(startMs, own.minOf { words[it].t.startMs })
+        val hi = max(endMs, own.maxOf { words[it].t.endMs } + CueConst.CUE_ORPHAN_REACH_MS)
+        fun inside(a: Long, b: Long) = orphans.count { k -> words.getOrNull(k) != null && k !in own && words[k].t.startMs >= a - 10 && words[k].t.startMs < b + 10 }
+        if (inside(lo, hi) == inside(startMs, endMs)) return r
+        val w = analyseBoth(text, wi, lo, hi, words, bleeped, orphans, sd)
+        return Analysis(r.tokens, r.masked + w.masked, r.warn || w.warn, r.sound + w.sound)
+    }
+
+    private fun analyseBoth(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, sd: Said): Analysis {
         val r = analyseOnce(text, wi, startMs, endMs, words, bleeped, orphans, sd)
         if (sd.keys.isEmpty()) return r
         // Skipped only when nothing in the raw text can be normalised differently (part-agnostic: the parts of a hyphen or maqaf word are normalised on their own).

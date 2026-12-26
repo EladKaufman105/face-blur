@@ -4,6 +4,7 @@
 // Word times come from speech recognition when known; otherwise they're spread by word length.
 import { fontFamily, fontWeight, type SubStyle } from './substyle'
 import type { Word } from './subtitles'
+import { CUE_WORD_LEAD_MAX_MS, CUE_WORD_SHOW_MS } from '../gen/cues.ts'
 
 const FADE_MS = 160, POP_MS = 260, WORD_POP_MS = 180, WORD_FADE_MS = 200, BOUNCE_MS = 260, SLIDE_MS = 260
 const ZOOM_MS = 240, ROTATE_MS = 320, GLITCH_MS = 380, FLICKER_MS = 500, CURSOR_MS = 450
@@ -40,12 +41,29 @@ function starts(text: string, times: number[] | null | undefined, start: number,
   return wt.map((x) => { const s = start + (span * acc) / total; acc += x; return s })
 }
 
-/** The recognized start times of a subtitle's words ([wi]: their places in [words]); null if they don't match its text. */
-export function cueWordTimes(text: string, wi: number[] | undefined, words: Word[]): number[] | null {
+/**
+ * When each word shows in the effects that reveal them one by one (the app's `CueHold.revealStarts`; seconds). A subtitle appears before its
+ * first word is said: the first word shows with it, and each later one as much before its recognized start (at most CUE_WORD_LEAD_MAX_MS),
+ * inside the subtitle, so none is left out. A subtitle that starts no earlier than its first word and lasts through its last one (moved by
+ * hand, or saved before this) keeps the recognized times as they are. Display only: the words keep their times.
+ */
+export function revealStarts(starts: number[], lastEnd: number, start: number, end: number): number[] {
+  const n = starts.length
+  if (!n || !(start < starts[0] - 0.001 || end < lastEnd - 0.001 || starts[n - 1] >= end)) return starts
+  const lead = Math.min(CUE_WORD_LEAD_MAX_MS / 1000, Math.max(0, starts[0] - start))
+  const show = Math.min(CUE_WORD_SHOW_MS / 1000, Math.max(0, end - start) / n)
+  const out = starts.map((s, i) => (i === 0 ? start : s - lead))
+  for (let i = n - 1, top = end - show; i > 0; i--, top = out[i + 1] - show) out[i] = Math.min(out[i], top)
+  for (let i = 1; i < n; i++) out[i] = Math.max(out[i], out[i - 1] + show)
+  return out
+}
+
+/** When each word of a subtitle shows, from their recognized times ([wi]: their places in [words]; see [revealStarts]); null if they don't match its text. */
+export function cueWordTimes(text: string, wi: number[] | undefined, words: Word[], start: number, end: number): number[] | null {
   const n = wordsOf(text).length
   if (!wi || wi.length !== n) return null
-  const ts = wi.map((k) => words[k]?.start)
-  return ts.every((x) => x !== undefined) ? (ts as number[]) : null
+  if (!wi.every((k) => words[k] !== undefined)) return null
+  return revealStarts(wi.map((k) => words[k].start), Math.max(...wi.map((k) => words[k].end)), start, end)
 }
 
 const active = (st: number[], t: number) => { let a = -1; for (let i = 0; i < st.length; i++) { if (st[i] <= t) a = i; else break } return a }
