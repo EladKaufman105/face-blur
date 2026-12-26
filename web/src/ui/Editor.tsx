@@ -63,7 +63,7 @@ import { useWakeLock } from '../lib/wakelock'
 import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
 import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote } from '../lib/translate'
-import { releaseSpeechForExport } from '../lib/speech'
+import { releaseSpeechForExport, speechEnvelope } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
@@ -1115,7 +1115,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         run(t('יוצר כתוביות'))
         try {
           ws = await transcribe(file, tpl.language, (st) => { const l = speechLine(st); setTplRun({ step: l.text, progress: l.progress ?? 0, indet: l.progress === null, notes: [...notes] }) }, ctl.signal)
-          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur)
+          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur, speechEnvelope(file))
           reserveCueIds(cs)
           setWords(ws)
           setBleeped(new Set())

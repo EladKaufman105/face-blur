@@ -1,0 +1,19 @@
+{
+  "about": "When a subtitle made from recognized words appears and leaves, shared by the app and the web app (CueHold.kt, the CUE TIMES section of lib/subtitles.ts; vectors: shared/vectors/subs/cues.json). It appears a little before the speech starts and leaves a little before it ends. Where the speech starts and ends comes from the sound's level in 20 ms steps (quiet: under SilenceFinder.quietBelow); the recognizer's word times are only where the search begins. Display only: a bleep is never made from a subtitle's times. The values were fitted on a Hebrew clip with music under the speech, the same speech with the music taken out, and an English speech.",
+  "consts": [
+    { "name": "CUE_LEAD_MS", "type": "int", "value": 100, "doc": "A subtitle appears this long before the speech starts." },
+    { "name": "CUE_TRIM_MS", "type": "int", "value": 40, "doc": "A subtitle leaves this long before the speech ends." },
+    { "name": "CUE_JOIN_GAP_MS", "type": "int", "value": 250, "doc": "A blank this short or shorter before the next subtitle is closed: it stays until the next one appears." },
+    { "name": "CUE_MIN_SHOW_MS", "type": "int", "value": 800, "doc": "At least this long on screen, but never past the next subtitle." },
+    { "name": "CUE_LAST_MIN_MS", "type": "int", "value": 200, "doc": "The last subtitle stays at least this long, even past the end of the sound." },
+    { "name": "CUE_PAUSE_STEPS", "type": "int", "value": 3, "doc": "A quiet run of fewer 20 ms steps than this, between loud ones, is part of the speech (a stop consonant), not a pause." },
+    { "name": "CUE_END_DROP_DB", "type": "float", "value": 6.0, "doc": "For the END of speech, quiet is this far under the usual level: a word's last sound fades." },
+    { "name": "CUE_BACK_MAX_MS", "type": "int", "value": 600, "doc": "The most the onset is looked for before the recognizer's word start, and the end before the last word's end." },
+    { "name": "CUE_FORWARD_MAX_MS", "type": "int", "value": 1200, "doc": "The most the onset is looked for after a word start that falls in silence (never past the word's end)." },
+    { "name": "CUE_TAIL_MAX_MS", "type": "int", "value": 1000, "doc": "The most the speech is followed past the recognizer's end of the last word." },
+    { "name": "CUE_MIN_WORD_MS", "type": "int", "value": 40, "doc": "The end of speech is never put closer than this to the last word's start." },
+    { "name": "CUE_UNSURE_LEAD_MS", "type": "int", "value": 50, "doc": "When the sound can't tell where the speech starts (no pause before the word, or no sound at all): it is taken to start this long before the recognizer's word start." },
+    { "name": "CUE_NO_SOUND_TAIL_MS", "type": "int", "value": 100, "doc": "With no sound to look at, the speech is taken to end this long after the recognizer's last word end." },
+    { "name": "CUE_STEP_APART_MS", "type": "int", "value": 100, "doc": "Two subtitles whose words start apart appear at least this far apart (or as far apart as the words, when less)." }
+  ]
+}

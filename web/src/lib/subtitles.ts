@@ -1,4 +1,6 @@
 import type { CutMap } from './cutmap'
+import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
+import type { Envelope } from './silence'
 import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
@@ -69,23 +71,115 @@ export const LANGUAGES: [string | null, string][] = [[null, 'אוטומטי'], [
 const PAUSE = 0.7
 const MAX_CHARS = 64
 
-/**
- * How long a cue stays on screen (the app's `CueHold` in edit/CueHold.kt): whisper's word ends come early, so a cue that ends at its last word
- * leaves the screen blank for 1.0 to 1.5 s where the speech pauses for 0.3 to 0.5 s. Display only: a bleep is made from the words' own
- * times (`bleepSpan`), never from a cue's start or end.
- */
-export const HOLD_JOIN_GAP = 1.0 // a next cue closer than this (s, from the last word) is waited for
-export const HOLD_TAIL = 0.5 // else the cue stays this long past its last word
-export const HOLD_MIN_SHOW = 0.8 // at least this long on screen (but not past the next cue)
+// ---------------------------------------------------------------- CUE TIMES (the app's `CueHold` in edit/CueHold.kt)
+//
+// A subtitle made from recognized words appears a little before the speech starts and leaves a little before it ends. Where the speech
+// starts and ends comes from the sound ([Envelope]); the recognizer's word times are wrong both ways and only say where to look.
+// Display only: a bleep is made from the words' own times (`bleepSpan`), never from a cue's start or end. All times here are whole ms.
 
-/** When a cue that starts at [start] and whose last word ends at [lastEnd] leaves the screen; [nextStart]: when the next cue starts (undefined: none). */
-export function holdEnd(start: number, lastEnd: number, nextStart?: number): number {
-  const held = nextStart !== undefined && nextStart - lastEnd < HOLD_JOIN_GAP ? nextStart : lastEnd + HOLD_TAIL
-  const e = Math.max(held, start + HOLD_MIN_SHOW)
-  if (nextStart === undefined) return Math.max(e, start + 0.2)
-  // The cap comes last: whatever the cue's floor, it never passes the next cue (cues are half-open: touching ones do not overlap).
-  return Math.max(Math.min(e, nextStart), start)
+const STEP_MS = 20
+
+/** Whether step [i] has speech in it: loud, or a quiet run too short to be a pause between loud steps (a stop consonant). */
+function voiced(db: Float32Array, thr: number, i: number): boolean {
+  if (i < 0 || i >= db.length) return false
+  if (db[i] >= thr) return true
+  let a = i, b = i
+  while (a > 0 && db[a - 1] < thr && i - a < CUE_PAUSE_STEPS) a--
+  while (b < db.length - 1 && db[b + 1] < thr && b - i < CUE_PAUSE_STEPS) b++
+  return b - a + 1 < CUE_PAUSE_STEPS && a > 0 && b < db.length - 1 && db[a - 1] >= thr && db[b + 1] >= thr
 }
+
+/**
+ * When the speech of a word given at [start]..[end] really starts. Speech at [start]: back to the last pause, at most
+ * CUE_BACK_MAX_MS and not past [notBefore] (the words before ended there) unless the pause is found right there. Silence at [start]:
+ * forward to the first speech, at most CUE_FORWARD_MAX_MS and before [end]. The sound can't tell (no pause, nothing, or no sound):
+ * CUE_UNSURE_LEAD_MS before [start].
+ */
+export function speechOnset(env: Envelope | undefined, start: number, end: number, notBefore: number): number {
+  const unsure = start - CUE_UNSURE_LEAD_MS
+  if (!env) return unsure
+  const { db, thr } = env
+  const k = Math.floor(start / STEP_MS)
+  if (voiced(db, thr, k)) {
+    const low = Math.max(notBefore, start - CUE_BACK_MAX_MS, 0)
+    let j = k
+    while (j > 0 && j * STEP_MS > low && voiced(db, thr, j - 1)) j--
+    return j > 0 && !voiced(db, thr, j - 1) ? j * STEP_MS : unsure
+  }
+  const limit = Math.min(end, start + CUE_FORWARD_MAX_MS)
+  for (let j = k + 1; j * STEP_MS < limit; j++) if (voiced(db, thr, j) && voiced(db, thr, j + 1)) return j * STEP_MS
+  return unsure
+}
+
+/**
+ * When the speech of the last word ([lastStart]..[lastEnd]) really ends; [nextOnset]: where the next subtitle's speech starts.
+ * Speech at [lastEnd]: on to the next pause, at most CUE_TAIL_MAX_MS; no pause before the next speech: that is where it ends. Silence:
+ * back to the last speech, at most CUE_BACK_MAX_MS and after [lastStart]. The sound can't tell: [lastEnd].
+ */
+export function speechEnd(env: Envelope | undefined, lastStart: number, lastEnd: number, nextOnset?: number): number {
+  if (!env) return lastEnd + CUE_NO_SOUND_TAIL_MS
+  const { db } = env
+  const thr = env.thr - CUE_END_DROP_DB
+  if (nextOnset !== undefined) {
+    // A pause right before the next speech that began before the recognizer's end: the end is late, the speech stopped there.
+    let p = Math.floor(nextOnset / STEP_MS) - 1
+    if (p >= 0 && !voiced(db, thr, p)) {
+      while (p > 0 && p * STEP_MS > lastStart && !voiced(db, thr, p - 1)) p--
+      if (p * STEP_MS > lastStart && p * STEP_MS < lastEnd && voiced(db, thr, p - 1)) return p * STEP_MS
+    }
+  }
+  const k = Math.floor(Math.max(0, lastEnd - 1) / STEP_MS)
+  if (voiced(db, thr, k)) {
+    const limit = Math.min(lastEnd + CUE_TAIL_MAX_MS, nextOnset ?? Infinity)
+    let j = k + 1
+    while (j * STEP_MS < limit && voiced(db, thr, j)) j++
+    if (!voiced(db, thr, j)) return j * STEP_MS
+    // Speech all the way to the next subtitle's: one runs into the other.
+    return nextOnset !== undefined && j * STEP_MS >= nextOnset ? nextOnset + CUE_TRIM_MS : lastEnd
+  }
+  const low = Math.max(lastStart + CUE_MIN_WORD_MS, lastEnd - CUE_BACK_MAX_MS)
+  for (let j = k - 1; j >= 1 && (j + 1) * STEP_MS > low; j--) if (voiced(db, thr, j) && voiced(db, thr, j - 1)) return (j + 1) * STEP_MS
+  return lastEnd
+}
+
+/** When a subtitle whose speech starts at [onset] appears; after the one that appeared at [prevStart], whose word started [wordGap] ms before its own. */
+export function cueAppears(onset: number, prevStart?: number, wordGap = 0): number {
+  const s = Math.max(0, onset - CUE_LEAD_MS)
+  return prevStart === undefined ? s : Math.max(s, prevStart + Math.min(CUE_STEP_APART_MS, Math.max(0, wordGap)))
+}
+
+/**
+ * When a subtitle that appeared at [start] and whose speech ends at [end] leaves; [nextStart]: when the next one appears (none: the
+ * last). The cap comes last: it never passes the next one (cues are half-open, so touching ones do not overlap).
+ */
+export function cueLeaves(start: number, end: number, nextStart?: number): number {
+  const e = Math.max(end - CUE_TRIM_MS, start + CUE_MIN_SHOW_MS)
+  if (nextStart === undefined) return Math.max(e, start + CUE_LAST_MIN_MS)
+  return Math.max(nextStart - e <= CUE_JOIN_GAP_MS ? nextStart : Math.min(e, nextStart), start)
+}
+
+/** What one subtitle's times are made from: its first word, its last word's start and the latest end of its words. */
+export interface CueWords { start: number; firstEnd: number; lastStart: number; end: number }
+
+/** The [start, end] of subtitles in order, made from their words and, when it is there, the sound ([env]); [duration]: of the sound, 0 unknown. */
+export function cueTimes(groups: CueWords[], env?: Envelope, duration = 0): [number, number][] {
+  let before = 0
+  const onsets = groups.map((g, i) => {
+    const on = speechOnset(env, g.start, Math.min(g.firstEnd, groups[i + 1]?.start ?? Infinity), before)
+    before = Math.max(before, g.end)
+    return on
+  })
+  const starts: number[] = []
+  groups.forEach((g, i) => starts.push(cueAppears(onsets[i], starts[i - 1], i > 0 ? g.start - groups[i - 1].start : 0)))
+  return groups.map((g, i) => {
+    const next = starts[i + 1]
+    let end = cueLeaves(starts[i], speechEnd(env, g.lastStart, g.end, onsets[i + 1]), next)
+    // The last one never outlasts the sound.
+    if (next === undefined && duration > 0) end = Math.min(end, Math.max(duration, starts[i] + CUE_LAST_MIN_MS))
+    return [starts[i], end]
+  })
+}
+
 let nextCue = 1
 
 export function isNoise(t: string) {
@@ -98,7 +192,7 @@ export function isNoise(t: string) {
  * would grow past 64 characters ([maxWords]: also after that many words, evenly). At least 0.8 s
  * on screen, no overlaps.
  */
-export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration = 0): Cue[] {
+export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration = 0, env?: Envelope): Cue[] {
   // Each word with its place in [words]: a subtitle keeps these.
   const sorted = words.map((w, i) => ({ w, i })).filter((x) => !isNoise(x.w.text)).sort((a, b) => a.w.start - b.w.start)
   const groups: { w: Word; i: number }[][] = []
@@ -142,13 +236,9 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration 
     }
     groups.splice(0, groups.length, ...split)
   }
-  return groups.map((g, i) => {
-    const a = g[0].w.start
-    const nextStart = groups[i + 1]?.[0].w.start
-    // The last word's end (the latest of the group's words): a cue stays until the next starts when they are close, else half a second past it.
-    const lastEnd = Math.max(...g.map((x) => x.w.end))
-    return { id: nextCue++, start: a, end: nextStart === undefined && duration > 0 ? Math.min(holdEnd(a, lastEnd, nextStart), Math.max(duration, a + 0.2)) : holdEnd(a, lastEnd, nextStart), text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }
-  })
+  const ms = (s: number) => Math.round(s * 1000)
+  const times = cueTimes(groups.map((g) => ({ start: ms(g[0].w.start), firstEnd: ms(g[0].w.end), lastStart: ms(g[g.length - 1].w.start), end: Math.max(...g.map((x) => ms(x.w.end))) })), env, ms(duration))
+  return groups.map((g, i) => ({ id: nextCue++, start: times[i][0] / 1000, end: times[i][1] / 1000, text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }))
 }
 
 /**

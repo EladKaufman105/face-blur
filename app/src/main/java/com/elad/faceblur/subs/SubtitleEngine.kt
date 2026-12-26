@@ -321,15 +321,14 @@ object SubtitleEngine {
 
     class Sentence(val startMs: Long, val endMs: Long, val text: String, val words: List<TimedWord>)
 
-    /** The sound's 20 ms envelope for the cues' start times; null when it can't be read (the cues then start at their first word). */
+    /** The sound's 20 ms envelope for the cues' times; null when it can't be read (the cues then go by the words' times). */
     private fun speechEnvelope(sound: PcmFile): FloatArray? = try { sound.envelope() } catch (e: Exception) { null }
 
     /**
      * Words -> sentences: a new one after . ? ! or a pause, or when it would grow past
-     * [MAX_CHARS]. Readable timing: at least 0.8 s on screen, no overlaps, and no blank screen in the speech's short pauses:
-     * a sentence stays until the next starts when they are less than [CueHold.JOIN_GAP_MS] apart, else half a second past its
-     * last word ([CueHold]); with the sound's [envelope] one that starts late (the sound speaks before its first word) starts earlier,
-     * inside the pause, and one stays while the sound still speaks after its last word (up to [CueHold.TAIL_MAX_MS]). Only the sentences' times change: the words keep the times they were given.
+     * [MAX_CHARS]. A sentence appears a little before its speech starts and leaves a little before it ends, by the sound's [envelope]
+     * ([CueHold]; without it by the words' times), at least 0.8 s on screen, no overlaps, and no blink in a very short pause. Only the
+     * sentences' times change: the words keep the times they were given.
      */
     fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null, durationMs: Long? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
@@ -350,24 +349,39 @@ object SubtitleEngine {
             }
         }
         val thr = if (envelope != null && envelope.isNotEmpty()) SilenceFinder.quietBelow(envelope) else 0f
-        // Starts first (a start moves earlier only into the pause after the last word before), then ends against the next start.
-        // A group whose words are not one word of the text each (a word with a space in it) keeps the old times: its words could not be told apart later.
+        // A group whose words are not one word of the text each (a word with a space in it) keeps the word times: its words could not be told
+        // apart later, and its own times are then what a bleep of them is made from.
         val holdable = BooleanArray(groups.size) { i -> groups[i].all { Subtitles.words(it.third).size == 1 } }
+        // Where each sentence's speech starts, then when each appears, then when each leaves (against the next one).
+        var before = 0L
+        val onsets = LongArray(groups.size) { i ->
+            val (start, end) = groups[i].first().let { it.first to it.second }
+            val on = if (holdable[i]) CueHold.speechOnset(envelope, thr, start, min(end, groups.getOrNull(i + 1)?.first()?.first ?: Long.MAX_VALUE), before) else start
+            before = max(before, groups[i].maxOf { it.second })
+            on
+        }
+        // The times of a group that keeps its word times.
+        fun plainEnd(i: Int): Long {
+            val a = groups[i].first().first
+            val next = groups.getOrNull(i + 1)?.first()?.first
+            val e = max(groups[i].maxOf { it.second }, a + 800)
+            return if (next == null) e else max(min(e, next), a)
+        }
         val starts = LongArray(groups.size)
-        var prevEnd = 0L
-        groups.forEachIndexed { i, g ->
-            val a = g.first().first
-            starts[i] = if (envelope == null || !holdable[i]) a else CueHold.start(envelope, thr, a, prevEnd)
-            prevEnd = max(prevEnd, g.maxOf { it.second })
+        for (i in groups.indices) {
+            val a = groups[i].first().first
+            starts[i] = if (!holdable[i]) a else {
+                val s = CueHold.appears(onsets[i], if (i > 0) starts[i - 1] else null, if (i > 0) a - groups[i - 1].first().first else 0)
+                // Never over one that keeps its word times.
+                if (i > 0 && !holdable[i - 1]) max(s, min(a, plainEnd(i - 1))) else s
+            }
         }
         val out = ArrayList<Sentence>()
         groups.forEachIndexed { i, g ->
             val a = starts[i]
-            val last = g.maxOf { it.second }
-            val next = starts.getOrNull(i + 1)
-            var b = if (holdable[i]) CueHold.end(a, last, next, envelope, thr) else max(min(max(last, a + 800), next ?: Long.MAX_VALUE), if (next == null) a + 200 else a)
+            var b = if (holdable[i]) CueHold.leaves(a, CueHold.speechEnd(envelope, thr, g.last().first, g.maxOf { it.second }, onsets.getOrNull(i + 1)), starts.getOrNull(i + 1)) else plainEnd(i)
             // The last cue never outlasts the sound.
-            if (durationMs != null && next == null) b = min(b, max(durationMs, a + 200))
+            if (durationMs != null && i == groups.lastIndex) b = min(b, max(durationMs, a + 200))
             out += Sentence(a, b, g.joinToString(" ") { it.third }, g.map { TimedWord(it.first, it.second) })
         }
         return out

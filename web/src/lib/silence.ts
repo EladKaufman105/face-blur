@@ -6,25 +6,45 @@ const STEP = 0.02
 /** Kept at each side of a cut pause: a breath, so the cut doesn't sound chopped. */
 const KEEP = 0.14
 
-/**
- * Stretches to cut (seconds): quiet runs longer than [minPause], less [KEEP] at each end, never
- * over a spoken [words] stretch. [x] is mono at [rate].
- */
-export function findSilences(x: Float32Array, rate: number, minPause: number, words: Range[]): Range[] {
+/** The sound's level in dB, one value for each 20 ms (the app's `PcmFile.envelope`). [x] is mono at [rate]. */
+export function levels(x: Float32Array, rate: number): Float32Array {
   const step = Math.max(1, Math.round(rate * STEP))
   const n = Math.floor(x.length / step)
-  if (n < 10) return []
   const db = new Float32Array(n)
   for (let i = 0; i < n; i++) {
     let s = 0
     for (let j = i * step; j < (i + 1) * step; j++) s += x[j] * x[j]
     db[i] = 10 * Math.log10(Math.max(s / step, 1e-10))
   }
-  // Quiet = well under the speech level, judged from this video's own levels.
+  return db
+}
+
+/** The level (dB) under which a step of [db] is quiet: well under the speech level, judged from this video's own levels. */
+export function quietBelow(db: Float32Array): number {
+  const n = db.length
   const sorted = Float32Array.from(db).sort()
   const floor = sorted[Math.floor(n * 0.1)]
   const speech = sorted[Math.min(n - 1, Math.floor(n * 0.9))]
-  const thr = Math.min(Math.max(floor + 6, floor + (speech - floor) * 0.35), speech - 6)
+  return Math.min(Math.max(floor + 6, floor + (speech - floor) * 0.35), speech - 6)
+}
+
+/** The sound's levels and what counts as quiet in it: where subtitles look for the start and end of speech (see `cueTimes`). */
+export interface Envelope { db: Float32Array; thr: number }
+
+export function envelopeOf(x: Float32Array, rate: number): Envelope | undefined {
+  const db = levels(x, rate)
+  return db.length ? { db, thr: quietBelow(db) } : undefined
+}
+
+/**
+ * Stretches to cut (seconds): quiet runs longer than [minPause], less [KEEP] at each end, never
+ * over a spoken [words] stretch. [x] is mono at [rate].
+ */
+export function findSilences(x: Float32Array, rate: number, minPause: number, words: Range[]): Range[] {
+  const db = levels(x, rate)
+  const n = db.length
+  if (n < 10) return []
+  const thr = quietBelow(db)
   // Smoothed a little so a click doesn't split a pause.
   const quiet = new Uint8Array(n)
   for (let i = 0; i < n; i++) {

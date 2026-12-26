@@ -6,9 +6,14 @@
 const path = require('path')
 const fs = require('fs')
 const ts = require('typescript')
-const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/subtitles.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const mod = { exports: {} }
-new Function('module', 'exports', 'require', code)(mod, mod.exports, () => ({}))
+// subtitles.ts and the generated constants it imports
+const load = (file) => {
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const m = { exports: {} }
+  new Function('module', 'exports', 'require', code)(m, m.exports, (name) => name.startsWith('.') && name.endsWith('.ts') ? load(path.join(path.dirname(file), name)) : {})
+  return m.exports
+}
+const mod = { exports: load(path.join(__dirname, '../src/lib/subtitles.ts')) }
 const S = mod.exports
 const { splitCue, splitCueAtTime, maskCue, maskWarning, mergeCues, retimeCue, cueRoom, wordsToCues, migrateCues, normWord, shownText, trVisible, cueWi, orphansOf, unownedIn, alignCue } = S
 const W = (list) => list.map(([text, start, end]) => ({ text: ' ' + text, start, end: end ?? start + 0.2 }))

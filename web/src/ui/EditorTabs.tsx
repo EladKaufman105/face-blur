@@ -19,7 +19,7 @@ import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { dropDetector } from '../lib/templaterun'
-import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
+import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, speechEnvelope, transcribeFile, type SpeechStatus } from '../lib/speech'
 import { HebrewOfferCard, QualityChoice, useSpeechPlan, useSpeechTask } from './SpeechUi'
 import { TaskPointer } from './StatusStrip'
 import { useTask } from '../lib/tasks'
@@ -484,7 +484,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const regroup = (rule: { words: number; chars: number }) => {
     setSplit(rule)
     // The words stay the same, so the bleeped words stay bleeped.
-    onReplace(wordsToCues(words, rule.words, rule.chars, videoLength), words, bleeped)
+    onReplace(wordsToCues(words, rule.words, rule.chars, videoLength, speechEnvelope(file)), words, bleeped)
   }
   const lang = langChoice.value
   const setLang = setLangChoice
@@ -517,7 +517,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       // What each old bleep covered: the word's mended time and the time the recognizer gave it (see bleepSpan).
       const mended = repairWordTimes(now.words)
       const old = [...now.bleeped].map((i) => mended[i]).filter((w): w is Word => !!w).map((w) => ({ ...w, ...bleepSpan(w) }))
-      const made = wordsToCues(r.words, 0, 0, videoLength)
+      const made = wordsToCues(r.words, 0, 0, videoLength, speechEnvelope(file))
       // Nothing recognized (or only noise): the old words and their bleeps stay as they are.
       if (!made.length) { setRun(null); return }
       // Bleeped words carry over to the new words at the same time: they must share at least half of the

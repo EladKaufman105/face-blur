@@ -6,6 +6,7 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny'
 import { pipeline, env } from '@huggingface/transformers'
 import type { Word } from '../lib/subtitles'
+import { envelopeOf, type Envelope } from '../lib/silence'
 import { isMemoryError } from '../lib/memerr'
 import { Resampler } from '../lib/resample'
 import type { Dtype } from '../lib/speech'
@@ -37,7 +38,7 @@ export type SubsMessage =
   | { type: 'download'; progress: number; loaded: number; total: number }
   /** [win]: the 30-second window being recognized (1-based) and how many there are about. */
   | { type: 'transcribe'; progress: number; win?: { i: number; n: number } }
-  | { type: 'done'; words: Word[]; device: string; /** Milliseconds: loading the model (or finding it kept), and recognizing. */ ms: { load: number; recognize: number; /** Where recognition went: up to the first token (the audio's features and the encoder), the other tokens, what follows (the word timings), and the token count. */ first: number; decode: number; after: number; tokens: number } }
+  | { type: 'done'; words: Word[]; /** The sound's levels, for when the subtitles appear and leave. */ env?: Envelope; device: string; /** Milliseconds: loading the model (or finding it kept), and recognizing. */ ms: { load: number; recognize: number; /** Where recognition went: up to the first token (the audio's features and the encoder), the other tokens, what follows (the word timings), and the token count. */ first: number; decode: number; after: number; tokens: number } }
   | { type: 'error'; code: string; message: string }
 
 const RATE = 16000
@@ -369,7 +370,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
     }
     // The page keeps this worker (and so the model) for a few minutes, or ends it: either way it frees the memory.
     loaded = { key, asr }
-    post({ type: 'done', words, device: `${device}/${encDtype}+${dtype}/${wasm?.numThreads ?? 1}t`, ms: { load: Math.round(t1 - t0), recognize: Math.round(performance.now() - t1), first: Math.round(stat.first), decode: Math.round(stat.decode), after: Math.round(stat.after), tokens: stat.tokens } })
+    post({ type: 'done', words, env: envelopeOf(x, RATE), device: `${device}/${encDtype}+${dtype}/${wasm?.numThreads ?? 1}t`, ms: { load: Math.round(t1 - t0), recognize: Math.round(performance.now() - t1), first: Math.round(stat.first), decode: Math.round(stat.decode), after: Math.round(stat.after), tokens: stat.tokens } })
   } catch (e) {
     loaded = null
     await Promise.race([asr.dispose?.(), sleep(1000)]).catch(() => {})

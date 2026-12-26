@@ -1,94 +1,106 @@
 package com.elad.faceblur.edit
 
+import com.elad.faceblur.gen.CueConst
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * How long a subtitle stays on screen, for subtitles made from recognized words (the web app's `holdEnd` / `wordsToCues` in lib/subtitles.ts).
- *
- * Whisper's word ends come early and the first word of a phrase often starts late, so a cue that ends at its last word's end and starts at
- * its first word's start leaves the screen blank for 1.0 to 1.5 s where the speech pauses for 0.3 to 0.5 s (measured on a 71 s Hebrew voiceover).
+ * When a subtitle made from recognized words appears and leaves (the web app's CUE TIMES section of lib/subtitles.ts; the constants are
+ * [CueConst], from shared/subs/cues.json; both platforms run shared/vectors/subs/cues.json). It appears a little before the speech starts and
+ * leaves a little before it ends. Where the speech starts and ends comes from the sound's 20 ms dB envelope (db; thr: the level under which a
+ * step is quiet, [SilenceFinder.quietBelow]); the recognizer's word times are wrong both ways and only say where to look. A null or empty
+ * envelope: the word times with fixed offsets.
  *
  * Display only. A cue's start and end are never read for a bleep: a bleep covers the words' own times ([Subtitles.bleepSpanMsOf]), which
  * this object never sees or changes. It is applied when the cues are made (and when a sentence is cut into pieces), not at render time, so a
  * cue the user moved keeps the time they gave it and a saved project is not rewritten.
  */
 object CueHold {
-    /** A gap to the next cue shorter than this is closed: the cue stays until the next one starts (pauses of 0.3 to 0.5 s are the speech's own; a gap of 1 s or more is a real pause). */
-    const val JOIN_GAP_MS = 1000L
-
-    /** After the last word, when there is no close next cue: how long the cue stays (the recognizer's word ends come early by about this much). */
-    const val TAIL_MS = 500L
-
-    /** At least this long on screen (as before). */
-    const val MIN_SHOW_MS = 800L
-
-    /** The most a cue is started before its first word: the real pauses are 0.3 to 0.5 s, the first word is late by up to this much. */
-    const val LEAD_MAX_MS = 600L
-
-    /** The most the sound's speech after the last word is followed (the recognizer's word ends come early, speech goes on under the cue): then [TAIL_MS] counts from where the speech ends. */
-    const val TAIL_MAX_MS = 1000L
-
-    /** A lead shorter than this is not worth a change (two envelope steps are 40 ms). */
-    const val LEAD_MIN_MS = 40L
-
     private const val STEP_MS = 20L
 
-    /**
-     * Where the speech that goes on after [lastWordEnd] ends ([db]: the 20 ms dB envelope, [thr] the level under which a step is quiet): the
-     * end of the run of loud steps that starts at the word's end, at most [TAIL_MAX_MS] later and never past [limit] (the next cue's start).
-     * [lastWordEnd] itself when the sound is quiet there or [db] is null. A single quiet step between loud ones is a dip.
-     */
-    fun speechEnd(db: FloatArray?, thr: Float, lastWordEnd: Long, limit: Long?): Long {
-        if (db == null || db.isEmpty()) return lastWordEnd
-        val upper = min(lastWordEnd + TAIL_MAX_MS, limit ?: Long.MAX_VALUE)
-        fun loud(i: Int) = i in db.indices && db[i] >= thr
-        var i = (lastWordEnd / STEP_MS).toInt()
-        var end = lastWordEnd
-        while (i < db.size && i * STEP_MS < upper) {
-            if (!loud(i) && !(loud(i - 1) && loud(i + 1))) break
-            end = (i + 1) * STEP_MS
-            i++
-        }
-        return max(lastWordEnd, min(end, upper))
-    }
-
-    /** [end] counted from where the speech under the cue ends ([speechEnd]), so a cue never leaves before the speech under it has. */
-    fun end(start: Long, lastWordEnd: Long, nextStart: Long?, db: FloatArray?, thr: Float): Long =
-        end(start, speechEnd(db, thr, lastWordEnd, nextStart), nextStart)
-
-    /**
-     * When a cue that starts at [start] and whose last word ends at [lastWordEnd] leaves the screen; [nextStart]: when the next cue starts
-     * (null: none). At least [MIN_SHOW_MS] (200 ms when there is no next cue to wait for); the cap comes last: never past [nextStart], whatever the cue's
-     * floor (cues are half-open, so one that ends where the next starts does not overlap it); a cue can be shorter than its floor, even 0 ms.
-     */
-    fun end(start: Long, lastWordEnd: Long, nextStart: Long?): Long {
-        val held = if (nextStart != null && nextStart - lastWordEnd < JOIN_GAP_MS) nextStart else lastWordEnd + TAIL_MS
-        val e = max(held, start + MIN_SHOW_MS)
-        if (nextStart == null) return max(e, start + 200)
-        return max(min(e, nextStart), start)
+    /** Whether step [i] has speech in it: loud, or a quiet run too short to be a pause between loud steps (a stop consonant). */
+    private fun voiced(db: FloatArray, thr: Float, i: Int): Boolean {
+        if (i < 0 || i >= db.size) return false
+        if (db[i] >= thr) return true
+        var a = i
+        var b = i
+        while (a > 0 && db[a - 1] < thr && i - a < CueConst.CUE_PAUSE_STEPS) a--
+        while (b < db.size - 1 && db[b + 1] < thr && b - i < CueConst.CUE_PAUSE_STEPS) b++
+        return b - a + 1 < CueConst.CUE_PAUSE_STEPS && a > 0 && b < db.size - 1 && db[a - 1] >= thr && db[b + 1] >= thr
     }
 
     /**
-     * When a cue whose first word starts at [firstWordStart] should start: that time, or earlier when the sound already speaks before it
-     * ([db]: the 20 ms dB envelope, [thr] the level under which a step is quiet, see [SilenceFinder.quietBelow]). Only inside the pause: never
-     * before [notBefore] (the previous cue's last word end) and never more than [LEAD_MAX_MS] before the word. A quiet step ends the run
-     * (one single quiet step between two loud ones is a dip, not a pause).
+     * When the speech of a word given at [start]..[end] really starts. Speech at [start]: back to the last pause, at most
+     * [CueConst.CUE_BACK_MAX_MS] and not past [notBefore] (the words before ended there) unless the pause is found right there. Silence at
+     * [start]: forward to the first speech, at most [CueConst.CUE_FORWARD_MAX_MS] and before [end]. The sound can't tell (no pause, nothing,
+     * or no sound): [CueConst.CUE_UNSURE_LEAD_MS] before [start].
      */
-    fun start(db: FloatArray?, thr: Float, firstWordStart: Long, notBefore: Long): Long {
-        if (db == null || db.isEmpty()) return firstWordStart
-        val lowest = max(notBefore, firstWordStart - LEAD_MAX_MS).coerceAtLeast(0L)
-        if (lowest >= firstWordStart) return firstWordStart
-        fun loud(i: Int) = i in db.indices && db[i] >= thr
-        // The step that ends at the word's start, then back.
-        var i = (firstWordStart / STEP_MS).toInt() - 1
-        var onset = firstWordStart
-        while (i >= 0 && (i + 1) * STEP_MS > lowest) {
-            if (!loud(i) && !(loud(i - 1) && loud(i + 1))) break
-            onset = i * STEP_MS
-            i--
+    fun speechOnset(db: FloatArray?, thr: Float, start: Long, end: Long, notBefore: Long): Long {
+        val unsure = start - CueConst.CUE_UNSURE_LEAD_MS
+        if (db == null || db.isEmpty()) return unsure
+        val k = (start / STEP_MS).toInt()
+        if (voiced(db, thr, k)) {
+            val low = max(max(notBefore, start - CueConst.CUE_BACK_MAX_MS), 0L)
+            var j = k
+            while (j > 0 && j * STEP_MS > low && voiced(db, thr, j - 1)) j--
+            return if (j > 0 && !voiced(db, thr, j - 1)) j * STEP_MS else unsure
         }
-        val s = max(onset, lowest)
-        return if (firstWordStart - s < LEAD_MIN_MS) firstWordStart else s
+        val limit = min(end, start + CueConst.CUE_FORWARD_MAX_MS)
+        var j = k + 1
+        while (j * STEP_MS < limit) {
+            if (voiced(db, thr, j) && voiced(db, thr, j + 1)) return j * STEP_MS
+            j++
+        }
+        return unsure
+    }
+
+    /**
+     * When the speech of the last word ([lastStart]..[lastEnd]) really ends; [nextOnset]: where the next subtitle's speech starts. Speech at
+     * [lastEnd]: on to the next pause, at most [CueConst.CUE_TAIL_MAX_MS]; no pause before the next speech: that is where it ends. Silence:
+     * back to the last speech, at most [CueConst.CUE_BACK_MAX_MS] and after [lastStart]. The sound can't tell: [lastEnd].
+     */
+    fun speechEnd(db: FloatArray?, thr: Float, lastStart: Long, lastEnd: Long, nextOnset: Long?): Long {
+        if (db == null || db.isEmpty()) return lastEnd + CueConst.CUE_NO_SOUND_TAIL_MS
+        val low = thr - CueConst.CUE_END_DROP_DB
+        if (nextOnset != null) {
+            // A pause right before the next speech that began before the recognizer's end: the end is late, the speech stopped there.
+            var p = Math.floorDiv(nextOnset, STEP_MS).toInt() - 1
+            if (p >= 0 && !voiced(db, low, p)) {
+                while (p > 0 && p * STEP_MS > lastStart && !voiced(db, low, p - 1)) p--
+                if (p * STEP_MS > lastStart && p * STEP_MS < lastEnd && voiced(db, low, p - 1)) return p * STEP_MS
+            }
+        }
+        val k = (max(0L, lastEnd - 1) / STEP_MS).toInt()
+        if (voiced(db, low, k)) {
+            val limit = min(lastEnd + CueConst.CUE_TAIL_MAX_MS, nextOnset ?: Long.MAX_VALUE)
+            var j = k + 1
+            while (j * STEP_MS < limit && voiced(db, low, j)) j++
+            if (!voiced(db, low, j)) return j * STEP_MS
+            // Speech all the way to the next subtitle's: one runs into the other.
+            return if (nextOnset != null && j * STEP_MS >= nextOnset) nextOnset + CueConst.CUE_TRIM_MS else lastEnd
+        }
+        val floor = max(lastStart + CueConst.CUE_MIN_WORD_MS, lastEnd - CueConst.CUE_BACK_MAX_MS)
+        var j = k - 1
+        while (j >= 1 && (j + 1) * STEP_MS > floor) {
+            if (voiced(db, low, j) && voiced(db, low, j - 1)) return (j + 1) * STEP_MS
+            j--
+        }
+        return lastEnd
+    }
+
+    /** When a subtitle whose speech starts at [onset] appears; after the one that appeared at [prevStart], whose word started [wordGap] ms before its own. */
+    fun appears(onset: Long, prevStart: Long? = null, wordGap: Long = 0): Long {
+        val s = max(0L, onset - CueConst.CUE_LEAD_MS)
+        return if (prevStart == null) s else max(s, prevStart + min(CueConst.CUE_STEP_APART_MS.toLong(), max(0L, wordGap)))
+    }
+
+    /**
+     * When a subtitle that appeared at [start] and whose speech ends at [end] leaves; [nextStart]: when the next one appears (null: the
+     * last). The cap comes last: it never passes the next one (cues are half-open, so touching ones do not overlap).
+     */
+    fun leaves(start: Long, end: Long, nextStart: Long?): Long {
+        val e = max(end - CueConst.CUE_TRIM_MS, start + CueConst.CUE_MIN_SHOW_MS)
+        if (nextStart == null) return max(e, start + CueConst.CUE_LAST_MIN_MS)
+        return max(if (nextStart - e <= CueConst.CUE_JOIN_GAP_MS) nextStart else min(e, nextStart), start)
     }
 }

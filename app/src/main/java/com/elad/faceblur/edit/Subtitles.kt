@@ -123,13 +123,13 @@ object Subtitles {
      * The translation is spread over the pieces in proportion.
      */
     fun split(c: Cue, rule: SplitRule, group: Int, words: List<SpokenWord>? = null, envelope: FloatArray? = null, thr: Float? = null, newId: () -> Int): List<Cue> =
-        splitAt(c, bounds(words(c.srcText), rule), group, words, envelope, thr, newId)
+        splitAt(c, bounds(words(c.srcText), rule), group, words, envelope, thr, newId = newId)
 
     /**
      * Splits [c] at the spoken-word [bounds] (0, ..., word count). Each piece gets the words of the recording ([c]'s [Cue.wi]) that
      * its text has ([Align.splitWi]; [recorded]: the recording's word list, which tells their texts).
      */
-    fun splitAt(c: Cue, bounds: IntArray, group: Int, recorded: List<SpokenWord>? = null, envelope: FloatArray? = null, thr0: Float? = null, newId: () -> Int): List<Cue> {
+    fun splitAt(c: Cue, bounds: IntArray, group: Int, recorded: List<SpokenWord>? = null, envelope: FloatArray? = null, thr0: Float? = null, byHand: Boolean = false, newId: () -> Int): List<Cue> {
         // A piece with no word (two equal bounds) is not made: it goes into the next one.
         val bounds = bounds.distinct().toIntArray()
         val src = words(c.srcText)
@@ -150,21 +150,36 @@ object Subtitles {
         // The envelope's speech level, worked out once per regrouping by the caller ([thr0]); here only for a lone call, and never for a cue that is not cut.
         val env = envelope?.takeIf { it.isNotEmpty() && wt != null }
         val thr = if (env == null) 0f else thr0 ?: SilenceFinder.quietBelow(env)
-        // The latest word end before each word: a piece never starts before the words before it ended.
+        // The latest word end before each word: the words before a piece ended there.
         val endsBefore = LongArray(src.size + 1).also { if (wt != null) for (i in src.indices) it[i + 1] = max(it[i], wt[i].endMs) }
+        // Pieces of recognized words are timed as sentences are ([CueHold]; display only): where each later one's speech starts, when it
+        // appears (never before the one before it), and when each but the last leaves. The first and last keep the cue's own start and end.
+        // With no sound ([envelope] null: the sound is gone) by the words' times. A split by hand ([byHand]) starts exactly at its word, where the user split.
+        val onsets = LongArray(k)
+        val starts = LongArray(k)
+        starts[0] = c.startMs
+        for (j in 1 until k) {
+            val a = bounds[j]
+            if (wt == null || byHand) {
+                starts[j] = max(starts[j - 1], timeAt(a))
+                continue
+            }
+            val nextWord = if (j + 1 < k) timeAt(bounds[j + 1]) else Long.MAX_VALUE
+            onsets[j] = CueHold.speechOnset(env, thr, timeAt(a), min(wt[a].endMs, nextWord), endsBefore[a])
+            starts[j] = max(starts[j - 1], CueHold.appears(onsets[j], starts[j - 1], timeAt(a) - timeAt(bounds[j - 1])))
+        }
         val out = ArrayList<Cue>()
-        var prevStart = c.startMs
         for (j in 0 until k) {
             val a = bounds[j]
             val e = bounds[j + 1]
-            // With the sound's [envelope] (a regrouping of the recognized words, never a split by hand) a later piece starts where the speech does, inside the pause ([CueHold.start]).
-            // A piece never starts before the one before it (words with overlapping times).
-            val start = max(prevStart, if (j == 0) c.startMs else if (env != null) CueHold.start(env, thr, timeAt(a), endsBefore[a]) else timeAt(a))
-            prevStart = start
+            val start = starts[j]
             var end = if (j == k - 1) c.endMs else timeAt(e)
-            // A piece stays until the next one starts when they are close, else half a second past its last word ([CueHold]); display only.
             val inner = wt != null && j < k - 1
-            if (inner) end = CueHold.end(start, endsBefore[e], if (env != null) CueHold.start(env, thr, timeAt(e), endsBefore[e]) else timeAt(e), env, thr)
+            if (inner) {
+                var last = 0L
+                for (i in a until e) last = max(last, wt!![i].endMs)
+                end = CueHold.leaves(start, CueHold.speechEnd(env, thr, wt!![e - 1].startMs, last, onsets[j + 1]), starts[j + 1])
+            }
             // The floor of 100 ms stays for pieces with no recognized words; a piece with them ends at the cue's end (no floor: the next cue may start sooner),
             // an inner one is capped by the next piece last, so pieces never overlap.
             if (wt == null) end = max(end, start + 100) else if (!inner) end = max(end, start)

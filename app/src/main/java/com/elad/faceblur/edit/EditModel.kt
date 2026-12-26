@@ -1401,7 +1401,7 @@ class EditModel(
         val n = Subtitles.words(c.srcText).size
         if (k <= 0 || k >= n) return -1
         var first = true
-        val parts = Subtitles.splitAt(c, intArrayOf(0, k, n), c.group, words) { if (first) { first = false; c.id } else nextCueId++ }
+        val parts = Subtitles.splitAt(c, intArrayOf(0, k, n), c.group, words, byHand = true) { if (first) { first = false; c.id } else nextCueId++ }
         // A subtitle that shows a bleeped word, or a half that would hide less than the whole did, is not split (the web's splitCue): the halves could not tell which word went where.
         if (bleeps.isNotEmpty()) {
             val x = ctx()

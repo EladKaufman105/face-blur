@@ -12,6 +12,7 @@ class ChunkSentencesTest {
         val merged = WordMerge.merge(listOf(WordMerge.Part(0, 300_000, a), WordMerge.Part(300_000, Long.MAX_VALUE, b)))
         val s = SubtitleEngine.sentences(merged.map { Triple(it.startMs, it.endMs, it.text) })
         assertEquals(listOf("hello there my friend.", "Next"), s.map { it.text })
-        assertEquals(298_000, s[0].startMs)
+        // A little before the first word (no sound here: CueHold's fixed offsets).
+        assertEquals(297_850, s[0].startMs)
     }
 }
