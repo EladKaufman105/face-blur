@@ -91,7 +91,7 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
     const p = await open()
     await p.screenshot({ path: `${out}/0_before.png` })
     await p.evaluate(() => window.__watch())
-    await p.click('.status-on')
+    await F.turnOn(p)
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
     /** While the search runs: the label is there and the picture is the video's own frame. */
     const original = async (what) => {
@@ -143,7 +143,7 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
       await p.waitForTimeout(100)
     }
     await p.waitForTimeout(700)
-    const st = await F.state(p)
+    const st = await F.blurState(p)
     if (st === 'blocked' || st === 'off') fail('the detection did not finish: ' + st)
     if (await p.evaluate(() => document.querySelector('video').paused)) fail('the video stopped playing when the search ended')
     if (await p.$('.screen .not-yet')) fail('the label stays after the detection')
@@ -182,7 +182,7 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
 
     // ================= run B: the same detection with no playback at all: the same blur
     const q = await open()
-    await q.click('.status-on')
+    await F.turnOn(q)
     await q.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
     await F.waitDetected(q)
     await q.waitForTimeout(600)
@@ -200,12 +200,14 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
 
     // ================= run C: the search is stopped: no label, a warning
     const w = await open()
-    await w.click('.status-on')
+    await F.turnOn(w)
     await w.waitForSelector('.screen .not-yet', { timeout: 30000 })
     await w.click('.status-strip .status-cancel')
     await w.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'detecting', null, { timeout: 30000 })
     await w.waitForTimeout(500)
     if (await w.$('.screen .not-yet')) fail('the label stays after the detection was stopped')
+    // (Never back to "off", which says nothing: blur was asked for and the faces are not blurred.)
+    if ((await F.state(w)) !== 'blocked') fail('a stopped detection does not say the faces are not blurred: ' + (await F.blurState(w)) + ' / ' + (await F.state(w)))
     console.log(`C: stopped: no label, the strip says ${await F.state(w)}`)
     await w.context().close()
     console.log('playdet: ok')

@@ -100,7 +100,8 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     await p.waitForTimeout(1500)
     console.log('template without blur applied; workers:', p.workers.map((u) => u.split('/').pop().split('-')[0]).join(',') || 'none')
     if (p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were looked for with a template that has no face blur')
-    if ((await F.state(p)) !== 'off') fail('the strip is not calm after a template with no blur: ' + (await F.state(p)))
+    const calm = await F.offAndSilent(p)
+    if (calm) fail('after a template with no blur: ' + calm)
     // ---- the template's font in the editor (subtitles from an SRT: no speech model here)
     await p.click('.tabs button[data-g=subs]')
     await p.setInputFiles('.srt-import input', `${out}/a.srt`)
@@ -174,7 +175,7 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     if (!row?.subs || JSON.parse(row.subs.style).font !== 'RUBIK') fail('the saved template has no subtitle design')
     // It leaves the face blur alone (never "off"): a video it is applied to still has its faces blurred.
     if (row.blur) fail('a template from a video with no face search has a face blur part: ' + JSON.stringify(row.blur))
-    // Applied in the editor: it leaves the face blur alone (never "off"): nothing is detected until the person asks, and the strip stays calm.
+    // Applied in the editor: it leaves the face blur alone (never "off"): nothing is detected until the person asks, and nothing is said under the video.
     await p.goto(url)
     await p.waitForTimeout(800)
     await seed(p)
@@ -191,10 +192,11 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     await p.click('.tpl-apply')
     await p.waitForTimeout(1500)
     if (p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were looked for without the person asking')
-    if ((await F.state(p)) !== 'off') fail('the strip: ' + (await F.state(p)))
-    // The blur can still be turned on from the strip: faces are then looked for (and blurred).
-    await p.click('.status-on')
-    await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'off', null, { timeout: 30000 })
+    const still = await F.offAndSilent(p)
+    if (still) fail(still)
+    // The blur can still be turned on from the Faces menu: faces are then looked for (and blurred).
+    await F.turnOn(p)
+    await p.waitForFunction(() => { const s = document.querySelector('main.editor')?.dataset.blur; return !!s && s !== 'off' }, null, { timeout: 30000 })
     await p.waitForTimeout(1500)
     if (!p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were not looked for after turning blur on')
     await p.context().close()

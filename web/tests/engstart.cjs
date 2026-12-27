@@ -22,7 +22,7 @@ const NO = 'backend=wasm&coi=0'
       const p = await ctx.newPage()
       await p.goto(`${url}${sep}${NO}&lowmem=0`)
       await F.openEditor(p, clip)
-      await p.click('.status-on')
+      await F.turnOn(p)
       const seen = []
       for (let i = 0; i < 600 && !(await p.$('.status-strip[data-task=faces]')); i++) {
         const s = await p.evaluate(() => { const e = document.querySelector('.status-strip[data-task=engine]'); return e ? e.textContent.replace(/\s+/g, ' ') : '' })

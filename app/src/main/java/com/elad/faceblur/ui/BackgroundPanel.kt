@@ -113,7 +113,8 @@ fun BackgroundPanel(ctrl: EditorController) {
                     }
                 } else {
                     // How far from the screen's color still counts as screen.
-                    var tol by remember(b.key) { mutableFloatStateOf(b.tolerance) }
+                    // (Keyed on the value too: a template or an undo can change it under the same color.)
+                    var tol by remember(b.key, b.tolerance) { mutableFloatStateOf(b.tolerance) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t("רגישות"), style = MaterialTheme.typography.bodyMedium)
                         Slider(

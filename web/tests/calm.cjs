@@ -27,7 +27,7 @@ const fail = (m) => { throw new Error(m) }
 
       // The toggles show when they are on (aria-pressed and a visible state).
 
-      await p.click('.status-on')
+      await F.turnOn(p)
       await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
       // (The engine's own steps show no percent: the percent is read once the faces are being found.)
       await p.waitForSelector('.status-strip[data-task=faces]', { timeout: 60000 })
@@ -119,7 +119,7 @@ const fail = (m) => { throw new Error(m) }
       await p.goto(url + '&sheet=1&detect=yunet:1,side:640,rate:1.5,reduced:1')
       await F.openEditor(p, video)
       await p.waitForTimeout(500)
-      await p.click('.status-on')
+      await F.turnOn(p)
       await F.waitDetected(p, 300000)
       await p.waitForSelector('.rerun-toast', { timeout: 8000 }).catch(() => fail(`${tag}: no snackbar`))
       if (!(await p.$('.editor.tsheet'))) fail(`${tag}: not the tool-sheet editor`)

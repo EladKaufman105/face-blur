@@ -338,14 +338,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Web UI redesign, phase 2 (PR #110): found in review, not fixed in the PR
 
-- `put()` does not set `blurWanted` when a redo brings back `analyzed=true` (detect, undo, start and cancel a run, redo, undo shows "off"). [web] (PR #110 r5) — in `put`, `if (s.analyzed) setBlurWanted(true)`.
 - The 150 ms quick save of `blurWanted` is dropped if the editor unmounts within 150 ms of "Turn on". [web] (PR #110 r2, r5) — flush the save on unmount when `blurWanted && !analyzed`.
 - `onExport({ blur: analyzed })`: with hand-only blurs or an unfinished detection, the Done screen leaves out the face count and the "review faces" note, unlike the parity row and the `ExportJob.blur` doc. [web] (PR #110 r3, r4, r5) — pass `blurOn`, or fix the parity row and the doc.
 - After undoing a successful detection with no blurs, the strip says "הזיהוי לא הסתיים", but the detection finished and was undone. [web] (PR #110 r5) — say "הפנים לא נסרקו" in that case.
 - An edit made during a first run records `analyzed=false`, so after the run, undoing past it shows "not searched" or "blocked" with nothing running. [web] (PR #110 r4) — mark those steps searched once the first run succeeds, or merge them.
 - A template whose detection is weaker restarts a stricter run that the user started, and that run's results are lost. [web] (PR #110 r2) — restart only when the template's choice is stricter, or merge the flags.
 - `applyTpl` calls `startRerun` without `startDetect`'s `following` guard. [web] (PR #110 r2)
-- Cancelling a detection returns the strip to "Blur off" with no note that blur had been asked for; `blocked` has no `role="alert"`. [web] (PR #110 r1) — show "Detection cancelled: faces not blurred" until dismissed, and add the role.
+- The status strip's `blocked` has no `role="alert"`. [web] (PR #110 r1) — add the role.
 - A hand blur still being tracked when the first detection ends with different frame times (`!sameFrames`) is applied with the old frame indices. [web] (PR #110 r1) — check whether `frameTimes()` and the detection's times can differ (variable frame rate, edit lists).
 - Parts of the removed Analyzing screen are not carried over: the "slow on this browser" WebGPU note, the stats panel's `{type:'probe'}`, the "keep the tab open" text. [web] (PR #110 r1)
 - Leftovers: `const inc = (x) => x` (Editor.tsx ~768); an orphan comment about `wantedBefore` (~167); `innerHeight` read during render (~1238, ~2020); `ci/web-tests.sh` comments still describe the check screen. [web] (PR #110 r1, r5)
@@ -769,3 +768,18 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Splitting off a word is refused in a few more cases when the bleeped word has an unbleeped namesake in the same line. [app]
 - Subtitles with no matching word times (edited text, SRT, lines typed by hand) keep the 100 ms floor in a split, so very short ones can run over the next (the old code too). [app]
 - The KDoc of `EditModel.splitCueAtWord` and the split comment in `Subtitles.splitAt` don't say that a split can start before its word, nor that a subtitle under 0.4 s is split in half (the web refuses to split it). [app]
+
+## No "Blur off" line, blur sliders (PR #188): found in review, not fixed in the PR
+
+- A redo that brings a first detection back must count as blur asked for (`EditorController.redo`, `put()` in the web's `Editor.tsx`); no test covers it. [app, web] — detect, undo, "No face blur", redo, undo: expect blocked.
+- The size and strength sliders of a selected blur have no spoken name (`BlurSlider` in `EditorScreen.kt`), and size is read as a percent. [app] — add `contentDescription` and `stateDescription`.
+- Undo covers the size slider but not the strength next to it (look settings were never in the history). [app, web]
+- Dead code: `ctrl.sizePanel` and `ctrl.sfxGainPanel` with their rows under the timeline [app]; `userStop` in `Editor.tsx` and `SHEET.strip` in `sheet.ts` [web] — delete.
+- Texts that still name the removed "Turn on" button: a comment in `Editor.tsx`, `docs/face-reid.md`, `ci/web-tests.sh`, `docs/parity.md` (the action is Faces > Find faces). [all]
+- `web/tests/playback.cjs` no longer always presses "try again": it accepts that the cover left first. [web]
+- A web project whose first detection was cancelled before this change was saved as "blur not wanted", so it opens with no line and no warning. [web] — the saved file cannot tell the two cases apart.
+- Tests that fail now and then on the emulator or the runner: `TaskCancelTest.aCancelledTemplateCutsNothing` (expects the cut to be busy still) and `SearchPlayingTest.theVideoPlaysAsItWasLabelled…` (its failure message also crashes: `playState` nests `main {}`). [app]
+
+## Ideas
+
+- Blur strength per face (today one strength covers every blur). [app, web] (owner asked for a strength control; per face was left out)

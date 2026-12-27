@@ -417,13 +417,28 @@ class EditorController(
         get() = panel == EditorPanel.BLUR
         set(v) = showPanel(EditorPanel.BLUR, v)
 
-    /** A new look for every blur: [mode], [strength] and the area around the face ([padding]). */
+    private var redrawQueued = false
+
+    /**
+     * A new look for every blur: [mode], [strength] and the area around the face ([padding]). The style and the strength are read
+     * for each frame, so only the area needs the timeline built again; a strength dragged alone redraws the paused frame at most
+     * every 120 ms.
+     */
     fun setBlur(mode: BlurMode = session.settings.mode, strength: Float = session.settings.strength, padding: Float = session.settings.padding) {
         val s = session.settings
         if (mode == s.mode && strength == s.strength && padding == s.padding) return
         session.settings = Settings(mode, strength, padding, s.sensitive, s.fast, s.sensitivity, s.selfie)
-        rebuildPreview()
-        if (!playing) refresher()
+        if (padding != s.padding) rebuildPreview()
+        if (mode == s.mode && padding == s.padding) {
+            if (redrawQueued) return
+            redrawQueued = true
+            main.postDelayed({
+                redrawQueued = false
+                if (!playing) refresher()
+            }, 120)
+        } else if (!playing) {
+            refresher()
+        }
     }
 
     fun rebuildPreview() {
@@ -616,6 +631,8 @@ class EditorController(
         if (trackingProgress != null) return
         stopSplit()
         model.redo()
+        // A redo that brings the first detection back is face blur asked for again: undoing it then reads "not finished", never "off".
+        if (model.searched) session.blurWanted = true
         model.detectionToShow?.let { applyDetection(it) }
         sync()
     }

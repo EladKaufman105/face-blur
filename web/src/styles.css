@@ -484,6 +484,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .ctx-act.danger { color: #ff6b6b; }
 .ctx-size { flex: none; display: grid; justify-items: center; font: var(--text-label); padding: 0 6px; }
 .ctx-size input[type='range'] { width: 96px; height: 24px; }
+/* The strength of all the faces: a long name, so small and on one line, as tall as the size's (the bar keeps its height; a short screen's panel is measured against it). */
+.ctx-strength > span { white-space: nowrap; font-size: 11px; }
 .ctx-bar .progress { height: 6px; }
 .num { font-variant-numeric: tabular-nums; }
 .tl-face { cursor: pointer; }

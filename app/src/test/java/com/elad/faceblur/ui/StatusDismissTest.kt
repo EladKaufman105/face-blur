@@ -138,8 +138,11 @@ class StatusDismissTest {
         // (Still: a running detection's icon never stops moving.)
         show(still = true)
         line().assertDoesNotExist()
+        // Off has no line at all.
+        facts = BlurFacts(searched = false, wanted = false)
+        rule.waitForIdle()
+        line().assertDoesNotExist()
         for (f in listOf(
-            BlurFacts(searched = false, wanted = false),
             BlurFacts(searched = false, wanted = true, detecting = 0.4f),
             BlurFacts(searched = false, wanted = true),
             BlurFacts(searched = false, wanted = true, failed = true),

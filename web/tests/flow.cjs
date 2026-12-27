@@ -1,8 +1,31 @@
 // The editor-first flow, for the tests: a picked video opens the editor at once (no setup screen, no face detection); face blur is turned on
-// from the editor (the Faces panel's detection, or the status strip's "Turn on") and runs in the background.
+// from the editor (the Faces panel's detection) and runs in the background. While blur is off there is no line under the video.
 
-/** The status strip's state: off | detecting | ok | check | blocked. */
+/** The status strip's state: detecting | ok | check | blocked; null where no line shows (always so while blur is off). */
 const state = (p) => p.evaluate(() => document.querySelector('.status-strip:not(.task)')?.dataset.state ?? null)
+
+/** The face blur's state as the editor holds it, shown or not: off | detecting | ok | check | blocked. */
+const blurState = (p) => p.evaluate(() => document.querySelector('main.editor')?.dataset.blur ?? null)
+
+/** Blur is off and nothing is said of it: the state is "off" and no status line (nor a warning) is under the video. Returns what is wrong, else null. */
+async function offAndSilent(p) {
+  const st = await blurState(p), line = await state(p)
+  if (st !== 'off') return 'blur is not off: ' + st
+  if (line !== null) return 'a status line shows while blur is off: ' + line + ' "' + (await p.textContent('.status-strip:not(.task)')) + '"'
+  return null
+}
+
+/**
+ * Turns blur on as a person does: the Faces group, "Find faces", then the group that was open before (a phone's closed panel closes again).
+ * Returns once the detection was asked for; it does not wait for it.
+ */
+async function turnOn(p) {
+  const was = await p.evaluate(() => document.querySelector('.tabs [role=tab][aria-selected=true]')?.dataset.g ?? null)
+  if (was !== 'faces') await p.click('.tabs [data-g=faces]')
+  await p.click('.detect-faces')
+  if (was === null) await p.click('.tabs [data-g=faces]')
+  else if (was !== 'faces') await p.click(`.tabs [data-g=${was}]`)
+}
 
 /** Picks [file] on the home screen and waits for the editor (nothing is detected). */
 async function openEditor(p, file) {
@@ -75,8 +98,9 @@ async function chooseDetect(p, o = {}) {
 
 /** Waits until a started detection has ended (its faces are in, or it failed or found none). */
 async function waitDetected(p, timeout = 900000) {
-  await p.waitForFunction(() => document.querySelector('.status-strip:not(.task)')?.dataset.state !== 'off', null, { timeout: 60000 })
-  await p.waitForFunction(() => document.querySelector('.status-strip:not(.task)')?.dataset.state !== 'detecting', null, { timeout })
+  // (The editor's own state, not the line: the line may be hidden, and a missing one must not pass for a finished detection.)
+  await p.waitForFunction(() => { const s = document.querySelector('main.editor')?.dataset.blur; return !!s && s !== 'off' }, null, { timeout: 60000 })
+  await p.waitForFunction(() => document.querySelector('main.editor')?.dataset.blur !== 'detecting', null, { timeout })
 }
 
 /**
@@ -191,4 +215,4 @@ async function openBleep(p) {
   await p.waitForSelector('.bleep-set[open] .mask-subs')
 }
 
-module.exports = { openBleep, cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+module.exports = { blurState, offAndSilent, turnOn, openBleep, cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }

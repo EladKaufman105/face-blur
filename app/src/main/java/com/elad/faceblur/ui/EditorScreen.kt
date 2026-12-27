@@ -845,7 +845,7 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
 
 /** Every blur's look, changeable after detection; the preview follows. */
 @Composable
-private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit) {
+internal fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit) {
     val s = ctrl.session.settings
     // The sliders move freely; the blurs follow when one is let go.
     var strength by remember(s.strength) { mutableFloatStateOf(s.strength) }
@@ -863,7 +863,9 @@ private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit)
         FacesList(ctrl)
         var look by rememberSaveable { mutableStateOf(false) }
         Fold(
-            t("מראה"), look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
+            // The title says what is inside: the strength and the size were not found under "Look" alone.
+            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("מראה: סגנון וגודל") else t("מראה: סגנון, עוצמה וגודל"),
+            look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
             value = when (s.mode) {
                 com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
                 com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
@@ -2163,22 +2165,54 @@ private suspend fun PointerInputScope.timelineGestures(
 
 @Composable
 private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(t("גודל"), style = MaterialTheme.typography.labelLarge)
-        Slider(
-            value = t.scale,
-            onValueChange = { ctrl.setSelectedScale(it) },
-            onValueChangeFinished = { ctrl.endSlider() },
-            valueRange = EditModel.MIN_SCALE..EditModel.MAX_SCALE,
-            enabled = !busy,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(36.dp),
-        )
-        Text(
-            ltr("×%.1f".format(t.scale)),
-            style = MaterialTheme.typography.labelMedium.tnum(),
-            modifier = Modifier.widthIn(min = 40.dp),
-            maxLines = 1,
-        )
+    // [EditTrack] is changed in place: with the same instance as before, only this read draws the new size.
+    @Suppress("UNUSED_VARIABLE") val version = ctrl.version
+    BlurSlider(
+        t("גודל"), t.scale, EditModel.MIN_SCALE..EditModel.MAX_SCALE, "×%.1f".format(t.scale), !busy, Tags.PROPS_SIZE,
+        onFinished = { ctrl.endSlider() },
+    ) { ctrl.setSelectedScale(it) }
+}
+
+/** The strength of every blur, beside the selected one's size. The solid cover has none. */
+@Composable
+private fun StrengthPanel(ctrl: EditorController, busy: Boolean) {
+    val s = ctrl.session.settings
+    if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) return
+    BlurSlider(
+        t("עוצמת הטשטוש (כל הפנים)"), s.strength, 0f..1f, "${(s.strength * 100).roundToInt()}%", !busy, Tags.PROPS_STRENGTH,
+    ) { ctrl.setBlur(strength = it) }
+}
+
+/** One slider of the selected blur: its name above, so the sliders of the panel line up. */
+@Composable
+private fun BlurSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    shown: String,
+    enabled: Boolean,
+    tag: String,
+    onFinished: (() -> Unit)? = null,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = value,
+                onValueChange = onChange,
+                onValueChangeFinished = onFinished,
+                valueRange = range,
+                enabled = enabled,
+                modifier = Modifier.weight(1f).padding(end = 10.dp).height(36.dp).testTag(tag),
+            )
+            Text(
+                ltr(shown),
+                style = MaterialTheme.typography.labelMedium.tnum(),
+                modifier = Modifier.widthIn(min = 40.dp),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -2280,11 +2314,13 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // The blurs, subtitles and sounds are changed in place: read here too, so every value below is drawn again after a change.
+                @Suppress("UNUSED_VARIABLE") val shown = ctrl.version
                 when {
                     sfx != null -> {
                         PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
                         Caption(t("עוצמה"))
-                        var g by remember(sfx.id) { mutableFloatStateOf(sfx.gain) }
+                        var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Slider(
                                 value = g,
@@ -2335,6 +2371,7 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                             PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
                         }
                         SizePanel(ctrl, sel, busy)
+                        StrengthPanel(ctrl, busy)
                         Caption(t("מעקב אחרי הפנים"))
                         PanelPair {
                             PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)

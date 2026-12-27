@@ -54,7 +54,7 @@ const fail = (m) => { throw new Error(m) }
     await p.waitForFunction(() => document.querySelector('.view canvas')?.width > 0 && document.querySelector('video')?.readyState >= 2, null, { timeout: 30000 })
     // Pressed play DURING the detection, then it stops moving.
     await p.evaluate(() => { window.__onitStallMs = 1e9 })
-    await p.click('.status-on')
+    await F.turnOn(p)
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
     // Play is on while the faces are found (tests/playdet.cjs plays it and checks the picture), the old lock and its hint are gone.
     if (await p.isDisabled('.transport .round')) fail('Play is off while the faces are being found')
@@ -123,7 +123,7 @@ const fail = (m) => { throw new Error(m) }
     await F.openEditor(p, portrait)
     await p.waitForFunction(() => document.querySelector('video')?.readyState >= 2, null, { timeout: 30000 })
     await p.waitForTimeout(500)
-    await p.click('.status-on')
+    await F.turnOn(p)
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
     await p.evaluate(() => { window.__hold = true })
     await F.waitDetected(p)
@@ -132,7 +132,8 @@ const fail = (m) => { throw new Error(m) }
     if (!txt.includes('נטענת')) fail('the cover says: ' + txt)
     if (await p.$('.orig-badge')) fail('a label over the cover')
     await p.evaluate(() => { window.__hold = false })
-    await p.click('.preview-cover .btn')
+    // (With the frame back the cover may go by itself before the tap lands: only a button that stays and cannot be tapped is a failure.)
+    await p.click('.preview-cover .btn', { timeout: 5000 }).catch(async (e) => { if (await p.$('.preview-cover')) throw e })
     await p.waitForFunction(() => !document.querySelector('.preview-cover'), null, { timeout: 15000 }).catch(() => fail('the cover stays after the picture is back'))
     console.log('a gone frame: covered, back with the picture')
 

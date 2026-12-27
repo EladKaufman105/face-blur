@@ -84,7 +84,7 @@ class KeyboardGateTest {
 
     private fun check(subtitlesOnly: Boolean, detecting: Boolean = false) {
         val ctrl = controller(subtitlesOnly)
-        // Face blur asked for on the unsearched one (without that the line says only "off", which may hide).
+        // Face blur asked for on the unsearched one (without that it is off, and nothing is said).
         if (subtitlesOnly) ctrl.session.blurWanted = true
         if (detecting) ctrl.findFacesProgress = 0.4f
         show(ctrl)

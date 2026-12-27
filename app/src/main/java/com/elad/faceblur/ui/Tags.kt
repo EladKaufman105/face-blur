@@ -150,6 +150,8 @@ object Tags {
     const val PANEL_DONE = "panel.done"
     const val SUB_FINE = "subs.fine"
     const val FACE_LOOK = "faces.look"
+    const val PROPS_SIZE = "props.size"
+    const val PROPS_STRENGTH = "props.strength"
     const val BLEEP_FOLD = "subs.bleep"
     const val TOP_MORE = "editor.more"
     const val TOP_VIEW = "editor.more.view"
