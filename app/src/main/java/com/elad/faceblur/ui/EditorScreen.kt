@@ -2163,6 +2163,8 @@ private suspend fun PointerInputScope.timelineGestures(
 
 @Composable
 private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
+    // [EditTrack] is changed in place: with the same instance as before, only this read draws the new size.
+    @Suppress("UNUSED_VARIABLE") val version = ctrl.version
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(t("גודל"), style = MaterialTheme.typography.labelLarge)
         Slider(
@@ -2171,7 +2173,7 @@ private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
             onValueChangeFinished = { ctrl.endSlider() },
             valueRange = EditModel.MIN_SCALE..EditModel.MAX_SCALE,
             enabled = !busy,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(36.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(36.dp).testTag(Tags.PROPS_SIZE),
         )
         Text(
             ltr("×%.1f".format(t.scale)),
@@ -2280,11 +2282,13 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // The blurs, subtitles and sounds are changed in place: read here too, so every value below is drawn again after a change.
+                @Suppress("UNUSED_VARIABLE") val shown = ctrl.version
                 when {
                     sfx != null -> {
                         PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
                         Caption(t("עוצמה"))
-                        var g by remember(sfx.id) { mutableFloatStateOf(sfx.gain) }
+                        var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Slider(
                                 value = g,
