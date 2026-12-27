@@ -140,7 +140,7 @@ class TimingControlsTest {
             rule.waitForIdle()
             rule.onNodeWithTag(Tags.SHIFT_SLIDER).performScrollTo()
             rule.waitForIdle()
-            rule.onRoot().captureRoboImage(File(out, "0-subtiming-${if (he) "he" else "en"}-390.png").path)
+            rule.onRoot().captureRoboImage(File(out, "subtiming-${if (he) "he" else "en"}-390.png").path)
         }
     }
 }
