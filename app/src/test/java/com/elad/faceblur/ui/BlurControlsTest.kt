@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
-import com.elad.faceblur.analysis.FaceBox
+import com.elad.faceblur.analysis.Box as FaceBox
 import com.elad.faceblur.edit.BlurStatus
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
@@ -39,7 +39,7 @@ import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
-import com.elad.faceblur.models.ModelManager
+import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.subs.SubtitleStyle
