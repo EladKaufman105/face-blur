@@ -132,7 +132,8 @@ const fail = (m) => { throw new Error(m) }
     if (!txt.includes('נטענת')) fail('the cover says: ' + txt)
     if (await p.$('.orig-badge')) fail('a label over the cover')
     await p.evaluate(() => { window.__hold = false })
-    await p.click('.preview-cover .btn')
+    // (With the frame back the cover may go by itself before the tap lands: only a button that stays and cannot be tapped is a failure.)
+    await p.click('.preview-cover .btn', { timeout: 5000 }).catch(async (e) => { if (await p.$('.preview-cover')) throw e })
     await p.waitForFunction(() => !document.querySelector('.preview-cover'), null, { timeout: 15000 }).catch(() => fail('the cover stays after the picture is back'))
     console.log('a gone frame: covered, back with the picture')
 
