@@ -2167,23 +2167,10 @@ private suspend fun PointerInputScope.timelineGestures(
 private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
     // [EditTrack] is changed in place: with the same instance as before, only this read draws the new size.
     @Suppress("UNUSED_VARIABLE") val version = ctrl.version
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(t("גודל"), style = MaterialTheme.typography.labelLarge)
-        Slider(
-            value = t.scale,
-            onValueChange = { ctrl.setSelectedScale(it) },
-            onValueChangeFinished = { ctrl.endSlider() },
-            valueRange = EditModel.MIN_SCALE..EditModel.MAX_SCALE,
-            enabled = !busy,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(36.dp).testTag(Tags.PROPS_SIZE),
-        )
-        Text(
-            ltr("×%.1f".format(t.scale)),
-            style = MaterialTheme.typography.labelMedium.tnum(),
-            modifier = Modifier.widthIn(min = 40.dp),
-            maxLines = 1,
-        )
-    }
+    BlurSlider(
+        t("גודל"), t.scale, EditModel.MIN_SCALE..EditModel.MAX_SCALE, "×%.1f".format(t.scale), !busy, Tags.PROPS_SIZE,
+        onFinished = { ctrl.endSlider() },
+    ) { ctrl.setSelectedScale(it) }
 }
 
 /** The strength of every blur, beside the selected one's size. The solid cover has none. */
@@ -2191,18 +2178,36 @@ private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
 private fun StrengthPanel(ctrl: EditorController, busy: Boolean) {
     val s = ctrl.session.settings
     if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Text(t("עוצמת הטשטוש (כל הפנים)"), style = MaterialTheme.typography.labelLarge)
+    BlurSlider(
+        t("עוצמת הטשטוש (כל הפנים)"), s.strength, 0f..1f, "${(s.strength * 100).roundToInt()}%", !busy, Tags.PROPS_STRENGTH,
+    ) { ctrl.setBlur(strength = it) }
+}
+
+/** One slider of the selected blur: its name above, so the sliders of the panel line up. */
+@Composable
+private fun BlurSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    shown: String,
+    enabled: Boolean,
+    tag: String,
+    onFinished: (() -> Unit)? = null,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Slider(
-                value = s.strength,
-                onValueChange = { ctrl.setBlur(strength = it) },
-                valueRange = 0f..1f,
-                enabled = !busy,
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(36.dp).testTag(Tags.PROPS_STRENGTH),
+                value = value,
+                onValueChange = onChange,
+                onValueChangeFinished = onFinished,
+                valueRange = range,
+                enabled = enabled,
+                modifier = Modifier.weight(1f).padding(end = 10.dp).height(36.dp).testTag(tag),
             )
             Text(
-                ltr("${(s.strength * 100).roundToInt()}%"),
+                ltr(shown),
                 style = MaterialTheme.typography.labelMedium.tnum(),
                 modifier = Modifier.widthIn(min = 40.dp),
                 maxLines = 1,
