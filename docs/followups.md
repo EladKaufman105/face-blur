@@ -769,6 +769,17 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Subtitles with no matching word times (edited text, SRT, lines typed by hand) keep the 100 ms floor in a split, so very short ones can run over the next (the old code too). [app]
 - The KDoc of `EditModel.splitCueAtWord` and the split comment in `Subtitles.splitAt` don't say that a split can start before its word, nor that a subtitle under 0.4 s is split in half (the web refuses to split it). [app]
 
+## No "Blur off" line, blur sliders (PR #188): found in review, not fixed in the PR
+
+- A redo that brings a first detection back must count as blur asked for (`EditorController.redo`, `put()` in the web's `Editor.tsx`); no test covers it. [app, web] — detect, undo, "No face blur", redo, undo: expect blocked.
+- The size and strength sliders of a selected blur have no spoken name (`BlurSlider` in `EditorScreen.kt`), and size is read as a percent. [app] — add `contentDescription` and `stateDescription`.
+- Undo covers the size slider but not the strength next to it (look settings were never in the history). [app, web]
+- Dead code: `ctrl.sizePanel` and `ctrl.sfxGainPanel` with their rows under the timeline [app]; `userStop` in `Editor.tsx` and `SHEET.strip` in `sheet.ts` [web] — delete.
+- Texts that still name the removed "Turn on" button: a comment in `Editor.tsx`, `docs/face-reid.md`, `ci/web-tests.sh`, `docs/parity.md` (the action is Faces > Find faces). [all]
+- `web/tests/playback.cjs` no longer always presses "try again": it accepts that the cover left first. [web]
+- A web project whose first detection was cancelled before this change was saved as "blur not wanted", so it opens with no line and no warning. [web] — the saved file cannot tell the two cases apart.
+- Tests that fail now and then on the emulator or the runner: `TaskCancelTest.aCancelledTemplateCutsNothing` (expects the cut to be busy still) and `SearchPlayingTest.theVideoPlaysAsItWasLabelled…` (its failure message also crashes: `playState` nests `main {}`). [app]
+
 ## Ideas
 
 - Blur strength per face (today one strength covers every blur). [app, web] (owner asked for a strength control; per face was left out)
