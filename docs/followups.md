@@ -764,3 +764,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The warning for a namesake of a bleeped word near an edited line, and two hand lines sharing a word (`handWords`), have no test that fails when the rule is removed. [all]
 - More false warnings than with the old times when a bleeped word has a namesake close by. [all]
 - App and web differ on a word exactly at a 10 ms edge of a hand line (rounding). [all] — 3 of 20,000 random cases.
+- Splitting a subtitle by hand after its start was dragged past its first words can still make a first half of no length, never shown (the old code too, more often). [app] — in `Subtitles.splitAt` (`byHand`) keep 0.2 s for the first half too, as the web does.
+- A last word split off by hand can sit on the time of the word before it, so cutting that word out of the video drops the word's subtitle although the word is still heard. [app] — place such a half by its own words when mapping cuts.
+- Splitting off a word is refused in a few more cases when the bleeped word has an unbleeped namesake in the same line. [app]
+- Subtitles with no matching word times (edited text, SRT, lines typed by hand) keep the 100 ms floor in a split, so very short ones can run over the next (the old code too). [app]
+- The KDoc of `EditModel.splitCueAtWord` and the split comment in `Subtitles.splitAt` don't say that a split can start before its word, nor that a subtitle under 0.4 s is split in half (the web refuses to split it). [app]
