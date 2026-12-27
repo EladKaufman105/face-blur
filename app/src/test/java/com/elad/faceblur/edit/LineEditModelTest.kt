@@ -1,5 +1,6 @@
 package com.elad.faceblur.edit
 
+import com.elad.faceblur.subs.SubtitleEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -175,5 +176,70 @@ class LineEditModelTest {
         assertEquals(listOf(0, 1), m.orphanWords())
         assertFalse(m.toggleBleepWord(0))
         assertTrue(m.bleeps.isEmpty())
+    }
+
+    // ---- cue times apart from the words: lines typed again by hand, and ends kept through regrouping
+
+    private fun talk(ws: List<Triple<Long, Long, String>>, tot: Long, vararg speech: LongRange): EditModel {
+        val db = FloatArray((tot / 20).toInt()) { i -> if (speech.any { i * 20L in it }) -20f else -60f }
+        val m = EditModel(LongArray(10) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
+        m.setSentences(SubtitleEngine.sentences(ws, db, tot).map { NewCue(it.startMs, it.endMs, it.text, "", "he", it.words) })
+        return m
+    }
+
+    private fun shown(m: EditModel, id: Int): Pair<String, Boolean> =
+        m.cues.zip(m.exportCues(true)).first { it.first.id == id }.second.he to m.maskWarned().any { it.id == id }
+
+    @Test fun aBleepedFirstWordGivenTooEarlyStaysHiddenInALineTypedByHand() {
+        // The recognizer starts the bleeped word 0.4 s early, in the pause, so the line appears after it.
+        val ws = listOf(Triple(500L, 900L, "Hello"), Triple(900L, 1400L, "there."), Triple(2600L, 3300L, "Danny"), Triple(3300L, 3700L, "told"), Triple(3700L, 4200L, "us."), Triple(5200L, 5700L, "Then"), Triple(5700L, 6200L, "left."))
+        for (name in listOf("Danny", "Bob", "דני")) {
+            val m = talk(ws, 8000, 500L..1399L, 3000L..4199L, 5200L..6199L)
+            val line = m.cues[1]
+            m.toggleBleep(line.id, 0)
+            val at = line.startMs
+            m.deleteCue(line.id)
+            val id = m.addCueInGap(at, 8000)
+            m.editCueTexts(id, "$name told us.", "")
+            val (text, warns) = shown(m, id)
+            assertTrue("$name: $text", text.startsWith("****") || warns)
+        }
+    }
+
+    @Test fun aLineTypedAgainAsTwoKeepsTheBleepedWordInTheSecondHidden() {
+        val said = "so yesterday we all went down to the office Danny said and he told us what to do next.".split(" ")
+        val ws = said.mapIndexed { i, x -> Triple(1000L + i * 300, 1300L + i * 300, x) } + listOf(Triple(7700L, 8200L, "Then"), Triple(8200L, 8700L, "left."))
+        for (name in listOf("Danny", "Dani", "the-boss", "Bob")) {
+            val m = talk(ws, 10000, 1000L..6699L, 7700L..8699L)
+            val line = m.cues.first { 9 in it.wi!! }
+            m.toggleBleep(line.id, line.wi!!.indexOf(9))
+            val at = m.cues[0].startMs
+            for (c in m.cues.filter { it.wi!!.first() < said.size }.toList()) m.deleteCue(c.id)
+            val one = m.addCueInGap(at, 20000)
+            m.editCueTexts(one, "so yesterday we all went down to", "")
+            val two = m.addCueInGap(m.cue(one)!!.endMs, 20000)
+            m.editCueTexts(two, "the $name office and he told", "")
+            val (text, warns) = shown(m, two)
+            assertTrue("$name: $text", name !in text || warns)
+        }
+    }
+
+    @Test fun oneWordPerLineAndBackKeepsWhenEachSentenceLeaves() {
+        val ws = listOf(Triple(500L, 900L, "Hello"), Triple(900L, 1400L, "there."), Triple(2600L, 3000L, "We"), Triple(3000L, 3300L, "told"), Triple(3300L, 3700L, "them."), Triple(5200L, 5700L, "Then"), Triple(5700L, 6200L, "left."))
+        val m = talk(ws, 8000, 500L..1399L, 2600L..3999L, 5200L..6499L)
+        val ends = m.cues.map { it.endMs }
+        m.regroup(SplitRule(words = 1))
+        m.regroup(SplitRule())
+        assertEquals(ends, m.cues.map { it.endMs })
+    }
+
+    @Test fun anEndSetByHandIsNotLengthenedByRegrouping() {
+        val ws = listOf(Triple(200L, 600L, "Hello"), Triple(600L, 900L, "there."))
+        val m = talk(ws, 8000, 200L..899L)
+        m.beginGesture()
+        m.setCueEdge(m.cues[0].id, false, 1000)
+        m.regroup(SplitRule(words = 1))
+        m.regroup(SplitRule())
+        assertEquals(1000L, m.cues.single().endMs)
     }
 }

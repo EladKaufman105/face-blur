@@ -1,16 +1,18 @@
 package com.elad.faceblur.edit
 
 import com.elad.faceblur.subs.SubtitleEngine
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.TreeMap
 
 /**
- * Subtitles stay on screen through the speech's short pauses ([CueHold]) and never touch a bleep: the cue's start and end are display only,
- * the words keep the times they were given, and a bleep is made from those (the numbers below are the owner's clip: a 71 s Hebrew voiceover
- * whose subtitles left the screen blank for 1.0 to 1.5 s where the speech paused for 0.3 to 0.5 s).
+ * Subtitles appear a little before the speech starts and leave a little before it ends ([CueHold]), and never touch a bleep: the cue's start
+ * and end are display only, the words keep the times they were given, and a bleep is made from those. The web app runs the same vectors
+ * (shared/vectors/subs/cues.json, tests/cuehold.cjs).
  */
 class CueHoldTest {
     private fun w(a: Long, b: Long, t: String) = Triple(a, b, t)
@@ -19,159 +21,179 @@ class CueHoldTest {
     private fun env(totalMs: Long, vararg speech: LongRange): FloatArray =
         FloatArray((totalMs / 20).toInt()) { i -> if (speech.any { (i * 20L) in it }) -20f else -60f }
 
-    /** What sentences() made before: a cue ends at its last word's end (at least 0.8 s), never over the next one. */
-    private fun legacyEnds(ws: List<Triple<Long, Long, String>>, groups: List<IntRange>) = groups.mapIndexed { i, g ->
-        val a = ws[g.first].first
-        val next = groups.getOrNull(i + 1)?.let { ws[it.first].first } ?: Long.MAX_VALUE
-        maxOf(minOf(maxOf(ws[g.last].second, a + 800), next), a + 200)
-    }
+    private fun thrOf(db: FloatArray) = SilenceFinder.quietBelow(db)
 
-    // ---- end
+    /** What sentences() made before the hold: a cue ends at its last word's end (at least 0.8 s), never over the next one. */
+    private fun legacyEnd(start: Long, lastEnd: Long, next: Long?) = maxOf(minOf(maxOf(lastEnd, start + 800), next ?: Long.MAX_VALUE), start + 200)
+
+    // ---- leaving and appearing
 
     @Test
     fun aCloseNextCueIsWaitedFor() {
-        // The next cue starts 0.4 s after the last word: the screen is never blank in a pause that short.
-        assertEquals(3400L, CueHold.end(2000, 3000, 3400))
-        // 0.99 s: still closed.
-        assertEquals(3990L, CueHold.end(2000, 3000, 3990))
+        // The next cue appears 0.25 s or less after this one would leave: no blink.
+        assertEquals(3100L, CueHold.leaves(2000, 3000, 3100))
+        assertEquals(3210L, CueHold.leaves(2000, 3000, 3210))
     }
 
     @Test
     fun aFarNextCueIsNotWaitedFor() {
-        // A gap of 1 s or more is a real pause: half a second past the last word.
-        assertEquals(3500L, CueHold.end(2000, 3000, 4000))
-        assertEquals(3500L, CueHold.end(2000, 3000, 9000))
+        // A longer pause: the screen goes blank just before the speech ends.
+        assertEquals(2960L, CueHold.leaves(2000, 3000, 3211))
+        assertEquals(2960L, CueHold.leaves(2000, 3000, 9000))
+        assertEquals(2960L, CueHold.leaves(2000, 3000, null))
     }
 
     @Test
-    fun theLastCueStaysHalfASecondPastItsLastWord() {
-        assertEquals(3500L, CueHold.end(2000, 3000, null))
+    fun aShortCueStaysAtLeastItsMinimum() {
+        assertEquals(2800L, CueHold.leaves(2000, 2100, null))
+        // But never past the next cue.
+        assertEquals(2500L, CueHold.leaves(2000, 2100, 2500))
     }
 
     @Test
-    fun aShortCueStaysAtLeastEightHundredMsButNotOverTheNextOne() {
-        // One short word (100 ms) at the end: 0.8 s on screen.
-        assertEquals(2800L, CueHold.end(2000, 2100, null))
-        // The next cue comes after 0.5 s: not past it.
-        assertEquals(2500L, CueHold.end(2000, 2100, 2500))
+    fun overlappingWordsEndBeforeTheNextStarts() {
+        assertEquals(3000L, CueHold.leaves(2000, 3200, 3000))
+        // The cap is last: whatever the floor, never past the next cue.
+        assertEquals(2100L, CueHold.leaves(2000, 2050, 2100))
+        assertEquals(2010L, CueHold.leaves(2000, 2050, 2010))
     }
 
     @Test
-    fun cueEndsNeverPassTheNextStartWhenTheWordsOverlap() {
-        // The next word starts before this one ends (overlapping times): it ends where the next starts (at least 200 ms).
-        assertEquals(3000L, CueHold.end(2000, 3200, 3000))
-        // A next start under 200 ms after: the cap is last, the cue does not keep a 200 ms floor over the next one.
-        assertEquals(2100L, CueHold.end(2000, 2050, 2100))
-        assertEquals(2010L, CueHold.end(2000, 2050, 2010))
+    fun aCueAppearsJustBeforeItsSpeechAndAfterTheOneBefore() {
+        assertEquals(900L, CueHold.appears(1000))
+        assertEquals(0L, CueHold.appears(40))
+        // The one before appeared at 950 and its word started 300 ms earlier: at least 100 ms apart.
+        assertEquals(1050L, CueHold.appears(1000, 950, 300))
+        // Words 30 ms apart: the least there is, 40 ms.
+        assertEquals(990L, CueHold.appears(1000, 950, 30))
+        // Never at the same moment, even for words given the same start: no subtitle of no length.
+        assertEquals(990L, CueHold.appears(1000, 950, 0))
     }
 
-    // ---- start
+    // ---- where the speech starts
 
     @Test
-    fun aCueStartsWhereTheSoundStartsWhenItsFirstWordIsLate() {
-        // Owner's clip, example 2: speech to 2.9, silence 3.0-3.4, speech again from 3.5, the first word is given at 4.0.
-        val db = env(6000, 0L..2900L, 3500L..6000L)
-        val thr = SilenceFinder.quietBelow(db)
-        assertEquals(3500L, CueHold.start(db, thr, 4000, 2900))
-    }
-
-    @Test
-    fun aCueNeverStartsBeforeThePreviousWordEnded() {
-        // The sound is loud all the way (no pause): the cue starts at most where the last word before ended.
-        val db = env(6000, 0L..6000L)
-        val thr = SilenceFinder.quietBelow(db) // a flat sound: nothing is quiet, whatever the level
-        assertEquals(3700L, CueHold.start(db, thr, 4000, 3700))
+    fun aWordThatStartsLateIsFoundFromTheSound() {
+        // Speech 3.5 s to 4.5 s, silence before (from 2.9 s): the recognizer's first word starts 0.5 s late.
+        val db = env(8000, 0L..2900L, 3500L..4500L)
+        assertEquals(3500L, CueHold.speechOnset(db, thrOf(db), 4000, 4500, 2900))
     }
 
     @Test
-    fun aCueStartsAtMostSixHundredMsEarly() {
+    fun aWordGivenInSilenceStartsWithItsSpeech() {
+        val db = env(8000, 500L..1500L, 3000L..4500L)
+        // 0.9 s early: forward to the speech.
+        assertEquals(3000L, CueHold.speechOnset(db, thrOf(db), 2100, 3900, 1500))
+        // Never past the word's end: then the word's own time, a little early.
+        assertEquals(2050L, CueHold.speechOnset(db, thrOf(db), 2100, 2500, 1500))
+    }
+
+    @Test
+    fun aWordIsNotPulledToTheBoundWithoutAPause() {
+        // The sound is loud all the way back: it can't tell, so the word's own time (a little early), not 600 ms before it.
         val db = env(8000, 0L..8000L)
-        assertEquals(3400L, CueHold.start(db, -80f, 4000, 0))
+        assertEquals(3950L, CueHold.speechOnset(db, thrOf(db), 4000, 4500, 0))
+        // With no sound at all too.
+        assertEquals(3950L, CueHold.speechOnset(null, 0f, 4000, 4500, 0))
     }
 
     @Test
-    fun aCueWhoseWordStartsRightAfterQuietKeepsItsStart() {
-        val db = env(6000, 0L..2900L, 4000L..6000L)
-        val thr = SilenceFinder.quietBelow(db)
-        assertEquals(4000L, CueHold.start(db, thr, 4000, 2900))
-        // No envelope (it could not be read): the first word's start.
-        assertEquals(4000L, CueHold.start(null, 0f, 4000, 2900))
+    fun aStopConsonantIsNotAPause() {
+        // Two quiet steps at 3.80-3.84: the speech goes on through them, back to 3.5 s. Three are a pause.
+        val dip = env(8000, 3500L..3799L, 3840L..4500L)
+        assertEquals(3500L, CueHold.speechOnset(dip, -40f, 4000, 4500, 0))
+        val pause = env(8000, 3500L..3779L, 3840L..4500L)
+        assertEquals(3840L, CueHold.speechOnset(pause, -40f, 4000, 4500, 0))
+    }
+
+    // ---- where it ends
+
+    @Test
+    fun theEndOfTheSpeechIsTakenFromTheSound() {
+        // The speech goes on to 1.7 s (a single quiet step at 1.4 s is a dip).
+        val db = env(8000, 0L..1399L, 1420L..1699L, 3000L..6000L)
+        val thr = thrOf(db)
+        assertEquals(1700L, CueHold.speechEnd(db, thr, 600, 1000, null))
+        // The recognizer ends late, in the pause: back to the speech.
+        assertEquals(1700L, CueHold.speechEnd(db, thr, 600, 2200, 3000))
+        // Speech all the way to the next cue's: one runs into the other.
+        val on = env(8000, 0L..8000L)
+        assertEquals(1340L, CueHold.speechEnd(on, thrOf(on), 600, 1000, 1300))
+        // No pause within reach and nothing next: the word's end.
+        assertEquals(5000L, CueHold.speechEnd(on, thrOf(on), 4000, 5000, null))
+        // No sound: a little past the word's end.
+        assertEquals(1100L, CueHold.speechEnd(null, 0f, 600, 1000, null))
     }
 
     @Test
-    fun aTinyDipInTheSoundIsNotAPause() {
-        val db = env(6000, 0L..2900L, 3500L..3700L, 3740L..6000L) // one quiet step at 3720
-        val thr = SilenceFinder.quietBelow(db)
-        assertEquals(3500L, CueHold.start(db, thr, 4000, 2900))
-    }
-
-    @Test
-    fun theTailFollowsTheSpeechAfterTheLastWord() {
-        val db = env(10000, 0L..1700L, 5000L..9000L)
-        val thr = SilenceFinder.quietBelow(db)
-        // The word ends at 1.0 s, the speech goes on to 1.7 s (the step after is 1720).
-        assertEquals(1720L, CueHold.speechEnd(db, thr, 1000, null))
-        // Not past the next cue's start.
-        assertEquals(1300L, CueHold.speechEnd(db, thr, 1000, 1300))
-        // Quiet where the word ends: nothing to follow.
-        assertEquals(3000L, CueHold.speechEnd(db, thr, 3000, null))
-        // At most TAIL_MAX_MS past the word, however long the speech goes on.
-        assertEquals(6000L, CueHold.speechEnd(db, thr, 5000, null))
-        // No envelope: the word's end.
-        assertEquals(1000L, CueHold.speechEnd(null, 0f, 1000, null))
-        // The cue ends half a second past the speech, or at the next cue when that is close.
-        assertEquals(2220L, CueHold.end(0, 1000, null, db, thr))
-        assertEquals(2000L, CueHold.end(0, 1000, 2000, db, thr))
-    }
-
-    // ---- sentences: the owner's two examples, gaps before and after
-
-    @Test
-    fun theOwnersExamplesHaveNoBlankGapAnyMore() {
-        // Example 2: a cue ends at 2.9, silence 3.0-3.4, speech 3.5, the next cue's first word is given at 4.0.
-        // Example 1: a cue's last word ends at 21.0 (speech goes on to 21.7), silence 21.8-22.2, speech from 22.3, the next first word at 22.5.
+    fun theOwnersExamples() {
+        // Speech 0-2.9 s, 3.5-6 s, 19.9-21.7 s and from 22.3 s; the recognizer's times are off by up to half a second.
         val ws = listOf(
             w(0, 500, "a"), w(600, 1200, "b"), w(1300, 2900, "c"),
             w(4000, 4500, "d"), w(4600, 5200, "e"), w(5300, 6000, "f."),
             w(20000, 21000, "g"),
             w(22500, 23000, "h"),
         )
-        val db = env(25000, 0L..2900L, 3500L..6000L, 19900L..21700L, 22300L..25000L)
-        val groups = listOf(0..2, 3..5, 6..6, 7..7)
-        val old = legacyEnds(ws, groups)
-        // Words 5 -> 6 are 14 s apart: one pause makes a new sentence; the first three words end at 2.9 and "d" follows 1.1 s later (> 0.7 s).
+        val db = env(25000, 0L..2899L, 3500L..5999L, 19900L..21699L, 22300L..24999L)
         val s = SubtitleEngine.sentences(ws, db)
         assertEquals(4, s.size)
-        // Example 2: the cue starts at 3.5 and the one before stays until then: no blank.
-        assertEquals(3500L, s[1].startMs)
-        assertEquals(3500L, s[0].endMs)
-        assertEquals(2900L, old[0]) // before: ended at 2.9, the next started at 4.0: a 1.1 s blank.
-        // Example 1: "g" ends at 21.0 but the speech goes on to 21.7, then silence, speech again from 22.3 (the next word is given at 22.5):
-        // the cue stays at least until the speech under it has ended, and (the next cue being 0.6 s after that) until the next starts.
-        assertEquals(22300L, s[3].startMs)
-        assertTrue(s[2].endMs >= 21700L)
-        assertEquals(22300L, s[2].endMs)
-        assertEquals(21000L, old[2]) // before: gone at 21.0, 1.5 s blank.
-        // No overlap, ever.
+        // Each appears 0.1 s before its speech.
+        assertEquals(listOf(3400L, 19800L, 22200L), s.drop(1).map { it.startMs })
+        // And leaves just before it ends: the pause is blank (the first word's sound is loud back to 0, so it keeps its own time).
+        assertEquals(2860L, s[0].endMs)
+        assertEquals(5960L, s[1].endMs)
+        assertEquals(21660L, s[2].endMs)
         for (i in 0 until s.size - 1) assertTrue(s[i].endMs <= s[i + 1].startMs)
-        // Blank time between cues: before and after.
-        // Only the gaps under 2 s (the longer ones are real silence between the speech).
-        fun blank(starts: List<Long>, ends: List<Long>) = (0 until starts.size - 1).sumOf { (starts[it + 1] - ends[it]).takeIf { g -> g in 1..1999 } ?: 0L }
-        val before = blank(groups.map { ws[it.first].first }, old)
-        val after = blank(s.map { it.startMs }, s.map { it.endMs })
-        println("blank between cues: before $before ms, after $after ms")
-        assertTrue(after < before)
+    }
+
+    private fun vectors(): JSONObject {
+        var d: File? = File("").absoluteFile
+        while (d != null) {
+            val f = File(d, "shared/vectors/subs/cues.json")
+            if (f.exists()) return JSONObject(f.readText())
+            d = d.parentFile
+        }
+        error("shared/vectors/subs/cues.json not found")
     }
 
     @Test
-    fun sentencesWithoutAnEnvelopeStartAtTheirFirstWord() {
-        val ws = listOf(w(0, 400, "a."), w(1000, 1400, "b."))
+    fun theSharedVectorsGiveTheSameTimesAsTheWeb() {
+        val cases = vectors().getJSONArray("cases")
+        assertTrue(cases.length() >= 18)
+        val bad = ArrayList<String>()
+        for (n in 0 until cases.length()) {
+            val c = cases.getJSONObject(n)
+            val wa = c.getJSONArray("words")
+            val ws = (0 until wa.length()).map { wa.getJSONArray(it).let { x -> w(x.getLong(0), x.getLong(1), x.getString(2)) } }
+            val db = if (c.optBoolean("noEnvelope")) null else {
+                val speech = c.getJSONArray("speech")
+                env(c.getLong("totalMs"), *Array(speech.length()) { speech.getJSONArray(it).let { x -> x.getLong(0) until x.getLong(1) } })
+            }
+            val sentences = SubtitleEngine.sentences(ws, db, if (c.has("duration")) c.getLong("duration") else null)
+            val perCue = c.optInt("maxWords")
+            val got = sentences.flatMapIndexed { i, s ->
+                if (perCue == 0) listOf(s.startMs to s.endMs) else {
+                    val cue = Cue(1, s.startMs, s.endMs, s.text, "", 1, "he", s.words)
+                    val soundEnd = if (c.has("duration")) c.getLong("duration") else null
+                    Subtitles.split(cue, SplitRule(words = perCue), 1, null, db, null, sentences.getOrNull(i + 1)?.startMs, soundEnd) { 0 }.map { it.startMs to it.endMs }
+                }
+            }
+            val ca = c.getJSONArray("cues")
+            val want = (0 until ca.length()).map { ca.getJSONArray(it).let { x -> x.getLong(0) to x.getLong(1) } }
+            if (got != want) bad += "${c.getString("name")}: got $got, want $want"
+        }
+        assertEquals(bad.joinToString("\n"), 0, bad.size)
+    }
+
+    @Test
+    fun sentencesWithoutAnEnvelopeGoByTheWords() {
+        val ws = listOf(w(100, 400, "a."), w(1000, 1400, "b."))
         val s = SubtitleEngine.sentences(ws)
-        assertEquals(listOf(0L, 1000L), s.map { it.startMs })
-        // 0.6 s after the last word: the next cue is close, so the first stays until it starts.
-        assertEquals(1000L, s[0].endMs)
-        // The last cue: 0.8 s on screen at least (0.4 s word + 0.5 s = 0.9 s).
-        assertEquals(1900L, s[1].endMs)
+        // 0.15 s before the word.
+        assertEquals(listOf(0L, 850L), s.map { it.startMs })
+        // 0.8 s on screen at least, then the next is close: it stays until it appears.
+        assertEquals(850L, s[0].endMs)
+        assertEquals(1650L, s[1].endMs)
     }
 
     @Test
@@ -184,7 +206,7 @@ class CueHoldTest {
     fun overlappingWordsNeverOverlapTheCues() {
         val ws = listOf(w(0, 1500, "a."), w(1000, 2000, "b."), w(1900, 2600, "c."))
         val s = SubtitleEngine.sentences(ws, env(4000, 0L..4000L))
-        assertEquals(listOf(0L, 1000L, 1900L), s.map { it.startMs })
+        assertEquals(listOf(0L, 850L, 1750L), s.map { it.startMs })
         for (i in 0 until s.size - 1) assertTrue(s[i].endMs <= s[i + 1].startMs)
     }
 
@@ -196,7 +218,7 @@ class CueHoldTest {
         assertEquals(listOf(0L to 500L, 600L to 1200L), s[0].words.map { it.startMs to it.endMs })
         assertEquals(listOf(4000L to 4500L, 4600L to 5200L), s[1].words.map { it.startMs to it.endMs })
         // The cue starts earlier than its first word.
-        assertEquals(3500L, s[1].startMs)
+        assertEquals(3400L, s[1].startMs)
         assertTrue(s[1].startMs < s[1].words[0].startMs)
     }
 
@@ -209,8 +231,10 @@ class CueHoldTest {
     fun piecesStayUntilTheNextStartsWhenTheyAreClose() {
         val c = cueOf(0L to 500L, 1100L to 1600L, 2000L to 2500L, 4000L to 4500L, text = "a b c d")
         val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2, 3, 4), 1) { 0 }
-        // a: next starts at 1100 (0.6 s after its end): until 1100. b: until 2000. c: next at 4000, 1.5 s after: 2500 + 500.
-        assertEquals(listOf(1100L, 2000L, 3000L), p.take(3).map { it.endMs })
+        // No sound: each later piece appears 0.15 s before its word.
+        assertEquals(listOf(950L, 1850L, 3850L), p.drop(1).map { it.startMs })
+        // a: the next appears soon after 0.8 s. b: 0.8 s reaches the next. c: a long pause, so it leaves after its 0.8 s.
+        assertEquals(listOf(950L, 1850L, 2650L), p.take(3).map { it.endMs })
         // The last piece keeps the cue's end.
         assertEquals(c.endMs, p.last().endMs)
         assertEquals(c.startMs, p.first().startMs)
@@ -221,15 +245,19 @@ class CueHoldTest {
     fun piecesOfARegroupedSentenceFollowTheSoundWhenItIsThere() {
         val c = cueOf(0L to 500L, 1100L to 1600L, text = "a b")
         // The speech under the first piece goes on to 0.8 s and starts again at 1.0 s, 0.1 s before the second word is given.
-        val db = env(4000, 0L..800L, 1000L..2000L)
+        val db = env(4000, 0L..799L, 1000L..2000L)
         val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1, null, db) { 0 }
-        assertEquals(1000L, p[1].startMs)
-        assertEquals(1000L, p[0].endMs)
+        assertEquals(900L, p[1].startMs)
+        assertEquals(900L, p[0].endMs)
         assertEquals(0L, p[0].startMs)
-        // Without the sound: as before, from the words' times.
+        // Without the sound: from the words' times.
         val q = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1) { 0 }
-        assertEquals(1100L, q[1].startMs)
-        assertEquals(1100L, q[0].endMs)
+        assertEquals(950L, q[1].startMs)
+        assertEquals(950L, q[0].endMs)
+        // A split by hand starts exactly at its word.
+        val h = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1, byHand = true) { 0 }
+        assertEquals(1100L, h[1].startMs)
+        assertEquals(800L, h[0].endMs)
     }
 
     @Test
@@ -248,9 +276,9 @@ class CueHoldTest {
     @Test
     fun theLastCueNeverOutlastsTheSound() {
         val ws = listOf(w(0, 400, "a."), w(1000, 1900, "b."))
-        // The sound ends at 2.0 s: the last cue (1.9 + 0.5 s) ends there.
-        assertEquals(2000L, SubtitleEngine.sentences(ws, null, 2000).last().endMs)
-        assertEquals(2400L, SubtitleEngine.sentences(ws, null, 9000).last().endMs)
+        // The sound ends at 1.5 s: the last cue (which would stay to 1.96 s) ends there.
+        assertEquals(1500L, SubtitleEngine.sentences(ws, null, 1500).last().endMs)
+        assertEquals(1960L, SubtitleEngine.sentences(ws, null, 9000).last().endMs)
     }
 
     @Test
@@ -264,10 +292,13 @@ class CueHoldTest {
         val q = Subtitles.splitAt(o, intArrayOf(0, 1, 2, 3), 1) { 0 }
         for (i in 0 until q.size - 1) assertTrue(q[i].startMs <= q[i + 1].startMs)
         for (x in q) assertTrue(x.endMs >= x.startMs)
-        // The last piece ends where the cue ends, with no 100 ms floor over the next cue.
+        // The last piece ends where the next subtitle starts, with no 100 ms floor over it; with none after it, it stays its 0.8 s,
+        // though not past the end of the sound.
         val d = Cue(1, 0, 150, "a b", "", 1, "he", listOf(TimedWord(0, 100), TimedWord(100, 150)))
+        assertEquals(150L, Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1, nextStart = 150) { 0 }.last().endMs)
         val r = Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1) { 0 }
-        assertEquals(150L, r.last().endMs)
+        assertEquals(r.last().startMs + 800, r.last().endMs)
+        assertEquals(500L, Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1, soundEnd = 500) { 0 }.last().endMs)
     }
 
     @Test
@@ -368,6 +399,113 @@ class CueHoldTest {
         assertEquals(0L, m.cue(id)!!.startMs)
     }
 
+    // ---- words per subtitle: none of no length, none out of order, none over the next
+
+    @Test
+    fun noPieceOrSentenceHasNoLengthOrRunsIntoTheNext() {
+        val random = java.util.Random(5)
+        fun rnd() = random.nextDouble()
+        repeat(4000) { r ->
+            var t = if (rnd() < 0.3) 0L else (rnd() * 1000).toLong()
+            val ws = (0 until 1 + random.nextInt(12)).map { i ->
+                if (i > 0) t += if (rnd() < 0.5) 0L else if (rnd() < 0.7) (rnd() * 200).toLong() else 300 + (rnd() * 1500).toLong()
+                val len = if (rnd() < 0.1) 0L else if (rnd() < 0.3) 20 + (rnd() * 100).toLong() else 150 + (rnd() * 500).toLong()
+                w(t, t + len, "w$i" + if (rnd() < 0.25) "." else "").also { t += len }
+            }
+            val total = (t * if (rnd() < 0.2) 0.6 else 1.0).toLong() + 1000
+            val db = if (rnd() < 0.3) null else env(total, *ws.filter { rnd() < 0.9 }.map { (it.first - 100 + (rnd() * 200).toLong()) until (it.second - 100 + (rnd() * 200).toLong()) }.toTypedArray())
+            val m = model()
+            m.setSentences(SubtitleEngine.sentences(ws, db).map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) })
+            fun check(what: String) {
+                val c = m.cues
+                for (i in c.indices) assertTrue("$what, run $r, words $ws: ${c.map { it.startMs to it.endMs }}", c[i].endMs > c[i].startMs && (i == 0 || c[i].startMs >= c[i - 1].endMs))
+            }
+            check("sentences")
+            for (rule in listOf(SplitRule(words = 1), SplitRule(words = 1 + random.nextInt(3)), SplitRule(chars = 8), SplitRule(), SplitRule(words = 2))) {
+                m.regroup(rule, true, db)
+                check("regroup $rule")
+            }
+        }
+    }
+
+    @Test
+    fun theLastWordSplitOffByHandIsShown() {
+        // No pause before the next sentence: the first subtitle leaves before its last word starts.
+        val ws = listOf(w(500, 800, "We"), w(800, 1200, "want"), w(1200, 1350, "to"), w(1350, 1460, "go."), w(1460, 1800, "Then"), w(1800, 2300, "stop."))
+        for (db in listOf(null, env(4000, 500L..2299L))) {
+            val m = model()
+            m.setSentences(SubtitleEngine.sentences(ws, db).map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) })
+            val end = m.cues[0].endMs
+            assertTrue(end <= 1350)
+            assertTrue(m.splitCueAtWord(m.cues[0].id, 3) >= 0)
+            assertEquals(listOf("We want to", "go.", "Then stop."), m.cues.map { it.en })
+            assertEquals(listOf(end - 200, end), listOf(m.cues[1].startMs, m.cues[1].endMs))
+            assertEquals(end - 200, m.cues[0].endMs)
+        }
+    }
+
+    @Test
+    fun aSplitByHandNeverMakesASubtitleOfNoLengthOrOverTheNext() {
+        val random = java.util.Random(6)
+        fun rnd() = random.nextDouble()
+        repeat(3000) { r ->
+            var t = (rnd() * 1000).toLong()
+            val ws = (0 until 4 + random.nextInt(9)).map { i ->
+                if (i > 0 && rnd() < 0.3) t += (rnd() * 900).toLong()
+                val len = 60 + (rnd() * 500).toLong()
+                w(t, t + len, "w$i" + if (rnd() < 0.25) "." else "").also { t += len }
+            }
+            val db = if (rnd() < 0.3) null else env(t + 1000, *ws.map { (it.first - 100 + (rnd() * 200).toLong()) until (it.second - 100 + (rnd() * 200).toLong()) }.toTypedArray())
+            val m = model()
+            m.setSentences(SubtitleEngine.sentences(ws, db).map { NewCue(it.startMs, it.endMs, "", it.text, "en", it.words) })
+            m.regroup(SplitRule(words = random.nextInt(5)), true, db)
+            val whole = m.cues.filter { it.words!!.size > 1 }.let { if (it.isEmpty()) return@repeat else it[random.nextInt(it.size)] }
+            val k = 1 + random.nextInt(whole.words!!.size - 1)
+            assertTrue(m.splitCueAtWord(whole.id, k) >= 0)
+            val c = m.cues
+            for (i in c.indices) assertTrue("run $r, split at $k, words $ws: ${c.map { it.startMs to it.endMs }}", c[i].endMs > c[i].startMs && (i == 0 || c[i].startMs >= c[i - 1].endMs))
+        }
+    }
+
+    // ---- effects that show words one by one
+
+    @Test
+    fun theSharedRevealVectorsGiveTheSameTimesAsTheWeb() {
+        val cases = vectors().getJSONArray("reveal")
+        assertTrue(cases.length() >= 7)
+        for (n in 0 until cases.length()) {
+            val c = cases.getJSONObject(n)
+            val wa = c.getJSONArray("words")
+            val times = (0 until wa.length()).map { wa.getJSONArray(it).let { x -> x.getLong(0) to x.getLong(1) } }
+            val cue = c.getJSONArray("cue")
+            val got = CueHold.revealStarts(LongArray(times.size) { times[it].first * 1000 }, times.maxOf { it.second } * 1000, cue.getLong(0) * 1000, cue.getLong(1) * 1000)
+            val want = c.getJSONArray("out")
+            assertEquals(c.getString("name"), (0 until want.length()).map { want.getLong(it) }, got.map { Math.round(it / 1000.0) })
+        }
+    }
+
+    @Test
+    fun everyWordShowsInsideItsSubtitleAndKeepsItsTime() {
+        val ws = (0 until 9).map { w(1000 + it * 250L, if (it == 8) 3080L else 1250 + it * 250L, "w$it" + if (it == 8) "." else "") }
+        val db = env(5000, 1000L..3079L)
+        val s = SubtitleEngine.sentences(ws, db, 5000)
+        for (perCue in listOf(0, 1, 3)) {
+            val cues = s.flatMap { x ->
+                val cue = Cue(1, x.startMs, x.endMs, "", x.text, 1, "en", x.words)
+                if (perCue == 0) listOf(cue) else Subtitles.split(cue, SplitRule(words = perCue), 1, null, db, null, null, 5000) { 0 }
+            }
+            for (c in cues) {
+                val shown = c.blockTimes(SubLang.ORIGINAL, false).single()!!
+                // The first word shows with the subtitle, each after the one before, all inside it: never a blank, every word drawn.
+                assertEquals(c.startMs * 1000, shown.first())
+                for (i in 1 until shown.size) assertTrue(shown[i] > shown[i - 1])
+                assertTrue(shown.last() < c.endMs * 1000)
+                // The words keep the times they were given.
+                assertEquals(c.words!!.map { it.startMs }, c.words!!.map { ws.first { w -> w.second == it.endMs }.first })
+            }
+        }
+    }
+
     // ---- privacy: bleeps are made from the words' times, never the cue's
 
     /** A recognized sentence list as the engine makes it: the cue times differ between [hold] on and off, the words' do not. */
@@ -385,7 +523,7 @@ class CueHoldTest {
             val text = raw.subList(k, k + ws.size).joinToString(" ") { it.third }
             k += ws.size
             if (hold) NewCue(s.startMs, s.endMs, text, "", "he", ws)
-            else NewCue(s.words.first().startMs, maxOf(s.words.last().endMs, s.words.first().startMs + 800), text, "", "he", ws)
+            else NewCue(s.words.first().startMs, legacyEnd(s.words.first().startMs, s.words.last().endMs, null), text, "", "he", ws)
         }
     }
 
@@ -404,7 +542,7 @@ class CueHoldTest {
         assertFalse(a.isEmpty())
         assertEquals(a, b)
         assertEquals(sa, sb)
-        // The cues did change (the hold is on), so the test compares something.
+        // The cues did change (the rule is on), so the test compares something.
         val on = model().also { it.setSentences(cues(true)) }.cues.map { it.startMs to it.endMs }
         val off = model().also { it.setSentences(cues(false)) }.cues.map { it.startMs to it.endMs }
         assertTrue(on != off)

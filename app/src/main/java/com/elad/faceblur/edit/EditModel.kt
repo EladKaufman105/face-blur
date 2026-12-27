@@ -5,6 +5,7 @@ import com.elad.faceblur.analysis.Det
 import com.elad.faceblur.analysis.Geometry
 import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
+import com.elad.faceblur.gen.CueConst
 import com.elad.faceblur.subs.Align
 import com.elad.faceblur.subs.SpokenWord
 import com.elad.faceblur.subs.SubLanguages
@@ -143,7 +144,16 @@ class Cue(
      */
     var wi: List<Int>? = null,
 ) {
-    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi)
+    /** The end the user gave this subtitle by moving its edge (-1: none). Holds while [endMs] is still it: a regrouping keeps it. */
+    var handEnd: Long = -1
+
+    /**
+     * On a last piece a regrouping kept longer than its sentence: the end it gave the piece, and the sentence's own end, which joining the
+     * pieces again restores while the piece's end is still that. Neither this nor [handEnd] is saved with the project.
+     */
+    var keptFrom: Pair<Long, Long>? = null
+
+    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom }
 
     /** The text in the spoken language (Hebrew if unknown). */
     val srcText get() = when (src) {
@@ -176,11 +186,11 @@ class Cue(
         }
     }
 
-    /** Start times (µs) of the spoken text's words, if known and still matching the text. */
+    /** When each of the spoken text's words shows (µs; [CueHold.revealStarts]), if their times are known and still match the text. */
     fun wordStartsUs(): LongArray? {
         val w = words ?: return null
         if (w.size != Subtitles.words(srcText).size) return null
-        return LongArray(w.size) { w[it].startMs * 1000 }
+        return CueHold.revealStarts(LongArray(w.size) { w[it].startMs * 1000 }, w.maxOfOrNull { it.endMs * 1000 } ?: 0L, startMs * 1000, endMs * 1000)
     }
 
     /** [blocks] with each one's word start times (only the spoken text has them). */
@@ -1356,7 +1366,10 @@ class EditModel(
         var kept = 0
         if (undoable) snapshot()
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
-        for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
+        val sorted = cues.sortedBy { it.startMs }
+        for (c in sorted) groups.getOrPut(c.group) { ArrayList() } += c
+        // The video's end: a last subtitle is not kept past it.
+        val soundEnd = times.lastOrNull()?.let { (it + (1_000_000f / fps).toLong()) / 1000 }
         val out = ArrayList<Cue>()
         for ((g, cs) in groups) {
             // A subtitle never mixes speakers: each speaker's run is cut on its own.
@@ -1365,7 +1378,9 @@ class EditModel(
                 var b = a + 1
                 while (b < cs.size && cs[b].speaker == cs[a].speaker) b++
                 val run = cs.subList(a, b)
-                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words, envelope, thr) { nextCueId++ }
+                // When the subtitle after this run appears: the run's last piece stays for it and no piece starts past it.
+                val next = sorted.getOrNull(sorted.indexOfFirst { it === run.last() } + 1)?.startMs
+                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words, envelope, thr, next, soundEnd) { nextCueId++ }
                 // A run that warns, or whose pieces would hide less than it did or warn, stays as it was (the words could not tell where they
                 // went). It is counted (for the notice) only when the regrouping would have changed it: pieces that equal the run leave nothing out.
                 if (keepsMask(run, pieces)) out += pieces else { out += run; if (differs(run, pieces)) kept++ }
@@ -1401,7 +1416,7 @@ class EditModel(
         val n = Subtitles.words(c.srcText).size
         if (k <= 0 || k >= n) return -1
         var first = true
-        val parts = Subtitles.splitAt(c, intArrayOf(0, k, n), c.group, words) { if (first) { first = false; c.id } else nextCueId++ }
+        val parts = Subtitles.splitAt(c, intArrayOf(0, k, n), c.group, words, byHand = true) { if (first) { first = false; c.id } else nextCueId++ }
         // A subtitle that shows a bleeped word, or a half that would hide less than the whole did, is not split (the web's splitCue): the halves could not tell which word went where.
         if (bleeps.isNotEmpty()) {
             val x = ctx()
@@ -1453,11 +1468,40 @@ class EditModel(
         if (end - start < 400) return -1
         snapshot()
         val c = Cue(nextCueId++, start, end, "", "")
-        c.wi = Align.unownedIn(ownedWords(), words, start, end)
+        c.wi = handWords(start, end)
         cues += c
         cues.sortBy { it.startMs }
         changed()
         return c.id
+    }
+
+    /**
+     * The words that a new line made by hand at [start]..[end] holds (the web's `handWords`): those said in its time with no subtitle yet, one
+     * still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first own word (a
+     * subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length takes
+     * nothing past its end: that is left for the next line made by hand.
+     */
+    private fun handWords(start: Long, end: Long): List<Int> {
+        fun own(c: Cue) = c.wi.orEmpty().filter { it in words.indices }
+        val next = cues.filter { it.startMs > start }.minByOrNull { it.startMs }
+        val prev = cues.filter { it.startMs <= start }.maxByOrNull { it.startMs }
+        var lo = start
+        var hi = end
+        // (10 ms past its start, as a word in a line's time is judged.)
+        if (next != null && end >= next.startMs - 1) own(next).minOfOrNull { words[it].t.startMs }?.let { hi = max(end, min(it + 10, end + CueConst.CUE_ORPHAN_REACH_MS)) }
+        if (prev != null && start - prev.endMs <= CueConst.CUE_JOIN_GAP_MS) own(prev).maxOfOrNull { words[it].t.endMs }?.let { lo = min(start, it) }
+        // A word some line's text shows is that line's. Else it is held by this line too when which of the two it is typed into can't be told:
+        // its holder appears only after it is said, or it is said mostly under this line.
+        val owners = HashMap<Int, MutableList<Cue>>()
+        for (c in cues) for (k in own(c)) owners.getOrPut(k) { ArrayList() } += c
+        return words.indices.filter { k ->
+            val w = words[k].t
+            if (!Align.hasLetters(words[k].text) || w.startMs >= hi) return@filter false
+            val held = owners[k] ?: return@filter w.startMs >= lo - 10 || w.endMs > start + 1
+            val key = Align.keyOf(words[k].text)
+            if (held.any { c -> Align.tokensOf(c.srcText).any { Align.keyOf(it.t) == key } }) return@filter false
+            (w.startMs < start && (w.startMs + w.endMs) / 2 > start) || (w.startMs >= lo - 10 && held.all { it.startMs > w.startMs + 10 })
+        }
     }
 
     /** Joins a subtitle with the next one. */
@@ -1470,6 +1514,8 @@ class EditModel(
         val b = sorted[i + 1]
         val m = Subtitles.merge(listOf(a, b))
         a.endMs = m.endMs
+        a.handEnd = m.handEnd
+        a.keptFrom = m.keptFrom
         a.he = m.he
         a.en = m.en
         a.trm = m.trm
@@ -1584,7 +1630,7 @@ class EditModel(
         snapshot()
         val next = cues.filter { it.startMs > ms }.minOfOrNull { it.startMs } ?: maxMs
         val c = Cue(nextCueId++, ms, min(next, ms + 2000).coerceAtLeast(ms + 300), "", "")
-        c.wi = Align.unownedIn(ownedWords(), words, c.startMs, c.endMs)
+        c.wi = handWords(c.startMs, c.endMs)
         cues += c
         cues.sortBy { it.startMs }
         changed()
@@ -1594,7 +1640,7 @@ class EditModel(
     /** Moves a subtitle edge; no undo snapshot (see [beginGesture]). */
     fun setCueEdge(id: Int, start: Boolean, ms: Long) {
         val c = cue(id) ?: return
-        if (start) c.startMs = ms.coerceIn(0, max(0L, c.endMs - 100)) else c.endMs = ms.coerceAtLeast(c.startMs + 100)
+        if (start) c.startMs = ms.coerceIn(0, max(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
         cues.sortBy { it.startMs }
         changed()
     }

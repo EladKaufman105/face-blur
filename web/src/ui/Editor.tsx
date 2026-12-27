@@ -63,7 +63,7 @@ import { useWakeLock } from '../lib/wakelock'
 import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
 import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote } from '../lib/translate'
-import { releaseSpeechForExport } from '../lib/speech'
+import { releaseSpeechForExport, speechEnvelope } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
@@ -738,7 +738,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         const st = state.current.subStyle
         const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped, state.current.orphans)
         const blocks = shownText(cue, text, st.show, st.maskBleeped !== false).split('\n')
-        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.wi, state.current.words)]
+        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.wi, state.current.words, cue.start, cue.end)]
         drawCue(tc, blocks, cue.start, cue.end, state.current.mediaTime, { ...st, color: speakerColor(st.color, cue.speaker, st.speakerColors) }, fw, fh, times)
       }
       tc.restore()
@@ -1115,7 +1115,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         run(t('יוצר כתוביות'))
         try {
           ws = await transcribe(file, tpl.language, (st) => { const l = speechLine(st); setTplRun({ step: l.text, progress: l.progress ?? 0, indet: l.progress === null, notes: [...notes] }) }, ctl.signal)
-          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur)
+          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur, speechEnvelope(file))
           reserveCueIds(cs)
           setWords(ws)
           setBleeped(new Set())

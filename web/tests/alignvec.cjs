@@ -6,7 +6,7 @@ const ts = require('typescript')
 const load = (f) => {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/' + f), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const mod = { exports: {} }
-  new Function('module', 'exports', 'require', code)(mod, mod.exports, () => ({}))
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, (name) => (name.startsWith('.') && name.endsWith('.ts') ? load(path.join(path.dirname(f), name)) : {}))
   return mod.exports
 }
 const { maskCue, maskWarning, splitWi, splitCue, tokensOf, dropCutWords, orphansOf } = load('subtitles.ts')

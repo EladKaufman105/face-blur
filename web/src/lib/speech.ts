@@ -8,6 +8,7 @@ import { lang, t } from '../i18n'
 import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
+import type { Envelope } from './silence'
 import { isMemoryError } from './memerr'
 import { heavy, iosDevice, speechStarting } from './lowmem'
 import { crumbWriter } from './breadcrumb'
@@ -560,6 +561,10 @@ function takeWarm(plan: SpeechPlan): Worker | null {
  * that errors or hangs is left for the CPU once, but only for a CPU model that is already in the
  * browser: otherwise the job fails and the person chooses (and agrees to the download) again.
  */
+/** The levels of the sound of each file recognized while the page is open: subtitles are timed by them (`wordsToCues`). None for a reopened project: the words' own times are used. */
+const envelopes = new WeakMap<File, Envelope>()
+export const speechEnvelope = (file: File): Envelope | undefined => envelopes.get(file)
+
 export async function transcribeFile(
   file: File, language: string | null,
   opts: { plan: SpeechPlan; onStatus: (s: SpeechStatus) => void; signal?: AbortSignal },
@@ -769,7 +774,7 @@ function transcribeNow(
             phase = m.total > 0 && m.loaded >= m.total ? 'load' : 'download'
             return show({ stage: 'download', progress: m.progress, loaded: m.loaded, total: m.total, audio: audioP < 1 ? audioP : undefined })
           case 'transcribe': phase = 'recognize'; return show({ stage: 'recognize', progress: m.progress, win: m.win })
-          case 'done': console.info(`ONIT subs phases (ms): ${timeline.join(' ')}`); console.info(`ONIT subs: ${plan.model} (${plan.repo}) ${m.device}, model ${m.ms.load} ms, recognition ${m.ms.recognize} ms (to the first token ${m.ms.first}, ${m.ms.tokens} tokens ${m.ms.decode}, word timings ${m.ms.after})`); return end(() => resolve({ words: repairWordTimes(m.words.filter((w) => !isNoise(w.text)).sort((a, b) => a.start - b.start)), plan }), plan)
+          case 'done': console.info(`ONIT subs phases (ms): ${timeline.join(' ')}`); console.info(`ONIT subs: ${plan.model} (${plan.repo}) ${m.device}, model ${m.ms.load} ms, recognition ${m.ms.recognize} ms (to the first token ${m.ms.first}, ${m.ms.tokens} tokens ${m.ms.decode}, word timings ${m.ms.after})`); return end(() => { if (m.env) envelopes.set(file, m.env); resolve({ words: repairWordTimes(m.words.filter((w) => !isNoise(w.text)).sort((a, b) => a.start - b.start)), plan }) }, plan)
           case 'error': return failOrFallback(m.code, m.message)
         }
       }
