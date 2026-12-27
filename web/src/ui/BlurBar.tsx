@@ -65,8 +65,7 @@ export function BlurBar(p: Props) {
         </label>
         {p.strength !== undefined && (
           <label class="ctx-size ctx-strength">
-            <span>{t('עוצמת הטשטוש (כל הפנים)')}</span>
-            <bdi dir="ltr" class="num">{Math.round(p.strength * 100)}%</bdi>
+            <span>{t('עוצמת הטשטוש (כל הפנים)')} <bdi dir="ltr" class="num">{Math.round(p.strength * 100)}%</bdi></span>
             <input type="range" min={0} max={1} step={0.01} value={p.strength} aria-label={t('עוצמת הטשטוש (כל הפנים)')} onInput={(e) => p.onStrength(Number((e.currentTarget as HTMLInputElement).value))} />
           </label>
         )}
