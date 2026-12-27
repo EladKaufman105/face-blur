@@ -1,6 +1,5 @@
 package com.elad.faceblur.edit
 
-import com.elad.faceblur.subs.SubLang
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -77,7 +76,7 @@ class CueShowTest {
     }
 
     private fun EditModel.stored() = cues.map { Triple(it.startMs, it.endMs, it.he) }
-    private fun EditModel.beeps() = bleeps.map { it.toList() }
+    private fun EditModel.beeps() = bleeps.toList()
 
     @Test
     fun theSettingsChangeOnlyWhenSubtitlesShow() {

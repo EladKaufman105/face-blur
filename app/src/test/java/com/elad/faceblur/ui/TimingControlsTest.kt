@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
+import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.NewCue
@@ -27,7 +28,6 @@ import com.elad.faceblur.edit.SubTiming
 import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
-import com.elad.faceblur.pipeline.BlurMode
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
