@@ -780,6 +780,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A web project whose first detection was cancelled before this change was saved as "blur not wanted", so it opens with no line and no warning. [web] — the saved file cannot tell the two cases apart.
 - Tests that fail now and then on the emulator or the runner: `TaskCancelTest.aCancelledTemplateCutsNothing` (expects the cut to be busy still) and `SearchPlayingTest.theVideoPlaysAsItWasLabelled…` (its failure message also crashes: `playState` nests `main {}`). [app]
 
-## Ideas
+## Subtitle timing, "no gaps" and the words' lead: known limits, not fixed in the PR
 
-- Blur strength per face (today one strength covers every blur). [app, web] (owner asked for a strength control; per face was left out)
+- The Fade and Word fade effects fade in over 160 ms and 200 ms from the moment a word or subtitle shows, so they can read as later than the other effects. [app, web] — shorten, or start the fade that much earlier, if the owner still finds them late.
+- A subtitle whose start was moved by hand after its first word now shows the later words 150 ms before their recognized times, like a generated one (the two cannot be told apart); one that starts exactly at its first word and lasts through its last keeps the recognized times. [app, web]
+- The lead of 150 ms was checked against the shared vectors only, not measured against marked speech: no recognized word times of the repo's clips are stored, and the recognizer was not run for it. [all] — mark a few clips by ear and compare.
+- Undo does not cover the shift or "no gaps" (settings, like the subtitle look). [app, web]
+- With "no gaps" on, an end set by hand (or dragged) is still held until the next subtitle when the silence between them is under 1 s. [app, web] — turn the switch off to see the stored end.
+- A shift pushes subtitles together at the video's start and end (each keeps a moment, none is lost), so those few can be very short; an imported .srt is stored unshifted, and at the start of the video a positive shift clamps it at 0. [app, web]

@@ -105,18 +105,20 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
         tUs: Long,
         style: SubtitleStyle,
         times: List<LongArray?>? = null,
+        /** Where the words end when the subtitle stays on past them ("no gaps"): the effects spread them up to here. */
+        sayEndUs: Long = endUs,
     ): Long {
         var k = 17L
         var anim = false
         val since = (tUs - startUs) / 1000f
         val until = (endUs - tUs) / 1000f
         blocks.forEachIndexed { bi, b ->
-            val tm = timing(b, times?.getOrNull(bi), startUs, endUs)
+            val tm = timing(b, times?.getOrNull(bi), startUs, sayEndUs)
             val a = tm.active(tUs)
             k = k * 31 + a
             if (style.effect == SubEffect.LETTERS) k = k * 31 + visibleLetters(b, tm, tUs)
             if (style.effect == SubEffect.TYPING) {
-                val typed = typedLetters(b, startUs, endUs, tUs)
+                val typed = typedLetters(b, startUs, sayEndUs, tUs)
                 k = k * 31 + typed
                 // The cursor blinks once typing is done.
                 k = k * 31 + if (typed >= b.length) ((tUs - startUs) / 1000 / CURSOR_MS) % 2 else 0
@@ -176,6 +178,7 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
         w: Int,
         h: Int,
         times: List<LongArray?>? = null,
+        sayEndUs: Long = endUs,
     ): RectF? {
         if (blocks.none { it.isNotBlank() } || w <= 0 || h <= 0) return null
         val effect = style.effect
@@ -239,7 +242,7 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
         blocks.forEachIndexed { bi, full ->
             if (full.isBlank()) return@forEachIndexed
             val ws = words(full)
-            val tm = timing(full, times?.getOrNull(bi), startUs, endUs)
+            val tm = timing(full, times?.getOrNull(bi), startUs, sayEndUs)
             val active = tm.active(tUs)
             val size = if (laid.isEmpty()) base else base * 0.86f
             val text: String
@@ -304,7 +307,7 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
                 oneWord -> text.length
                 effect == SubEffect.TYPEWRITER -> if (active < 0) 0 else wordRanges[active].last + 1
                 effect == SubEffect.LETTERS -> visibleLetters(text, tm, tUs)
-                effect == SubEffect.TYPING -> typedLetters(text, startUs, endUs, tUs)
+                effect == SubEffect.TYPING -> typedLetters(text, startUs, sayEndUs, tUs)
                 else -> text.length
             }
             laid += Block(layout, tp, text, wordRanges, if (oneWord) 0 else active, size, looks, visibleEnd)

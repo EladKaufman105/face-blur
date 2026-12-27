@@ -85,6 +85,6 @@ class CutMap(ranges: List<LongArray>) {
 
     /** Copies of [cues] in the result's time (the .srt files); a subtitle cut out entirely is left out. */
     fun mapCues(cues: List<Cue>): List<Cue> = if (isEmpty) cues else cues.mapNotNull { c ->
-        mapMs(c.startMs, c.endMs)?.let { (s, e) -> c.copy().also { it.startMs = s; it.endMs = e } }
+        mapMs(c.startMs, c.endMs)?.let { (s, e) -> c.copy().also { it.startMs = s; it.endMs = e; it.shownAs = c.shownAs } }
     }
 }

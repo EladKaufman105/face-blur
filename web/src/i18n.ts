@@ -880,6 +880,15 @@ const EN: Record<string, string> = {
   'כשתסמנו "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.': 'When you tick "Remember my choice" in a dialog, the choice shows up here, and you can clear it.',
   'בחירות שנשמרו כדי שלא נשאל שוב. ניקוי מחזיר את השאלה.': 'Choices kept so we do not ask again. Clearing brings the question back.',
   'נקה הכל': 'Clear all',
+  // Subtitle timing and "no gaps".
+  'תזמון הכתוביות': 'Subtitle timing',
+  '%s שנ׳ מוקדם יותר': '%s s earlier',
+  '%s שנ׳ מאוחר יותר': '%s s later',
+  'איפוס': 'Reset',
+  'מוקדם יותר': 'Earlier',
+  'מאוחר יותר': 'Later',
+  'בלי רווחים בין כתוביות': 'No gaps between subtitles',
+  'חוץ משקט של שנייה': 'Except a second of silence',
 }
 
 /** More English (the beta's own strings, see ui/Beta.tsx). */

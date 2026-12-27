@@ -153,6 +153,11 @@ class Cue(
      */
     var keptFrom: Pair<Long, Long>? = null
 
+    /** On a copy made for the export or the .srt files ([EditModel.exportCues]): its times are the shown ones, and this goes with them. */
+    class Shown(val sayEndMs: Long, val wordsUs: LongArray?)
+
+    var shownAs: Shown? = null
+
     fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom }
 
     /** The text in the spoken language (Hebrew if unknown). */
@@ -190,6 +195,7 @@ class Cue(
     fun wordStartsUs(): LongArray? {
         val w = words ?: return null
         if (w.size != Subtitles.words(srcText).size) return null
+        shownAs?.let { return it.wordsUs?.takeIf { us -> us.size == w.size } }
         return CueHold.revealStarts(LongArray(w.size) { w[it].startMs * 1000 }, w.maxOfOrNull { it.endMs * 1000 } ?: 0L, startMs * 1000, endMs * 1000)
     }
 
@@ -1096,7 +1102,7 @@ class EditModel(
     fun beginTranslationBatch() = snapshot()
 
     /**
-     * Copies of the subtitles to export; with [mask], bleeped words are hidden (****) and a
+     * Copies of the subtitles to export, at their shown times ([timing]); with [mask], bleeped words are hidden (****) and a
      * translation that may carry one, or that has a cut word in its sentence, is left out (so neither the video nor the .srt files show it).
      */
     fun exportCues(mask: Boolean): List<Cue> {
@@ -1117,7 +1123,7 @@ class EditModel(
                     if (c.src == "en" || (c.src == "" && c.he.isBlank())) m.en = spoken else m.he = spoken
                 }
                 if (gone != null && gone.goneWi.isNotEmpty()) m.wi = c.wi?.filter { it !in gone.goneWi }
-            }
+            }.let { shownCopy(c, it) }
         }
     }
 
@@ -1310,8 +1316,63 @@ class EditModel(
 
     fun cue(id: Int): Cue? = cues.firstOrNull { it.id == id }
 
-    /** The subtitle shown at [ms] (media time), if any. */
+    /** The subtitle whose stored time has [ms] (media time), if any. What shows on screen: [shownCueAt]. */
     fun cueAt(ms: Long): Cue? = cues.firstOrNull { ms >= it.startMs && ms < it.endMs }
+
+    // ------------------------------------------------------------------ shown times (display only, see [CueShow])
+
+    /** Moves all the subtitles and closes their gaps on screen, in the export and in the .srt files; the stored times never change. */
+    var timing = SubTiming()
+
+    private val videoEndMs: Long get() = if (times.isEmpty()) 0L else (times.last() + (1e6f / fps.coerceAtLeast(1f)).toLong()) / 1000
+
+    private fun cueShow() = CueShow(removed.map { (a, b) -> longArrayOf(a, b) }, timing, videoEndMs)
+
+    private var shownKey: Pair<Int, SubTiming>? = null
+    private var shownMap: Map<Int, ShownCue> = emptyMap()
+
+    /** Each subtitle's shown times, by id; kept until the next change. */
+    private fun shownAll(): Map<Int, ShownCue> {
+        val key = version to timing
+        if (key != shownKey) {
+            val sorted = cues.sortedBy { it.startMs }
+            val t = cueShow().times(sorted.map { it.startMs to it.endMs })
+            shownMap = sorted.indices.associate { sorted[it].id to t[it] }
+            shownKey = key
+        }
+        return shownMap
+    }
+
+    /** When [c] shows. */
+    fun shown(c: Cue): ShownCue = shownAll()[c.id] ?: ShownCue(c.startMs, c.endMs, c.endMs)
+
+    /** The subtitle on screen at [ms] (media time), if any. */
+    fun shownCueAt(ms: Long): Cue? {
+        val all = shownAll()
+        return cues.firstOrNull { c -> all[c.id]?.let { ms >= it.startMs && ms < it.endMs } == true }
+    }
+
+    /** The stored time that shows at [ms]: for a time the person picked on screen. [end]: it is a subtitle's end. */
+    fun storedMs(ms: Long, end: Boolean = false): Long = if (timing.shiftMs == 0) ms else cueShow().stored(ms, end)
+
+    /** When each word of [c] shows (µs), from the stored [c] or a copy of it whose text lost words; null: spread by length. */
+    fun shownWordStartsUs(c: Cue): LongArray? = c.wordStartsUs()?.let { cueShow().words(it, shown(c)) }
+
+    /** [Cue.blockTimes] at the shown times. */
+    fun shownBlockTimes(c: Cue, lang: SubLang, translation: Boolean): List<LongArray?> =
+        shownCopy(c, c).blockTimes(lang, translation)
+
+    /** [copy] (of [c], its text maybe masked or cut) at [c]'s shown times. */
+    private fun shownCopy(c: Cue, copy: Cue): Cue {
+        val s = shown(c)
+        val m = copy.copy()
+        m.startMs = s.startMs
+        m.endMs = s.endMs
+        // (The reveal times are made from the stored cue's own times, then moved.)
+        val timed = copy.copy().also { it.startMs = c.startMs; it.endMs = c.endMs }
+        m.shownAs = Cue.Shown(s.sayEndMs, timed.wordStartsUs()?.let { cueShow().words(it, s) })
+        return m
+    }
 
     /** Replaces all subtitles (one undo step). */
     fun setCues(list: List<Triple<Long, Long, Pair<String, String>>>) {

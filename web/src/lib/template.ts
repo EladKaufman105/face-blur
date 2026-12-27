@@ -34,6 +34,8 @@ export type SubsPart = {
   style?: SubStyle
   splitWords?: number
   splitChars?: number
+  /** Each subtitle stays until the next one (see lib/cueshow.ts). The shift is a video's own and no template has it. */
+  noGaps?: boolean
   burn?: SubLang
   saveSrt?: boolean
 }
@@ -87,6 +89,7 @@ export type TemplateSettings = {
   translate: boolean
   subStyle: SubStyle
   split: { words: number; chars: number }
+  noGaps: boolean
   burn: SubLang
   saveSrt: boolean
   voice: VoiceFx
@@ -122,7 +125,7 @@ export function currentSettings(opts: { sensitive: boolean; fast?: boolean; self
   const o = opts.options ?? { ...loadExportOptions(), aspect: 'original' as Aspect }
   return {
     blurOff: false, look: loadLook(), sensitive: opts.sensitive, fast: !opts.sensitive && !!opts.fast, selfie: !opts.sensitive && !opts.fast && !!opts.selfie, sensitivity: opts.sensitivity ?? 0,
-    createSubs: false, language: savedLanguage(opts.hebrewUi), translate: false, subStyle: style, split: { words: 0, chars: 0 },
+    createSubs: false, language: savedLanguage(opts.hebrewUi), translate: false, subStyle: style, split: { words: 0, chars: 0 }, noGaps: false,
     burn: o.burn === false ? 'NONE' : showToBurn(style.show), saveSrt: o.srt,
     voice: 'none', denoise: 0, enhance: false, loud: false,
     cutSilences: false, minPauseMs: 800, cutFillers: false,
@@ -180,6 +183,7 @@ export function applyTemplate(t: Template, base: TemplateSettings): TemplateSett
       translate: p.translate ?? s.translate,
       subStyle: p.style ? { ...p.style, show: s.subStyle.show } : s.subStyle,
       split: { words: p.splitWords ?? s.split.words, chars: p.splitChars ?? s.split.chars },
+      noGaps: p.noGaps ?? s.noGaps,
       burn: p.burn ?? s.burn,
       saveSrt: p.saveSrt ?? s.saveSrt,
     }
@@ -200,7 +204,7 @@ export function templateOf(s: TemplateSettings, id: string, name: string, keep: 
   return only({
     id, name, group: 'USER', builtIn: false,
     blur: { none: s.blurOff, mode: s.look.mode, strength: s.look.strength, padding: s.look.padding, sensitive: s.sensitive, fast: s.fast && !s.sensitive, ...(s.selfie && !s.sensitive && !s.fast ? { selfie: true } : {}), sensitivity: s.sensitivity },
-    subs: { create: s.createSubs, language: CODE_OF[s.language ?? ''] ?? 'auto', translate: s.translate, style: { ...s.subStyle, show: undefined }, splitWords: s.split.words, splitChars: s.split.chars, burn: s.burn, saveSrt: s.saveSrt },
+    subs: { create: s.createSubs, language: CODE_OF[s.language ?? ''] ?? 'auto', translate: s.translate, style: { ...s.subStyle, show: undefined }, splitWords: s.split.words, splitChars: s.split.chars, noGaps: s.noGaps, burn: s.burn, saveSrt: s.saveSrt },
     voice: { voice: s.voice, denoise: s.denoise, enhance: s.enhance, loud: s.loud },
     cuts: { silences: s.cutSilences, minPauseMs: s.minPauseMs, fillers: s.cutFillers },
     background: s.background,
@@ -358,6 +362,7 @@ export function templateToJson(t: Template): Record<string, unknown> {
     if (s.style) j.style = styleToJson(s.style)
     if (s.splitWords !== undefined) j.splitWords = s.splitWords
     if (s.splitChars !== undefined) j.splitChars = s.splitChars
+    if (s.noGaps !== undefined) j.noGaps = s.noGaps
     if (s.burn) j.burn = s.burn
     if (s.saveSrt !== undefined) j.saveSrt = s.saveSrt
     o.subs = j
@@ -401,7 +406,7 @@ export function templateFromJson(o: any): Template | null {
     t.subs = {
       create: bool(s.create), model: s.model === 'HEBREW' || s.model === 'MULTILINGUAL' ? s.model : undefined,
       language: typeof s.language === 'string' ? s.language : undefined, translate: bool(s.translate),
-      style: s.style !== undefined ? styleFromJson(s.style) : undefined, splitWords: int(s.splitWords), splitChars: int(s.splitChars),
+      style: s.style !== undefined ? styleFromJson(s.style) : undefined, splitWords: int(s.splitWords), splitChars: int(s.splitChars), noGaps: bool(s.noGaps),
       burn: ['NONE', 'ORIGINAL', 'TRANSLATED', 'BOTH'].includes(s.burn) ? s.burn : undefined, saveSrt: bool(s.saveSrt),
     }
   }

@@ -6,6 +6,8 @@ import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_G
 
 export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number; /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */ fs?: number; fe?: number }
 export interface Cue {
+  /** On a copy made to be shown or exported (see lib/cueshow.ts): its times are the shown ones, with these. Never saved. */
+  shown?: { sayEnd: number; words: number[] | null }
   id: number
   start: number
   end: number

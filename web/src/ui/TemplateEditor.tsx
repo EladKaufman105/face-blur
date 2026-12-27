@@ -198,6 +198,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                   {[1, 2, 3, 4, 6].map((n) => chip(subs.splitWords === n, t('עד %d מילים', n), () => patch('subs', { splitWords: n, splitChars: 0 })))}
                   {[20, 32, 42].map((n) => chip(subs.splitChars === n && !subs.splitWords, t('עד %d תווים', n), () => patch('subs', { splitWords: 0, splitChars: n })))}
                 </div>
+                <SwitchRow cls="tpl-no-gaps" title={t('בלי רווחים בין כתוביות')} text={t('חוץ משקט של שנייה')} on={!!subs.noGaps} onChange={(on) => patch('subs', { noGaps: on })} />
                 <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
                 {subs.create && subs.translate ? (
                   // With a translation, as the app's: what the video shows of it.

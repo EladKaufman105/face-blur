@@ -1,6 +1,7 @@
 // Projects, as in the app: every video opened is kept in the browser (IndexedDB) while it's
 // edited - the video itself, what was found in it and every edit - so it can be opened again and
 // picked up where it was left. Nothing leaves the device.
+import type { SubTiming } from './cueshow'
 import type { Analysis, Look, Track } from './types'
 import type { Cue, SubStyle, Word } from './subtitles'
 import type { SfxClip } from './sfx'
@@ -149,6 +150,8 @@ export type ProjectState = {
   sfx: SfxClip[]
   mark: Watermark
   subStyle: SubStyle
+  /** The shift of all the subtitles and "no gaps" (see lib/cueshow.ts). Missing in projects saved before they were kept. */
+  subTiming?: SubTiming
   cuts: Range[]
   denoise: number
   enhance: boolean

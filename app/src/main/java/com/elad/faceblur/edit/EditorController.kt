@@ -698,7 +698,7 @@ class EditorController(
     fun setSelectedCueEdgeHere(start: Boolean) {
         val id = selectedCueId ?: return
         model.beginGesture()
-        model.setCueEdge(id, start, nowMs)
+        model.setCueEdge(id, start, model.storedMs(nowMs, end = !start))
         sync()
     }
 
@@ -736,6 +736,27 @@ class EditorController(
 
     val selectedCue get() = selectedCueId?.let { model.cue(it) }
 
+    private var timingState by mutableStateOf(session.model.timing)
+
+    /** All the subtitles moved, and no gaps between them (saved with the project; like the look, not part of undo). */
+    val subTiming: SubTiming get() = timingState
+
+    fun changeTiming(t: SubTiming) {
+        model.timing = t
+        timingState = t
+    }
+
+    /** When [c] shows (read in a composition it follows the edits and [subTiming]). */
+    fun shown(c: Cue): ShownCue {
+        @Suppress("UNUSED_VARIABLE") val t = timingState
+        return model.shown(c)
+    }
+
+    fun shownCueAt(ms: Long): Cue? {
+        @Suppress("UNUSED_VARIABLE") val t = timingState
+        return model.shownCueAt(ms)
+    }
+
     /** Timeline µs (from the first frame) of a media time in ms, and back. */
     fun cueRelUs(ms: Long): Long = ms * 1000 - (model.times.firstOrNull() ?: 0L)
     fun msAtRelUs(us: Long): Long = (us + (model.times.firstOrNull() ?: 0L)) / 1000
@@ -756,7 +777,8 @@ class EditorController(
     fun focusCue(id: Int) {
         selectCue(id)
         val c = model.cue(id) ?: return
-        if (nowMs !in c.startMs until c.endMs) seek(frameAt(cueRelUs(c.startMs)))
+        val s = shown(c)
+        if (nowMs !in s.startMs until s.endMs) seek(frameAt(cueRelUs(s.startMs)))
     }
 
     fun deleteSelectedCue() {
@@ -782,7 +804,7 @@ class EditorController(
     /** A new, empty subtitle at the playhead, opened for typing (in a dialog, or in the list). */
     fun addCueHere(dialog: Boolean = true): Int {
         // Into the free time at the playhead (after the subtitle that's there, if any).
-        val id = model.addCueInGap(nowMs, msAtRelUs(timeOf(frameCount - 1) + frameUs))
+        val id = model.addCueInGap(model.storedMs(nowMs), model.storedMs(msAtRelUs(timeOf(frameCount - 1) + frameUs), end = true))
         if (id < 0) {
             notice = t("אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.")
             return -1
@@ -800,9 +822,10 @@ class EditorController(
     }
 
     fun trimCueTo(id: Int, start: Boolean, relUs: Long) {
-        model.setCueEdge(id, start, msAtRelUs(relUs))
+        model.setCueEdge(id, start, model.storedMs(msAtRelUs(relUs), end = !start))
         val c = model.cue(id) ?: return
-        val f = frameAt(cueRelUs(if (start) c.startMs else c.endMs - 1))
+        val s = shown(c)
+        val f = frameAt(cueRelUs(if (start) s.startMs else s.endMs - 1))
         if (peekFrame != f) {
             peekFrame = f
             seeker(f)
@@ -1181,10 +1204,11 @@ class EditorController(
 
     /** Re-cuts the subtitles (from their whole sentences, so nothing is lost). */
     /** Puts back a saved project's choices (no edits recorded). */
-    fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0) {
+    fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0, timing: SubTiming = SubTiming()) {
         splitJob.cancel()
         split = rule
         splitApplied = rule
+        changeTiming(timing)
         this.audio = audio
         if (stabilize > 0) chooseStabilize(stabilize)
         this.background = background
@@ -2440,7 +2464,13 @@ class EditorController(
         if (list.isEmpty()) return
         // A regrouping still waiting for the sound would rebuild the imported subtitles from the recording's words when it landed.
         stopSplit()
-        model.importCues(list)
+        // The file's times are the ones seen on screen: with the subtitles moved, they are stored unmoved.
+        model.importCues(
+            list.map {
+                val a = model.storedMs(it.startMs)
+                NewCue(a, max(a + 100, model.storedMs(it.endMs, end = true)), it.he, it.en, it.src, it.words)
+            },
+        )
         selectCue(null)
         sync()
         list.minOfOrNull { it.startMs }?.let { first -> seek(frameAt(cueRelUs(first + 10))) }
@@ -2465,14 +2495,16 @@ class EditorController(
             openLineId = c.id
             lineReveal++
         } else selectCue(c.id)
-        seek(frameAt(cueRelUs(c.startMs + 10)))
+        seek(frameAt(cueRelUs(shown(c).startMs + 10)))
     }
 
     /** Words bleeped in all subtitles. */
     val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
 
-    /** The unmasked copy for editing: every subtitle and word as typed, at its own time (only ever saved after asking). */
-    fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.cues.sortedBy { it.startMs })
+    /** The unmasked copy for editing: every subtitle and word as typed, at the time it shows (only ever saved after asking). */
+    fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(
+        model.cues.sortedBy { it.startMs }.map { c -> c.copy().also { m -> val s = shown(c); m.startMs = s.startMs; m.endMs = s.endMs } },
+    )
 
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
@@ -2701,7 +2733,7 @@ class EditorController(
     /** Splits the selected subtitle at the word nearest to the playhead. */
     fun splitSelectedCue() {
         val id = selectedCueId ?: return
-        val r = model.splitCueAtTime(id, nowMs)
+        val r = model.splitCueAtTime(id, model.storedMs(nowMs))
         if (r < 0) {
             notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
             return
