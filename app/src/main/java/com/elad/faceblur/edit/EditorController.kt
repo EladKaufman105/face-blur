@@ -616,6 +616,8 @@ class EditorController(
         if (trackingProgress != null) return
         stopSplit()
         model.redo()
+        // A redo that brings the first detection back is face blur asked for again: undoing it then reads "not finished", never "off".
+        if (model.searched) session.blurWanted = true
         model.detectionToShow?.let { applyDetection(it) }
         sync()
     }

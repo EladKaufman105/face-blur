@@ -75,7 +75,7 @@ class EditorFirstShotsTest {
 
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
 
-    /** Every state the line has, in the order a video can meet them. */
+    /** Every state, in the order a video can meet them (the first, off, draws nothing). */
     private val states = listOf(
         BlurFacts(searched = false, wanted = false),
         BlurFacts(searched = false, wanted = true, detecting = 0f),
@@ -100,14 +100,10 @@ class EditorFirstShotsTest {
 
     @Test fun statesEn() { show(hebrew = false) { AllStates() }; shot("21-strip-en-360x640") }
 
-    @Test fun offHasOneButtonThatTurnsItOn() {
-        var tapped: StripFix? = null
-        show { StatusStrip(blurStatusOf(BlurFacts(searched = false, wanted = false)), onFix = { tapped = it }) }
-        rule.onNodeWithTag(Tags.STATUS_FIX).assertHasClickAction()
-        val b = rule.onNodeWithTag(Tags.STATUS_FIX).getBoundsInRoot()
-        assertTrue("a touch target", (b.bottom - b.top).value >= 44f && (b.right - b.left).value >= 44f)
-        rule.onNodeWithTag(Tags.STATUS_FIX).performClick()
-        assertEquals(StripFix.DETECT, tapped)
+    @Test fun offHasNoLine() {
+        show { Column { StatusStrip(blurStatusOf(BlurFacts(searched = false, wanted = false)), onFix = {}) } }
+        rule.onNodeWithTag(Tags.STATUS_STRIP).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.STATUS_FIX).assertDoesNotExist()
     }
 
     private val whole = BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3)

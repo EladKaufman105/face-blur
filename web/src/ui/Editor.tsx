@@ -198,7 +198,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const runGroups = useRef(false)
   const [detDebug, setDetDebug] = useState(() => new URLSearchParams(location.search).has('debug'))
   const [detFail, setDetFail] = useState<string | null>(null)
-  /** The person asked for face blur (a detection was started) and it has not finished: kept in the project, so a reopened project (or one the browser closed under a running detection) says the faces are NOT blurred instead of looking as if blur was never on. Cleared only when they cancel a first detection that had no blurs. */
+  /** The person asked for face blur (a detection was started) and it has not finished: kept in the project, so a reopened project (or one the browser closed under a running detection) says the faces are NOT blurred instead of looking as if blur was never on. Cleared only by the person's own "No face blur": a cancelled or failed detection keeps it. */
   const [blurWanted, setBlurWanted] = useState(saved?.blurWanted ?? false)
   /** The "check these faces" notice of a lighter detection was closed (never an edit of the undo history; a new detection takes it back). */
   const [checkDone, setCheckDone] = useState(saved?.checkDone ?? false)
@@ -409,7 +409,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [alertH, setAlertH] = useState(0)
   const [ctxH, setCtxH] = useState(0)
   // The status strip's and the first hint's real heights (their text may wrap on a narrow phone).
-  const [stripH, setStripH] = useState<number>(SHEET.strip)
+  const [stripH, setStripH] = useState(0)
   const [hintH, setHintH] = useState<number>(SHEET.hint)
   const [dragH, setDragH] = useState<number | null>(null)
   const [kbUp, setKbUp] = useState(false)
@@ -1430,6 +1430,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setCuts(s.cuts)
     // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
     setAnalyzed(s.analyzed)
+    // A redo that brings the first detection back is blur asked for again: undoing it then reads "not finished", never "off".
+    if (s.analyzed) setBlurWanted(true)
     // (Blur being wanted is not in the history: only the person's own choice turns it off, so undo never saves a project as "off" with faces unsearched.)
     if (s.tracks.every((tr) => tr.id !== state.current.selected)) setSelected(null)
     setSelectedCue((id) => (id !== null && s.cues.some((c) => c.id === id) ? id : null))
@@ -1556,8 +1558,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         runChoice.current = null
         setRerunProgress(null)
         setClosedNotes([])
-        // The person stopped a first detection and there is no blur: blur is off again (with blurs the strip says the faces were not searched).
-        if (userStop.current && ctl.signal.aborted && !analyzedRef.current && state.current.tracks.length === 0) setBlurWanted(false)
         userStop.current = false
       }
     }
@@ -2402,6 +2402,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                   <DetectControls value={detectChoice} onChange={setDetectChoice} />
                 </details>
                 <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
+                {/* Blur was asked for and never finished: a deliberate way to go on without it (the app's same button). */}
+                {blurWanted && <button type="button" class="btn ghost drop-blur" style="width:100%" onClick={() => { setBlurWanted(false); setDetFail(null) }}>{t('בלי טשטוש פנים')}</button>}
               </>
             )}
           </section>
@@ -2589,10 +2591,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const pillsInStrip = sheet && noteKinds.length > 0 && !notesClosed
   // With the tool sheet, a partial detection (reduced, fast, selfie) is already a persistent line of the alert strip: the status strip would only repeat it, and the phone has no room for both.
   const lowOnly = blurStatus.kind === 'check' && !blurStatus.holes && analyzed && isPartial(an) && peopleBlurred.length >= people.length
-  // (A phone under 600 px tall has no room for a strip that has nothing to say either: the Faces panel has the same "turn on".)
   // (Also once the caveat was closed: the strip would only say it again, and a closed caveat leaves nothing in the editor.)
   // (A notice that was closed leaves no "protected" line in its place beside the lighter detection's own lines.)
-  const stripInAlerts = (sheet && noteKinds.length > 0 && (lowOnly || (checkDone && blurStatus.kind === 'ok'))) || (sheet && innerHeight < 600 && blurStatus.kind === 'off')
+  const stripInAlerts = (sheet && noteKinds.length > 0 && (lowOnly || (checkDone && blurStatus.kind === 'ok')))
   const alertItems: AlertItem[] = !sheet ? [] : [
     // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
     ...(maskWarned.length > 0 ? [{
@@ -2732,7 +2733,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     window.visualViewport?.addEventListener('resize', later)
     return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
   }, [sheet])
-  // (The status strip under the video is always there: its room is taken with the selected blur's bar.)
+  // (The status strip under the video takes its room with the selected blur's bar: none where it has nothing to say.)
   const hintShown = hint && narrow && !panelOpen && innerHeight >= 640
   const ctxTot = (ctxH > 0 ? ctxH + SHEET.gap : 0) + stripH + (hintShown ? hintH + SHEET.gap : 0)
   const extraH = (hasAlert ? alertH + SHEET.gap : 0) + ctxTot + (stripH > 0 ? SHEET.gap : 0)
@@ -2857,7 +2858,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+    <main ref={edRef} data-blur={blurStatus.kind} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -2964,7 +2965,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onClose={() => setSelected(null)}
           />
         )}
-        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} onClose={() => { if (blurStatus.kind === 'check' && blurStatus.holes) setSeenHoles(holeFrames.map((h) => [h.key])); else setCheckDone(true) }} okDone={okDone} onCloseOk={() => setOkDone(true)} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
+        <StatusStrip status={blurStatus} onCancel={stopRerun} onFix={stripFix} onClose={() => { if (blurStatus.kind === 'check' && blurStatus.holes) setSeenHoles(holeFrames.map((h) => [h.key])); else setCheckDone(true) }} okDone={okDone} onCloseOk={() => setOkDone(true)} low={lowOnly || (cardsUp && blurStatus.kind === 'ok')} busy={!!following} hideStatus={stripInAlerts} />
         {hintShown && (
           <div class="first-hint" role="note">
             <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>

@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
-import { CloseIcon, FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
+import { CloseIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
 import { TaskIcon } from './TaskIcon'
 import './tasks-en'
 
 /** What the face blur is doing, as the status strip under the video says it. */
 export type BlurStatus =
-  /** Never turned on: neutral, no warning. */
+  /** Never turned on: no line at all, no warning (it is turned on in the Faces panel). */
   | { kind: 'off' }
   /** Faces are being looked for (0..1). */
   | { kind: 'detecting'; progress: number; /** The detector is still being made (its files and models load): nothing is found yet. */ preparing?: boolean; /** Which of its two steps (1..2; 0: not known yet). */ step?: number; /** The last step, finding which faces are the same person: progress is its own. */ grouping?: boolean }
@@ -423,14 +423,14 @@ function useSwipeAway(state: string | null, gone: (() => void) | undefined, fold
 }
 
 /**
- * The status strip, directly under the video (never over the picture): one line, one state, at most one button. Blur off is grey and quiet; "protected"
+ * The status strip, directly under the video (never over the picture): one line, one state, at most one button. Blur off has no line and takes no room; "protected"
  * (cyan) only when blur is on and everything found is covered; what needs a look or would show a face stays until it is dealt with.
  *
  * It is also where every background task shows (lib/tasks.ts): loading the detection engine, face detection, speech, translation, speakers, the background,
  * a model download, the sound. One line: the animated icon, the big percent, what it does, Cancel. The face detection leads (it blocks the export); with
  * several tasks the strip is a deck of cards (TaskStack) to swipe through, in the same place. A warning (check, blocked) is never hidden by a task: it stays in its own line.
  */
-export function StatusStrip({ status, onOn, onCancel, onFix, onClose, onCloseOk, okDone, low, busy, hideStatus }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; onClose?: () => void; /** The "protected" line was thrown away ([okDone] from then on, until a new detection): no other state is ever hidden by it. */ onCloseOk?: () => void; okDone?: boolean; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
+export function StatusStrip({ status, onCancel, onFix, onClose, onCloseOk, okDone, low, busy, hideStatus }: { status: BlurStatus; onCancel: () => void; onFix: () => void; onClose?: () => void; /** The "protected" line was thrown away ([okDone] from then on, until a new detection): no other state is ever hidden by it. */ onCloseOk?: () => void; okDone?: boolean; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
   const k = status.kind
   const list = sortedTasks(tasks.value)
   // A low-memory device runs faces and speech one after the other (lib/lowmem.ts): while the detection waits for the speech, the strip says that, not "loading the engine".
@@ -443,8 +443,8 @@ export function StatusStrip({ status, onOn, onCancel, onFix, onClose, onCloseOk,
   // (The wait is said by the detect line itself: its own task is not a card again.)
   const cards = detect ? [detect, ...list.filter((x) => !(sayingWait && x.id === 'wait-faces'))] : list
   const lead = cards[0] ?? null
-  // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
-  const statusLine = !hideStatus && k !== 'detecting' && !(lead && (k === 'off' || k === 'ok')) && !(k === 'ok' && okDone)
+  // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "protected". "Off" has none.
+  const statusLine = !hideStatus && k !== 'detecting' && k !== 'off' && !(lead && k === 'ok') && !(k === 'ok' && okDone)
   // What can be thrown away: "protected", and a notice with a close button (which the throw does the same as).
   const thrown = !statusLine ? null : status.kind === 'ok' ? 'ok' : status.kind === 'check' && status.close ? (status.holes ? `holes ${status.places}` : 'partial') : null
   const away = useSwipeAway(thrown, k === 'ok' ? onCloseOk : onClose, k === 'ok' || !!okDone)
@@ -458,7 +458,6 @@ export function StatusStrip({ status, onOn, onCancel, onFix, onClose, onCloseOk,
       )}
       {statusLine && (
         <div class={'status-strip ' + k} role="status" data-state={k} data-low={low ? '1' : undefined} {...away.line}>
-          {k === 'off' && <><FacesLineIcon size={20} /><span class="ss-text">{t('טשטוש כבוי')}</span><button class="ss-btn status-on" aria-label={t('הפעל טשטוש פנים')} disabled={busy} onClick={onOn}>{t('הפעל')}</button></>}
           {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span><button type="button" class="ss-close status-close" aria-label={t('סגור')} title={t('סגור')} onClick={away.close}><CloseIcon size={18} /></button></>}
           {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button>{status.close && <button type="button" class="ss-close status-close" aria-label={t('סגור')} title={t('סגור')} onClick={onClose}><CloseIcon size={18} /></button>}</>}
           {k === 'blocked' && <><ShieldAlertIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}

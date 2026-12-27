@@ -95,13 +95,13 @@ const ok = (c, m) => { if (!c) fail(m); else console.log('ok', m) }
       await F.openEditor(p, big)
       await F.runDetect(p, { wait: false })
       await p.waitForSelector('.detect-card .rerun-stop')
-      await p.waitForFunction(() => /^[1-9]/.test(document.querySelector('.detect-card .stats-toggle')?.textContent ?? '') || document.querySelector('.card.error') || document.querySelector('.status-strip')?.dataset.state !== 'detecting', null, { timeout: 120000 })
+      await p.waitForFunction(() => /^[1-9]/.test(document.querySelector('.detect-card .stats-toggle')?.textContent ?? '') || document.querySelector('.card.error') || document.querySelector('main.editor')?.dataset.blur !== 'detecting', null, { timeout: 120000 })
       ok((await p.$('.card.error')) === null, 'the 4K clip started without an error')
       ok(logs.some((l) => /video 3840x2160/.test(l)), 'it read as 3840x2160')
       ok(!logs.some((l) => /tiles/.test(l)), 'Normal detection runs no tiles')
       if (await p.$('.detect-card .rerun-stop')) {
         await p.click('.detect-card .rerun-stop')
-        await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'off')
+        await p.waitForFunction(() => document.querySelector('.status-strip:not(.task)')?.dataset.state === 'blocked')
       }
       ok((await note(p)) === null, 'no note after cancelling')
       await ctx.close()

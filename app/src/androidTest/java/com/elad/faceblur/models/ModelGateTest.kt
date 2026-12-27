@@ -185,7 +185,11 @@ class ModelGateTest {
         // Stopped before anything waits for Compose: it is never idle while the picked video plays.
         val ctrl = onMain { (vm.state as UiState.Editing).editor.also { it.autoPlay = false; it.pauser() } }
         rule.waitForIdle()
-        rule.onNodeWithTag(Tags.STATUS_FIX).performClick()
+        // Blur is off (no line under the video): turned on in the Faces menu.
+        rule.onNodeWithTag(Tags.STATUS_STRIP).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.group("FACES")).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.FIND_FACES).performScrollTo().performClick()
         rule.waitForIdle()
         // Asked for and not done: blocked, nothing runs, and the download card is there.
         assertTrue(onMain { ctrl.findFacesProgress == null && ctrl.session.faceBlurPending && ctrl.awaitingPack == PackId.FACES })
