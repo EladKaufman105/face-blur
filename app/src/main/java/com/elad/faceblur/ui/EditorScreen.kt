@@ -845,7 +845,7 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
 
 /** Every blur's look, changeable after detection; the preview follows. */
 @Composable
-private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit) {
+internal fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit) {
     val s = ctrl.session.settings
     // The sliders move freely; the blurs follow when one is let go.
     var strength by remember(s.strength) { mutableFloatStateOf(s.strength) }
@@ -863,7 +863,9 @@ private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit)
         FacesList(ctrl)
         var look by rememberSaveable { mutableStateOf(false) }
         Fold(
-            t("מראה"), look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
+            // The title says what is inside: the strength and the size were not found under "Look" alone.
+            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("מראה: סגנון וגודל") else t("מראה: סגנון, עוצמה וגודל"),
+            look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
             value = when (s.mode) {
                 com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
                 com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
@@ -2184,6 +2186,31 @@ private fun SizePanel(ctrl: EditorController, t: EditTrack, busy: Boolean) {
     }
 }
 
+/** The strength of every blur, beside the selected one's size. The solid cover has none. */
+@Composable
+private fun StrengthPanel(ctrl: EditorController, busy: Boolean) {
+    val s = ctrl.session.settings
+    if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(t("עוצמת הטשטוש (כל הפנים)"), style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = s.strength,
+                onValueChange = { ctrl.setBlur(strength = it) },
+                valueRange = 0f..1f,
+                enabled = !busy,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(36.dp).testTag(Tags.PROPS_STRENGTH),
+            )
+            Text(
+                ltr("${(s.strength * 100).roundToInt()}%"),
+                style = MaterialTheme.typography.labelMedium.tnum(),
+                modifier = Modifier.widthIn(min = 40.dp),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------------- icons
 
 /** A few Material icons (Apache 2.0) not in the core icon set. */
@@ -2339,6 +2366,7 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                             PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
                         }
                         SizePanel(ctrl, sel, busy)
+                        StrengthPanel(ctrl, busy)
                         Caption(t("מעקב אחרי הפנים"))
                         PanelPair {
                             PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)

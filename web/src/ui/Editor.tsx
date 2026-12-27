@@ -2475,7 +2475,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </section>}
 
         {S('look') && <details class="card more look-fold">
-          <summary><span class="more-title">{t('מראה')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
+          {/* The title says what is inside: the strength and the size were not found under "Look" alone. */}
+          <summary><span class="more-title">{look.mode === 'solid' ? t('מראה: סגנון וגודל') : t('מראה: סגנון, עוצמה וגודל')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
@@ -2960,6 +2961,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onEnd={() => changeSel((tr) => setEnd(tr, frameNow()))}
             onFollow={(dir) => follow(selTrack, frameNow(), dir, times, an.fps)}
             onScale={(sc) => changeSel((tr) => ({ ...tr, scale: sc }), true)}
+            strength={look.mode === 'solid' ? undefined : look.strength}
+            onStrength={(strength) => setLook({ ...look, strength })}
             onDelete={deleteSel}
             onCancelFollow={cancelFollow}
             onClose={() => setSelected(null)}

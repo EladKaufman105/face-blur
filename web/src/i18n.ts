@@ -124,7 +124,6 @@ const EN: Record<string, string> = {
   'אף אחד': 'None',
   'הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן.': 'Tap a face to remove or bring back its blur.',
   'לא נמצאו פנים בסרטון.': 'No faces found in this video.',
-  'מראה': 'Look',
   'טשטוש': 'Blur',
   'פיקסלים': 'Pixels',
   'כיסוי': 'Cover',

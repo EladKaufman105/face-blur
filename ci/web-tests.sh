@@ -197,6 +197,8 @@ case "${1:?shard}" in
     t manifest.cjs dist release   # 1
     # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
     t prewarm.cjs "$U" $S/walk.mp4 $R/prewarm   # ~40
+    # While face blur was never asked for, nothing is under the video (a running task still is), on a phone, a tablet on its side and a computer; blur is turned on from the Faces menu; a cancelled detection says the faces are not blurred until "No face blur"; a selected blur has the strength of all the faces.
+    t bluroff.cjs "$U" $S/walk.mp4 $R/bluroff   # ~90, estimated
     # The start of detection: the strip counts the engine's steps (no 0% that does not move); a speech download does not hold detection back (not low-memory), and on a low-memory device the strip says it waits for the speech.
     t engstart.cjs "$U" $S/walk.mp4 $S/speech_en.mp4   # ~25
     # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.

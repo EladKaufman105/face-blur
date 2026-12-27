@@ -19,6 +19,9 @@ type Props = {
   onEnd: () => void
   onFollow: (dir: number) => void
   onScale: (s: number) => void
+  /** The strength of every blur (none with the solid cover, which has no strength). */
+  strength?: number
+  onStrength: (s: number) => void
   onDelete: () => void
   onCancelFollow: () => void
   onClose: () => void
@@ -26,7 +29,7 @@ type Props = {
 
 /**
  * The selected blur's actions, as the app's bar for a selected clip: hide or show it, split it
- * at the playhead, start or end it here, follow it from here, its size, delete.
+ * at the playhead, start or end it here, follow it from here, its size, the strength of all of them, delete.
  */
 export function BlurBar(p: Props) {
   if (p.following !== null) {
@@ -60,6 +63,13 @@ export function BlurBar(p: Props) {
           <span>{t('גודל')}</span>
           <input type="range" min={MIN_SCALE} max={MAX_SCALE} step={0.05} value={p.track.scale ?? 1} aria-label={t('גודל')} onInput={(e) => p.onScale(Number((e.currentTarget as HTMLInputElement).value))} />
         </label>
+        {p.strength !== undefined && (
+          <label class="ctx-size ctx-strength">
+            <span>{t('עוצמת הטשטוש (כל הפנים)')}</span>
+            <bdi dir="ltr" class="num">{Math.round(p.strength * 100)}%</bdi>
+            <input type="range" min={0} max={1} step={0.01} value={p.strength} aria-label={t('עוצמת הטשטוש (כל הפנים)')} onInput={(e) => p.onStrength(Number((e.currentTarget as HTMLInputElement).value))} />
+          </label>
+        )}
         {act(t('מחק'), DeleteIcon, p.onDelete, 'danger blur-delete')}
       </CtxActs>
       <button class="icon-btn" aria-label={t('סגור')} title={t('סגור') + ' (Esc)'} onClick={p.onClose}><CloseIcon size={18} /></button>
