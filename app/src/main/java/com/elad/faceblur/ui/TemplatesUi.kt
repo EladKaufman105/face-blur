@@ -266,7 +266,7 @@ internal fun TemplatePickerCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (createSubs != null) {
-                    SwitchRow(t("ליצור כתוביות אוטומטית"), createSubs, t("זיהוי הדיבור במכשיר"), onCreateSubs)
+                    SwitchRow(t("ליצור כתוביות אוטומטית"), createSubs, t("זיהוי הדיבור במכשיר"), onChange = onCreateSubs)
                 }
                 footer()
             }
