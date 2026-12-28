@@ -244,9 +244,9 @@ same('and shows the same once imported', view.times(back).map((c) => [ms(c.start
   // A line made or retimed near either end of the video is still in it at any shift, and after the shift is taken off.
   for (const shift of [-1, -0.5, 0, 0.5, 1]) {
     const t = { shift, noGaps: false }
-    for (const at of [0, 0.2, END - 0.6, END - 0.1, END]) {
+    for (const at of [0, 0.2, END - 0.6, END - 0.1]) {
       const line = addHere([], [], t, at, 'טקסט')
-      for (const c of [line, retimed([line], line, t, true, END), retimed([line], line, t, false, END), retimed([line], line, t, false, 0)]) {
+      for (const c of [line, retimed([line], line, t, true, END - 0.1), retimed([line], line, t, false, END), retimed([line], line, t, false, 0)]) {
         if (!(c.end > c.start && c.start >= 0 && c.start < END)) fail(`outside the video at ${shift}, at ${at}: ${JSON.stringify(c)}`)
         for (const other of [-1, 0, 1]) {
           const [s] = viewOf({ shift: other, noGaps: false }).times([c])

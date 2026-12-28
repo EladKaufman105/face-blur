@@ -53,12 +53,11 @@ class CueShow(removed: List<LongArray>, private val timing: SubTiming, private v
     fun stored(t: Long, end: Boolean = false): Long = if (timing.shiftMs == 0) t else source(max(0L, kept(t) - timing.shiftMs), !end)
 
     /**
-     * The latest stored times a line made or retimed by hand may take, so that it is in the video at any shift (one stored past the end
-     * would be gone once the shift is taken off): [latestStart] leaves [room] before the end, [latestEnd] is the stored time that shows there.
+     * The latest stored start a line made or retimed by hand may take, so that it is in the video at any shift: with the subtitles moved
+     * earlier a time picked near the end stores past it, and the line would be gone once the shift is taken off, so a start leaves [room]
+     * there (else none).
      */
-    fun latestStart(room: Long): Long = source(max(0L, kept(videoEndMs) - room), true)
-
-    fun latestEnd(): Long = if (timing.shiftMs == 0) videoEndMs else max(videoEndMs, source(max(0L, kept(videoEndMs) - timing.shiftMs), false))
+    fun latestStart(room: Long): Long = if (timing.shiftMs < 0) source(max(0L, kept(videoEndMs) - room), true) else Long.MAX_VALUE
 
     /**
      * The shown times of subtitles with the stored [times] (start to end, in order of start). One cut out of the video entirely stays as

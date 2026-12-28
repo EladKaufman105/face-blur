@@ -1708,12 +1708,7 @@ class EditModel(
     fun setCueEdge(id: Int, start: Boolean, ms: Long) {
         val c = cue(id) ?: return
         val inVideo = videoEndMs > 0
-        if (start) {
-            c.startMs = (if (inVideo) min(ms, cueShow().latestStart(100)) else ms).coerceIn(0, max(0L, c.endMs - 100))
-        } else {
-            c.endMs = (if (inVideo) min(ms, cueShow().latestEnd()) else ms).coerceAtLeast(c.startMs + 100)
-            c.handEnd = c.endMs
-        }
+        if (start) c.startMs = (if (inVideo) min(ms, cueShow().latestStart(100)) else ms).coerceIn(0, max(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
         cues.sortBy { it.startMs }
         changed()
     }

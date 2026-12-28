@@ -54,10 +54,11 @@ export function cueShow(cuts: Range[], timing: SubTiming, videoEnd: number) {
   return {
     point,
     /**
-     * The latest stored times a line made or retimed by hand may take, so that it is in the video at any shift (one stored past the end would
-     * be gone once the shift is taken off). [start]: for a start, [room] seconds before the end; [end]: the stored time that shows at the end.
+     * The latest stored times a line made or retimed by hand may take, so that it is in the video at any shift. [latestStart]: with the
+     * subtitles moved earlier a time picked near the end stores past it, and the line would be gone once the shift is taken off, so a start
+     * leaves [room] seconds there (else none). [latestEnd]: the stored time that shows at the end.
      */
-    latestStart: (room: number) => source(Math.max(0, kept(toUs(videoEnd)) - toUs(room)), true) / 1e6,
+    latestStart: (room: number) => (shift < 0 ? source(Math.max(0, kept(toUs(videoEnd)) - toUs(room)), true) / 1e6 : Infinity),
     latestEnd: () => Math.max(videoEnd, shift === 0 ? videoEnd : source(Math.max(0, kept(toUs(videoEnd)) - shift), false) / 1e6),
     /** The stored time that shows at [t] (a time picked on screen: the playhead, a dragged edge). [end]: it is an end. */
     stored: (t: number, end = false) => (shift === 0 ? t : source(Math.max(0, kept(toUs(t)) - shift), !end) / 1e6),
