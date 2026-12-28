@@ -270,7 +270,7 @@ class SubsPanelLayoutTest {
             rule.waitForIdle()
             val at = "${if (he) "he" else "en"} x$scale"
             // Saved before the checks, and named to be printed first in the CI log (ci/print-shots.py prints a limited number).
-            rule.onRoot().captureRoboImage(File(out, "00-1-subs-layout-${if (he) "he" else "en"}${if (scale > 1f) "-large$scale" else ""}-360.png").path)
+            rule.onRoot().captureRoboImage(File(out, "00-0-0-subs-layout-${if (he) "he" else "en"}${if (scale > 1f) "-large$scale" else ""}-360.png").path)
             val done = box(Tags.PANEL_DONE)
             val tab = box(tabsOf(ToolGroup.SUBTITLES, true)[1].tag)
             // The tabs' strip is 2 dp around them.
@@ -306,7 +306,7 @@ class SubsPanelLayoutTest {
         fontScale = 1f
         rule.waitForIdle()
         unit(true)
-        rule.onRoot().captureRoboImage(File(out, "00-1-subs-layout-he-chars-360.png").path)
+        rule.onRoot().captureRoboImage(File(out, "00-0-0-subs-layout-he-chars-360.png").path)
         verdict()
     }
 }
