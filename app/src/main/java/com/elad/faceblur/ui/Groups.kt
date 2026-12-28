@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -308,15 +311,26 @@ internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: B
  */
 @Composable
 internal fun GroupTabs(tabs: List<GroupTab>, current: GroupTab?, color: Color, modifier: Modifier = Modifier, onSelect: (GroupTab) -> Unit) {
-    Row(
-        modifier.clip(PanelCorners).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(2.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        for (tab in tabs) {
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        // What each name needs. The tabs are equal; only where the longest doesn't fit an equal share ("Background" beside two short names on a
+        // narrow phone) each gets room by its name.
+        val needs = with(density) {
+            tabs.map { measurer.measure(it.label, style.copy(fontWeight = FontWeight.Bold), softWrap = false).size.width.toDp().value + (Space.XS * 2).value + 1f }
+        }
+        val share = (maxWidth.value - 4f - 2f * (tabs.size - 1)) / tabs.size.coerceAtLeast(1)
+        val byName = needs.any { it > share }
+        Row(
+            Modifier.fillMaxWidth().clip(PanelCorners).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(2.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          tabs.forEachIndexed { i, tab ->
             val on = tab == current
             Box(
                 Modifier
-                    .weight(1f)
+                    .weight(if (byName) needs[i] else 1f)
                     .height(44.dp)
                     .testTag(tab.tag)
                     .clip(PanelInnerCorners)
@@ -328,13 +342,14 @@ internal fun GroupTabs(tabs: List<GroupTab>, current: GroupTab?, color: Color, m
             ) {
                 Text(
                     tab.label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    style = style,
                     fontWeight = FontWeight.Bold,
                     color = if (on) color else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+          }
         }
     }
 }
