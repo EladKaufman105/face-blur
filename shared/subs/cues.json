@@ -18,6 +18,7 @@
     { "name": "CUE_MIN_PIECE_MS", "type": "int", "value": 40, "doc": "A subtitle appears at least this long after the one before it, so none has no length (a frame at 25 a second)." },
     { "name": "CUE_WORD_LEAD_MAX_MS", "type": "int", "value": 150, "doc": "Effects that show words one by one: each later word shows this much before its recognized start, about as early as it would appear as a subtitle of its own (CUE_LEAD_MS and CUE_UNSURE_LEAD_MS)." },
     { "name": "CUE_WORD_SHOW_MS", "type": "int", "value": 120, "doc": "Effects that show words one by one: each word gets at least this long inside its subtitle (less when the subtitle is too short for all of them)." },
+    { "name": "CUE_SAID_MIN_MS", "type": "int", "value": 10, "doc": "Masking: a bleeped word counts as said while a subtitle is on screen when at least this much of it (from its start to its end) is in the subtitle's time." },
     { "name": "CUE_ORPHAN_LEAD_MS", "type": "int", "value": 600, "doc": "Masking: a bleeped word no subtitle holds that starts this long before a subtitle's first word counts as inside it too (only ever masks or warns more)." },
     { "name": "CUE_ORPHAN_REACH_MS", "type": "int", "value": 2000, "doc": "Masking: a bleeped word no subtitle holds that starts this long after a subtitle's end or last word counts as inside it too (only ever masks or warns more)." },
     { "name": "CUE_NO_GAP_MS", "type": "int", "value": 1000, "doc": "\"No gaps\": a subtitle stays until the next one appears, unless the gap between them is this long (a real silence)." },

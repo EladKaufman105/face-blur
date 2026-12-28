@@ -764,22 +764,24 @@ class EditModel(
      * The bleeped words (by their times; see [Subtitles.judgeCoversWord]), those in no subtitle and what the recording says of the bleeped
      * words ([Align.Said], without the words cut out of the video), for [analysis]; kept until the next change. [stamp] stays while
      * they stay the same, so what was worked out for a subtitle (see [analysis]) stays good through the many changes that touch none of it.
+     * [off]: the bleeped words only subtitles off screen hold ([Align.offScreen]).
      */
-    private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val said: Align.Said, val stamp: Int)
+    private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val off: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
     private var ctxStamp = 0
     /** The word list was replaced since [ctx] last looked: what was worked out for a subtitle is no longer good, even when the bleeped words and the texts look the same. */
     private var wordsReplaced = false
-    private var ctxValue = Ctx(emptySet(), emptyList(), Align.Said.EMPTY, 0)
+    private var ctxValue = Ctx(emptySet(), emptyList(), emptyList(), Align.Said.EMPTY, 0)
     private fun ctx(): Ctx {
         if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
             val owned = HashSet<Int>()
             for (c in cues) c.wi?.let { owned += it }
             val orphans = Align.orphansOf(owned, b)
+            val off = Align.offScreen(cues.map { Align.Part(it.srcText, it.wi.orEmpty(), it.startMs, it.endMs) }, b, words)
             val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
             val old = ctxValue
-            ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
+            ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.off == off && old.said == said) Ctx(old.bleeped, old.orphans, old.off, old.said, old.stamp) else Ctx(b, orphans, off, said, ++ctxStamp)
             wordsReplaced = false
             ctxVersion = version
         }
@@ -902,7 +904,7 @@ class EditModel(
         val x = ctx()
         val m = memo[c.id]
         if (m != null && m.stamp == x.stamp && m.startMs == c.startMs && m.endMs == c.endMs && m.text == c.srcText && m.wi == c.wi) return m.result
-        val r = Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans, x.said)
+        val r = Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans, x.said, x.off)
         if (memo.size > 20_000) memo.clear()
         memo[c.id] = Memo(x.stamp, c.srcText, c.wi?.toList(), c.startMs, c.endMs, r)
         return r
@@ -1468,7 +1470,7 @@ class EditModel(
     private fun keepsMask(before: List<Cue>, after: List<Cue>): Boolean {
         val x = ctx()
         fun part(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs)
-        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans, x.said)
+        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans, x.said, x.off)
     }
 
     /**
@@ -1485,7 +1487,7 @@ class EditModel(
         if (bleeps.isNotEmpty()) {
             val x = ctx()
             fun part(p: Cue) = Align.Part(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs)
-            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans, x.said)) return -1
+            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans, x.said, x.off)) return -1
         }
         snapshot()
         // Splitting by hand ends the sentence there: what follows becomes a sentence of its own

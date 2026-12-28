@@ -37,6 +37,8 @@ object CueConst {
     const val CUE_WORD_LEAD_MAX_MS = 150
     /** Effects that show words one by one: each word gets at least this long inside its subtitle (less when the subtitle is too short for all of them). */
     const val CUE_WORD_SHOW_MS = 120
+    /** Masking: a bleeped word counts as said while a subtitle is on screen when at least this much of it (from its start to its end) is in the subtitle's time. */
+    const val CUE_SAID_MIN_MS = 10
     /** Masking: a bleeped word no subtitle holds that starts this long before a subtitle's first word counts as inside it too (only ever masks or warns more). */
     const val CUE_ORPHAN_LEAD_MS = 600
     /** Masking: a bleeped word no subtitle holds that starts this long after a subtitle's end or last word counts as inside it too (only ever masks or warns more). */
