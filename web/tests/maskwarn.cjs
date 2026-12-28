@@ -137,7 +137,8 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
       await p.click('.export-bar .btn.primary')
       await p.waitForSelector('.export-go')
       const is = await p.$eval('.export-go', (e) => e.disabled)
-      await p.press('body', 'Escape')
+      // (The close button, not Escape: the sheet listens for the key only once its effect ran, which may be after it is found.)
+      await p.click('.sheet-back .icon-btn')
       await p.waitForSelector('.export-go', { state: 'detached' })
       return is
     }
