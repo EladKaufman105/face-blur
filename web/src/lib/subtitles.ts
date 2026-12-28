@@ -554,7 +554,47 @@ const saidDuring = (start: number, end: number, w: Word) => { const [a, b] = men
  * The bleeped words that no subtitle holds, and apart from them ([off]) those that only subtitles off screen hold: not said while any
  * holder is on screen.
  */
-export type Orphans = number[] & { off?: number[] }
+export type Orphans = number[] & { off?: number[]; over?: Over[] }
+
+/** While word [k] is said from [from] to [to], a line on screen may have to speak for it (see [overDrawn]; the app's `Align.Over`). */
+export type Over = [k: number, from: number, to: number]
+
+const shared = (start: number, end: number, from: number, to: number) => Math.min(end, to) - Math.max(start, from) >= CUE_SAID_MIN_MS / 1000 - 0.0001
+
+/** Whether a part of [from]..[to] is not under any of [above]. */
+function shows(from: number, to: number, above: Cue[]): boolean {
+  let at = from
+  for (const c of above.filter((c) => c.start < to && c.end > from).sort((a, b) => a.start - b.start)) {
+    if (c.start - at >= CUE_SAID_MIN_MS / 1000 - 0.0001) return true
+    at = Math.max(at, c.end)
+  }
+  return to - at >= CUE_SAID_MIN_MS / 1000 - 0.0001
+}
+
+/**
+ * Where lines overlap, only the first of [cues] (in the list's order, see [cueAt]) that has the time is on screen, so a holder's time does not
+ * say that it shows. The stretches of the bleeped words [all] that the other lines are judged for because of it: the part of a word's time that
+ * a holder shares with a line that does not hold it, and the whole word when every holder that has it in its time is hidden while it is said.
+ * Empty when no lines overlap. [Orphans.off] stays as it is: this is judged besides it. (The app's `Align.overDrawn`.)
+ */
+function overDrawn(cues: Cue[], all: Set<number>, words: Word[]): Over[] {
+  let end = -Infinity
+  if (![...cues].sort((a, b) => a.start - b.start).some((c) => { const hit = c.start < end; end = Math.max(end, c.end); return hit })) return []
+  const over: Over[] = [], seen = new Set<string>()
+  const add = (o: Over) => { if (!seen.has(o.join())) { seen.add(o.join()); over.push(o) } }
+  const held = new Map<number, boolean>() // (a word some holder has the time of -> some holder is drawn while it is said)
+  cues.forEach((c, i) => {
+    for (const k of cueWi(c)) {
+      const w = words[k]
+      if (!w || !all.has(k) || !saidDuring(c.start, c.end, w)) continue
+      const [a, b] = mendedSpan(w), from = Math.max(a, c.start), to = Math.min(b, c.end)
+      if (cues.some((x) => !cueWi(x).includes(k) && shared(x.start, x.end, from, to))) add([k, from, to])
+      held.set(k, !!held.get(k) || shows(from, to, cues.slice(0, i)))
+    }
+  })
+  for (const [k, drawn] of held) if (!drawn) add([k, ...mendedSpan(words[k])])
+  return over
+}
 
 /**
  * The bleeped words that no subtitle holds (a subtitle was deleted): they are still said, so a subtitle made by hand over them masks them too.
@@ -571,12 +611,14 @@ export function orphansOf(cues: Cue[], bleeped: Set<number>, words: Word[]): Orp
     for (const c of cues) for (const k of cueWi(c)) if (all.has(k) && words[k]) { held.add(k); if (saidDuring(c.start, c.end, words[k])) shown.add(k) }
     const off = [...held].filter((k) => !shown.has(k))
     if (off.length) out.off = off
+    const over = overDrawn(cues, all, words)
+    if (over.length) out.over = over
   }
   return out
 }
 
 /** What [orphans] holds, both lists, for a cache of what was worked out with them. */
-export const orphansKey = (orphans: Orphans) => orphans.join(',') + '|' + (orphans.off?.join(',') ?? '')
+export const orphansKey = (orphans: Orphans) => orphans.join(',') + '|' + (orphans.off?.join(',') ?? '') + '|' + (orphans.over?.join(';') ?? '')
 
 /** Whether [c]'s text is its own words as said, one for one: a line of the recognizer that nothing was typed into. */
 function asSaid(c: Cue, words: Word[]): boolean {
@@ -606,6 +648,13 @@ function wordsSaidUnder(c: Cue, words: Word[], orphans: Orphans | undefined): nu
 function aroundItsWords(c: Cue, words: Word[]): boolean {
   const at = cueWi(c).map((k) => mendedSpan(words[k])), to = at.map((x) => x[1]), reach = CUE_TAIL_MAX_MS / 1000 + 0.0001
   return c.start >= Math.min(...at.map((x) => x[0])) - reach && c.start <= Math.min(...to) && c.end <= Math.max(...to) + reach
+}
+
+/** The words that [c] is judged for because lines overlap ([Orphans.over]): those said under it that it does not hold, also for an untouched line. */
+function wordsOverDrawn(c: Cue, words: Word[], orphans: Orphans | undefined): number[] {
+  if (!orphans?.over) return []
+  const wi = cueWi(c)
+  return [...new Set(orphans.over.filter(([k, from, to]) => !!words[k] && !wi.includes(k) && shared(c.start, c.end, from, to)).map((o) => o[0]))]
 }
 
 /** The words with no subtitle yet that start inside [start, end] (what a subtitle made by hand there holds). */
@@ -878,17 +927,22 @@ function saidNow(words: Word[], bleeped: Set<number>, cuts: CutMap | undefined):
   return { keys, norms: [...norms], heard }
 }
 /** What [analyse] worked out for a subtitle (a cue object is replaced when it is edited), good while the words, bleeps, orphans and [Said] stay the same. */
-const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; more: number[]; said: Said; result: ReturnType<typeof analyseNow> }>()
+const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; more: number[]; under: number[]; said: Said; result: ReturnType<typeof analyseNow> }>()
 /** Whether two lists of word numbers hold the same ones (an `orphans` array is new on every edit, its content seldom is). */
 const sameList = (a: number[] | undefined, b: number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]))
 function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: Orphans) {
   const bleeped = withCovered(words, bleepedSet)
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
-  const more = wordsSaidUnder(cue, words, orphans)
+  const more = wordsSaidUnder(cue, words, orphans), under = wordsOverDrawn(cue, words, orphans)
   const m = analyseMemo.get(cue)
-  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && sameList(m.more, more) && m.said === said) return m.result
-  const result = withSaidUnder((o, during) => analyseReach(cue, words, bleeped, o, said, during), orphans, more)
-  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, more, said, result })
+  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && sameList(m.more, more) && sameList(m.under, under) && m.said === said) return m.result
+  const run = (o: number[] | undefined, during?: Set<number>) => analyseReach(cue, words, bleeped, o, said, during)
+  let result = withSaidUnder(run, orphans, more)
+  if (under.some((k) => !more.includes(k))) {
+    const x = withSaidUnder(run, orphans, [...new Set([...more, ...under])])
+    result = { tokens: result.tokens, masked: new Set([...result.masked, ...x.masked]), warn: result.warn || x.warn }
+  }
+  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, more, under, said, result })
   return result
 }
 /**
