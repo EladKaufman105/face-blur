@@ -127,7 +127,15 @@ class SubsPanelLayoutTest {
         node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
         val r = results.single()
         val text = r.layoutInput.text.text
-        assertTrue("$what: \"$text\" is cut", !r.hasVisualOverflow)
+        // By the lines themselves: the semantics' own overflow flag is set for texts that wrap their width.
+        for (line in 0 until r.lineCount) {
+            assertTrue("$what: \"$text\" ends with an ellipsis", !r.isLineEllipsized(line))
+            assertTrue("$what: \"$text\" is wider than its box", r.getLineRight(line) - r.getLineLeft(line) <= r.size.width + 1f)
+        }
+        assertTrue("$what: \"$text\" is taller than its box", r.getLineBottom(r.lineCount - 1) <= r.size.height + 1f)
+        val cell = box(tag)
+        val name = rule.onNode(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("$what: \"$text\" leaves its cell: $name in $cell", name.left >= cell.left && name.right <= cell.right && name.top >= cell.top && name.bottom <= cell.bottom)
         for (line in 0 until r.lineCount - 1) {
             val end = r.getLineEnd(line)
             assertTrue("$what: \"$text\" is broken inside a word", text[end - 1] == ' ' || text[end] == ' ')
@@ -169,6 +177,8 @@ class SubsPanelLayoutTest {
             fontScale = scale
             rule.waitForIdle()
             val at = "${if (he) "he" else "en"} x$scale"
+            // Saved before the checks, and named to be printed first in the CI log (ci/print-shots.py prints a limited number).
+            rule.onRoot().captureRoboImage(File(out, "00-1-subs-layout-${if (he) "he" else "en"}${if (scale > 1f) "-large" else ""}-360.png").path)
             val done = box(Tags.PANEL_DONE)
             val tab = box(tabsOf(ToolGroup.SUBTITLES, true)[1].tag)
             // The tabs' strip is 2 dp around them.
@@ -192,9 +202,6 @@ class SubsPanelLayoutTest {
             val reset = box(Tags.SHIFT_RESET)
             near(if (he) reset.left else reset.right, if (he) 16.dp else 344.dp, "$at: Reset at the margin")
             for (tag in listOf(Tags.SHIFT_EARLIER, Tags.SHIFT_LATER, Tags.SHIFT_RESET, Tags.NO_GAPS)) assertTrue("$at: $tag is ${box(tag).height}", box(tag).height >= 48.dp)
-            rule.onNodeWithTag(Tags.SPLIT_BY).performScrollTo()
-            rule.waitForIdle()
-            rule.onRoot().captureRoboImage(File(out, "subs-layout-${if (he) "he" else "en"}${if (scale > 1f) "-large" else ""}-360.png").path)
         }
         // By characters: the same grid (the segment is picked by its words).
         I18n.lang = Lang.HE
@@ -203,8 +210,8 @@ class SubsPanelLayoutTest {
         rule.waitForIdle()
         rule.onNodeWithText(t("תווים")).performClick()
         rule.waitForIdle()
+        rule.onRoot().captureRoboImage(File(out, "00-1-subs-layout-he-chars-360.png").path)
         assertGrid(chars, "characters")
         assertEquals(0, ctrl.split.words)
-        rule.onRoot().captureRoboImage(File(out, "subs-layout-he-chars-360.png").path)
     }
 }
