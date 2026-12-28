@@ -70,11 +70,11 @@ enum TemplateApply {
         var notes: [String] = []
     }
 
-    /// Whether a speech model of the family is on the phone, as the store last saw it. It does not look at the files: view
+    /// Whether the file a template would run for the family is on the phone (the small Fast file is never run by one), as the store last saw it. It does not look at the files: view
     /// bodies ask this, and a refresh there draws them again (the callers that act refresh first).
     static func speechReady(_ family: SubsModelFamily) -> Bool {
         let store = SubsModelStore.shared
-        return SubsTierDefault.anyReady(family) { store.isReady($0) }
+        return store.isReady(SubsTemplateSpeech.variant(family, store: store))
     }
 
     static func detectChoice(_ s: TemplateSettings) -> FacesDetectChoice {

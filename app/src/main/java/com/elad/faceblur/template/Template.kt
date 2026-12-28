@@ -56,6 +56,8 @@ data class SubsPart(
     /** Which language is burned in. */
     val burn: SubLang? = null,
     val saveSrt: Boolean? = null,
+    /** "No gaps" between subtitles (goes with the split rule; how much they are moved is the video's own). */
+    val noGaps: Boolean? = null,
 )
 
 /** Voice and loudness: the sound's edit (the measured gain is not kept: it is measured per video). */
@@ -143,6 +145,7 @@ data class Template(
                 s.style?.let { put("style", it.toJson()) }
                 s.splitWords?.let { put("splitWords", it) }
                 s.splitChars?.let { put("splitChars", it) }
+                s.noGaps?.let { put("noGaps", it) }
                 s.burn?.let { put("burn", it.name) }
                 s.saveSrt?.let { put("saveSrt", it) }
             })
@@ -196,6 +199,7 @@ data class Template(
                         style = if (s.has("style")) SubtitleStyle.fromJson(s.optString("style")) else null,
                         splitWords = s.intOrNull("splitWords"),
                         splitChars = s.intOrNull("splitChars"),
+                        noGaps = s.boolOrNull("noGaps"),
                         burn = s.enumOrNull<SubLang>("burn"),
                         saveSrt = s.boolOrNull("saveSrt"),
                     )
@@ -238,6 +242,7 @@ data class TemplateSettings(
     val translate: Boolean = false,
     val subStyle: SubtitleStyle = SubtitleStyle(),
     val split: SplitRule = SplitRule(),
+    val noGaps: Boolean = false,
     /** Voice change, noise reduction, voice enhance and even loudness (the gain is measured per video). */
     val audio: AudioEdit = AudioEdit(),
     val cutSilences: Boolean = false,
@@ -315,6 +320,7 @@ fun Template.applyTo(base: TemplateSettings): TemplateSettings {
             translate = p.translate ?: s.translate,
             subStyle = p.style ?: s.subStyle,
             split = SplitRule(p.splitWords ?: s.split.words, p.splitChars ?: s.split.chars),
+            noGaps = p.noGaps ?: s.noGaps,
             export = s.export.copy(subs = p.burn ?: s.export.subs, saveSrt = p.saveSrt ?: s.export.saveSrt),
         )
     }
@@ -352,7 +358,7 @@ fun TemplateSettings.toTemplate(id: String, name: String, keep: Set<TemplateCate
         // Written only when on: the other templates' files stay as they were.
         (selfie && !sensitive && !fast).takeIf { it },
     ),
-    subs = SubsPart(createSubs, speechModel, language, translate, subStyle, split.words, split.chars, export.subs, export.saveSrt),
+    subs = SubsPart(createSubs, speechModel, language, translate, subStyle, split.words, split.chars, export.subs, export.saveSrt, noGaps = noGaps),
     voice = VoicePart(audio.copy(gainDb = 0f)),
     cuts = CutsPart(cutSilences, minPauseMs, cutFillers),
     background = background,

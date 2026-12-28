@@ -577,6 +577,8 @@ final class SubsSession: ObservableObject {
     /// One undoable change of the subtitles.
     func apply(_ model: EditorModel, _ label: String, _ change: @escaping (inout SubsEdit) -> Void) {
         touch(model)
+        // Typed text first: a delete, a regroup or an import must not drop it (Undo brings it back).
+        PendingTextEdits.shared.flush()
         model.mutate(label) { e in
             var s = e.subs ?? SubsEdit()
             change(&s)
@@ -588,6 +590,7 @@ final class SubsSession: ObservableObject {
     @discardableResult
     func tryApply(_ model: EditorModel, _ label: String, _ change: (inout SubsEdit) -> Bool) -> Bool {
         touch(model)
+        PendingTextEdits.shared.flush()
         var s = model.edit.subs ?? SubsEdit()
         guard change(&s) else { return false }
         model.mutate(label) { $0.subs = s }
@@ -596,7 +599,10 @@ final class SubsSession: ObservableObject {
 
     /// The cue's edge dragged: one undo step for the whole drag.
     func dragEdge(_ model: EditorModel, cue id: Int, start: Bool, to t: Double, phase: LaneDragPhase) {
-        if phase == .began { model.beginGesture(L.s("שנה זמן כתובית")) }
+        if phase == .began {
+            PendingTextEdits.shared.flush()
+            model.beginGesture(L.s("שנה זמן כתובית"))
+        }
         let d = model.sourceDuration
         model.mutateLive { e in
             guard var s = e.subs else { return }
@@ -651,7 +657,8 @@ final class SubsSession: ObservableObject {
             importError = L.s("לא נמצאו כתוביות בקובץ")
             return
         }
-        if let s = model.edit.subs, !s.cues.isEmpty || !s.bleeped.isEmpty {
+        // Read to its end during a run that writes subtitles: never put in over it. It waits, and asks after the run.
+        if isRunning || !(model.edit.subs?.cues.isEmpty ?? true) || !(model.edit.subs?.bleeped.isEmpty ?? true) {
             pendingImport = list
         } else {
             applyImport(model, list)

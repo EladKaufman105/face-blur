@@ -89,7 +89,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       if ((await overflow()) > 0) fail(tag + ': the editor scrolls sideways')
       // ---- opening another line closes this one
       await p.click('.cue-list .line-row >> nth=0')
-      await p.waitForFunction(() => document.querySelectorAll('.clip.open').length === 1 && document.querySelector('.clip.open .time-btn').textContent.trim() === '0:01')
+      await p.waitForFunction(() => document.querySelectorAll('.clip.open').length === 1 && document.querySelector('.clip.open .time-btn').textContent.trim() === '0:00')   // (the line appears just before its first word, given at 1.0 s)
       await p.click('.cue-list .line-row >> nth=0')   // (the second line, now the first row after the open one)
       await p.waitForSelector('.clip.open')
       if ((await p.$$eval('.clip.open .word', (e) => e.map((x) => x.textContent))).join(' ') !== 'היום נדבר על סודות גדולים.') fail(tag + ': the second line did not open again')

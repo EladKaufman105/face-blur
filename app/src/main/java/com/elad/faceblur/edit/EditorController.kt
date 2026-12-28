@@ -417,13 +417,28 @@ class EditorController(
         get() = panel == EditorPanel.BLUR
         set(v) = showPanel(EditorPanel.BLUR, v)
 
-    /** A new look for every blur: [mode], [strength] and the area around the face ([padding]). */
+    private var redrawQueued = false
+
+    /**
+     * A new look for every blur: [mode], [strength] and the area around the face ([padding]). The style and the strength are read
+     * for each frame, so only the area needs the timeline built again; a strength dragged alone redraws the paused frame at most
+     * every 120 ms.
+     */
     fun setBlur(mode: BlurMode = session.settings.mode, strength: Float = session.settings.strength, padding: Float = session.settings.padding) {
         val s = session.settings
         if (mode == s.mode && strength == s.strength && padding == s.padding) return
         session.settings = Settings(mode, strength, padding, s.sensitive, s.fast, s.sensitivity, s.selfie)
-        rebuildPreview()
-        if (!playing) refresher()
+        if (padding != s.padding) rebuildPreview()
+        if (mode == s.mode && padding == s.padding) {
+            if (redrawQueued) return
+            redrawQueued = true
+            main.postDelayed({
+                redrawQueued = false
+                if (!playing) refresher()
+            }, 120)
+        } else if (!playing) {
+            refresher()
+        }
     }
 
     fun rebuildPreview() {
@@ -616,6 +631,8 @@ class EditorController(
         if (trackingProgress != null) return
         stopSplit()
         model.redo()
+        // A redo that brings the first detection back is face blur asked for again: undoing it then reads "not finished", never "off".
+        if (model.searched) session.blurWanted = true
         model.detectionToShow?.let { applyDetection(it) }
         sync()
     }
@@ -680,6 +697,7 @@ class EditorController(
     /** The selected subtitle now starts (or ends) at the playhead. */
     fun setSelectedCueEdgeHere(start: Boolean) {
         val id = selectedCueId ?: return
+        if (handTimesRefused()) return
         model.beginGesture()
         model.setCueEdge(id, start, nowMs)
         sync()
@@ -719,6 +737,40 @@ class EditorController(
 
     val selectedCue get() = selectedCueId?.let { model.cue(it) }
 
+    private var timingState by mutableStateOf(session.model.timing)
+
+    /** All the subtitles moved, and no gaps between them (saved with the project; like the look, not part of undo). */
+    val subTiming: SubTiming get() = timingState
+
+    fun changeTiming(t: SubTiming) {
+        model.timing = t
+        timingState = model.timing
+        if (!model.handTimesLocked) timesRefused = false
+    }
+
+    /** A hand edit of a subtitle's times was asked for while they are shifted: the message with "Reset" is up. */
+    var timesRefused by mutableStateOf(false)
+
+    private fun handTimesRefused(): Boolean {
+        if (!model.handTimesLocked) return false
+        timesRefused = true
+        return true
+    }
+
+    /** The message's "Reset": the shift back to 0. The edit is not made: the person looks again and taps. */
+    fun resetShift() = changeTiming(timingState.copy(shiftMs = 0))
+
+    /** When [c] shows (read in a composition it follows the edits and [subTiming]). */
+    fun shown(c: Cue): ShownCue {
+        @Suppress("UNUSED_VARIABLE") val t = timingState
+        return model.shown(c)
+    }
+
+    fun shownCueAt(ms: Long): Cue? {
+        @Suppress("UNUSED_VARIABLE") val t = timingState
+        return model.shownCueAt(ms)
+    }
+
     /** Timeline µs (from the first frame) of a media time in ms, and back. */
     fun cueRelUs(ms: Long): Long = ms * 1000 - (model.times.firstOrNull() ?: 0L)
     fun msAtRelUs(us: Long): Long = (us + (model.times.firstOrNull() ?: 0L)) / 1000
@@ -739,7 +791,8 @@ class EditorController(
     fun focusCue(id: Int) {
         selectCue(id)
         val c = model.cue(id) ?: return
-        if (nowMs !in c.startMs until c.endMs) seek(frameAt(cueRelUs(c.startMs)))
+        val s = shown(c)
+        if (nowMs !in s.startMs until s.endMs) seek(frameAt(cueRelUs(s.startMs)))
     }
 
     fun deleteSelectedCue() {
@@ -765,6 +818,7 @@ class EditorController(
     /** A new, empty subtitle at the playhead, opened for typing (in a dialog, or in the list). */
     fun addCueHere(dialog: Boolean = true): Int {
         // Into the free time at the playhead (after the subtitle that's there, if any).
+        if (handTimesRefused()) return -1
         val id = model.addCueInGap(nowMs, msAtRelUs(timeOf(frameCount - 1) + frameUs))
         if (id < 0) {
             notice = t("אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.")
@@ -778,14 +832,19 @@ class EditorController(
         return id
     }
 
-    fun beginCueTrim() {
+    /** A drag of a subtitle's edge begins: false (with the message) when times are not set by hand now. */
+    fun beginCueTrim(): Boolean {
+        if (handTimesRefused()) return false
         model.beginGesture()
+        return true
     }
 
     fun trimCueTo(id: Int, start: Boolean, relUs: Long) {
+        if (model.handTimesLocked) return
         model.setCueEdge(id, start, msAtRelUs(relUs))
         val c = model.cue(id) ?: return
-        val f = frameAt(cueRelUs(if (start) c.startMs else c.endMs - 1))
+        val s = shown(c)
+        val f = frameAt(cueRelUs(if (start) s.startMs else s.endMs - 1))
         if (peekFrame != f) {
             peekFrame = f
             seeker(f)
@@ -1164,10 +1223,11 @@ class EditorController(
 
     /** Re-cuts the subtitles (from their whole sentences, so nothing is lost). */
     /** Puts back a saved project's choices (no edits recorded). */
-    fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0) {
+    fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0, timing: SubTiming = SubTiming()) {
         splitJob.cancel()
         split = rule
         splitApplied = rule
+        changeTiming(timing)
         this.audio = audio
         if (stabilize > 0) chooseStabilize(stabilize)
         this.background = background
@@ -2424,6 +2484,8 @@ class EditorController(
         // A regrouping still waiting for the sound would rebuild the imported subtitles from the recording's words when it landed.
         stopSplit()
         model.importCues(list)
+        // The file's times are the ones on screen: taken as they are, with the shift back at 0.
+        resetShift()
         selectCue(null)
         sync()
         list.minOfOrNull { it.startMs }?.let { first -> seek(frameAt(cueRelUs(first + 10))) }
@@ -2448,14 +2510,16 @@ class EditorController(
             openLineId = c.id
             lineReveal++
         } else selectCue(c.id)
-        seek(frameAt(cueRelUs(c.startMs + 10)))
+        seek(frameAt(cueRelUs(shown(c).startMs + 10)))
     }
 
     /** Words bleeped in all subtitles. */
     val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
 
-    /** The unmasked copy for editing: every subtitle and word as typed, at its own time (only ever saved after asking). */
-    fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.cues.sortedBy { it.startMs })
+    /** The unmasked copy for editing: every subtitle and word as typed, at the time it shows (only ever saved after asking). */
+    fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(
+        model.cues.sortedBy { it.startMs }.map { c -> c.copy().also { m -> val s = shown(c); m.startMs = s.startMs; m.endMs = s.endMs } },
+    )
 
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
@@ -2684,7 +2748,7 @@ class EditorController(
     /** Splits the selected subtitle at the word nearest to the playhead. */
     fun splitSelectedCue() {
         val id = selectedCueId ?: return
-        val r = model.splitCueAtTime(id, nowMs)
+        val r = model.splitCueAtTime(id, model.storedMs(nowMs))
         if (r < 0) {
             notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
             return

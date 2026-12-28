@@ -21,6 +21,12 @@ enum ExportRedo {
         return supported && (inBackground || attempt >= gpuAttempts)
     }
 
+    /// Where an export is not made again (iOS 17-25): a file that ended "completed" although the app was in the back
+    /// may hold frames drawn while the GPU was refused. It is not kept.
+    static func untrusted(completed: Bool, backgrounded: Bool, supported: Bool) -> Bool {
+        return !supported && backgrounded && completed
+    }
+
     /// The file (or the failure) of this attempt cannot be trusted: make it again.
     static func mustRedo(softwareOnly: Bool, cancelled: Bool, backgrounded: Bool, supported: Bool) -> Bool {
         return supported && backgrounded && !softwareOnly && !cancelled

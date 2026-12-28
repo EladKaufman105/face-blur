@@ -20,7 +20,8 @@ struct FacesFeature: FeatureHooks {
         }
     }
 
-    /// The words of the detection notices: the fast and selfie caveats (web DetectionNotice `words`). They cannot be closed.
+    /// The words of the detection notices: the fast and selfie caveats (web DetectionNotice `words`), in the export sheet and
+    /// the done screen. The alert strip says each in one short line (`alerts`).
     static func fastText() -> String {
         L.s("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.")
     }
@@ -29,8 +30,8 @@ struct FacesFeature: FeatureHooks {
         L.s("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.")
     }
 
-    /// What this detection may have missed, as lines (the alert strip's and the export sheet's footer). Empty when blur is off
-    /// or the run was a normal one.
+    /// What this detection may have missed, as lines (the export sheet's footer, and the alert strip's in short). Empty when
+    /// blur is off or the run was a normal one with every face on.
     static func caveats(_ f: FacesEdit) -> [FacesCaveat] {
         guard f.blurActive, let a = f.analysis else { return [] }
         var out: [FacesCaveat] = []
@@ -40,7 +41,6 @@ struct FacesFeature: FeatureHooks {
         if blurred > 0 && blurred < people {
             out.append(FacesCaveat(id: "faces-partial", text: L.s("לבדיקה: %d מתוך %d פנים מטושטשות", blurred, people)))
         }
-        if a.needsFaceCheck && !a.ranFast && !a.ranSelfie { out.append(FacesCaveat(id: "faces-check", text: L.s("כדאי לבדוק את הפנים בעורך."))) }
         return out
     }
 
@@ -110,11 +110,25 @@ struct FacesFeature: FeatureHooks {
 
     func alerts(model: EditorModel) -> [EditorAlert] {
         var out = blurAlerts(model: model)
-        // The detection's caveats are lines of the strip that cannot be closed (the other platforms' strip: the app's).
-        for c in FacesFeature.caveats(model.edit.faces) {
-            // (A face left unblurred by hand is said with the way to it.)
-            let actions = c.id == "faces-partial" ? [FacesFeature.check()] : []
-            out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: actions))
+        out += FacesFeature.reminders(model.edit.faces)
+        return out
+    }
+
+    /// The reminders of the alert strip: after a fast or selfie detection one short line, closed with its X and kept closed
+    /// until a new detection (the export sheet still says it); and a face left unblurred, with the way to it.
+    static func reminders(_ f: FacesEdit) -> [EditorAlert] {
+        var out: [EditorAlert] = []
+        for c in caveats(f) {
+            if c.id == "faces-partial" {
+                out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: [check()]))
+                continue
+            }
+            if f.notices.lighterNoteClosed { continue }
+            let line = c.id == "faces-fast" ? L.s("זיהוי מהיר: בקהל כדאי לבדוק") : L.s("סלפי: פנים רחוקות עלולות לא להיטשטש")
+            out.append(EditorAlert(id: c.id, severity: .notice, message: line,
+                                   close: AlertAction(id: "faces-note-close", title: L.s("סגור")) { model in
+                                       model.faces.closeLighterNote()
+                                   }))
         }
         return out
     }

@@ -203,13 +203,12 @@ struct PictureBackgroundCard: View {
                 .accessibilityIdentifier("picture-bg-colors")
             }
             if bg.fill == .image {
-                HStack(spacing: 12) {
-                    PictureThumb(name: bg.image, size: CGSize(width: 72, height: 48))
+                PanelActions {
                     PictureImageMenu(onData: importBackground) {
-                        PictureOutlinedLabel(title: bg.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"))
+                        ActionRowFace(title: bg.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"),
+                                      thumb: AnyView(PictureThumb(name: bg.image, size: CGSize(width: 54, height: 36))))
                     }
                     .accessibilityIdentifier("picture-bg-image")
-                    Spacer(minLength: 0)
                 }
             }
             if bg.key == .person && bg.active && !masksReady && !session.isRunning {
@@ -238,19 +237,14 @@ struct PictureBackgroundCard: View {
             Button { session.findPeople() } label: {
                 Label(L.s("זהה אנשים"), onit: .person)
             }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(PanelPrimaryStyle())
                 .disabled(model.faces.isRunning)
                 .accessibilityIdentifier("picture-find-people")
         } else {
-            HStack {
-                Text(L.s("האנשים זוהו בכל הסרטון"))
-                    .font(.allo(13, .medium))
-                    .foregroundColor(Pal.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(L.s("זהה שוב")) { session.findPeople() }
-                    .buttonStyle(OnitTextButtonStyle())
-                    .disabled(model.faces.isRunning)
-                    .accessibilityIdentifier("picture-find-people-again")
+            PanelActions {
+                ActionItem(glyph: .refresh, title: L.s("זהה שוב"), note: L.s("האנשים זוהו בכל הסרטון"),
+                           enabled: !model.faces.isRunning, tint: EditorGroup.picture.color, noteColor: Pal.primary,
+                           identifier: "picture-find-people-again") { session.findPeople() }
             }
         }
     }
@@ -278,21 +272,6 @@ struct PictureFrameCard: View {
                 .foregroundColor(Pal.muted)
         }
         .accessibilityIdentifier("picture-frame")
-    }
-}
-
-/// The outlined button's face, for a menu's label.
-struct PictureOutlinedLabel: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.allo(14, .semibold))
-            .foregroundColor(Pal.primary)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 40)
-            .overlay(Capsule().strokeBorder(Pal.outline, lineWidth: 1))
-            .contentShape(Capsule())
     }
 }
 
@@ -389,13 +368,12 @@ struct PictureWatermarkCard: View {
                           ids: ["picture-mark-none-mode", "picture-mark-text-mode", "picture-mark-logo-mode"]) { choose($0) }
             if kind == 1 { textField }
             if kind == 2 {
-                HStack(spacing: 12) {
-                    PictureThumb(name: wm.image, size: CGSize(width: 56, height: 56))
+                PanelActions {
                     PictureImageMenu(onData: importLogo) {
-                        PictureOutlinedLabel(title: wm.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"))
+                        ActionRowFace(title: wm.image == nil ? L.s("בחר תמונה") : L.s("החלף תמונה"),
+                                      thumb: AnyView(PictureThumb(name: wm.image, size: CGSize(width: 40, height: 40))))
                     }
                     .accessibilityIdentifier("picture-mark-image")
-                    Spacer(minLength: 0)
                 }
             }
             if kind != 0 {

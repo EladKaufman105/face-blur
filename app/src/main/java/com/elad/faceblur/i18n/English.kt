@@ -2,6 +2,16 @@ package com.elad.faceblur.i18n
 
 /** English UI text, keyed by the Hebrew original (see [t]). */
 internal val English: Map<String, String> = mapOf(
+    // Subtitle timing and "no gaps".
+    "תזמון הכתוביות" to "Subtitle timing",
+    "%s שנ׳ מוקדם יותר" to "%s s earlier",
+    "%s שנ׳ מאוחר יותר" to "%s s later",
+    "איפוס" to "Reset",
+    "כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות" to "To set times by hand, reset the subtitle timing first",
+    "מוקדם יותר" to "Earlier",
+    "מאוחר יותר" to "Later",
+    "בלי רווחים בין כתוביות" to "No gaps between subtitles",
+    "חוץ משקט של שנייה" to "Except a second of silence",
     // The offer of the Hebrew model above "Create subtitles" (the web has the same, in its own table).
     "יש מודל עברית מהיר ומדויק יותר" to "A faster, more accurate Hebrew model is available",
     "מהיר ומדויק יותר, %s. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר." to "Faster and more accurate, %s. One-time download, best on Wi-Fi. You can also go on now with the model already on the phone.",
@@ -250,7 +260,7 @@ internal val English: Map<String, String> = mapOf(
     "כתוביות לסרטון" to "Subtitles for a video",
     "לא נמצא" to "Not found",
     "מילים בכל כתובית" to "Words per subtitle",
-    "משפט שלם" to "Whole sentence",
+    "משפט שלם" to "Sentence",
     "עריכת כל הכתוביות ברשימה" to "Edit all subtitles in a list",
     // Translation opt-in, split
     "בתיקייה Download/ONIT" to "In Download/ONIT",
@@ -270,7 +280,9 @@ internal val English: Map<String, String> = mapOf(
     "פרסית" to "Persian",
     "תרגום ל…" to "Translate to…",
     "אוטומטי: לאנגלית, ודיבור באנגלית לעברית." to "Automatic: into English, and English speech into Hebrew.",
-    "עד %d" to "Up to %d",
+    "עד %d מילים" to "Up to %d words",
+    "עד %d תווים" to "Up to %d characters",
+    "עד מילה אחת" to "Up to one word",
     "עדיין אין כתוביות. המערכת תזהה את הדיבור, הכול במכשיר." to "No subtitles yet. Speech is recognized on the device.",
     "תווים" to "Characters",
     "תרגום" to "Translation",
@@ -731,7 +743,9 @@ internal val English: Map<String, String> = mapOf(
     "ממתין" to "Waiting",
     "מעבד סרטונים · %d מתוך %d" to "Processing videos · %d of %d",
     "מקום פנוי" to "Free space",
-    "מראה" to "Look",
+    "מראה: סגנון, עוצמה וגודל" to "Look: style, strength and size",
+    "מראה: סגנון וגודל" to "Look: style and size",
+    "עוצמת הטשטוש (כל הפנים)" to "Blur strength (all faces)",
     "מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה" to "Look, destination and processing for videos: rename, duplicate, edit and delete",
     "מראה: כתוביות וטשטוש" to "Look: subtitles and blur",
     "משפטים שלמים" to "Whole sentences",
@@ -1192,10 +1206,7 @@ internal val English: Map<String, String> = mapOf(
     "חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד." to "Part of face detection. A one-time model download. The comparison runs on the device, and the faces are blurred even without it.",
     "מקור: הפנים לא מטושטשות" to "Original: faces not blurred",
     "הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו." to "The faces in the video weren't searched for: only the blurs you added will be applied.",
-    "טשטוש כבוי" to "Blur off",
-    "הפעל" to "Turn on",
     "מוגן: %d מתוך %d פנים מטושטשות" to "Protected: %d of %d faces blurred",
-    "הפעל טשטוש פנים" to "Turn on face blur",
     "בלי שינוי" to "No change",
     "תבנית מפעילה כמה הגדרות בבת אחת. אפשר לשנות כל דבר אחר כך." to "A template turns on several settings at once. You can change anything afterwards.",
     "ללא תבנית" to "No template",

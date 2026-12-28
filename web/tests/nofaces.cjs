@@ -19,8 +19,9 @@ const [, , url, out] = process.argv
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
     await p.goto(url)
     await F.openEditor(p, video)
-    // Blur was never turned on: the strip is neutral, and the export is calm (no warning about faces).
-    if ((await F.state(p)) !== 'off') throw new Error('the strip with blur never turned on: ' + (await F.state(p)))
+    // Blur was never turned on: no line under the video, and the export is calm (no warning about faces).
+    const calm = await F.offAndSilent(p)
+    if (calm) throw new Error(calm)
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
     if (await p.$('.no-blur-warning')) throw new Error('the export warns about faces although blur was never turned on')

@@ -35,6 +35,7 @@ enum SubsStrings {
         "מוריד את המודל…": "Downloading…",
         "%d כתוביות": "%d subtitles",
         "ייבוא קובץ SRT": "Import an SRT file",
+        "קובצי SRT ב-Download/ONIT, בלי לייצא את הסרטון": "SRT files in Download/ONIT, without exporting the video",
         "להחליף את הכתוביות?": "Replace the subtitles?",
         "הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.": "The current subtitles will be replaced by the file, and the bleeps (%d) will be removed. Undo brings them back.",
         "הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה.": "The current subtitles will be replaced by the file. Undo brings them back.",

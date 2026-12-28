@@ -270,6 +270,17 @@ final class ExportFilesTests: XCTestCase {
         XCTAssertEqual(soundSafeFileName("\u{05D0}", maxBytes: 1), "ONIT")
     }
 
+    func testTheUnmaskedMarkStaysOnALongName() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let long = String(repeating: "\u{05D0}", count: 200)
+        let srt = [SubsSrtFile(tag: "he", text: "x")]
+        let names = ExportSrt.write(srt, base: long, mark: "-unmasked", to: dir)
+        XCTAssertEqual(names.count, 1)
+        XCTAssertTrue(names.first?.hasSuffix("-unmasked.he.srt") ?? false, "\(names)")
+        XCTAssertLessThanOrEqual(names.first?.utf8.count ?? 999, 255)
+    }
+
     func testDiscardRemovesTheExportsFolder() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ONIT-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

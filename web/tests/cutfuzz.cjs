@@ -14,7 +14,7 @@ const ts = require('typescript')
 const load = (f) => {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/' + f), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const mod = { exports: {} }
-  new Function('module', 'exports', 'require', code)(mod, mod.exports, () => ({}))
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, (name) => (name.startsWith('.') && name.endsWith('.ts') ? load(path.join(path.dirname(f), name)) : {}))
   return mod.exports
 }
 const { dropCutWords, cutTokens, maskCue, maskWarning, orphansOf, wordSpan, normWord } = load('subtitles.ts')
@@ -69,7 +69,7 @@ for (let it = 0; it < cases; it++) {
   const info = { it, edits, text, words: words.map((w) => w.text.trim() + (w.end === w.start ? '(0)' : '')), cuts: cuts.map((c) => c.map((x) => +x.toFixed(2))), bleeped: [...bleeped] }
   const isCut = (k) => covers(cm, ...wordSpan(words[k]))
   const keyCount = (k) => words.filter((w) => normWord(w.text) === normWord(words[k].text)).length
-  const orph = orphansOf([cue], bleeped)
+  const orph = orphansOf([cue], bleeped, words)
   const preview = toks(maskCue(cue, words, bleeped, orph))
   const rawWarn = maskWarning(cue, words, bleeped, orph)
   // the export pipeline of the editor

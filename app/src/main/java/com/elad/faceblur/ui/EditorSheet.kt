@@ -368,8 +368,8 @@ internal fun PhoneSheetLayout(
         // The strip's and the selected clip's bar's heights (the bar is under the strip, outside its scroll: its height comes out of the strip's cap, as on the web).
         val stripH = remember { mutableFloatStateOf(0f) }
         val barH = remember { mutableFloatStateOf(0f) }
-        // The status line's (one row until it is measured, so the first frame does not jump).
-        val statusH = remember { mutableFloatStateOf(SheetSpec.TRANSPORT) }
+        // The status line's, measured (none where there is nothing to say: face blur off).
+        val statusH = remember { mutableFloatStateOf(0f) }
         val layout = sheetLayout(h, extraH.floatValue + statusH.floatValue, tlFull.value)
         val snapNow = if (layout.half == null && state.snap == SheetSnap.HALF) SheetSnap.FULL else state.snap
         val kb = if (keyboard) keyboardLayout(h, extraH.floatValue, keyboardKeepsTimeline) else null

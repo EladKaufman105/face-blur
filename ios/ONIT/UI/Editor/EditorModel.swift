@@ -209,6 +209,9 @@ final class EditorModel: ObservableObject {
         redoCount = 0
     }
 
+    /// A drag-like edit is going on (`beginGesture` ... `endGesture`).
+    var inGesture: Bool { gestureStart != nil }
+
     var canUndo: Bool { undoCount > 0 }
     var canRedo: Bool { redoCount > 0 }
     var undoLabel: String? { undoStack.last?.label }
@@ -404,6 +407,8 @@ final class EditorModel: ObservableObject {
 
     /// The editor is being left: the player stops, tasks that must not outlive it are cancelled, and everything is saved.
     func close() {
+        // Text still being typed is written before the project is saved.
+        PendingTextEdits.shared.flush()
         player.pause()
         faces.cancelDetection()
         faces.cancelGrouping()

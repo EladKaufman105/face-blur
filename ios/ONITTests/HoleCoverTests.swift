@@ -86,6 +86,7 @@ final class HoleCoverTests: XCTestCase {
         let t = track()
         XCTAssertEqual(TrackEdits.shift(t, dx: 0.1, dy: 0).blurBoxes(at: 5).first?.cx ?? 0, 0.6, accuracy: 1e-5)
         XCTAssertEqual(TrackEdits.setEnd(t, 4).blurBoxes(at: 4).count, 2)     // the held box and the guess
+        XCTAssertEqual(TrackEdits.setEnd(t, 4).blurBoxes(at: 7).count, 1)     // moved outwards: no guessed box is lost
         XCTAssertEqual(TrackEdits.setEnd(t, 1).blurBoxes(at: 4).count, 0)
         XCTAssertEqual(TrackEdits.setStart(t, 2).blurBoxes(at: 5).count, 1)
         let parts = TrackEdits.split(t, at: 2, newId: 1)

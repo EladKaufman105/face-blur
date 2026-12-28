@@ -98,7 +98,7 @@ fun SubtitleStylePanel(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit, 
                     .fillMaxWidth()
                     .then(panelBody())
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = Space.L, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
             ) {
                 // The ready-made looks first; every part of a look is one section below, closed until it's wanted.

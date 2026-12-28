@@ -1,4 +1,4 @@
-// The speakers' UI: the "Find speakers" card of the Create tab (how many people speak: an Automatic pill and equal circles), the
+// The speakers' UI: the "Find speakers" card of the Create tab (how many people speak: an Automatic chip and equal cells), the
 // per-line dot (a tap moves the line to the next speaker), and the Style tab's "Speaker colors". Wording and behaviour:
 // web/src/ui/Speakers.tsx, SubStyleCard.tsx, EditorTabs.tsx (the line dot).
 import SwiftUI
@@ -70,10 +70,12 @@ struct SubsSpeakCard: View {
 
     var body: some View {
         let found = Set(subs.cues.compactMap { $0.speaker }.filter { $0 > 0 })
-        return PanelCard {
-            Text(L.s("זיהוי דוברים")).font(.allo(16, .semibold, relativeTo: .headline))
-            Text(found.count > 1 ? L.s("נמצאו %d דוברים. הקש על הנקודה ליד כתובית כדי להחליף דובר.", found.count) : L.s("כל דובר בצבע משלו, גם ברשימת הכתוביות"))
-                .font(.allo(13)).foregroundColor(Pal.muted)
+        // Opened under its row, inside the menu's card (Android `SpeakersRow`).
+        return VStack(alignment: .leading, spacing: 8) {
+            if found.count > 1 {
+                Text(L.s("נמצאו %d דוברים. הקש על הנקודה ליד כתובית כדי להחליף דובר.", found.count))
+                    .font(.allo(13)).foregroundColor(Pal.muted)
+            }
             if job.running {
                 running
             } else {
@@ -85,10 +87,11 @@ struct SubsSpeakCard: View {
                         .accessibilityIdentifier("subs-speakers-missing")
                 }
                 Button(action: { job.start(model) }) {
-                    Text(found.isEmpty ? L.s("זהה דוברים") : L.s("זהה שוב")).frame(maxWidth: .infinity)
+                    Text(found.isEmpty ? L.s("זהה דוברים") : L.s("זהה שוב"))
                 }
-                .buttonStyle(SoftButtonStyle())
-                .disabled(!SubsSpeakJob.modelAvailable || subs.cues.isEmpty)
+                .buttonStyle(PanelButtonStyle(onCard: true))
+                .fixedSize(horizontal: false, vertical: true)
+                .disabled(!SubsSpeakJob.modelAvailable || subs.cues.isEmpty || session.isRunning)
                 .accessibilityIdentifier("subs-speakers-go")
                 if !found.isEmpty { legend(found) }
             }
@@ -96,6 +99,9 @@ struct SubsSpeakCard: View {
                 Text(e).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-speakers-error")
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Pal.surface2)
         .onAppear { job.touch(model) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-speakers")
@@ -109,7 +115,8 @@ struct SubsSpeakCard: View {
                     .font(.allo(14, .semibold)).monospacedDigit()
                     .environment(\.layoutDirection, .leftToRight)
                 Button(L.s("ביטול")) { job.cancel() }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle(onCard: true))
+                    .fixedSize()
                     .accessibilityIdentifier("subs-speakers-cancel")
             }
             OnitProgressBar(value: job.progress)
@@ -117,7 +124,7 @@ struct SubsSpeakCard: View {
         .accessibilityIdentifier("subs-speakers-running")
     }
 
-    /// An Automatic pill and equal circles 2...6 (Android `OptionRows`).
+    /// An Automatic pill and equal cells 2...6 (Android `OptionRows`).
     private var countRow: some View {
         FlowChips {
             SubsChip(title: L.s("אוטומטי"), on: job.count == nil, identifier: "subs-speakers-auto") { job.count = nil }
@@ -127,8 +134,11 @@ struct SubsSpeakCard: View {
                         .font(.allo(14, .semibold))
                         .foregroundColor(Pal.text)
                         .frame(width: 40, height: 40)
-                        .background(Circle().fill(job.count == n ? Pal.surface3 : Color.clear))
-                        .overlay(Circle().stroke(job.count == n ? Pal.text : Pal.outlineSoft, lineWidth: job.count == n ? 2 : 1))
+                        .background(job.count == n ? Pal.surface3 : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: PanelShape.chip, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: PanelShape.chip, style: .continuous)
+                            .strokeBorder(job.count == n ? Pal.text : Pal.outlineSoft, lineWidth: job.count == n ? 2 : 1))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(n)")
@@ -149,7 +159,8 @@ struct SubsSpeakCard: View {
                 }
             }
             Button(L.s("נקה")) { session.apply(model, L.s("נקה")) { SubsOps.clearSpeakers(&$0) } }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(PanelButtonStyle(onCard: true))
+                .fixedSize()
                 .accessibilityIdentifier("subs-speakers-clear")
         }
     }

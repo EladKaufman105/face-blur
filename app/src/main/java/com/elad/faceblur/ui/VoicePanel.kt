@@ -87,7 +87,7 @@ private fun SfxTab(ctrl: EditorController) {
         FlowRow(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = Space.L),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (c in SfxCategory.entries) {
@@ -103,7 +103,7 @@ private fun SfxTab(ctrl: EditorController) {
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = Space.L, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(

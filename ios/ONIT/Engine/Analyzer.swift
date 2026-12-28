@@ -302,6 +302,7 @@ final class Analyzer: ModeAnalyzing {
                               cuts: cutList, lowConfidence: low, mode: mode.rawValue)
         result.sensitivity = sensitivity
         result.reduced = false
+        result.softCuts = softList.isEmpty ? nil : softList
         // The crops for grouping the faces into people (the last step of the search, FacesSession).
         let plan = FacesReid.planOf(tracks, dets: dets, width: width, height: height)
         result.reidPlan = plan.isEmpty ? nil : plan

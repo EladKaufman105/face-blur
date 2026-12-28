@@ -278,8 +278,10 @@ class PanelButtonsShotsTest {
         val ctrl = controller(cues)
         show { SubtitlesPanel(ctrl, ExportOptions(), {}) }
         shoot(name)
-        assertRows(t("ייבוא קובץ SRT"))
-        if (cues) assertRows(t("כל הכתוביות"), t("עיצוב"), t("שמור כתוביות (SRT)"), t("הוסף כתובית"), t("זיהוי דוברים")) else assertRows(t("או כתוב כתוביות בעצמך"))
+        // The rows are further down the page than a screen shows: each is scrolled to, then measured whole.
+        fun rows(vararg texts: String) = texts.forEach { rule.onNodeWithText(it).performScrollTo(); assertRows(it) }
+        rows(t("ייבוא קובץ SRT"))
+        if (cues) rows(t("כל הכתוביות"), t("עיצוב"), t("שמור כתוביות (SRT)"), t("הוסף כתובית"), t("זיהוי דוברים")) else rows(t("או כתוב כתוביות בעצמך"))
     }
 
     @Test fun subtitlesMade() = subtitles("11-subtitles", cues = true)

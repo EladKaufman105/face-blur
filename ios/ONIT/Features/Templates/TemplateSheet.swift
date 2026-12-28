@@ -40,7 +40,7 @@ struct TemplateSheetView: View {
                             .accessibilityIdentifier("template-blur-note")
                     }
                     if let v = missingModel {
-                        SubsModelStatus(variant: v, tasks: model.tasks)
+                        SubsModelStatus(variant: v, tasks: model.tasks, primary: false)
                     }
                     Button {
                         if let c = chosen {
@@ -50,18 +50,13 @@ struct TemplateSheetView: View {
                     } label: {
                         Text(L.s("החל תבנית"))
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .opacity(session.isRunning || missingModel != nil ? 0.4 : 1)
+                    .buttonStyle(PanelPrimaryStyle())
                     .disabled(session.isRunning || missingModel != nil)
                     .accessibilityIdentifier("template-apply")
-                    Button {
-                        saving = true
-                    } label: {
-                        Label(L.s("שמור את ההגדרות כתבנית"), onit: .add)
-                            .frame(maxWidth: .infinity, minHeight: 48)
+                    PanelActions {
+                        ActionItem(glyph: .add, title: L.s("שמור את ההגדרות כתבנית"), opens: true,
+                                   identifier: "template-save-current") { saving = true }
                     }
-                    .buttonStyle(OnitTextButtonStyle(color: Pal.primary))
-                    .accessibilityIdentifier("template-save-current")
                 }
                 .padding(16)
             }

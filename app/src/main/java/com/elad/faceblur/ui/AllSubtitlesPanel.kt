@@ -1,6 +1,14 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.derivedStateOf
@@ -11,11 +19,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,6 +59,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.edit.Speakers
@@ -69,6 +75,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.elad.faceblur.i18n.t
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The items above the first line in the list. */
@@ -81,41 +105,212 @@ private val CharChoices = listOf(10, 15, 20, 25, 32, 42)
  * How the subtitles are cut, after they're made: by spoken words (TikTok-style 1-3) or by
  * characters, up to whole sentences. Every change re-cuts from the whole sentences.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SplitControls(ctrl: EditorController) = SplitControls(ctrl.split) { ctrl.changeSplit(it) }
+fun SplitControls(ctrl: EditorController) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+        SplitControls(ctrl.split) { ctrl.changeSplit(it) }
+        val t = ctrl.subTiming
+        NoGapsSwitch(t.noGaps) { ctrl.changeTiming(ctrl.subTiming.copy(noGaps = it)) }
+        TimingControls(t.shiftMs) { ctrl.changeTiming(ctrl.subTiming.copy(shiftMs = it)) }
+    }
+}
 
-/** The same choices on a plain value (a template's, where there is no video to cut yet). */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The same choices on a plain value (a template's, where there is no video to cut yet). [endMargin]: the panel's margin at the row's
+ * end, which the row of lengths scrolls over, to the panel's edge (0 inside a card).
+ */
 @Composable
-fun SplitControls(split: SplitRule, onChange: (SplitRule) -> Unit) {
+fun SplitControls(split: SplitRule, endMargin: Dp = Space.L, onChange: (SplitRule) -> Unit) {
     var byChars by remember { mutableStateOf(split.chars > 0) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Caption(t("חלוקת הכתוביות"))
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.width(180.dp)) {
-                Segments(listOf(false to t("מילים"), true to t("תווים")), byChars) { byChars = it }
+    // Whole sentence first, then the lengths of the unit shown. The unit only changes what is listed: a length re-cuts, the unit doesn't.
+    val rules = listOf(SplitRule()) + (if (byChars) CharChoices.map { SplitRule(chars = it) } else WordChoices.map { SplitRule(words = it) })
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+    val bold = style.copy(fontWeight = FontWeight.ExtraBold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    fun widthOf(text: String) = with(density) { measurer.measure(text, bold, softWrap = false).size.width.toDp() }
+    // Fixed widths, measured in the chosen one's weight: choosing changes no chip's size. All the numbers are as wide as each other.
+    val sentenceWidth = maxOf(MinTouch, widthOf(t("משפט שלם")) + Space.M * 2)
+    val numberLeast = maxOf(MinTouch, (WordChoices + CharChoices).maxOf { widthOf("$it") } + Space.M)
+    val unitWidth = maxOf(widthOf(t("מילים")), widthOf(t("תווים"))) + Space.M + Space.XS + UNIT_ARROW + Space.XS
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag(Tags.SPLIT_CONTROL)) {
+        // With large text there may be no room beside the unit for the whole sentence and a glimpse of the next: the unit goes above.
+        val stacked = unitWidth + Space.S + sentenceWidth + Space.S + numberLeast / 2 > maxWidth
+        // The row's edge cuts a number (at 0.4 to 0.75 of it), to show there is more to scroll to: the numbers widen only as much as that needs.
+        val room = (if (stacked) maxWidth else maxWidth - unitWidth - Space.S) + endMargin - sentenceWidth - Space.S
+        val whole = ((room - numberLeast * 0.4f) / (numberLeast + Space.S)).toInt().coerceAtLeast(0)
+        // (With room for hardly one, that one is cut nearer its end, so that it isn't too wide.)
+        val numberWidth = maxOf(numberLeast, (room - Space.S * whole) / (whole + if (whole > 0) 0.75f else 0.85f))
+        val unit: @Composable () -> Unit = { SplitUnit(byChars, unitWidth, style) { byChars = it } }
+        val row: @Composable (Modifier) -> Unit = { m ->
+            LengthRow(rules, split, byChars, sentenceWidth, numberWidth, endMargin, style, m, onChange)
+        }
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                unit()
+                row(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+                unit()
+                row(Modifier.weight(1f))
             }
         }
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+    }
+}
+
+private val UNIT_ARROW = 20.dp
+private val ROW_FADE = 16.dp
+
+/** Words or characters: a button that names the unit and opens a menu of the two. */
+@Composable
+private fun SplitUnit(byChars: Boolean, width: Dp, style: TextStyle, onPick: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val name = if (byChars) t("תווים") else t("מילים")
+    Box {
+        Row(
+            Modifier
+                .width(width)
+                .heightIn(min = MinTouch)
+                .testTag(Tags.SPLIT_BY)
+                .clip(PanelChipCorners)
+                .background(colors.surfaceContainerHigh)
+                .clickable(role = Role.DropdownList) { open = true }
+                .semantics { contentDescription = t("חלוקת הכתוביות") + ": " + name }
+                .padding(start = Space.M, end = Space.XS),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val choices = if (byChars) CharChoices else WordChoices
-            for (n in choices) {
-                val rule = if (byChars) SplitRule(chars = n) else SplitRule(words = n)
-                FilterChip(
-                    selected = split == rule,
-                    onClick = { onChange(rule) },
-                    label = { Text(if (byChars) t("עד %d").format(n) else ltr("$n")) },
+            Text(name, style = style, color = colors.onSurface, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(UNIT_ARROW), tint = colors.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((chars, label) in listOf(false to t("מילים"), true to t("תווים"))) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    trailingIcon = if (chars == byChars) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null,
+                    onClick = { open = false; onPick(chars) },
+                    modifier = Modifier.testTag(Tags.splitUnit(chars)).semantics { selected = chars == byChars },
                 )
             }
-            FilterChip(
-                selected = split.isSentence,
-                onClick = { onChange(SplitRule()) },
-                label = { Text(t("משפט שלם")) },
-            )
+        }
+    }
+}
+
+/** What a chip says to a screen reader: its number alone doesn't name the unit. */
+private fun lengthName(rule: SplitRule): String = when {
+    rule.isSentence -> t("משפט שלם")
+    rule.chars > 0 -> t("עד %d תווים").format(rule.chars)
+    rule.words == 1 -> t("עד מילה אחת")
+    else -> t("עד %d מילים").format(rule.words)
+}
+
+/**
+ * The lengths of a subtitle in one row that scrolls sideways, over [endMargin] to the panel's edge. An edge with more
+ * beyond it fades. The chosen one (a fill and a 2 dp border, as the app's other choices) is in view when the row appears and when the
+ * unit changes; choosing moves nothing.
+ */
+@Composable
+private fun LengthRow(
+    rules: List<SplitRule>,
+    split: SplitRule,
+    byChars: Boolean,
+    sentenceWidth: Dp,
+    numberWidth: Dp,
+    endMargin: Dp,
+    style: TextStyle,
+    modifier: Modifier,
+    onChange: (SplitRule) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val scroll = rememberScrollState()
+    var viewport by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    LaunchedEffect(byChars) {
+        snapshotFlow { viewport > 0 && scroll.maxValue != Int.MAX_VALUE }.first { it }
+        // (A frame on, the other unit's row is laid out.)
+        withFrameNanos { }
+        val i = rules.indexOfFirst { if (it.isSentence) split.isSentence else it == split }
+        if (i < 0) {
+            scroll.scrollTo(0)
+        } else {
+            with(density) {
+                // From the row's start.
+                val widths = rules.map { (if (it.isSentence) sentenceWidth else numberWidth).roundToPx() }
+                val start = widths.take(i).sum() + i * Space.S.roundToPx()
+                val end = start + widths[i]
+                val fade = ROW_FADE.roundToPx()
+                val from = scroll.value
+                val seen = start >= from + (if (from > 0) fade else 0) && end <= from + viewport - (if (from < scroll.maxValue) fade else 0)
+                if (!seen) scroll.scrollTo((start + end - viewport) / 2)
+            }
+        }
+    }
+    Box(
+        modifier
+            // The row runs on over the panel's end margin, to its edge.
+            .layout { measurable, constraints ->
+                val wide = constraints.maxWidth + endMargin.roundToPx()
+                val row = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+                layout(constraints.maxWidth, row.height) { row.placeRelative(0, 0) }
+            }
+            .testTag(Tags.SPLIT_ROW)
+            .onSizeChanged { viewport = it.width }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // The start is the right side in Hebrew.
+                val left = if (rtl) scroll.canScrollForward else scroll.canScrollBackward
+                val right = if (rtl) scroll.canScrollBackward else scroll.canScrollForward
+                val w = ROW_FADE.toPx()
+                if (left) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), size = Size(w, size.height), blendMode = BlendMode.DstIn)
+                }
+                if (right) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width), Offset(size.width - w, 0f), Size(w, size.height), blendMode = BlendMode.DstIn)
+                }
+            },
+    ) {
+        Row(
+            Modifier
+                .horizontalScroll(scroll)
+                .padding(end = endMargin)
+                .selectableGroup()
+                .semantics { contentDescription = t("חלוקת הכתוביות") },
+            horizontalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            for (rule in rules) {
+                val on = if (rule.isSentence) split.isSentence else split == rule
+                val name = lengthName(rule)
+                key(rule) {
+                    Surface(
+                        shape = PanelChipCorners,
+                        color = if (on) colors.surfaceContainerHighest else Color.Transparent,
+                        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) colors.onSurface else colors.outline),
+                        modifier = Modifier
+                            .testTag(Tags.length(rule.words, rule.chars))
+                            // (So the press ripple keeps to the chip's round corners.)
+                            .clip(PanelChipCorners)
+                            .selectable(selected = on, role = Role.Checkbox) { onChange(rule) }
+                            .semantics { contentDescription = name },
+                    ) {
+                        Box(
+                            Modifier.width(if (rule.isSentence) sentenceWidth else numberWidth).heightIn(min = MinTouch).padding(vertical = Space.S),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (rule.isSentence) name else ltr("${if (rule.chars > 0) rule.chars else rule.words}"),
+                                style = style,
+                                fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Bold,
+                                color = if (on) colors.onSurface else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -137,7 +332,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
         derivedStateOf {
             ctrl.version
             val ms = ctrl.nowMs
-            ctrl.model.cues.firstOrNull { ms >= it.startMs && ms < it.endMs }?.id
+            ctrl.shownCueAt(ms)?.id
         }
     }
     val speakers by remember(ctrl) {
@@ -210,7 +405,8 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                     if (ctrl.openLineId == id) OpenLineItem(ctrl, id, style, speakers) else LineItem(ctrl, id, style, speakers, nowId)
                 }
                 item(key = "tools") {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                    // Space.M between the blocks (and from the last line: the list's Space.S and this).
+                    Column(Modifier.padding(top = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.M)) {
                         PanelActions {
                             ActionItem(
                                 Icons.Filled.Add, t("הוסף כתובית כאן"),
@@ -276,7 +472,8 @@ internal fun ListTop(
     saveEditCopy: () -> Unit,
     bleeps: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+    // The gap over it is the header's; Space.M between its blocks, and to the first line (the list's Space.S and this).
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.M)) {
         if (titled) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("הטקסט"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
@@ -313,7 +510,7 @@ internal fun lineData(ctrl: EditorController, id: Int): LineData? {
     val words = c.wi.orEmpty()
     return LineData(
         id = c.id,
-        startMs = c.startMs,
+        startMs = ctrl.shown(c).startMs,
         text = c.srcText.trim(),
         translation = c.otherText,
         cutN = words.count { m.wordCut(it) },
@@ -369,7 +566,7 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
     val actions = remember(ctrl, id) {
         LineActions(
             onClose = { ctrl.openLineId = null },
-            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, it.startMs) } },
+            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, ctrl.shown(it).startMs) } },
             onCutLine = { ctrl.toggleCutLine(id) },
             onTextFocus = ctrl::beginTextEdit,
             onText = { spoken, translation -> ctrl.typeCueText(id, spoken, translation) },

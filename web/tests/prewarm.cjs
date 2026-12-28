@@ -1,8 +1,8 @@
-// The face detector is prepared when the person shows they want face blur (a tap on the Faces group, or the Face blur tool), so that "Turn on" does not wait for it (a phone took about a minute):
+// The face detector is prepared when the person shows they want face blur (a tap on the Faces group, or the Face blur tool), so that "Find faces" does not wait for it (a phone took about a minute):
 //  0. with no such sign (a video picked, the Edit group: someone who only edits) no detector is made, nothing face-related loads;
 //  1. the Faces group is tapped and nothing is detected, yet the detector's files (RetinaFace, YuNet) and the runtime's WebAssembly are fetched once, the detector is made
 //     ("warm: ready"), and the strip stays off (no search was started, no blur is reported);
-//  2. "Turn on" takes that detector ("prepared detector taken"): detection is ready within a moment of the click, and not one more request for the models or the runtime before it is ready (the grouping's own model comes at the end);
+//  2. "Find faces" takes that detector ("prepared detector taken"): detection is ready within a moment of the click, and not one more request for the models or the runtime before it is ready (the grouping's own model comes at the end);
 //  3. turned on at once, before the detector is made: the strip says it is loading the engine (not "detecting faces"), then detects, with each file still fetched once;
 //  5. the prepared detector gives its memory back when something that needs it starts (an export, a selfie run which has its own detector): its worker is ended,
 //     and a run turned on afterwards still works (makes its own);
@@ -57,20 +57,21 @@ const MODEL = /\/models\/(retinaface_fp32|yunet)\.onnx$|\/ort-wasm[^/]*\.wasm$/
       console.log('no sign of face blur: nothing prepared')
       await ctx.close()
     }
-    // ---- 1 + 2. prepared after a tap on the Faces group, taken by "Turn on"
+    // ---- 1 + 2. prepared after a tap on the Faces group, taken by "Find faces"
     {
       const { ctx, p, logs, reqs } = await open()
       await waitLog(logs, /warm: ready/, 'the detector prepared after the Faces tap')
       const s = await strip(p)
-      if (s.state !== 'off') fail(`prepared detector: the strip is "${s.state}" before anything was asked (${s.text})`)
-      if (has(logs, /ONIT analyze: start/)) fail('a search started before "Turn on"')
+      const calm = await F.offAndSilent(p)
+      if (calm) fail(`prepared detector, before anything was asked: ${calm}`)
+      if (has(logs, /ONIT analyze: start/)) fail('a search started before "Find faces"')
       if (count(reqs, 'retinaface_fp32') !== 1 || count(reqs, 'yunet') !== 1) fail('the models were not fetched once each while preparing: ' + reqs.join())
       const before = reqs.length
       const t0 = Date.now()
       await p.click('.detect-faces')
       await waitLog(logs, /t\+\d+ ready$/, 'detection ready')
       const readyMs = Date.now() - t0
-      if (reqs.length !== before) fail('requests for the models or the runtime between "Turn on" and ready: ' + reqs.slice(before).join())
+      if (reqs.length !== before) fail('requests for the models or the runtime between "Find faces" and ready: ' + reqs.slice(before).join())
       if (!has(logs, /prepared detector taken/)) fail('the run did not take the prepared detector')
       const lap = logs.map((l) => /t\+(\d+) ready$/.exec(l)).filter(Boolean).pop()
       if (+lap[1] > 3000) fail(`detection took ${lap[1]} ms from the click to be ready, with the detector already made`)
@@ -117,8 +118,8 @@ const MODEL = /\/models\/(retinaface_fp32|yunet)\.onnx$|\/ort-wasm[^/]*\.wasm$/
       if (has(logs, /prepared detector taken/)) fail(`${what}: the run took the prepared detector`)
       if (what === 'selfie') {
         await F.waitDetected(p)
-        const st = await strip(p)
-        if (st.state === 'detecting' || st.state === 'off') fail(`selfie: the run ended as "${st.state}"`)
+        const st = await F.blurState(p)
+        if (st === 'detecting' || st === 'off') fail(`selfie: the run ended as "${st}"`)
       }
       console.log(`${what}: the prepared detector is ended when it starts`)
       await ctx.close()

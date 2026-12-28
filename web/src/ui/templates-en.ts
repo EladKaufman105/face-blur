@@ -54,8 +54,6 @@ addEnglish({
   'בלי טשטוש פנים': 'No face blur',
   'הסרטון נשאר כמו שהוא; אפשר להוסיף כתוביות, קול ועוד': 'The video stays as it is; subtitles, voice and more can be added',
   'בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן.': 'Checks every frame and also blurs faces the system is less sure of.',
-  'עד %d מילים': 'Up to %d words',
-  'עד %d תווים': 'Up to %d characters',
   'לפלטפורמות שמציגות כתוביות בעצמן.': 'For platforms that show subtitles themselves.',
   'חיתוך שתיקות': 'Cut silences',
   'חותך הפסקות ארוכות בדיבור': 'Cuts long pauses in speech',

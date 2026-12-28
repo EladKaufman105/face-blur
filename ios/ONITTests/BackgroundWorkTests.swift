@@ -375,6 +375,13 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertFalse(ExportRedo.softwareOnly(attempt: 0, inBackground: true, supported: false))
     }
 
+    func testWhereAnExportIsNotMadeAgainAFileFinishedAfterTheAppLeftIsNotKept() {
+        XCTAssertTrue(ExportRedo.untrusted(completed: true, backgrounded: true, supported: false))
+        XCTAssertFalse(ExportRedo.untrusted(completed: false, backgrounded: true, supported: false), "it failed on its own")
+        XCTAssertFalse(ExportRedo.untrusted(completed: true, backgrounded: false, supported: false))
+        XCTAssertFalse(ExportRedo.untrusted(completed: true, backgrounded: true, supported: true), "iOS 26 makes it again")
+    }
+
     func testTheSoftwareRendererIsUsedInTheBackgroundAndDraws() {
         let app = AppFront()
         XCTAssertNil(RenderContexts.context(softwareOnly: false, app: app, background: true))

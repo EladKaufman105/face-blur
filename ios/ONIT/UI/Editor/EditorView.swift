@@ -192,7 +192,9 @@ struct EditorView: View {
     }
 
     private var faceStatus: FaceStatus? {
-        let status = FaceStatus.of(model.edit.faces, running: facesRunning, failed: facesFailed, tasks: hasTasks)
+        let open = model.faces.openHoles()
+        let status = FaceStatus.of(model.edit.faces, running: facesRunning, failed: facesFailed, tasks: hasTasks,
+                                   holes: open.places.count, places: open.keys)
         // An alert that says the same, with its actions, is enough.
         if let s = status, s.kind == .blocked, model.alerts.contains(where: { $0.message == s.text }) { return nil }
         return status
@@ -220,6 +222,12 @@ struct EditorView: View {
             model.open(.faces)
             panelHidden = false
             if snap == .peek && sizeClass != .regular { setSnap(lastOpenSnap) }
+        case .nextHole:
+            model.faces.nextHole()
+        case .closeCheck(let shown):
+            model.faces.closeCheck(shown: shown)
+        case .closeOk:
+            model.faces.closeOk()
         }
     }
 

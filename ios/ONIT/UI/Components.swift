@@ -51,7 +51,7 @@ struct OnitFold<Content: View>: View {
 
 // MARK: segmented choice (Android `Segments`)
 
-/// A track with a pill that slides to the chosen option. One of 2 to 4 choices.
+/// A track with a marker that slides to the chosen option. One of 2 to 4 choices.
 struct OnitSegmented<T: Hashable>: View {
     let items: [(T, String)]
     let selected: T
@@ -71,7 +71,7 @@ struct OnitSegmented<T: Hashable>: View {
         }
         .padding(4)
         .frame(height: 44)
-        .background(Pal.surface2, in: Capsule())
+        .background(Pal.surface2, in: PanelShape.corners)
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selected)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
@@ -90,13 +90,13 @@ struct OnitSegmented<T: Hashable>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     if on {
-                        Capsule()
+                        PanelShape.innerCorners
                             .fill(Pal.surface)
-                            .overlay(Capsule().strokeBorder(Pal.outline, lineWidth: 1))
+                            .overlay(PanelShape.innerCorners.strokeBorder(Pal.outline, lineWidth: 1))
                             .matchedGeometryEffect(id: "pill", in: space)
                     }
                 }
-                .contentShape(Capsule())
+                .contentShape(PanelShape.innerCorners)
         }
         .buttonStyle(.plain)
         .disabled(isOff(item.0))

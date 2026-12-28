@@ -53,8 +53,10 @@ case "${1:?shard}" in
   unit) # 3 s
     # Bleeped words never show in the subtitles: 5000 random sequences of split, merge, retime, delete, bleep, edit, translate and undo (pure, no browser).
     node tests/splitmask.cjs   # 2
-    # A subtitle stays on screen through the speech's short pauses (the app's CueHold), and the bleep spans never read a cue's times (pure, no browser).
+    # Subtitles appear just before the speech and leave just before it ends (shared/vectors/subs/cues.json, the app's CueHoldTest), and the bleep spans never read a cue's times (pure, no browser).
     node tests/cuehold.cjs   # 1
+    # When subtitles show (the shift of all of them, "no gaps": shared/vectors/subs/timing.json, the app's CueShowTest): in order, inside the video, none lost, and what is bleeped or masked never changes (pure, no browser).
+    node tests/subtiming.cjs   # 1
     # Face detection's pure parts: YuNet's decoding, the fusion with RetinaFace (the app's rules), the pace (1280 / 960 / 640 px, the full rate down to 8 a second), which frames get a detection and what that really covered (any frame rate, timestamps, VFR, cuts; never weaker in frames than before), the low-confidence flag, the old fast detection's 5 a second (what Fast goes back to without YuNet), the sensitivity (0 the default exactly; a higher one never covers less) (pure, no browser).
     node tests/fusion.cjs   # 1
     # Holes in the blur: a face lost for a moment is bridged, never over a hard cut, out through the edge or into another face; the suspected holes the notice tells; a stage's lights are not a cut (the app's HolesTest and iOS read the same vectors; pure, no browser).
@@ -80,6 +82,7 @@ case "${1:?shard}" in
     node tests/quality.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
+    node tests/heldwords.cjs   # 3
     node tests/watchdog.cjs   # 1
     # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
     node tests/previewsize.cjs   # 1
@@ -167,6 +170,8 @@ case "${1:?shard}" in
     t style.cjs "$U" $S/speech_two.mp4 ../app/src/main/assets/fonts/heebo.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf $R/style   # 38
     # An SRT imported over subtitles that have bleeped words asks first; keeping changes nothing; replacing is undone with its words and bleeps.
     t subsimport.cjs "$U" $S/speech_two.mp4 $R/subsimport   # 5
+    # The subtitles' timing and "no gaps" on a phone: buttons, slider and reset move the SRT and the paused preview, kept with the project, a bleeped word stays hidden, no hand-set times while shifted, an import resets the shift.
+    t subtiming-ui.cjs "$U1" $S/speech_en.mp4 $R/subtiming   # ~20, estimated
     # Speakers found from their voices (the sample's two halves).
     t speakers.cjs "$U" $S/speech_two.mp4 $R/speakers   # 10
     # Sounds imported from the device: kept, placed, mixed into the export, deleted.
@@ -197,6 +202,8 @@ case "${1:?shard}" in
     t manifest.cjs dist release   # 1
     # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
     t prewarm.cjs "$U" $S/walk.mp4 $R/prewarm   # ~40
+    # While face blur was never asked for, nothing is under the video (a running task still is), on a phone, a tablet on its side and a computer; blur is turned on from the Faces menu; a cancelled detection says the faces are not blurred until "No face blur"; a selected blur has the strength of all the faces.
+    t bluroff.cjs "$U" $S/walk.mp4 $R/bluroff   # ~90, estimated
     # The start of detection: the strip counts the engine's steps (no 0% that does not move); a speech download does not hold detection back (not low-memory), and on a low-memory device the strip says it waits for the speech.
     t engstart.cjs "$U" $S/walk.mp4 $S/speech_en.mp4   # ~25
     # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.

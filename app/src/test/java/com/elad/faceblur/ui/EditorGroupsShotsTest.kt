@@ -178,7 +178,7 @@ class EditorGroupsShotsTest {
                 }
                 Scene.PICTURE -> Segments(listOf(0 to t("מקור"), 1 to "9:16", 2 to "1:1", 3 to "4:5"), 1) {}
                 else -> {
-                    Fold(t("מראה"), open = true, onToggle = {}, value = t("טשטוש")) {
+                    Fold(t("מראה: סגנון, עוצמה וגודל"), open = true, onToggle = {}, value = t("טשטוש")) {
                         BlurLookControls(BlurMode.BLUR, 0.6f, 1.6f, {}, {}, {})
                     }
                 }

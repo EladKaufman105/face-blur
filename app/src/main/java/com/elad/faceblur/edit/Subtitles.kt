@@ -73,10 +73,14 @@ object Subtitles {
         if (cs.size == 1) return f.copy()
         val src = cs.map { it.src }.distinct().singleOrNull() ?: ""
         val timed = cs.all { c -> c.words != null && c.words!!.size == words(c.srcText).size }
+        // The last to end: a piece a regrouping kept longer than its sentence gives back the sentence's end.
+        val latest = cs.maxBy { it.endMs }
+        val own = latest.keptFrom?.takeIf { it.first == latest.endMs }?.second
+        val end = max(own ?: latest.endMs, cs.maxOf { if (it === latest) 0L else it.endMs })
         return Cue(
             f.id,
             cs.minOf { it.startMs },
-            cs.maxOf { it.endMs },
+            end,
             cs.map { it.he.trim() }.filter { it.isNotEmpty() }.joinToString(" "),
             cs.map { it.en.trim() }.filter { it.isNotEmpty() }.joinToString(" "),
             f.group,
@@ -84,8 +88,8 @@ object Subtitles {
             if (timed) cs.flatMap { it.words!! } else null,
             f.speaker,
             cs.map { it.trm }.distinct().singleOrNull(),
-            if (cs.all { it.wi != null }) cs.flatMap { it.wi!! } else null,
-        )
+            if (cs.all { it.wi != null }) cs.flatMap { it.wi!! }.distinct() else null,
+        ).also { if (latest.handEnd == latest.endMs) it.handEnd = end }
     }
 
     /** Word index bounds of the pieces of [ws] under [rule]. */
@@ -122,14 +126,15 @@ object Subtitles {
      * Splits [c] into pieces by [rule] (in spoken words), in group [group]; [newId] gives ids.
      * The translation is spread over the pieces in proportion.
      */
-    fun split(c: Cue, rule: SplitRule, group: Int, words: List<SpokenWord>? = null, envelope: FloatArray? = null, thr: Float? = null, newId: () -> Int): List<Cue> =
-        splitAt(c, bounds(words(c.srcText), rule), group, words, envelope, thr, newId)
+    fun split(c: Cue, rule: SplitRule, group: Int, words: List<SpokenWord>? = null, envelope: FloatArray? = null, thr: Float? = null, nextStart: Long? = null, soundEnd: Long? = null, newId: () -> Int): List<Cue> =
+        splitAt(c, bounds(words(c.srcText), rule), group, words, envelope, thr, nextStart = nextStart, soundEnd = soundEnd, newId = newId)
 
     /**
      * Splits [c] at the spoken-word [bounds] (0, ..., word count). Each piece gets the words of the recording ([c]'s [Cue.wi]) that
-     * its text has ([Align.splitWi]; [recorded]: the recording's word list, which tells their texts).
+     * its text has ([Align.splitWi]; [recorded]: the recording's word list, which tells their texts). [nextStart]: when the sentence after [c]
+     * appears (null: none); [soundEnd]: the sound's length (null unknown).
      */
-    fun splitAt(c: Cue, bounds: IntArray, group: Int, recorded: List<SpokenWord>? = null, envelope: FloatArray? = null, thr0: Float? = null, newId: () -> Int): List<Cue> {
+    fun splitAt(c: Cue, bounds: IntArray, group: Int, recorded: List<SpokenWord>? = null, envelope: FloatArray? = null, thr0: Float? = null, byHand: Boolean = false, nextStart: Long? = null, soundEnd: Long? = null, newId: () -> Int): List<Cue> {
         // A piece with no word (two equal bounds) is not made: it goes into the next one.
         val bounds = bounds.distinct().toIntArray()
         val src = words(c.srcText)
@@ -150,30 +155,48 @@ object Subtitles {
         // The envelope's speech level, worked out once per regrouping by the caller ([thr0]); here only for a lone call, and never for a cue that is not cut.
         val env = envelope?.takeIf { it.isNotEmpty() && wt != null }
         val thr = if (env == null) 0f else thr0 ?: SilenceFinder.quietBelow(env)
-        // The latest word end before each word: a piece never starts before the words before it ended.
-        val endsBefore = LongArray(src.size + 1).also { if (wt != null) for (i in src.indices) it[i + 1] = max(it[i], wt[i].endMs) }
+        // Pieces of recognized words are timed as sentences are ([CueHold.pieces]; display only). With no sound ([envelope] null: the sound is
+        // gone) by the words' times. A split by hand ([byHand]) starts at its word, where the user split, or 0.2 s before [c]'s end when the word is later.
+        val timed = wt?.let { t ->
+            val parts = (0 until k).map { j ->
+                val a = bounds[j]
+                val e = bounds[j + 1]
+                CueHold.Words(t[a].startMs, t[a].endMs, t[e - 1].startMs, (a until e).maxOf { t[it].endMs })
+            }
+            if (!byHand) {
+                CueHold.pieces(c.startMs, c.endMs, parts, env, thr, nextStart, soundEnd, fixedEnd = c.handEnd == c.endMs)
+            } else {
+                val starts = LongArray(k)
+                starts[0] = c.startMs
+                // The subtitle may leave before its last word is over (or even starts), so the last piece keeps 0.2 s of it, as on the web (`splitCue`).
+                val room = min(200L, (c.endMs - c.startMs) / 2)
+                for (j in 1 until k) starts[j] = max(starts[j - 1], min(parts[j].start, c.endMs - room))
+                (0 until k).map { j ->
+                    val p = parts[j]
+                    starts[j] to if (j == k - 1) max(c.endMs, starts[j]) else CueHold.leaves(starts[j], CueHold.speechEnd(env, thr, p.lastStart, p.end, null), starts[j + 1])
+                }
+            }
+        }
         val out = ArrayList<Cue>()
-        var prevStart = c.startMs
         for (j in 0 until k) {
             val a = bounds[j]
             val e = bounds[j + 1]
-            // With the sound's [envelope] (a regrouping of the recognized words, never a split by hand) a later piece starts where the speech does, inside the pause ([CueHold.start]).
-            // A piece never starts before the one before it (words with overlapping times).
-            val start = max(prevStart, if (j == 0) c.startMs else if (env != null) CueHold.start(env, thr, timeAt(a), endsBefore[a]) else timeAt(a))
-            prevStart = start
-            var end = if (j == k - 1) c.endMs else timeAt(e)
-            // A piece stays until the next one starts when they are close, else half a second past its last word ([CueHold]); display only.
-            val inner = wt != null && j < k - 1
-            if (inner) end = CueHold.end(start, endsBefore[e], if (env != null) CueHold.start(env, thr, timeAt(e), endsBefore[e]) else timeAt(e), env, thr)
-            // The floor of 100 ms stays for pieces with no recognized words; a piece with them ends at the cue's end (no floor: the next cue may start sooner),
-            // an inner one is capped by the next piece last, so pieces never overlap.
-            if (wt == null) end = max(end, start + 100) else if (!inner) end = max(end, start)
+            // Pieces with no recognized words are spread by length, with a floor of 100 ms.
+            var start = timed?.get(j)?.first ?: if (j == 0) c.startMs else timeAt(a)
+            var end = timed?.get(j)?.second ?: if (j == k - 1) c.endMs else timeAt(e)
+            if (timed == null) {
+                start = max(start, out.lastOrNull()?.startMs ?: start)
+                end = max(end, start + 100)
+            }
             val srcText = src.subList(a, e).joinToString(" ")
             val otherText = otherParts[j]
             val he = if (srcIsEnglish) otherText else srcText
             val en = if (srcIsEnglish) srcText else otherText
             out += Cue(newId(), start, end, he, en, group, c.src, wt?.subList(a, e)?.toList(), c.speaker, c.trm, wis?.get(j))
         }
+        val tail = out.last()
+        if (c.handEnd == c.endMs && tail.endMs == c.endMs) tail.handEnd = c.endMs
+        else if (timed != null && !byHand && tail.endMs != c.endMs) tail.keptFrom = tail.endMs to c.endMs
         return out
     }
 

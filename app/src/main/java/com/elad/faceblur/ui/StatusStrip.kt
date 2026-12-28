@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -64,7 +63,8 @@ import kotlin.math.sign
 
 /**
  * What stands right under the video: every background task in one strip ([TaskStrip]; a face detection leads it) and the line that
- * says what face blur is doing ([StatusLine]). A warning is never hidden by a task; "off" and "protected" make way for one.
+ * says what face blur is doing ([StatusLine]). A warning is never hidden by a task; "protected" makes way for one. Face blur off
+ * has no line at all (it is turned on in the Faces menu), and takes no room.
  */
 @Composable
 internal fun StatusStrip(
@@ -84,7 +84,7 @@ internal fun StatusStrip(
     } else {
         tasks
     }
-    val line = !hideStatus && detect == null && !(all.isNotEmpty() && (status == BlurStatus.Off || status is BlurStatus.Ok)) &&
+    val line = !hideStatus && detect == null && status != BlurStatus.Off && !(all.isNotEmpty() && status is BlurStatus.Ok) &&
         !(okDone && status is BlurStatus.Ok)
     Column(modifier) {
         if (all.isNotEmpty()) TaskStrip(all, onStop)
@@ -111,7 +111,8 @@ private fun StatusLine(status: BlurStatus, onFix: (StripFix) -> Unit, okDone: Bo
     )
     val scheme = MaterialTheme.colorScheme
     val (text, action, fix) = when (status) {
-        BlurStatus.Off -> Triple(t("טשטוש כבוי"), t("הפעל"), StripFix.DETECT)
+        // Never drawn: see [StatusStrip].
+        BlurStatus.Off -> return
         is BlurStatus.Detecting -> Triple(detectingText(status), t("ביטול"), StripFix.STOP)
         is BlurStatus.Ok -> Triple(t("מוגן: %d מתוך %d פנים מטושטשות").format(status.blurred, status.total), null, null)
         is BlurStatus.Check -> Triple(status.text, status.action, status.fix)
@@ -121,12 +122,10 @@ private fun StatusLine(status: BlurStatus, onFix: (StripFix) -> Unit, okDone: Bo
         is BlurStatus.Ok -> Feature.FACES.tint
         is BlurStatus.Check -> scheme.warn
         is BlurStatus.Blocked -> scheme.error
-        is BlurStatus.Detecting -> Feature.FACES.tint
-        BlurStatus.Off -> scheme.onSurfaceVariant
+        BlurStatus.Off, is BlurStatus.Detecting -> Feature.FACES.tint
     }
     val kind = when (status) {
-        BlurStatus.Off -> "off"
-        is BlurStatus.Detecting -> "detecting"
+        BlurStatus.Off, is BlurStatus.Detecting -> "detecting"
         is BlurStatus.Ok -> "ok"
         is BlurStatus.Check -> "check"
         is BlurStatus.Blocked -> "blocked"
@@ -148,7 +147,7 @@ private fun StatusLine(status: BlurStatus, onFix: (StripFix) -> Unit, okDone: Bo
                     is BlurStatus.Detecting ->
                         if (status.preparing) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
                         else CircularProgressIndicator(progress = { status.progress }, modifier = Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
-                    BlurStatus.Off -> Icon(AppIcons.FacesLine, null, tint = tint, modifier = Modifier.size(20.dp))
+                    BlurStatus.Off -> Unit
                     is BlurStatus.Ok -> Icon(AppIcons.ShieldLine, null, tint = tint, modifier = Modifier.size(20.dp))
                     is BlurStatus.Check -> Icon(AppIcons.WarnLine, null, tint = tint, modifier = Modifier.size(20.dp))
                     is BlurStatus.Blocked -> Icon(AppIcons.ShieldAlertLine, null, tint = tint, modifier = Modifier.size(20.dp))
@@ -169,9 +168,7 @@ private fun StatusLine(status: BlurStatus, onFix: (StripFix) -> Unit, okDone: Bo
             if (action != null && fix != null) {
                 TextButton(
                     onClick = { onFix(fix) },
-                    modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.STATUS_FIX).then(
-                        if (status == BlurStatus.Off) Modifier.semantics { contentDescription = t("הפעל טשטוש פנים") } else Modifier,
-                    ),
+                    modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.STATUS_FIX),
                 ) { StripAction(action) }
             }
             if (away != null) {

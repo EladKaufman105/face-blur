@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { SubTiming } from '../lib/cueshow'
+import { ShiftControls } from './SubTimingControls'
+import { SplitLength } from './SplitLength'
 import { type ComponentChildren } from 'preact'
 import { storageKey } from '../lib/channel'
 import { lastLogo, readLogo, saveLogo } from '../lib/logostore'
@@ -10,7 +13,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
@@ -19,7 +22,7 @@ import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { dropDetector } from '../lib/templaterun'
-import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
+import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, speechEnvelope, transcribeFile, type SpeechStatus } from '../lib/speech'
 import { HebrewOfferCard, QualityChoice, useSpeechPlan, useSpeechTask } from './SpeechUi'
 import { TaskPointer } from './StatusStrip'
 import { useTask } from '../lib/tasks'
@@ -207,7 +210,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
     try {
       const ordered = [...cues].sort((a, b) => a.start - b.start)
       // What is translated is what the video shows (the bleeped words masked), so the translation can't give one away.
-      const orph = orphansOf(latest.current, bleeped)
+      const orph = orphansOf(latest.current, bleeped, words)
       const sent = ordered.map((c) => (maskOn ? maskCue(c, words, bleeped, orph) : c.text))
       const out = await translateAll(sent, from, to, (stage, p) => setRun({ stage, p }))
       if (!alive.current) return
@@ -392,10 +395,19 @@ function SpeechNote() {
 }
 
 /** Subtitles: made on the device from the speech, then edited, styled and saved as SRT too. */
+/** When subtitles show (lib/cueshow.ts): [at] a subtitle with its shown times, [point] where a stored time shows. */
+export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number }
+
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
+export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes }: {
+  /** The shift of all the subtitles and "no gaps". */
+  timing: SubTiming; onTiming: (x: SubTiming) => void
+  /** When subtitles show: every time on screen (and in the SRT) is a shown one; [cues] keep the stored ones. */
+  showing: Showing
+  /** Asked before a subtitle's times are set by hand: false (the editor says why) while the subtitles are shifted. */
+  handTimes: () => boolean
   /** The video's length (s), so the last subtitle never stays past it; 0 or left out: not known. */
   videoLength?: number
   /** The video's cuts: a line's words are cut from the video here too (one list to edit, cut and bleep subtitle words). */
@@ -442,7 +454,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const caret = useRef(new Map<number, number>())
   const sorted = [...cues].sort((a, b) => a.start - b.start)
   // Bleeped words that no subtitle has any more (its subtitle was deleted): they stay bleeped in the sound until removed.
-  const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
+  const orphans = useMemo(() => orphansOf(cues, bleeped, words), [cues, bleeped, words])
   const covered = useMemo(() => withCovered(words, bleeped), [words, bleeped])
   const speakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
   const replaceAll = () => {
@@ -459,12 +471,13 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     setFindResult(n === 0 ? t('לא נמצא') : t('הוחלפו %d', n))
   }
   const addHere = () => {
+    if (!handTimes()) return
     if (cues.some((c) => time >= c.start && time < c.end)) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     const next = sorted.find((c) => c.start > time)
     const end = Math.min(time + 2, next ? next.start : time + 2)
     if (end - time < 0.3) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     setListNote(null)
-    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: unownedIn(cues, words, time, end) }].sort((a, b) => a.start - b.start), true)
+    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: handWords(cues, words, time, end) }].sort((a, b) => a.start - b.start), true)
   }
   const splitAt = (c: Cue) => {
     const parts = splitCue(c, caret.current.get(c.id) ?? Math.floor(c.text.length / 2), words, bleeped, orphans)
@@ -484,7 +497,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const regroup = (rule: { words: number; chars: number }) => {
     setSplit(rule)
     // The words stay the same, so the bleeped words stay bleeped.
-    onReplace(wordsToCues(words, rule.words, rule.chars, videoLength), words, bleeped)
+    onReplace(wordsToCues(words, rule.words, rule.chars, videoLength, speechEnvelope(file)), words, bleeped)
   }
   const lang = langChoice.value
   const setLang = setLangChoice
@@ -517,7 +530,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       // What each old bleep covered: the word's mended time and the time the recognizer gave it (see bleepSpan).
       const mended = repairWordTimes(now.words)
       const old = [...now.bleeped].map((i) => mended[i]).filter((w): w is Word => !!w).map((w) => ({ ...w, ...bleepSpan(w) }))
-      const made = wordsToCues(r.words, 0, 0, videoLength)
+      const made = wordsToCues(r.words, 0, 0, videoLength, speechEnvelope(file))
       // Nothing recognized (or only noise): the old words and their bleeps stay as they are.
       if (!made.length) { setRun(null); return }
       // Bleeped words carry over to the new words at the same time: they must share at least half of the
@@ -543,7 +556,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       const n = old.filter((o) => !covered(o)).length
       onReplace(made, r.words, kept)
       onLost(n ? { n, words: r.words, bleeped: kept } : null)
-      if (made.length && !isHidden.current) onSeek(Math.min(...made.map((c) => c.start)) + 0.01)
+      if (made.length && !isHidden.current) onSeek(showing.point(Math.min(...made.map((c) => c.start))) + 0.01)
       setRun(null)
     } catch (e) {
       if (e instanceof SpeechAborted || ctl.current !== c) {
@@ -577,7 +590,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const maskWarnedN = style.maskBleeped !== false ? cues.filter((c) => maskWarning(c, words, bleeped, orphans)).length : 0
   const srtMasked = () => (maskWarnedN > 0 ? setSrtAsk('mask') : srtShowsBleeps ? setSrtAsk('shown') : saveSrt(srtCues()))
   /** For editing: every word as typed (asks first when words are bleeped). */
-  const srt = () => saveSrt(cues)
+  const srt = () => saveSrt(cues.map(showing.at))
   const busy = run !== null && run.stage !== 'error'
   const anyBusy = busy || kids.spk || kids.tr
   useEffect(() => { onBusy?.(anyBusy) }, [anyBusy])
@@ -617,7 +630,9 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const applyImport = (list: Cue[]) => {
     setPendingImport(null)
     setOpenId(null)
+    // The file's times are the ones on screen: taken as they are, with the shift back at 0.
     onReplace(list, [], new Set())
+    onTiming({ ...timing, shift: 0 })
     onSeek(Math.min(...list.map((c) => c.start)) + 0.01)
     onPart?.('list')
   }
@@ -735,25 +750,15 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
           {findResult && <span class="small muted find-result">{findResult}</span>}
         </div>
       )}
-      {words.length > 0 && (
-        <div class="split-cues">
-          <div class="row">
-            <span class="small grow">{t('חלוקת הכתוביות')}</span>
-            <div class="seg seg2 split-by" role="radiogroup">
-              <button class={!byChars ? 'on' : ''} role="radio" aria-checked={!byChars} onClick={() => setByChars(false)}>{t('מילים')}</button>
-              <button class={byChars ? 'on' : ''} role="radio" aria-checked={byChars} onClick={() => setByChars(true)}>{t('תווים')}</button>
-            </div>
-          </div>
-          <div class="chips scroll-row">
-            {(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8]).map((n) => {
-              const rule = byChars ? { words: 0, chars: n } : { words: n, chars: 0 }
-              return <button class={'chip' + (split.words === rule.words && split.chars === rule.chars ? ' on' : '')} aria-pressed={!!(split.words === rule.words && split.chars === rule.chars)} onClick={() => regroup(rule)}>{byChars ? t('עד %d', n) : <bdi dir="ltr">{n}</bdi>}</button>
-            })}
-            <button class={'chip' + (!split.words && !split.chars ? ' on' : '')} aria-pressed={!!(!split.words && !split.chars)} onClick={() => regroup({ words: 0, chars: 0 })}>{t('משפט שלם')}</button>
-          </div>
-        </div>
-      )}
     </>
+  )
+  // How the subtitles are cut and when they show: always in view with the list, above it.
+  const timingCard = cues.length > 0 && (
+    <section class="card sub-timing">
+        {words.length > 0 && <SplitLength split={split} onPick={regroup} byChars={byChars} onByChars={setByChars} />}
+      <SwitchRow cls="no-gaps" title={t('בלי רווחים בין כתוביות')} text={t('חוץ משקט של שנייה')} on={timing.noGaps} onChange={(noGaps) => onTiming({ ...timing, noGaps })} />
+      <ShiftControls timing={timing} onTiming={onTiming} />
+    </section>
   )
   const makeBlock = cues.length === 0 ? (!busy && (
     <>
@@ -823,6 +828,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       {show('make') && cues.length > 0 && busy && run && <section class="card"><TaskPointer cls="speech-pointer" /></section>}
       {/* The looks, with a sample of each, show at once (also before the subtitles are made). */}
       {show('style') && <SubStyleCard file={file} style={style} onStyle={onStyle} />}
+      {show('list') && timingCard}
       {show('list') && cues.length > 0 && (
         <section class="card cue-list" ref={listRef} data-cut={cutTotal(cuts).toFixed(3)}>
           <h3 class="section-title keep">{t('הטקסט')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{cues.length}</span></h3>
@@ -836,7 +842,8 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
               const maskOn = style.maskBleeped !== false
               const warn = maskOn && maskWarning(c, words, bleeped, orphans)
               const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans))
-              const now = time >= c.start && time < c.end
+              const at = showing.at(c)
+              const now = time >= at.start && time < at.end
               // The mask warning stays visible whether the line is open or not (open: above the text, so a keyboard never hides it).
               const warnP = warn && (isOpen
                 // Open line: a short one-line warning, stuck to the top of what scrolls, so no keyboard, tab bar or scroll ever hides it.
@@ -848,7 +855,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                   <div key={c.id} data-cue={c.id} class={'clip closed' + (now ? ' now' : '')}>
                     <div class="line-wrap">
                       {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
-                      <LineRow c={c} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(c.start + 0.01) }} />
+                      <LineRow c={c} at={at.start} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(at.start + 0.01) }} />
                     </div>
                     {warnP}
                     {trP}
@@ -865,7 +872,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                 {warnP}
                 <div class="line-ed-head">
                   <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סגור')}</button>
-                  <button class="time-btn" onClick={() => onSeek(c.start + 0.01)} dir="ltr">{duration(c.start)}</button>
+                  <button class="time-btn" onClick={() => onSeek(at.start + 0.01)} dir="ltr">{duration(at.start)}</button>
                   {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
                   <CutAllButton c={c} words={words} cuts={cuts} onCuts={onCuts} />
                 </div>

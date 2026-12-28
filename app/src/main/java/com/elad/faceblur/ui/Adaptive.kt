@@ -110,8 +110,14 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
     val side = LocalSidePanel.current
     val tabs = LocalPanelTabs.current
     val hasTabs = tabs != null && tabs.tabs.size > 1
+    // In the phone's tool sheet "Done" brings the sheet to peek (as on the old phone layout it closed the panel).
+    val inSheet = LocalSheetPanel.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = MinTouch).padding(start = if (hasTabs) Space.S else Space.L, end = if (side) Space.S else Space.XS),
+        // The body's side margins (the close icon beside the video has its own room inside), and a gap over the body that stays as it
+        // scrolls. In the tool sheet the row is under the groups' line: the same gap over it.
+        Modifier.fillMaxWidth()
+            .padding(start = Space.L, top = if (inSheet) Space.S else 0.dp, end = if (side && !inSheet) Space.S else Space.L, bottom = Space.S)
+            .heightIn(min = MinTouch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (tabs != null && hasTabs) {
@@ -122,8 +128,6 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
         }
         actions()
         val hide = LocalPanelHide.current
-        // In the phone's tool sheet "Done" brings the sheet to peek (as on the old phone layout it closed the panel).
-        val inSheet = LocalSheetPanel.current
         if (side && hide != null && !inSheet) {
             IconButton(onClick = hide, modifier = Modifier.testTag(Tags.PANEL_CLOSE)) { Icon(Icons.Filled.Close, t("סגור את הפאנל")) }
         }
@@ -134,7 +138,8 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
                 shape = PanelCorners,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface),
                 contentPadding = PaddingValues(horizontal = Space.M),
-                modifier = Modifier.padding(start = Space.XS).heightIn(min = 44.dp).testTag(Tags.PANEL_DONE),
+                // As tall as the group's tabs beside it.
+                modifier = Modifier.padding(start = Space.S).height(MinTouch).testTag(Tags.PANEL_DONE),
             ) {
                 Text(t("סיום"), maxLines = 1)
             }

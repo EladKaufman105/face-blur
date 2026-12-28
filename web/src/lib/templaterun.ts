@@ -2,13 +2,14 @@
 // batch, and "blur and save" with a template): the same steps the editor's panels run -
 // find the faces, create the subtitles, change the voice and clean the sound, cut the pauses and
 // filler words, find the people for the background, steady the picture - then export.
+import { atShownTimes } from './shownexport'
 import './exportparity-en'
 import type { Analysis, Track } from './types'
 import type { AnalyzeMessage, AnalyzeRequest, AnalyzeWarm } from '../workers/analyze.worker'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import type { PictureMessage, PictureRequest } from '../workers/picture.worker'
-import { confirmSpeech, releaseSpeechForExport, SpeechAborted, SpeechError, transcribeFile, type SpeechStatus } from './speech'
+import { confirmSpeech, releaseSpeechForExport, SpeechAborted, SpeechError, speechEnvelope, transcribeFile, type SpeechStatus } from './speech'
 import type { ExportMessage } from '../workers/export.worker'
 import { exportRequest, type ExportJob } from './exportjob'
 import { dropCutWords, shownText, wordsToCues, type Cue, type Word } from './subtitles'
@@ -445,7 +446,7 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
         else if (st.stage === 'recognize') within('subtitles', st.progress)
         else within('subtitles', 0, st.stage === 'load' ? t('טוען את המודל…') : st.stage === 'fallback' ? t('עובר למעבד…') : undefined)
       }, signal)
-      cues = wordsToCues(words, s.split.words, s.split.chars, analysis.times.length ? analysis.times[analysis.times.length - 1] + (analysis.fps > 0 ? 1 / analysis.fps : 0) : 0)
+      cues = wordsToCues(words, s.split.words, s.split.chars, videoEndOf(analysis), speechEnvelope(file))
       if (cues.length === 0) notes.push(t('לא נמצא דיבור בסרטון'))
       else if (s.burn === 'NONE') notes.push(t('הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)'))
     } catch (e) {
@@ -538,13 +539,16 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
 }
 
 /** The export of [file] with what [p] found, as [s] says. */
+/** Where the video ends, from its frames' times (s). */
+const videoEndOf = (an: { times: ArrayLike<number>; fps: number }) => (an.times.length ? an.times[an.times.length - 1] + (an.fps > 0 ? 1 / an.fps : 0) : 0)
+
 export function jobOf(file: File, s: TemplateSettings, p: Processed): ExportJob {
   const style = styleOf(s)
   const bg = s.background
   const usable = bg.fill !== 'none'
   return {
     file, times: p.analysis.times, tracks: p.tracks, look: s.look, width: p.analysis.width, height: p.analysis.height, sfx: [],
-    watermark: s.watermark, cues: dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false) })), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,
+    watermark: s.watermark, cues: atShownTimes(dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false) })), p.cues, p.words, p.cuts, { shift: 0, noGaps: s.noGaps }, videoEndOf(p.analysis)), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,
     picture: { background: usable ? bg : null, masks: bg.key === 'person' && bg.fill !== 'none' ? p.picture?.masks ?? null : null, steady: p.steady, path: p.path },
   }
 }

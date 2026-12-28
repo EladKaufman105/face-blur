@@ -749,12 +749,12 @@ const measure = (p) => p.evaluate((TOKEN) => {
 
     // ---- 2. the real tasks, in Hebrew and English at 390x844
     for (const lang of (process.env.ONLY && process.env.ONLY !== 'real' ? [] : ['he', 'en'])) {
-      // The engine loads: its file is held back, so "Turn on" comes before the detector is made.
+      // The engine loads: its file is held back, so blur is turned on before the detector is made.
       {
         const ctx = await context(390, 844, lang)
         await ctx.route(/\/models\/retinaface_fp32\.onnx$/, async (r) => { await new Promise((res) => setTimeout(res, 5000)); r.continue().catch(() => {}) })
         p = await open(ctx, faces)
-        await p.click('.status-on')
+        await F.turnOn(p)
         await p.waitForSelector('.status-strip[data-task=engine]', { timeout: 30000 })
         const m = await measure(p)
         if (m.g !== 'faces' || !m.icon.includes('ti-engine') || m.iconColor !== m.want || m.rows !== 1 || m.cut || !m.cancel) fail(`${lang} engine: ${JSON.stringify(m)}`)
@@ -768,6 +768,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
         await p.click('.status-strip[data-task=faces] .status-cancel')
         await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'detecting', null, { timeout: 30000 })
         if (await p.$('.status-strip[data-task=faces], .status-strip[data-task=engine]')) fail(`${lang}: Cancel left the detection strip`)
+        if ((await F.state(p)) !== 'blocked') fail(`${lang}: after Cancel nothing says the faces are not blurred: ${await F.blurState(p)} / ${await F.state(p)}`)
         await ctx.close()
         console.log(`ok   ${lang}: engine, faces and Cancel`)
       }

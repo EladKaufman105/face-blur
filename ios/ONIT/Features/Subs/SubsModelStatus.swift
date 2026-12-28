@@ -5,6 +5,8 @@ import SwiftUI
 struct SubsModelStatus: View {
     let variant: SubsVariant
     let tasks: TaskCenter
+    /// Its download is the menu's main job (a panel has at most one); inside another card it is a tonal button.
+    var primary = true
     @ObservedObject var store = SubsModelStore.shared
     /// The model whose terms must be accepted before it downloads.
     @State private var consent: SubsVariant?
@@ -41,6 +43,17 @@ struct SubsModelStatus: View {
     }
 
     @ViewBuilder
+    private var download: some View {
+        let button = Button { fetch() } label: { Label(L.s("הורד את המודל"), onit: .download) }
+        if primary {
+            button.buttonStyle(PanelPrimaryStyle()).accessibilityIdentifier("subs-model-download")
+        } else {
+            button.buttonStyle(PanelButtonStyle(onCard: true)).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("subs-model-download")
+        }
+    }
+
+    @ViewBuilder
     private var content: some View {
         let v = variant
         if store.isReady(v) {
@@ -64,12 +77,13 @@ struct SubsModelStatus: View {
                 Text(wifi ? L.s("ממתין ל-Wi-Fi") : L.s("ממתין לרשת")).font(.allo(13, .semibold))
                 Text(wifi ? L.s("ההורדה תתחיל כשתתחבר ל-Wi-Fi.") : L.s("אין חיבור לאינטרנט. ההורדה תתחיל כשתהיה רשת."))
                     .font(.allo(12)).foregroundColor(Pal.muted)
-                HStack {
+                PanelPair {
                     if wifi {
-                        Button(L.s("הורד עכשיו")) { fetch(mobileOk: true) }.buttonStyle(SoftButtonStyle())
+                        Button(L.s("הורד עכשיו")) { fetch(mobileOk: true) }.buttonStyle(PanelButtonStyle(onCard: true))
                             .accessibilityIdentifier("subs-model-now")
                     }
-                    Button(L.s("ביטול")) { store.cancel(v) }.buttonStyle(OnitTextButtonStyle()).accessibilityIdentifier("subs-model-cancel")
+                    Button(L.s("ביטול")) { store.cancel(v) }.buttonStyle(PanelButtonStyle(onCard: true))
+                        .accessibilityIdentifier("subs-model-cancel")
                 }
             }
         } else {
@@ -79,9 +93,7 @@ struct SubsModelStatus: View {
                 if let why = store.failed[v.packID] {
                     Text(why).font(.allo(12)).foregroundColor(Pal.danger)
                 }
-                Button(L.s("הורד את המודל")) { fetch() }
-                    .buttonStyle(SoftButtonStyle())
-                    .accessibilityIdentifier("subs-model-download")
+                download
             }
         }
     }

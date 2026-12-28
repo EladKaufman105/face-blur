@@ -6,7 +6,7 @@ const ts = require('typescript')
 const load = (f) => {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/' + f), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const mod = { exports: {} }
-  new Function('module', 'exports', 'require', code)(mod, mod.exports, () => ({}))
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, (name) => (name.startsWith('.') && name.endsWith('.ts') ? load(path.join(path.dirname(f), name)) : {}))
   return mod.exports
 }
 const { maskCue, maskWarning, splitWi, splitCue, tokensOf, dropCutWords, orphansOf } = load('subtitles.ts')
@@ -30,7 +30,7 @@ for (const c of split) {
   let ok = JSON.stringify(got) === JSON.stringify(c.wi)
   if ('allowed' in c) {
     const bl = new Set(c.bleeped)
-    const r = splitCue({ id: 1, start: c.cue.start, end: c.cue.end, text: c.cue.text, wi: c.cue.wi }, toks[c.bounds[1]].i, c.words, bl, orphansOf([{ id: 1, start: 0, end: 1, text: "", wi: c.cue.wi }], bl))
+    const r = splitCue({ id: 1, start: c.cue.start, end: c.cue.end, text: c.cue.text, wi: c.cue.wi }, toks[c.bounds[1]].i, c.words, bl, orphansOf([{ id: 1, start: 0, end: 1, text: "", wi: c.cue.wi }], bl, c.words))
     ok = ok && (r !== null) === c.allowed && (!r || (r[0].text === c.a && r[1].text === c.b))
   }
   if (!ok) { bad++; console.error('FAIL split', c.name) }

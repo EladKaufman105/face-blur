@@ -11,6 +11,8 @@ struct FacesEdit: Codable, Equatable {
     /// How faces are looked for the NEXT time (the first run's choice and "Run detection again"): the mode and the
     /// sensitivity. Saved with the project, as the other platforms keep it. What a finished run used is in `analysis`.
     var detect = FacesDetectChoice()
+    /// The "check these faces" notices that were closed (FacesNotice.swift).
+    var notices = FacesNotices()
 
     init() {}
 
@@ -22,7 +24,7 @@ struct FacesEdit: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case blurOn, analysis, look, detect
+        case blurOn, analysis, look, detect, notices
     }
 
     init(from decoder: Decoder) throws {
@@ -31,6 +33,7 @@ struct FacesEdit: Codable, Equatable {
         analysis = try c.decodeIfPresent(Analysis.self, forKey: .analysis)
         look = try c.decodeIfPresent(Look.self, forKey: .look) ?? Look.default
         detect = try c.decodeIfPresent(FacesDetectChoice.self, forKey: .detect) ?? FacesDetectChoice()
+        notices = try c.decodeIfPresent(FacesNotices.self, forKey: .notices) ?? FacesNotices()
     }
 
     /// Blur was asked for and the detection has not finished (it never started, was cancelled, failed, or is

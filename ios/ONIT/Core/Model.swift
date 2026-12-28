@@ -97,6 +97,9 @@ struct Analysis: Codable, Equatable {
     var tracks: [Track]
     /// First frames of the shots after the first (hard cuts).
     var cuts: [Int] = []
+    /// Those of `cuts` after which the shapes are the same (Core/Cuts.swift): the suspected holes look across them. Nil:
+    /// none, or an older project (no such key): every cut is hard then.
+    var softCuts: [Int]? = nil
     /// Automatic blurs with weak evidence behind them (the "check the faces" hint).
     var lowConfidence: Int = 0
     /// Detection mode it ran in (DetectMode.rawValue: "normal", "extended", "fast" or "selfie").
@@ -218,6 +221,7 @@ extension Analysis {
     var ranSelfie: Bool { return detectMode == .selfie }
     /// Extended detection ran.
     var ranExtended: Bool { return detectMode == .extended }
-    /// The video's faces are worth another look (web lib/lowconf.ts isLowConfidence): some blur has no clear detection behind it, detection ran lighter than the app's, or fast or selfie ran.
-    var needsFaceCheck: Bool { return lowConfidence > 0 || (reduced ?? false) || ranFast || ranSelfie }
+    /// Detection ran lighter than the app's, or fast or selfie ran: the whole video is worth a look. A face that was found
+    /// and is blurred is no reason, however weak its detections were (the suspected holes are told apart, `FacesHoles`).
+    var needsFaceCheck: Bool { return (reduced ?? false) || ranFast || ranSelfie }
 }

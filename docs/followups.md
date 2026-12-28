@@ -23,6 +23,23 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The web's tiled Extended has not run on WebGPU (the test browser has no adapter): its tile shapes compile shaders, the second decoder's memory on a phone, and the GPU's tile faces vs the CPU's are unmeasured. [web] (from the small-faces PR, nits N4 and N9) — run Extended once on a device with WebGPU, and on a phone, before the next release: faces found, time, memory.
 - SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges. Needs a device.
 - On the tablet and in the no-sheet layouts the app's people-background block is only the timed notice (4 to 10 s), so it can go while the block still holds; the web keeps an alert for as long as it holds. [app] (from #93) — show the block as a held alert there too.
+- The "words with no subtitle" list (`orphansOf`) does not include a word that is masked only because a neighbour's bleep covers it, so it is not listed or removable there. [web] (from #191) — build the list over `withCovered`, and check what "remove these bleeps" then removes.
+- A line that holds a bleeped word and is on screen for only a little of it ("End here" 20 ms into the word; `CUE_SAID_MIN_MS`, 10 ms, is enough) still counts as covering it, so another line over the rest of the word can show a respelling, or the word itself as its own unbleeped namesake, with no warning. [both] (from #191, as before it) — decide how much of a word a holder must be on screen for.
+- A respelling two letters off a short word ("תאני" for "דני") in a line that does not hold the word by its place shows with no warning. [both] (from #191, as before it) — needs a narrower respelling rule; measure the warn rate first.
+- A line with a bleeped word as said, or with a prefix ("ודני" for "דני"), and another form of it beside it (also one made by joining two lines) masks the first and shows the second with no warning (for example both as the line's own unbleeped words). [both] (from #191, as before it) — decide if the count rule should ask here; measure the warn rate first.
+- A line that ends just before a bleeped word is asked about for a typed respelling when the word's holder was deleted, but not when the holder was moved off the word (only a line on screen for the word is). [both] (from #191, O-1) — decide if a word held only off screen should count for lines near it as one with no subtitle does; measure the warn rate first.
+- The notice after deleting a line counts the words no other line holds by `wi` only, so it does not count one that another line holds off screen. [web] (from #191) — count with `orphansOf`'s two lists, and check the app's notice the same way.
+- The iOS fixture scripts call `orphansOf` without `words` (`make_fixtures_subs_privacy.mjs`, `make_fixtures_subs_speak_translate.mjs`), so iOS fixtures do not cover words held only off screen. [both] (from #191) — pass `words` when iOS ports the rule, and regenerate.
+- A bleeped word whose holder's time was cut out of the video counts as held on screen (the rule looks at the subtitles' own times), so another line over the rest of the word can show a respelling with no warning. [both] (from #191, O2) — decide whether a holder that is never shown should count; measure the warn rate first.
+- A split that is allowed can leave a half that warns at once. [both] (from #191, N1) — refuse such a split, or accept it.
+- With a subtitle shift, or "no gaps", a line is shown at other times than the rule judges by, so a typed respelling can be on screen while the word is said with no warning (for example: line "שלום קאן" 2.05-4.4 s over "שלום" only, shift +0.5 s, the holder of the bleeped "כהן" still on screen by its stored time). [both] (from #191, O1; accepted by the owner as a known limit) — judge by the shown times too, without letting a timing setting unmask; measure the warn rate first.
+- A subtitle that shows its own words as said is left as it was while it sits around them: it starts before its first word ends and reaches at most 1 s (`CUE_TAIL_MAX_MS`) past them. Stretched or moved by less (for example moved wholly before its own word by under 1 s), it can show that word, or a form of it ("לדני" or "דאני" for "דני"), over the bleeped word with no warning, as before. [both] (from #191) — judging every such line would raise warnings on untouched lines from 122 to 898, and asking also that it ends after its last word starts would raise them to 238 (a recognizer's line may leave before that).
+- Moving every line by hand far off its words (1.5 s late) makes about 15% of the lines ask (5,688 of 36,748; `develop` before #191: 0). The timing shift does not do this. [both] (from #191) — decide if that is too many.
+- A word that began exactly 10 ms before a line can be asked about on the web and not in the app (float seconds against whole ms: 17 of 1.5 million lines; the web is the stricter one). [both] (from #191) — compare in whole ms on the web.
+- Two edits in the app can still make subtitles overlap: splitting a line too short for two pieces of 100 ms (the web refuses to split under 0.4 s), and regroup after heavy retiming (159 of 7,076, over 100 ms in 4). A bleeped word under them is judged (`overDrawn`). [app] (from #193, as before it) — refuse such a split, and end each regrouped line at the next one.
+- Where subtitles overlap, a line that shares 10 ms or more of a bleeped word with its holder asks even when it is never drawn over the word (about half of the lines that ask), and a line that asks cannot be split or regrouped until an edge is trimmed or the bleep removed. In simulated .srt files with 5 bleeped words in 200 lines, overlaps of 50-300 ms on every line made 1.4% of the lines ask, two speakers on every other line 3.6%. [both] (from #193) — judge the drawn time only, if a saved .srt, which shows both lines, may differ.
+- With thousands of subtitles that overlap and many bleeps, an edit is slow (5,000 lines, 650 bleeps, all overlapping: 192 ms per drag step in the app, 153 ms on the web; 3,000 bleeps: 727 ms on the web, not measured in the app). Without overlaps nothing changed. [both] (from #193) — in `overDrawn`, look only at the lines near each word.
+- The web's `cueRoom` misses a neighbour that overlaps by exactly 1 ms (float seconds), so an edge can pass it; and a subtitle of zero length can get an end 1 ms before its start. [web; the second on both] (from #193) — compare in whole ms.
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 
@@ -77,7 +94,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - App: an open "Identify speakers" section folds, and its speaker count resets, when a translation starts or ends (`SubtitlesSheet.kt`, `more()` is composed in two places). [app] (#178, round 1) — keep the state above both.
 - No JVM test that a tile tapped while faces are compared, in "Merge and separate by hand", changes no blur. [app] (#178, round 2) — add it to `PanelButtonsShotsTest` with `groupOverride`.
 - `subsflow.cjs` fails now and then on a slow runner ("the progress is still shown after Cancel"), which also stops that push's web deploy. [web] (seen again after #177) — find what the stall message races with, without loosening the check.
-- `playdet.cjs` failed once on a slow runner ("after a seek ...: the picture is not the video's own frame"; it passed on the rerun, cause not known). [web] (#180) — find out whether the drawing is late; if so, wait for the drawn frame instead of a fixed 350 ms.
+- `playdet.cjs` failed once on a slow runner ("after a seek ...: the picture is not the video's own frame"; it passed on the rerun, cause not known). [web] (#180) — find out whether the drawing is late; if so, wait for the drawn frame instead of a fixed 350 ms. It also failed twice in a row in one run on `develop` (28 Dec 2026, run 52353045619; passed on the rerun of the same commit) with "no draw with the faces the search found": that check looks only at frames drawn in the 700 ms after the search ends, so it probably fails when the playing clip is at a place with no face (not proven). Idea: seek to a time with a known face before the check.
 
 ## Alert strip
 
@@ -89,16 +106,21 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Subtitles & masking
 
+- False mask: a line shortened off a bleeped word ("End here") keeps the word, so its innocent text ("שלום" for "כהן") can stay `****` until the user retypes or remakes the line. [both] (from #191, as before it) — no simple fully safe unmask: the text alone does not say whether it was typed for the word; one would need to record when the text was typed against the line's time then, a new saved field.
 - Far respellings of one-letter bleeped words are not warned (known limit). [both] (from #74, tried in #94 and removed) — the rule "a token of 2 to 3 letters that holds the letter" costs too much: the hand-made-subtitle warn rate with unheard words goes from 9.9% to 19.6% (11.0% against 4.9% in the existing sim), and common words (של, יש, שם, אש for a bleeped ש) all warn. Needs a narrower rule or none.
 - Prefix chains do not reach one-letter bleeped words (the rest after the prefix letters is under 2 letters). [both] (from #94) — decide if a one-letter rest may be tried for chains; measure the warn rate first.
 - A cue held to the next one ends exactly where it starts (cues are half-open, no gap, so no blank frame), so `Align.analyse` (which counts words up to 10 ms past a cue's end) may take the next cue's first word for an orphan of the held cue when that next cue is deleted: the held cue may then mask more or warn, never less. [both] (from the cue-hold PR, N1) — if the extra warning bothers, narrow the end slack in `Align.kt` and `analyse` in `web/src/lib/subtitles.ts` together (the vectors in `shared/vectors/subs/align.json` pin both).
-- A split by hand (`splitCueAtWord`) and a manual edge move use the words' times only, without the envelope's earlier start and tail, so a hand-split cue can leave the screen early again. [app] (from the cue-hold PR, N2) — pass the decoded sound's envelope there too, if the owner wants it.
+- A split by hand (`splitCueAtWord`) and a manual edge move use the words' times only, without the sound's earlier start, so a hand-split cue appears with its word, not just before it. [app] (from the cue-hold PR, N2) — pass the decoded sound's envelope there too, if the owner wants it.
 - Two recognized words with the same start in single-word sentences make a cue of no length (the cap on the end is last, so it cannot overlap the next); it never shows. [both] (from the cue-hold PR, N4) — merge such a cue into the next one when the cues are made. (Both platforms and the shared vectors: left for a PR of its own.)
 - The envelope's speech level (`SilenceFinder.quietBelow`) is sorted again for each run (generation, a regrouping, a silence cut); an hour of sound is 180,000 steps. [app] (from the cue-hold PR, N5) — keep the level beside the envelope in `PcmFile`.
-- The tail and the earlier start are measured only on test data built from the owner's numbers, not on Whisper's own output from the clip (the model could not be downloaded where the work was done). [app] (from the cue-hold PR, N6) — run the 71 s clip on a device and compare the blank time between cues before and after. Needs device.
-- A cue made on the web starts at its first word's time and ends by the words only, while the app starts it up to 0.6 s earlier and keeps it up to 1.0 s past the last word while the sound speaks (`CueHold.start`, `CueHold.speechEnd`, the 20 ms envelope); the first word is often late after a pause. [web] (from the cue-hold PR) — pass the decoded sound's level envelope (as `findSilences` reads it) to `wordsToCues` and port `CueHold.start` and `speechEnd` (the same threshold: `quietBelow`), then set the `docs/parity.md` row to `same`. Not done in the cleanup: the 16 kHz sound is decoded in the speech worker, the cues are made on the main thread, so it needs the worker to return the envelope and four call sites (and the regroup) to carry it.
+- The subtitle times were measured against the sound on the app's recognizer only (two short clips); the web recognizer's word times were not measured, nor the result on a device. [both] (from the subtitle timing PR) — try both on a longer video.
+- Regrouping a project opened again on the web has no sound envelope (nothing was decoded in this visit), so it uses the fixed offsets; the app decodes the sound again. [web] (from the subtitle timing PR) — decode off the main thread there too.
+- A subtitle can still appear 0.8 s early when the recognizer puts a word's start inside the end of the speech before it. [both] (from the subtitle timing PR, review round 1, N1) — measure how often on real recordings before changing the start search.
+- On the measured recordings 10% of sentences leave more than 0.25 s before their speech ends and 30% stay more than 0.1 s after it. [both] (from the subtitle timing PR, review round 1, N2) — a better end than the 20 ms envelope gives needs real timings to compare against.
+- A group of 3 words is cut differently: the app balances the pieces, the web fills them in order. [both] (from the subtitle timing PR, review round 1, N4) — make one rule and pin it with a shared vector.
+- A pause of exactly 0.7 s ends a sentence on the web but not in the app (the web compares seconds as fractions, the app whole milliseconds). [web] (from the subtitle timing PR) — compare in milliseconds in `wordsToCues`.
 - `restore` (EditorController) trusts the saved split rule: it sets `split` and `splitApplied` without checking that the saved cues were cut with it. [app] (from the PR 97 review, N6) — save the rule with the cues, or check it on load.
-- After a subtitle next to a held one is deleted, the app's earlier start (`CueHold.start`) can drop a false-positive orphan warning that the old start gave; masking is unchanged. [app] (from the cue-hold PR, N6 of round 3) — give `Align.analyse` a lead-sized slack before a cue's `startMs` (both platforms' vectors pin it).
+- After a subtitle next to a held one is deleted, the earlier start of a cue can drop a false-positive orphan warning that the old start gave; masking is unchanged. [both] (from the cue-hold PR, N6 of round 3) — give `Align.analyse` a lead-sized slack before a cue's start (both platforms' vectors pin it).
 - A regroup gives other cues when the sound was decoded than when it was not (the envelope moves starts and ends); typing or a translation spreads karaoke over the held span; a manual cue has fewer gaps, and a silence cut protects the hold. [app] (from the cue-hold PR, round 1 N2, N4, N5) — accept, or make the regroup not depend on the sound.
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
 - `rebuildVoice` still reads the `PcmFile` (each bleep's window) on the main thread (an `IOException` there now falls back to the fallback level, and a failed file is not read again); a read failure in the export still fails it instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure in the export too, and read the envelope only for a chunked run; needs a phone to check the bleep loudness.
@@ -334,14 +356,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Web UI redesign, phase 2 (PR #110): found in review, not fixed in the PR
 
-- `put()` does not set `blurWanted` when a redo brings back `analyzed=true` (detect, undo, start and cancel a run, redo, undo shows "off"). [web] (PR #110 r5) — in `put`, `if (s.analyzed) setBlurWanted(true)`.
 - The 150 ms quick save of `blurWanted` is dropped if the editor unmounts within 150 ms of "Turn on". [web] (PR #110 r2, r5) — flush the save on unmount when `blurWanted && !analyzed`.
 - `onExport({ blur: analyzed })`: with hand-only blurs or an unfinished detection, the Done screen leaves out the face count and the "review faces" note, unlike the parity row and the `ExportJob.blur` doc. [web] (PR #110 r3, r4, r5) — pass `blurOn`, or fix the parity row and the doc.
 - After undoing a successful detection with no blurs, the strip says "הזיהוי לא הסתיים", but the detection finished and was undone. [web] (PR #110 r5) — say "הפנים לא נסרקו" in that case.
 - An edit made during a first run records `analyzed=false`, so after the run, undoing past it shows "not searched" or "blocked" with nothing running. [web] (PR #110 r4) — mark those steps searched once the first run succeeds, or merge them.
 - A template whose detection is weaker restarts a stricter run that the user started, and that run's results are lost. [web] (PR #110 r2) — restart only when the template's choice is stricter, or merge the flags.
 - `applyTpl` calls `startRerun` without `startDetect`'s `following` guard. [web] (PR #110 r2)
-- Cancelling a detection returns the strip to "Blur off" with no note that blur had been asked for; `blocked` has no `role="alert"`. [web] (PR #110 r1) — show "Detection cancelled: faces not blurred" until dismissed, and add the role.
+- The status strip's `blocked` has no `role="alert"`. [web] (PR #110 r1) — add the role.
 - A hand blur still being tracked when the first detection ends with different frame times (`!sameFrames`) is applied with the old frame indices. [web] (PR #110 r1) — check whether `frameTimes()` and the detection's times can differ (variable frame rate, edit lists).
 - Parts of the removed Analyzing screen are not carried over: the "slow on this browser" WebGPU note, the stats panel's `{type:'probe'}`, the "keep the tab open" text. [web] (PR #110 r1)
 - Leftovers: `const inc = (x) => x` (Editor.tsx ~768); an orphan comment about `wantedBefore` (~167); `innerHeight` read during render (~1238, ~2020); `ci/web-tests.sh` comments still describe the check screen. [web] (PR #110 r1, r5)
@@ -590,7 +611,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Flaky tests seen on PR checks (#151)
 
-- `subsflow.cjs` "the progress is still shown after Cancel"; `sheet.cjs` (shard 3) "cap-new-alert"; `exportstats.cjs` (clipboard). [web] — find the race in each.
+- `subsflow.cjs` "the progress is still shown after Cancel" (seen again on #191: web shard 4 failed twice and passed on the third run; likely cause: after Cancel the test waits for the panel's button, then checks once, without waiting, that the strip, which is another component, is gone, so wait for the strip to go); `sheet.cjs` (shard 3) "cap-new-alert"; `exportstats.cjs` (clipboard). [web] — find the race in each.
 - A single `keyboard.press('Escape')` right after a sheet shows can be lost (its key handler is attached a moment later): `bleepfold.cjs` and `lineedit.cjs` now use `F.closeSheet`. [web] — check the other tests that press Escape at once (`grep "keyboard.press('Escape')" web/tests`) for the same pattern.
 - [web] The unmasked SRT download has the masked file's name (from #155): add `-unmasked`.
 
@@ -627,10 +648,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - `BatchMath.lowConfidenceTracks` has no caller outside its test now (the batch flag follows the suspected holes). [app] (round 1) — remove it with its test.
 - A face gone for more than 3 s (up to 4 s) gets no guessed cover, only a place in the notice; detections under 0.4 are not used to keep a face through such a stretch. [both] (round 1) — measure on more real footage first.
-- A project made before this keeps no list of soft cuts, so its notice treats every cut as hard, also after detection is run again. [both] (round 1) — take the new run's list.
+- A project made before this keeps no list of soft cuts, so its notice treats every cut as hard; in the app and web also after detection is run again (iOS takes the new run's list). [both] (round 1) — take the new run's list.
 - With one suspected place, a single tap on Check closes the notice for good, so an accidental tap ends it. [both] (round 1) — mark a place as visited only after the person stayed there or edited, or keep the line until it is closed by hand.
 - The hole search runs on the UI thread on every pointer move of a drag or a trim (175 ms on desktop for 5 minutes of video and 294 blurs). [both] (round 2) — wait for the gesture's end, index the blurs by frame.
-- Moving a blur's end outward deletes its later guessed boxes (`web/src/lib/tracks.ts`, `ios` `TrackEdits.swift`). [web, iOS] (round 2) — clip only when the new end is earlier.
+- Moving a blur's end outward deletes its later guessed boxes (`web/src/lib/tracks.ts`). [web] (round 2) — clip only when the new end is earlier.
 - The notice's "covered" counts the blur's soft edge as full cover (at radius 1 the mask is about 26% opaque). [both] (round 3) — count up to about 0.93 of the ellipse in blur mode.
 - A hole already seen that grows keeps its key and stays seen. [both] (round 3) — put the end frame in the key, or un-see it.
 - A hole covered for half its length is never said, however long the bare rest is. [both] (round 3) — say it when one bare run is over about 1 s.
@@ -650,7 +671,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS subtitles and templates as the app (PR #173): found in review, not fixed in the PR
 
-- "Multilingual model ready" counts the small Fast file, which a template or batch never runs (the app asks about the file it will run): with Hebrew + Fast installed, a template asks for the 574 MB multilingual file and Apply or the batch's start is off; with only Fast, a Hebrew template asks for the multilingual file and "Save as template" writes MULTILINGUAL. [ios] (round 3) — `ready(f) = store.isReady(variant(f, store))` in `SubsSpeechRules.swift` and `TemplateApply.swift`, with a test. Fix first.
 - A new run that reuses a journal updates the split but not `translateAfter`: "Continue" may translate when the switch is off, or not translate a template's run. [ios] (rounds 1, 3)
 - A line added during a recognition run gets the first recognized line's id (`firstID` is fixed at the start): a dialog open on it then saves into another line (undo restores it). [ios] (rounds 2, 3)
 - A built-in look renamed in the editor gets its old name back at the next launch (`TemplateStore.reload`). [ios] (round 3)
@@ -659,7 +679,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - An SRT import does not reset the project's split, which "Save as template" then stores. [ios] (round 2)
 - A line with no text: the note says "translate again", but such a line is skipped. [ios] (round 2)
 - With no model installed, the template and batch cards offer Standard; the app offers the phone's default tier. [ios] (round 2)
-- The split control's words / characters tab does not follow an undo. [ios] (round 2)
 - Once every line has a visible translation the translate card is empty: no other language, no delete (as the app's sheet). [ios] (round 1)
 - English UI, language auto, both models: a built-in look uses the Hebrew model in Hebrew, as the app's `settingsOf`. [both] (round 1)
 - `SubsSession.acceptAndStart` reuses a template's override after the runner moved on (no model needs acceptance today). [ios] (round 1)
@@ -675,8 +694,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS export as the app (PR #172): found in review, not fixed in the PR
 
-- Privacy, naming only: with a project name over about 96 Hebrew letters, the SRT saved "with every word" loses its "-unmasked" mark (the name is cut after the mark is added), in a folder the Files app shows. It needs the yes to the "do not publish" question. [ios] (round 2) — cut the name first, then add the mark (`ExportExtras.swift`, `ExportSrt.write`); test through `ExportSrt.write`.
-- iOS 17-25, the app sent to the background during an export: a file that still ends "completed" is kept though frames may have been drawn while the GPU was refused (broken frames, no path for a source frame was found). [ios] (round 2) — treat "completed, was in the background, unsupported" as failed; check on a device.
+- iOS 17-25: an export that ends "completed" after the app was in the background is now discarded and shown as failed (#184); not checked on a device (that the export really stops or breaks there, and that the message reads right). [ios] Needs device.
 - "Save SRT" through templates is not the app's: "Save as template" stores it off when the project never chose (the app and the web store on); a template with subtitles and no export part turns it on for the project for good; one with an export part and no subtitles part does not write it. The files are always masked. [ios] (round 2) — an optional choice, on by default in a template.
 - A template's "no subtitles in the video" does not reach the export's burn-in choice, in either direction. [ios] (round 2)
 - The launch sweep of `Documents/Inbox` could delete a file about to be opened when the hand-over is very slow, and falls back to the creation date. [ios] (round 2) — delay the first sweep, skip files with no added date.
@@ -702,6 +720,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Not as the app: the batch's status chips and button styles, the first-launch sheet lists only speech models, Home's small-card warning rules and delete fade, licences open in place. [ios]
 - Sharing from Photos needs a share extension (target `ONITShare`, app group, signing of the extension in the unsigned ipa): planned, not built. [ios]
 
+## Release: the candidate check
+- `ci/verify-rc.sh` finds no certificate in the output of the runner's apksigner (build-tools 37.0.0), so 1.2.0's candidate was refused ("signer certificate(s) , wanted only ...") and the release took the full path: rebuilt from the same sources, tested and signed with the same key. Every release will until this is fixed. [CI] (release 1.2.0, #182) — print apksigner's lines in the failure to see their new form, read both forms, keep "one signer, the pinned certificate", and add both to `ci/test_version.sh`.
+
 ## The old phone editor
 - The phone layout before the tool sheet can't be reached any more, but its code is still there for the tests that run on it. [app, web] — move those tests to the tool sheet (`EditorScreenTest`, `LabsTest`, `ProjectsVoiceTest`, `SubtitlesTest`; the web's `U0` and default runs in `ci/web-tests.sh`), then delete the layout, `SheetFlag` and `?sheet=0`.
 
@@ -712,7 +733,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## iOS editor, Faces and Picture as the app (PR #174): found in review, not fixed in the PR
 
-- Typed subtitle text is not written before "Save subtitles (SRT)" (`SubsListView.share`: the file has the old text), before a line's delete (list, Properties, context bar: Undo brings the line back without the typed text), before regroup, or before Back (`EditorModel.close()`; it reaches the disk 0.5 s later). No bleeped word can leak (the SRT is built from the stored, masked text). [ios] (rounds 2, 3) — `PendingTextEdits.shared.flush()` first in these actions. Fix first.
 - `followsStoredText` watches a Bool: two changes of the stored text inside one SwiftUI transaction would not fire it. No user path found. [ios] (round 3) — observe the pair (stored, base).
 - A result that arrives in the background (for example "Translate again") replaces text being typed in that line without a word. [ios] (round 2) — keep the draft while focused with unsaved typing, or say so.
 - If a first search ends while the outlines view is on, the stage keeps "faces not blurred yet" instead of the red "Original" badge until that view is left. Errs on the safe side. [ios] (rounds 2, 3) — `.original` when `outlinesOnly`, there are tracks and nothing runs.
@@ -729,5 +749,79 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "לא נמצאו פנים של אותו אדם" also shows when nothing was compared (no saved crops). [ios] (round 1)
 - "Find faces" is not disabled during a people search; sound cleanup and the stabilize failure word things differently from the app; the safe-zone tab strip does not reserve the chooser's height; the add-blur prompt has no Cancel. [ios] — align.
 - Templates drop the watermark's roundness (`TemplateApply`, the template codec). [ios] — carry it.
-- The X of a detection reminder (#175) and the notice of #168 are not ported or compared. [ios] — port; #168 is privacy, so first.
 - Not checked: that Allo's weight still changes when roundness is set (two `CTFontDescriptorCreateCopyWithVariation` calls), and that the toast's swipe follows the finger in right-to-left. [ios]
+
+## iOS menu buttons and typed subtitle text (PR #184): found in review, not fixed in the PR
+
+- A recognition that ends ("Create again", a template that makes subtitles) replaces every line without writing a text field being typed in first, so the typed text is lost, also from Undo (`SubsSession.finish`, the `m.mutate(L.s("צור כתוביות"))` call). [ios] (round 1) — `PendingTextEdits.shared.flush()` just before it. The same for a result that arrives in the background (the #174 line above).
+- Tapping the subtitle on the video opens the line dialog without writing the Properties text field first (`SubsCueStage.tap`): the dialog can load the old text, and a word split can use an offset of the old text (bounds-safe; Undo recovers). [ios] (round 1) — flush before setting `session.editorCueID`.
+- A pending SRT import survives a new, unreadable pick: the panel shows "no subtitles found" with "Replace the subtitles?", and Replace imports the earlier file (the app clears it on every pick, `SrtImport.kt`). [ios] (round 1) — `pendingImport = nil` at the start of `readSrt` and in the failed-read branch of `SubsMakeView.readFile`.
+- The Faces panel keeps its own buttons (All/None, group and merge-by-hand rows, "סיום מיזוג" and its quiet style, the re-run row, find faces, the identity model card). [ios] — move them to `ios/ONIT/UI/PanelButtons.swift`.
+- The line editor's cut/bleep word buttons have no icons and no filled "on" state, the quick bleep chip keeps its old style, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
+- `ios/DESIGN.md` still lists `SubsActionRow` (deleted) and its "Buttons" row does not name `PanelPrimaryStyle`, `PanelButtonStyle`, `PanelPair`, `PanelActions`. [ios]
+- No test for the list view's "replace subtitles?" question after an SRT import, nor for the split tab following undo; the new menus were not seen in a screenshot or on a device. [ios]
+
+## iOS holes notice and closing the status line (PR #185): found in review, not fixed in the PR
+
+- `DetectorE2ETests.swift:76` still asserts the old rule (`lowConfidence > 0 || fast || selfie`); it passes only because no normal or extended test clip has a weak track. [ios] (round 1) — drop `analysis.lowConfidence > 0 ||`.
+- A hole that "Check" visited, closed by a drag and opened again within the same drag, is not said again (`FacesNotice.forgetGoneHoles` does nothing during a gesture; the app and web forget it on every change). The end state is the one already visited. [ios] (round 1) — record the keys that vanish during the gesture and drop their groups in `endGesture`.
+- Guessed boxes cut by a finished trim do not come back when the edge is dragged out again (`TrackEdits.setStart`, `setEnd`; the app reads `trimmedOff` from the range, the web loses them too). Another blur's copy of the bridge still draws unless that blur is off or deleted. [ios, web] (round 1) — keep the untrimmed boxes and apply the trim when drawing.
+- The hole search runs on the main thread on every live change of a blur or of the blur area (`FacesNotice.holes()`); a drag in a long crowd video can stutter (the web's `holes.ts` in Node: 300 blurs over 18,000 frames about 100 ms, 800 over 36,000 about 670 ms). The app and web search on the UI thread too. [all] (round 1) — while `model.inGesture` keep the last result and search at `endGesture` (with the line above), or search off the main thread.
+- Not tried: on a device; the swipe leftwards, in English and with reduced motion; the mid-swipe cancel on the rendered view; taps near the alert X's edges (`AlertCloseTest.kt`). The batch flag for holes has no test of its own. [ios] Needs device.
+- Older differences in this area: a severe alert keeps its shield, a blocked status line is hidden when an alert says the same, and there is no "faces not scanned: only the blurs you added are active" state. [ios]
+
+## Cue times apart from the words (PR #187): known limits, not fixed in the PR
+
+- A line typed by hand can, rarely, show a bleeped word on its own line with no warning where the old times hid it, mostly when the same word is also said unbleeped next to it, so the text cannot tell which of the two was typed. [all] — decide ownership and masking from where each token was typed, or warn on any repeated bleeped text near a hand-made line.
+- After lines are deleted, an untouched neighbour more often has a namesake of the bleeped word masked than with the old times (the wider look). [all] — record that a line's text is as generated and judge such a line by its own words only.
+- `Cue.handEnd` and `Cue.keptFrom` are not saved: in a project opened again, regrouping can lengthen an end set by hand. [app]
+- An end set by hand is kept through 1 word per subtitle and back, but a second change to 1 word loses it: a subtitle that is not cut gets neither `handEnd` nor `keptFrom` (`Subtitles.splitAt`, the single-piece return). [app] — copy both there.
+- A line typed by hand and then left empty still owns the bleeped word it was over, so a very different spelling typed into its neighbour gets no warning (the old code too). [all] — treat the words of an empty line as unowned.
+- A line typed by hand that holds no word does not look past its own end for a bleeped word that starts just after it. [all]
+- The warning for a namesake of a bleeped word near an edited line, and two hand lines sharing a word (`handWords`), have no test that fails when the rule is removed. [all]
+- More false warnings than with the old times when a bleeped word has a namesake close by. [all]
+- App and web differ on a word exactly at a 10 ms edge of a hand line (rounding). [all] — 3 of 20,000 random cases.
+- Splitting a subtitle by hand after its start was dragged past its first words can still make a first half of no length, never shown (the old code too, more often). [app] — in `Subtitles.splitAt` (`byHand`) keep 0.2 s for the first half too, as the web does.
+- A last word split off by hand can sit on the time of the word before it, so cutting that word out of the video drops the word's subtitle although the word is still heard. [app] — place such a half by its own words when mapping cuts.
+- Splitting off a word is refused in a few more cases when the bleeped word has an unbleeped namesake in the same line. [app]
+- Subtitles with no matching word times (edited text, SRT, lines typed by hand) keep the 100 ms floor in a split, so very short ones can run over the next (the old code too). [app]
+- The KDoc of `EditModel.splitCueAtWord` and the split comment in `Subtitles.splitAt` don't say that a split can start before its word, nor that a subtitle under 0.4 s is split in half (the web refuses to split it). [app]
+
+## No "Blur off" line, blur sliders (PR #188): found in review, not fixed in the PR
+
+- A redo that brings a first detection back must count as blur asked for (`EditorController.redo`, `put()` in the web's `Editor.tsx`); no test covers it. [app, web] — detect, undo, "No face blur", redo, undo: expect blocked.
+- The size and strength sliders of a selected blur have no spoken name (`BlurSlider` in `EditorScreen.kt`), and size is read as a percent. [app] — add `contentDescription` and `stateDescription`.
+- Undo covers the size slider but not the strength next to it (look settings were never in the history). [app, web]
+- Dead code: `ctrl.sizePanel` and `ctrl.sfxGainPanel` with their rows under the timeline [app]; `userStop` in `Editor.tsx` and `SHEET.strip` in `sheet.ts` [web] — delete.
+- Texts that still name the removed "Turn on" button: a comment in `Editor.tsx`, `docs/face-reid.md`, `ci/web-tests.sh`, `docs/parity.md` (the action is Faces > Find faces). [all]
+- `web/tests/playback.cjs` no longer always presses "try again": it accepts that the cover left first. [web]
+- A web project whose first detection was cancelled before this change was saved as "blur not wanted", so it opens with no line and no warning. [web] — the saved file cannot tell the two cases apart.
+- Tests that fail now and then on the emulator or the runner: `TaskCancelTest.aCancelledTemplateCutsNothing` (expects the cut to be busy still) and `SearchPlayingTest.theVideoPlaysAsItWasLabelled…` (its failure message also crashes: `playState` nests `main {}`). [app]
+
+## Subtitle timing, "no gaps" and the words' lead: known limits, not fixed in the PR
+
+- The Fade and Word fade effects fade in over 160 ms and 200 ms from the moment a word or subtitle shows, so they can read as later than the other effects. [app, web] — shorten, or start the fade that much earlier, if the owner still finds them late.
+- A subtitle whose start was moved by hand after its first word now shows the later words 150 ms before their recognized times, like a generated one (the two cannot be told apart); one that starts exactly at its first word and lasts through its last keeps the recognized times. [app, web]
+- The lead of 150 ms was checked against the shared vectors only, not measured against marked speech: no recognized word times of the repo's clips are stored, and the recognizer was not run for it. [all] — mark a few clips by ear and compare.
+- The 150 ms lead is still missing for a generated subtitle whose first word is at 0.0, and for the second half of a subtitle split by hand. [app, web]
+- Undo does not cover the shift or "no gaps" (settings, like the subtitle look), so undoing an .srt import brings the old subtitles back with the shift still at 0. [app, web]
+- With "no gaps" on, an end set by hand (or dragged) is still held until the next subtitle when the silence between them is under 1 s. [app, web] — turn the switch off to see the stored end.
+- A shift pushes subtitles together at the video's start and end (each keeps a moment, unless it overlaps its neighbour), so those few can be very short, their words appear almost at once, and "split at the playhead" in one of them can cut at another place than the screen suggests. [app, web]
+- With thousands of subtitles and cuts, `times()` scans all the cuts for every subtitle (9000 subtitles and 1000 cuts: 0.8 s), and the app's `exportCues` builds a new `CueShow` for every subtitle. [app, web] — walk the cuts once with the sorted subtitles (or binary search), and build one `CueShow` per export.
+- A second blocked try to set a time by hand does not restart the message's timer, so it can leave soon after that try. [app, web] — restart the timer on every try.
+- Subtitles that overlap when stored (only from an imported .srt, or an edge set by hand in the app) are not pushed apart, so one of them can get no time on screen when a shift squeezes it at an end of the video: 8-9, 9-9.6 and 9.5-10 s in a 10 s video at +0.5 s lose the last one. [app, web] — push overlapping ones too in `times()`.
+- `EveryEffectShowsTest` has no cuts, and neither it nor `subtiming.cjs` has overlapping subtitles; the time noted beside `subtiming.cjs` in `ci/web-tests.sh` (1 s) is now about 3 s. [tests]
+
+## The row of subtitle lengths (PR #194, review rounds 1 and 2): not fixed in the PR
+
+- The row's unit and scroll position don't follow a length changed from outside while the row is on screen (a new transcription goes back to whole sentences: the unit stays "characters"), and in the app a unit picked without a length is forgotten when the row scrolls out of the list and back. [app, web] — key both on the length when the change is not a tap.
+- Screen readers hear "Subtitle length" twice: on the control and on its row of chips. [app, web]
+- The buttons of the snack bar and of the small menus have a `font: ... inherit` that browsers drop, so they are not bold. [web] — set the size and weight apart, and check that no message gets cut.
+- The words / characters menu can stay open when its button hides or moves with no scroll or resize event (the panel closed from the keyboard, an alert that arrives while the menu is open), and then takes the first Escape. [web] — close it when the focus leaves it, and follow the sheet with a `ResizeObserver`; stop the Escape with `stopImmediatePropagation`.
+- No test opens that menu while the video plays (the timeline scrolls on every frame). [tests]
+
+## Panel margins (PR #192, review round 1): not fixed in the PR
+
+- `PanelMarginsTest` does not cover `PropertiesPanel` (the selected blur or subtitle). [tests]
+- Nothing tests that a subtitle length cell's press ripple is clipped to its rounded corners. [tests]
+- The tab width tests use a plain `Density` (probably linear font scaling) at one pixel density. Phones scale text non-linearly: at 1.15 on a 360 dp phone the English Picture tabs fit with only about 1.6 dp to spare (calculated). If they don't, the tabs are equal and "Background" is shortened, as before. [app, tests] — look at that screen on a device, or use Android's font scale converter in the test.

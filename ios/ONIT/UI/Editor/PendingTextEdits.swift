@@ -1,6 +1,7 @@
-// The subtitle text fields' drafts. A field writes what was typed when it is left; an action that changes the line
-// (split, merge, a new edge, undo, redo, export, leaving the app) writes it first, and a line changed from outside starts
-// the draft over, so an old draft is never written over a newer line.
+// The subtitle text fields' drafts. A field writes what was typed when it is left; anything that changes the subtitles
+// (`SubsSession.apply` / `tryApply`, undo, redo), saves them (SRT, export) or leaves the editor writes it first, so typed
+// text is never dropped; and a line changed from outside starts the draft over, so an old draft is never written over a
+// newer line.
 import SwiftUI
 
 /// What a field holds, and the stored text it started from.
@@ -52,7 +53,20 @@ final class PendingTextEdits {
 
     func register(_ id: UUID, _ commit: @escaping () -> Void) { commits[id] = commit }
     func remove(_ id: UUID) { commits[id] = nil }
+
+    /// A field is writing: its own change must not write the fields again from inside it.
+    private var writing = false
+
     func flush() {
-        for commit in Array(commits.values) { commit() }
+        if writing { return }
+        write { for commit in Array(commits.values) { commit() } }
+    }
+
+    /// Runs a field's own write.
+    func write(_ body: () -> Void) {
+        let was = writing
+        writing = true
+        defer { writing = was }
+        body()
     }
 }

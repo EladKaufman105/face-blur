@@ -123,9 +123,9 @@ struct TabsRow: View {
                         .minimumScaleFactor(0.75)
                         .foregroundColor(open == t ? group.color : Pal.muted)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(open == t ? group.color.opacity(0.14) : Color.clear, in: Capsule())
-                        .overlay(Capsule().strokeBorder(open == t ? group.color : Color.clear, lineWidth: 1))
-                        .contentShape(Capsule())
+                        .background(open == t ? group.color.opacity(0.14) : Color.clear, in: PanelShape.innerCorners)
+                        .overlay(PanelShape.innerCorners.strokeBorder(open == t ? group.color : Color.clear, lineWidth: 1))
+                        .contentShape(PanelShape.innerCorners)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(open == t ? .isSelected : [])
@@ -133,7 +133,7 @@ struct TabsRow: View {
             }
         }
         .padding(2)
-        .background(Pal.surface2, in: Capsule())
+        .background(Pal.surface2, in: PanelShape.corners)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tabs-row")
     }

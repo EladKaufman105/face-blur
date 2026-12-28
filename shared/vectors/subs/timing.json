@@ -1,0 +1,35 @@
+{
+  "about": "When subtitles show (app: edit/CueShow.kt, web: lib/cueshow.ts). Times in ms. cases: the stored cues [start, end] and the shown [start, end, sayEnd]; points: the shown time of a stored one and back; words: word times moved into the shown subtitle [start, end, sayEnd].",
+  "cases": [
+    { "name": "a line made by hand near the end, ending past the video, still starts inside it when moved later", "cuts": [], "shift": 1000, "noGaps": false, "videoEnd": 6000, "cues": [[5600, 7600]], "out": [[5800, 7600, 7600]] },
+    {"name": "no shift, gaps allowed: as stored", "videoEnd": 10000, "cuts": [], "shift": 0, "noGaps": false, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[1000,1800,1800],[2000,2600,2600],[4000,5000,5000]]},
+    {"name": "later", "videoEnd": 10000, "cuts": [], "shift": 100, "noGaps": false, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[1100,1900,1900],[2100,2700,2700],[4100,5100,5100]]},
+    {"name": "earlier", "videoEnd": 10000, "cuts": [], "shift": -300, "noGaps": false, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[700,1500,1500],[1700,2300,2300],[3700,4700,4700]]},
+    {"name": "never before the video starts, never over the next", "videoEnd": 10000, "cuts": [], "shift": -1000, "noGaps": false, "cues": [[100,600],[700,1500]], "out": [[0,200,200],[200,500,500]]},
+    {"name": "the last one never leaves the video", "videoEnd": 10000, "cuts": [], "shift": 1000, "noGaps": false, "cues": [[7000,8000],[9200,10000]], "out": [[8000,9000,9000],[9800,10000,10000]]},
+    {"name": "later at the end: neighbours keep their order and some time", "videoEnd": 10000, "cuts": [], "shift": 1000, "noGaps": false, "cues": [[8000,9000],[9000,9500],[9600,10000]], "out": [[9000,9600,9600],[9600,9800,9800],[9800,10000,10000]]},
+    {"name": "no gaps: a short gap is filled, a second of silence is not", "videoEnd": 10000, "cuts": [], "shift": 0, "noGaps": true, "cues": [[1000,1500],[2499,3000],[4000,4500],[6000,6500]], "out": [[1000,2499,1500],[2499,3000,3000],[4000,4500,4500],[6000,6500,6500]]},
+    {"name": "no gaps: a second exactly is silence", "videoEnd": 10000, "cuts": [], "shift": 0, "noGaps": true, "cues": [[1000,1500],[2500,3000]], "out": [[1000,1500,1500],[2500,3000,3000]]},
+    {"name": "both: the gap is judged as without the shift", "videoEnd": 10000, "cuts": [], "shift": -200, "noGaps": true, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[800,1800,1600],[1800,2400,2400],[3800,4800,4800]]},
+    {"name": "both, later: the gap is filled up to the next shown start", "videoEnd": 10000, "cuts": [], "shift": 500, "noGaps": true, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[1500,2500,2300],[2500,3100,3100],[4500,5500,5500]]},
+    {"name": "a cut never eats a shift", "videoEnd": 10000, "cuts": [[1900,2000]], "shift": 300, "noGaps": false, "cues": [[1000,1800],[2000,2600]], "out": [[1300,2200,2200],[2300,2900,2900]]},
+    {"name": "no gaps across a cut: as short as it looks", "videoEnd": 10000, "cuts": [[1600,3900]], "shift": 0, "noGaps": true, "cues": [[1000,1500],[4000,4500]], "out": [[1000,4000,1500],[4000,4500,4500]]},
+    {"name": "a subtitle cut out of the video stays as stored", "videoEnd": 10000, "cuts": [[2500,4000]], "shift": -200, "noGaps": true, "cues": [[1000,1800],[3000,3500],[6000,7000]], "out": [[800,1600,1600],[3000,3500,3500],[5800,6800,6800]]},
+    {"name": "subtitles already over each other are only moved", "videoEnd": 10000, "cuts": [], "shift": 100, "noGaps": false, "cues": [[1000,3000],[2000,4000]], "out": [[1100,3100,3100],[2100,4100,4100]]},
+    {"name": "a lone subtitle", "videoEnd": 10000, "cuts": [], "shift": 250, "noGaps": true, "cues": [[1000,1500]], "out": [[1250,1750,1750]]},
+    {"name": "no subtitles", "videoEnd": 10000, "cuts": [], "shift": 250, "noGaps": true, "cues": [], "out": []}
+  ],
+  "points": [
+    {"name": "no shift", "cuts": [], "shift": 0, "t": 1500, "point": 1500, "stored": 1500},
+    {"name": "later", "cuts": [], "shift": 200, "t": 1500, "point": 1700, "stored": 1300},
+    {"name": "never before the start", "cuts": [], "shift": -500, "t": 100, "point": 0, "stored": 600},
+    {"name": "over a cut", "cuts": [[2000,3000]], "shift": 200, "t": 1900, "point": 3100, "stored": 1700},
+    {"name": "a place where a cut was", "cuts": [[2000,3000]], "shift": 200, "t": 3000, "point": 3200, "stored": 1800}
+  ],
+  "words": [
+    {"name": "no shift: as they are", "shift": 0, "shown": [1000,2000,2000], "times": [1000,1300,1600], "out": [1000,1300,1600]},
+    {"name": "moved with the shift", "shift": 200, "shown": [1200,2200,2200], "times": [1000,1300,1600], "out": [1200,1500,1800]},
+    {"name": "held inside a subtitle stopped at the start", "shift": -500, "shown": [0,700,700], "times": [100,400,900], "out": [0,0,400]},
+    {"name": "kept in order before an end pulled in", "shift": 1000, "shown": [9000,10000,10000], "times": [8500,9300,9800], "out": [9000,9920,9960]}
+  ]
+}

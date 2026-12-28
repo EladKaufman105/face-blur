@@ -44,13 +44,14 @@ const [, , url, video, out] = process.argv
     await p.screenshot({ path: `${out}/subs_editor.png` })
     // Cut by characters (as the app's): no subtitle past 15 characters unless it's one long word; then whole sentences again.
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
-    await p.click('.split-by button >> nth=1')
-    await p.click('.split-cues .chip >> text=עד 15')
+    await p.click('.split-unit')
+    await p.click('.unit-menu [data-unit=chars]')
+    await p.click('.split-row .chip[data-split="0.15"]')
     const short = await F.cueTexts(p)
     const tooLong = short.filter((s) => s.length > 15 && s.trim().includes(' '))
     console.log('by characters (15):', short.length, 'subtitles · too long:', JSON.stringify(tooLong))
     if (tooLong.length || short.length <= cues.length) throw new Error('split by characters')
-    await p.click('.split-cues .chip >> text=משפט שלם')
+    await p.click('.split-row .chip[data-split="0.0"]')
     // A word bleeped: hidden in the subtitles as ****, or shown as said when that's switched off.
     const layer = () => p.evaluate(() => { const c = document.querySelectorAll('.view canvas')[2]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 4) h = (h * 31 + d[i] + d[i + 3]) >>> 0; return h })
     // Inside the first subtitle (a little after it starts, so it's on screen).

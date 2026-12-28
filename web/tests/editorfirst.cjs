@@ -1,5 +1,5 @@
-// The editor first: a picked video opens the editor at once (no setup screen, no face detection); blur is one optional tool, turned on from the strip or
-// the Faces panel, found in the background (the other tools stay usable, the export waits); the strip under the video says what the blur is doing; an
+// The editor first: a picked video opens the editor at once (no setup screen, no face detection); blur is one optional tool, turned on from
+// the Faces panel, found in the background (the other tools stay usable, the export waits); the strip under the video says what the blur is doing (nothing while it is off); an
 // export with blur never turned on is calm; one with blur on blurs the faces; the done screen downloads ("Download", then "Downloaded" and "Download again").
 // Run: node tests/editorfirst.cjs <url> <video with faces> <another video> <out dir>
 const { chromium } = require('playwright')
@@ -40,13 +40,9 @@ const fail = (m) => { throw new Error(m) }
     if (await p.$('.home-grid .switch')) fail('wider detection on the home screen')
     await F.openEditor(p, other)
     if (await p.$('.ready, .analyze')) fail('a setup or analysis screen came before the editor')
-    if ((await F.state(p)) !== 'off') fail('the strip with blur never turned on: ' + (await F.state(p)))
-    const off = await p.textContent('.status-strip')
-    if (!off.includes('טשטוש כבוי') || !off.includes('הפעל')) fail('the neutral strip says: ' + off)
+    const calm = await F.offAndSilent(p)
+    if (calm) fail(calm)
     if (await p.$('.face')) fail('faces before blur was turned on')
-    // The strip is directly under the video, never over the picture.
-    const geo = await p.evaluate(() => { const s = document.querySelector('.status-strip').getBoundingClientRect(), v = document.querySelector('.screen').getBoundingClientRect(); return { stripTop: s.top, screenBottom: v.bottom } })
-    if (geo.stripTop < geo.screenBottom - 1) fail('the strip is over the video: ' + JSON.stringify(geo))
     // The export is calm: no warning about faces.
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
@@ -61,15 +57,18 @@ const fail = (m) => { throw new Error(m) }
     await p.screenshot({ path: `${out}/1_template_sheet.png` })
     await F.closeSheet(p)
     await p.screenshot({ path: `${out}/2_editor_first.png` })
-    console.log('editor first: no setup, neutral strip under the video, calm export, template sheet')
+    console.log('editor first: no setup, no line under the video, calm export, template sheet')
 
-    // ---- blur on from the strip: the faces are found in the background
+    // ---- blur on from the Faces menu: the faces are found in the background
     p = await page()
     await F.openEditor(p, video)
-    await p.click('.status-on')
+    await F.turnOn(p)
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
     const det = await p.textContent('.status-strip')
     if (!(det.includes('מזהה פנים') || det.includes('טוען את מנוע הזיהוי')) || !det.includes('ביטול')) fail('the detecting strip says: ' + det)
+    // The strip is directly under the video, never over the picture.
+    const geo = await p.evaluate(() => { const s = document.querySelector('.status-strip').getBoundingClientRect(), v = document.querySelector('.screen').getBoundingClientRect(); return { stripTop: s.top, screenBottom: v.bottom } })
+    if (geo.stripTop < geo.screenBottom - 1) fail('the strip is over the video: ' + JSON.stringify(geo))
     // The export waits for it (never a partly blurred video), the other tools stay usable.
     if (!(await p.isDisabled('.export-bar .btn.primary'))) fail('export enabled while the faces are being found')
     await p.click('.tabs [data-g=sound]')
@@ -83,7 +82,7 @@ const fail = (m) => { throw new Error(m) }
     await p.waitForSelector('.faces .face')
     const faces = await p.$$eval('.face', (e) => e.length)
     if (faces === 0) fail('no faces after the detection')
-    console.log('blur on from the strip: detecting, export waited, other tools usable, faces', faces, 'strip', st)
+    console.log('blur on from the Faces menu: detecting, export waited, other tools usable, faces', faces, 'strip', st)
 
     // ---- export with blur on: the faces are blurred; the done screen downloads
     await p.click('.export-bar .btn.primary')

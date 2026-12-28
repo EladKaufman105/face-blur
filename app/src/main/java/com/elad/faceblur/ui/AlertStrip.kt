@@ -273,6 +273,9 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
     }
 }
 
+/** Why nothing happened when a subtitle's times were to be set by hand (see [com.elad.faceblur.edit.EditModel.handTimesLocked]). */
+internal fun timesRefusedText(): String = t("כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות")
+
 /** How long a plain message stays: longer for a long one (it has to be read), 12 s with technical details. */
 internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (4000L + msg.length * 60L).coerceAtMost(10000L)
 
@@ -332,6 +335,12 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     val peopleBlocked = com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)
     // Each try to export is a new arrival of the block (its ident carries the count), so it is brought into view again where it was scrolled away.
     if (peopleBlocked) items += StripAlert("alert.peopleblock", t("הרקע של האנשים לא מוכן: אי אפשר לייצא"), text = peopleText, severe = true, gate = true, privacy = true, ident = "alert.peopleblock#" + ctrl.peopleBlockTries)
+    // A subtitle's times asked to be set by hand while the subtitles are shifted.
+    if (ctrl.timesRefused) {
+        val msg = timesRefusedText()
+        LaunchedEffect(Unit) { delay(noticeMillis(msg)); ctrl.timesRefused = false }
+        items += StripAlert(Tags.TIMES_REFUSED, msg, action = t("איפוס"), onAction = { ctrl.resetShift() }, gate = true)
+    }
     // The notice times out whether it is shown or not (one that is not shown must not appear later, when the block ends).
     ctrl.notice?.let { msg ->
         LaunchedEffect(msg) {

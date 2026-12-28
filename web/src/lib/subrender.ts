@@ -4,6 +4,7 @@
 // Word times come from speech recognition when known; otherwise they're spread by word length.
 import { fontFamily, fontWeight, type SubStyle } from './substyle'
 import type { Word } from './subtitles'
+import { CUE_WORD_LEAD_MAX_MS, CUE_WORD_SHOW_MS } from '../gen/cues.ts'
 
 const FADE_MS = 160, POP_MS = 260, WORD_POP_MS = 180, WORD_FADE_MS = 200, BOUNCE_MS = 260, SLIDE_MS = 260
 const ZOOM_MS = 240, ROTATE_MS = 320, GLITCH_MS = 380, FLICKER_MS = 500, CURSOR_MS = 450
@@ -40,12 +41,29 @@ function starts(text: string, times: number[] | null | undefined, start: number,
   return wt.map((x) => { const s = start + (span * acc) / total; acc += x; return s })
 }
 
-/** The recognized start times of a subtitle's words ([wi]: their places in [words]); null if they don't match its text. */
-export function cueWordTimes(text: string, wi: number[] | undefined, words: Word[]): number[] | null {
+/**
+ * When each word shows in the effects that reveal them one by one (the app's `CueHold.revealStarts`; seconds): the first with the subtitle,
+ * each later one CUE_WORD_LEAD_MAX_MS before its recognized start (about when it would appear as a subtitle of its own), inside the
+ * subtitle, so none is left out. A subtitle that starts exactly at its first word and lasts through its last one (timed by the words alone,
+ * as saved before subtitles had a lead) keeps the recognized times as they are. Display only: the words keep their times.
+ */
+export function revealStarts(starts: number[], lastEnd: number, start: number, end: number): number[] {
+  const n = starts.length
+  if (!n || (Math.abs(start - starts[0]) <= 0.001 && end >= lastEnd - 0.001 && starts[n - 1] < end)) return starts
+  const lead = CUE_WORD_LEAD_MAX_MS / 1000
+  const show = Math.min(CUE_WORD_SHOW_MS / 1000, Math.max(0, end - start) / n)
+  const out = starts.map((s, i) => (i === 0 ? start : s - lead))
+  for (let i = n - 1, top = end - show; i > 0; i--, top = out[i + 1] - show) out[i] = Math.min(out[i], top)
+  for (let i = 1; i < n; i++) out[i] = Math.max(out[i], out[i - 1] + show)
+  return out
+}
+
+/** When each word of a subtitle shows, from their recognized times ([wi]: their places in [words]; see [revealStarts]); null if they don't match its text. */
+export function cueWordTimes(text: string, wi: number[] | undefined, words: Word[], start: number, end: number): number[] | null {
   const n = wordsOf(text).length
   if (!wi || wi.length !== n) return null
-  const ts = wi.map((k) => words[k]?.start)
-  return ts.every((x) => x !== undefined) ? (ts as number[]) : null
+  if (!wi.every((k) => words[k] !== undefined)) return null
+  return revealStarts(wi.map((k) => words[k].start), Math.max(...wi.map((k) => words[k].end)), start, end)
 }
 
 const active = (st: number[], t: number) => { let a = -1; for (let i = 0; i < st.length; i++) { if (st[i] <= t) a = i; else break } return a }
@@ -56,8 +74,9 @@ type Placed = { w: W; x: number; width: number; line: number; look: Look }
 /**
  * Draws a subtitle of [blocks] (paragraphs: the text, then its translation) shown from [start] to
  * [end] (seconds), at [t], into a [w] x [h] frame. [times]: per block, when each word starts.
+ * [sayEnd]: where the words end when the subtitle stays on past them ("no gaps"): the effects spread them up to there.
  */
-export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, t: number, st: SubStyle, w: number, h: number, times?: (number[] | null)[]) {
+export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, t: number, st: SubStyle, w: number, h: number, times?: (number[] | null)[], sayEnd = end) {
   if (!blocks.some((b) => b.trim()) || w <= 0 || h <= 0) return
   const effect = st.effect
   const oneWord = effect === 'oneWord'
@@ -85,7 +104,7 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
   blocks.forEach((full, bi) => {
     if (!full.trim()) return
     const ws = wordsOf(full)
-    const st0 = starts(full, times?.[bi], start, end)
+    const st0 = starts(full, times?.[bi], start, sayEnd)
     const a = active(st0, t)
     const size = laid.length === 0 ? base : base * 0.86
     let text = full
@@ -139,13 +158,13 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
       else if (effect === 'letters') {
         if (a < 0) visibleEnd = 0
         else {
-          const nextStart = a + 1 < st0.length ? st0[a + 1] : end
+          const nextStart = a + 1 < st0.length ? st0[a + 1] : sayEnd
           const span = Math.max(0.001, (nextStart - st0[a]) * 0.7)
           const len = ws[a].to - ws[a].from
           visibleEnd = ws[a].from + Math.max(1, Math.min(len, Math.floor(len * clamp01((t - st0[a]) / span))))
         }
       } else if (effect === 'typing') {
-        const perChar = Math.min(75, Math.max(28, ((end - start) * 1000 * 0.75) / Math.max(1, text.length)))
+        const perChar = Math.min(75, Math.max(28, ((sayEnd - start) * 1000 * 0.75) / Math.max(1, text.length)))
         visibleEnd = Math.min(text.length, Math.max(0, Math.floor(since / perChar)))
       }
     }

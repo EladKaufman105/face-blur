@@ -57,11 +57,6 @@ enum SubsTierDefault {
         let other = [SubsVariant.of(family, .standard), SubsVariant.of(family, .accurate)].compactMap { $0 }.first(where: ok)
         return other ?? standard(family)
     }
-
-    /// A family counts as on the phone when any of its files is.
-    static func anyReady(_ family: SubsModelFamily, isReady: (SubsVariant) -> Bool) -> Bool {
-        SubsVariant.all.contains { $0.family == family && isReady($0) }
-    }
 }
 
 /// The model and the language a template's (or a batch's) subtitles are made with.
@@ -105,7 +100,7 @@ extension SubsTemplateSpeech {
     static func of(_ s: TemplateSettings, store: SubsModelStore) -> Choice {
         // A template that names a model but no language speaks the model's (Android `applyTo`).
         let code = s.speechModelLanguage ?? SubsLang.speechCode(TemplateSettings.languageCode(s.language))
-        func ready(_ f: SubsModelFamily) -> Bool { SubsTierDefault.anyReady(f) { store.isReady($0) } }
+        func ready(_ f: SubsModelFamily) -> Bool { store.isReady(variant(f, store: store)) }
         return choose(model: s.speechModel, code: code,
                       hebrewReady: ready(.hebrew), multilingualReady: ready(.multilingual))
     }

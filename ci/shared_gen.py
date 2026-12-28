@@ -183,6 +183,14 @@ def gen_bleep():
     return {"kotlin": {"BleepConst.kt": kt}, "ts": {"bleep.ts": ts}}
 
 
+def gen_cues():
+    rel = "shared/subs/cues.json"
+    d = load(rel)
+    keys_exactly(rel, d, ["about", "consts"])
+    kt, ts = emit_consts(rel, check_text(rel, "about", d["about"]), "CueConst", const_list(rel, d["consts"]))
+    return {"kotlin": {"CueConst.kt": kt}, "ts": {"cues.ts": ts}}
+
+
 def gen_safezones():
     """Each platform's four margins, as <ID>_TOP, _BOTTOM, _LEFT, _RIGHT. {"px": n} is n pixels of
     the measuring frame: top and bottom over its height, left and right over its width."""
@@ -276,7 +284,7 @@ def gen_choices():
     return {"kotlin": {"RememberedKeys.kt": "".join(kt)}, "ts": {"choices.ts": "".join(ts)}}
 
 
-GENERATORS = [gen_detect, gen_reid, gen_bleep, gen_safezones, gen_choices]
+GENERATORS = [gen_detect, gen_reid, gen_bleep, gen_cues, gen_safezones, gen_choices]
 
 
 def main():
