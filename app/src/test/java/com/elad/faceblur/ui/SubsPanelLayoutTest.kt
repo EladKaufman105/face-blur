@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,7 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,10 +121,26 @@ class SubsPanelLayoutTest {
 
     private fun box(tag: String): DpRect = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
-    /** As [assertTrue], and prints what failed: the CI log shows a test's output, not its assertion's message. */
+    /** Everything that is wrong, not only the first. */
+    private val wrong = LinkedHashSet<String>()
+
     private fun expect(what: String, ok: Boolean) {
-        if (!ok) println("LAYOUT: $what")
-        assertTrue(what, ok)
+        if (!ok) wrong.add(what)
+    }
+
+    /**
+     * Fails with [wrong]. The CI log shows a failed assertion's line and not its message, so the list is drawn as a picture as well, which
+     * the job prints with the screenshots.
+     */
+    private fun verdict() {
+        if (wrong.isEmpty()) return
+        val picture = Bitmap.createBitmap(720, 40 + 30 * wrong.size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = Paint().apply { color = android.graphics.Color.BLACK; textSize = 22f }
+        wrong.forEachIndexed { i, line -> canvas.drawText(line, 8f, 36f + 30 * i, paint) }
+        File("build/shots/00-0-0-layout-failures.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        fail(wrong.joinToString("\n"))
     }
 
     private fun near(a: Dp, b: Dp, what: String) = expect("$what: $a and $b", abs(a.value - b.value) <= 1f)
@@ -219,5 +238,6 @@ class SubsPanelLayoutTest {
         rule.onRoot().captureRoboImage(File(out, "00-1-subs-layout-he-chars-360.png").path)
         assertGrid(chars, "characters")
         assertEquals(0, ctrl.split.words)
+        verdict()
     }
 }
