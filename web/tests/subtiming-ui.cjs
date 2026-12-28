@@ -423,8 +423,10 @@ async function shortPhone(p, at) {
         if (await q.$('.unit-menu')) fail(`${locale} template editor: Escape left the unit menu open`)
         if (!(await q.$('.split-row'))) fail(`${locale} template editor: Escape in the unit menu closed the editor`)
       }
-      await q.evaluate(() => document.querySelector('.split-unit').click())
-      await q.waitForSelector('.unit-menu')
+      // (A tap right after a scroll, whose event comes only then, opens it all the same.)
+      await q.$eval('.split-unit', (e) => { e.scrollIntoView({ block: 'center' }); e.click() })
+      await q.waitForTimeout(200)
+      await unitMenuSeen(q)
       await q.$eval('.split-unit', (e) => { let s = e; while (s && !(s.scrollHeight > s.clientHeight + 40 && getComputedStyle(s).overflowY === 'auto')) s = s.parentElement; s.scrollTop -= 40 })
       await q.waitForTimeout(200)
       if (await q.$('.unit-menu')) fail(`${locale} template editor: the unit menu stayed open over a scrolled sheet`)

@@ -64,7 +64,7 @@ export function SplitLength({ split, onPick, byChars, onByChars }: { split: Spli
   }, [byChars])
 
   // The menu is over everything (in the top layer), so that the panel's body, often shorter than it, doesn't cut it: under the button, or
-  // over it when there is no room under it. It closes with a tap outside it, when something scrolls or resizes, and with Escape (which then
+  // over it when there is no room under it. It closes with a tap outside it, when its button moves (a scroll, a resize), and with Escape (which then
   // does nothing else: the template editor's own Escape waits for it).
   useLayoutEffect(() => {
     if (!open) return
@@ -76,16 +76,20 @@ export function SplitLength({ split, onPick, byChars, onByChars }: { split: Spli
     const top = at.bottom + 4 + m.height <= innerHeight - 8 ? at.bottom + 4 : Math.max(8, at.top - 4 - m.height)
     box.style.left = `${left}px`
     box.style.top = `${top}px`
-    const close = () => setOpen(false)
+    // (Not at any scroll: the end of one from before the tap, or of another part of the page, moves nothing here.)
+    const moved = () => {
+      const now = unit.current!.getBoundingClientRect()
+      if (Math.abs(now.left - at.left) > 2 || Math.abs(now.top - at.top) > 2) setOpen(false)
+    }
     const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest('.unit-menu, .split-unit')) setOpen(false) }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); unit.current?.focus({ preventScroll: true }) } }
     addEventListener('pointerdown', away, true)
     addEventListener('keydown', esc, true)
-    addEventListener('scroll', close, true)
-    addEventListener('resize', close)
+    addEventListener('scroll', moved, true)
+    addEventListener('resize', moved)
     return () => {
       removeEventListener('pointerdown', away, true); removeEventListener('keydown', esc, true)
-      removeEventListener('scroll', close, true); removeEventListener('resize', close)
+      removeEventListener('scroll', moved, true); removeEventListener('resize', moved)
     }
   }, [open])
 
