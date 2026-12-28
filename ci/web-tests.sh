@@ -82,6 +82,7 @@ case "${1:?shard}" in
     node tests/quality.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
+    node tests/heldwords.cjs   # 3
     node tests/watchdog.cjs   # 1
     # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
     node tests/previewsize.cjs   # 1

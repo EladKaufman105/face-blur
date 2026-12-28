@@ -757,6 +757,8 @@ class EditModel(
         c.wi = toks.indices.map { i -> words += SpokenWord(toks[i], timed[i]); words.lastIndex }
     }
 
+    private fun linePart(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs)
+
     /** The words some subtitle holds. */
     private fun ownedWords(): Set<Int> = cues.flatMapTo(HashSet()) { it.wi.orEmpty() }
 
@@ -774,9 +776,7 @@ class EditModel(
     private fun ctx(): Ctx {
         if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
-            val owned = HashSet<Int>()
-            for (c in cues) c.wi?.let { owned += it }
-            val orphans = Align.orphansOf(owned, b)
+            val orphans = Align.orphansOf(cues.map { linePart(it) }, b, words)
             val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
             val old = ctxValue
             ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
@@ -1544,7 +1544,8 @@ class EditModel(
      * The words that a new line made by hand at [start]..[end] holds (the web's `handWords`): those said in its time with no subtitle yet, one
      * still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first own word (a
      * subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length takes
-     * nothing past its end: that is left for the next line made by hand.
+     * nothing past its end: that is left for the next line made by hand. A subtitle that neither is on screen while a word is said nor shows
+     * it does not count as its holder.
      */
     private fun handWords(start: Long, end: Long): List<Int> {
         fun own(c: Cue) = c.wi.orEmpty().filter { it in words.indices }
@@ -1562,9 +1563,9 @@ class EditModel(
         return words.indices.filter { k ->
             val w = words[k].t
             if (!Align.hasLetters(words[k].text) || w.startMs >= hi) return@filter false
-            val held = owners[k] ?: return@filter w.startMs >= lo - 10 || w.endMs > start + 1
-            val key = Align.keyOf(words[k].text)
-            if (held.any { c -> Align.tokensOf(c.srcText).any { Align.keyOf(it.t) == key } }) return@filter false
+            val held = owners[k]?.filter { Align.saidDuring(words[k], it.startMs, it.endMs) || Align.showsWord(it.srcText, words[k]) }
+            if (held.isNullOrEmpty()) return@filter w.startMs >= lo - 10 || w.endMs > start + 1
+            if (held.any { Align.showsWord(it.srcText, words[k]) }) return@filter false
             (w.startMs < start && (w.startMs + w.endMs) / 2 > start) || (w.startMs >= lo - 10 && held.all { it.startMs > w.startMs + 10 })
         }
     }

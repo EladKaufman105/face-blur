@@ -540,11 +540,39 @@ function hitForms(norm: string): string[] {
 
 export const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => ({ t: m[0], i: m.index! }))
 
-/** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said, so a subtitle made by hand over them masks them too. */
-export function orphansOf(cues: Cue[], bleeped: Set<number>): number[] {
+// A retime ("Start here", "End here", a dragged edge) keeps a subtitle's words, so it can hold one that is no longer said while it is on
+// screen. It still [keepsWord] it only while its text shows it; else the word counts for the other subtitles as one that none holds.
+
+/** Whether [w] is said while [c] is on screen. */
+const saidDuring = (c: Cue, w: Word) => { const [a, b] = mendedSpan(w); return a < c.end - 0.001 && b > c.start + 0.001 }
+/** Whether some token of [c]'s text is exactly the word [w]. */
+const showsWord = (c: Cue, w: Word) => tokensOf(c.text).some((t) => keyOf(t.t) === keyOf(w.text))
+/**
+ * Whether [c] still holds [w] as far as the other subtitles go. A text that shows it may mean another word that reads the same, so then it
+ * counts only if there is none, or the line has some other word of its own on screen (the recognizer's lines can leave before a short last word).
+ */
+const keepsWord = (c: Cue, w: Word, words: Word[]) =>
+  saidDuring(c, w) || (showsWord(c, w) && (!words.some((x) => x !== w && keyOf(x.text) === keyOf(w.text)) || cueWi(c).some((k) => !!words[k] && words[k] !== w && saidDuring(c, words[k]))))
+
+/**
+ * The words [c] is judged by: its own, without the bleeped ones not said while it is on screen when its text is surely about something else
+ * (every token is exactly another word of the recording, and none looks like the one left out). Any other text may be that word respelled.
+ */
+function judgedWi(c: Cue, words: Word[], bleeped: Set<number>): number[] | undefined {
+  const out = (k: number) => {
+    const w = words[k]
+    if (!bleeped.has(k) || !w || saidDuring(c, w)) return false
+    const key = new Set([keyOf(w.text)]), norm = normWord(w.text), toks = tokensOf(c.text)
+    return toks.length > 0 && toks.every(({ t }) => !hit(t, key) && !looksLike(t, norm) && words.some((x) => keyOf(x.text) === keyOf(t)))
+  }
+  return c.wi?.some(out) ? c.wi.filter((k) => !out(k)) : c.wi
+}
+
+/** The bleeped words that no subtitle keeps (see [keepsWord]; a subtitle was deleted, or retimed off them): they are still said, so a subtitle made by hand over them masks them too. */
+export function orphansOf(cues: Cue[], bleeped: Set<number>, words: Word[]): number[] {
   if (bleeped.size === 0) return []
   const owned = new Set<number>()
-  for (const c of cues) for (const k of cueWi(c)) owned.add(k)
+  for (const c of cues) for (const k of cueWi(c)) if (bleeped.has(k) && (!words?.[k] || keepsWord(c, words[k], words))) owned.add(k)
   return [...bleeped].filter((k) => !owned.has(k))
 }
 
@@ -559,7 +587,8 @@ export function unownedIn(cues: Cue[], words: Word[], start: number, end: number
  * The words with no subtitle yet that a new line made by hand at [start, end] holds (the app's `handWords`): those said in its time
  * ([unownedIn]), one still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first
  * own word (a subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length
- * takes nothing past its end: that is left for the next line made by hand.
+ * takes nothing past its end: that is left for the next line made by hand. A subtitle that neither is on screen while a word is said nor
+ * shows it does not count as its holder.
  */
 export function handWords(cues: Cue[], words: Word[], start: number, end: number): number[] {
   const own = (c: Cue) => cueWi(c).filter((k) => words[k])
@@ -578,9 +607,9 @@ export function handWords(cues: Cue[], words: Word[], start: number, end: number
   const owners = new Map<number, Cue[]>()
   for (const c of cues) for (const k of cueWi(c)) if (words[k]) owners.set(k, [...(owners.get(k) ?? []), c])
   const free = (w: Word, k: number) => {
-    const held = owners.get(k)
-    if (!held) return w.start >= lo - 0.01 || w.end > start + 0.001
-    if (held.some((c) => c.text.split(/\s+/).some((t) => keyOf(t) === keyOf(w.text)))) return false
+    const held = owners.get(k)?.filter((c) => saidDuring(c, w) || showsWord(c, w))
+    if (!held?.length) return w.start >= lo - 0.01 || w.end > start + 0.001
+    if (held.some((c) => showsWord(c, w))) return false
     return (w.start < start && (w.start + w.end) / 2 > start) || (w.start >= lo - 0.01 && held.every((c) => c.start > w.start + 0.01))
   }
   return words.map((w, k) => (!isNoise(w.text) && w.start < hi && free(w, k) ? k : -1)).filter((k) => k >= 0)
@@ -826,14 +855,15 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
   if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
-  const result = analyseReach(cue, words, bleeped, orphans, said)
+  const wi = judgedWi(cue, words, bleeped)
+  const result = analyseReach(wi === cue.wi ? cue : { ...cue, wi }, words, bleeped, orphans, said)
   if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
   return result
 }
 /** For tests (splitmask.cjs): a line judged over its own shown time only, the rule [analyseReach] adds to. */
 export function analyseOwnTime(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
   const bleeped = withCovered(words, bleepedSet)
-  const r = analyseBoth(cue, words, bleeped, orphans, bleeped.size > 0 ? saidOf(words, bleeped) : null)
+  const r = analyseBoth({ ...cue, wi: judgedWi(cue, words, bleeped) }, words, bleeped, orphans, bleeped.size > 0 ? saidOf(words, bleeped) : null)
   return { masked: r.masked, warn: r.warn }
 }
 /**

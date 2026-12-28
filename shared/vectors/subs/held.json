@@ -1,0 +1,467 @@
+{
+ "about": "A subtitle that was retimed off a word it holds (\"Start here\", \"End here\", a dragged edge): the recording's words (seconds), the bleeped ones, the subtitles (text, time, the words each holds) and what each shows and whether the export asks first (want). added: a subtitle made by hand at that time, and the words it must hold. Run by HeldWordsTest (app) and tests/heldwords.cjs (web).",
+ "cases": [
+  {
+   "name": "the first line no longer says the word, the second holds it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "קאן",
+     "start": 4.3,
+     "end": 6.3,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     false
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a second line moved onto the word holds nothing: it asks",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "קאן",
+     "start": 4.3,
+     "end": 6,
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "the shortened line's text is the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "כהן",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "the shortened line's text looks like the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "כהנ",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "the shortened line's text may be the word respelled",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "קאן",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "the shortened line's text is no word of the recording",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a line still on screen as the word starts keeps it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 3.5,
+     "end": 4.6,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a line moved past the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a new line takes a word the holder no longer keeps",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.3,
+    "end": 6.3,
+    "wi": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "a new line leaves a word the holder shows",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "כהן",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.3,
+    "end": 6.3,
+    "wi": []
+   }
+  },
+  {
+   "name": "a namesake: the line off the word does not keep it",
+   "words": [
+    {
+     "text": "כהן",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "כהן",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "קאן",
+     "start": 4.3,
+     "end": 6,
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ],
+   "added": {
+    "start": 6,
+    "end": 8,
+    "wi": []
+   }
+  },
+  {
+   "name": "a namesake: a new line leaves the word that the line shows, and asks",
+   "words": [
+    {
+     "text": "כהן",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "כהן",
+     "start": 3.5,
+     "end": 4.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.3,
+    "end": 6.3,
+    "wi": []
+   }
+  }
+ ]
+}

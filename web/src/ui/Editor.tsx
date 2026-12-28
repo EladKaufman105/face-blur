@@ -458,7 +458,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   if (location.hostname === 'localhost') (window as any).__onitSched = scheduler
   // Words cut out of the video are not "heard" (the masking warns for a respelling of a bleeped word only when the word is not said as is).
   setWordCuts(words, cutMap)
-  const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
+  const orphans = useMemo(() => orphansOf(cues, bleeped, words), [cues, bleeped, words])
   const anRef = useRef(an)
   // The shift of all the subtitles and "no gaps" (kept with the project; settings like the style, not part of undo).
   const [subTiming, setSubTiming] = useState<SubTiming>(() => timingOf(saved?.subTiming))
