@@ -244,7 +244,11 @@ object Tags {
     const val SRT_EDIT = "subs.srtEdit"
     const val BLEEP_MASK = "subs.bleep.mask"
     const val NO_GAPS = "subs.noGaps"
+    /** The whole control of a subtitle's length, the unit's button, its menu's items and the row of lengths. */
+    const val SPLIT_CONTROL = "subs.split"
     const val SPLIT_BY = "subs.splitBy"
+    const val SPLIT_ROW = "subs.lengths"
+    internal fun splitUnit(chars: Boolean) = "subs.splitBy." + if (chars) "chars" else "words"
     internal fun length(words: Int, chars: Int) = "subs.length.$words.$chars"
     const val SHIFT_SLIDER = "subs.shift.slider"
     const val SHIFT_EARLIER = "subs.shift.earlier"

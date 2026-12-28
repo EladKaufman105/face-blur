@@ -16,6 +16,7 @@ import {
 import { deleteTemplate, duplicateTemplate, isEdited, newTemplateId, restoreTemplate, saveTemplate, storeFailed, userTemplates, lookTemplates } from '../lib/templatestore'
 import { CloseIcon, DeleteIcon, EditIcon } from './icons'
 import { SubStyleCard } from './SubStyleCard'
+import { SplitLength } from './SplitLength'
 import { BackgroundCard, FrameCard, StabilizeCard } from './PictureTab'
 import { CleanupCard, SwitchRow, WatermarkTab } from './EditorTabs'
 import { TemplatePreview, lastFrame } from './TemplatePreview'
@@ -75,6 +76,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
   // Leaving with changes that were not saved asks first (as the app's "Save changes?"): Esc, the backdrop and the X.
   const [askLeave, setAskLeave] = useState(false)
   const [askRestore, setAskRestore] = useState(false)
+  const [splitByChars, setSplitByChars] = useState<boolean | null>(null)
   const dirty = name !== template.name || !sameJson(draft, template)
   const leave = useRef<() => void>(() => {})
   leave.current = () => { if (askRestore) setAskRestore(false); else if (askLeave) setAskLeave(false); else if (dirty) setAskLeave(true); else onClose() }
@@ -190,14 +192,8 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 </div>
                 <div class="tpl-subs-live"><TemplatePreview class="tpl-subs-preview" s={s} frame={lastFrame.canvas} subs height={150} animate /></div>
                 <SubStyleCard style={subs.style ?? DEFAULT_SUB_STYLE} onStyle={(st) => patch('subs', { style: st })} />
-                <div class="row">
-                  <span class="small grow">{t('חלוקת הכתוביות')}</span>
-                </div>
-                <div class="chips tpl-split split-grid">
-                  {chip(!subs.splitWords && !subs.splitChars, t('משפט שלם'), () => patch('subs', { splitWords: 0, splitChars: 0 }))}
-                  {[1, 2, 3, 4, 6].map((n) => chip(subs.splitWords === n, t('עד %d מילים', n), () => patch('subs', { splitWords: n, splitChars: 0 })))}
-                  {[20, 32, 42].map((n) => chip(subs.splitChars === n && !subs.splitWords, t('עד %d תווים', n), () => patch('subs', { splitWords: 0, splitChars: n })))}
-                </div>
+                <SplitLength split={{ words: subs.splitWords ?? 0, chars: subs.splitWords ? 0 : subs.splitChars ?? 0 }} onPick={(r) => patch('subs', { splitWords: r.words, splitChars: r.chars })}
+                  byChars={splitByChars ?? (!subs.splitWords && !!subs.splitChars)} onByChars={setSplitByChars} />
                 <SwitchRow cls="tpl-no-gaps" title={t('בלי רווחים בין כתוביות')} text={t('חוץ משקט של שנייה')} on={!!subs.noGaps} onChange={(on) => patch('subs', { noGaps: on })} />
                 <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
                 {subs.create && subs.translate ? (
