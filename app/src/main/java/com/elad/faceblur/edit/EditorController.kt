@@ -697,8 +697,9 @@ class EditorController(
     /** The selected subtitle now starts (or ends) at the playhead. */
     fun setSelectedCueEdgeHere(start: Boolean) {
         val id = selectedCueId ?: return
+        if (handTimesRefused()) return
         model.beginGesture()
-        model.setCueEdge(id, start, model.storedMs(nowMs, end = !start))
+        model.setCueEdge(id, start, nowMs)
         sync()
     }
 
@@ -744,7 +745,20 @@ class EditorController(
     fun changeTiming(t: SubTiming) {
         model.timing = t
         timingState = model.timing
+        if (!model.handTimesLocked) timesRefused = false
     }
+
+    /** A hand edit of a subtitle's times was asked for while they are shifted: the message with "Reset" is up. */
+    var timesRefused by mutableStateOf(false)
+
+    private fun handTimesRefused(): Boolean {
+        if (!model.handTimesLocked) return false
+        timesRefused = true
+        return true
+    }
+
+    /** The message's "Reset": the shift back to 0. The edit is not made: the person looks again and taps. */
+    fun resetShift() = changeTiming(timingState.copy(shiftMs = 0))
 
     /** When [c] shows (read in a composition it follows the edits and [subTiming]). */
     fun shown(c: Cue): ShownCue {
@@ -804,9 +818,8 @@ class EditorController(
     /** A new, empty subtitle at the playhead, opened for typing (in a dialog, or in the list). */
     fun addCueHere(dialog: Boolean = true): Int {
         // Into the free time at the playhead (after the subtitle that's there, if any).
-        val videoEnd = msAtRelUs(timeOf(frameCount - 1) + frameUs)
-        // (Not short of the video's end when the subtitles are moved later, as on the web.)
-        val id = model.addCueInGap(model.storedMs(nowMs), max(videoEnd, model.storedMs(videoEnd, end = true)))
+        if (handTimesRefused()) return -1
+        val id = model.addCueInGap(nowMs, msAtRelUs(timeOf(frameCount - 1) + frameUs))
         if (id < 0) {
             notice = t("אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.")
             return -1
@@ -819,12 +832,16 @@ class EditorController(
         return id
     }
 
-    fun beginCueTrim() {
+    /** A drag of a subtitle's edge begins: false (with the message) when times are not set by hand now. */
+    fun beginCueTrim(): Boolean {
+        if (handTimesRefused()) return false
         model.beginGesture()
+        return true
     }
 
     fun trimCueTo(id: Int, start: Boolean, relUs: Long) {
-        model.setCueEdge(id, start, model.storedMs(msAtRelUs(relUs), end = !start))
+        if (model.handTimesLocked) return
+        model.setCueEdge(id, start, msAtRelUs(relUs))
         val c = model.cue(id) ?: return
         val s = shown(c)
         val f = frameAt(cueRelUs(if (start) s.startMs else s.endMs - 1))
@@ -2466,13 +2483,9 @@ class EditorController(
         if (list.isEmpty()) return
         // A regrouping still waiting for the sound would rebuild the imported subtitles from the recording's words when it landed.
         stopSplit()
-        // The file's times are the ones seen on screen: with the subtitles moved, they are stored unmoved.
-        model.importCues(
-            list.map {
-                val a = model.storedMs(it.startMs)
-                NewCue(a, max(a + 100, model.storedMs(it.endMs, end = true)), it.he, it.en, it.src, it.words)
-            },
-        )
+        model.importCues(list)
+        // The file's times are the ones on screen: taken as they are, with the shift back at 0.
+        resetShift()
         selectCue(null)
         sync()
         list.minOfOrNull { it.startMs }?.let { first -> seek(frameAt(cueRelUs(first + 10))) }

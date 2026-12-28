@@ -48,9 +48,9 @@ import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
-import { cueShow, timingOf, type SubTiming } from '../lib/cueshow'
+import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setMoved, setWordCuts, MIN_CUE, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -463,7 +463,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The shift of all the subtitles and "no gaps" (kept with the project; settings like the style, not part of undo).
   const [subTiming, setSubTiming] = useState<SubTiming>(() => timingOf(saved?.subTiming))
   const showView = useMemo(() => cueShow(cuts, subTiming, dur), [cuts, subTiming, dur])
-  setMoved(words, subTiming.moved === true)
+  // Setting a subtitle's times by hand (add here, start/end here, a dragged edge): the one place that allows it (see handTimesAllowed).
+  const [timesRefused, setTimesRefused] = useState(false)
+  const handTimes = () => {
+    const ok = handTimesAllowed(subTiming)
+    if (!ok) setTimesRefused(true)
+    return ok
+  }
+  useEffect(() => {
+    if (!timesRefused) return
+    const id = setTimeout(() => setTimesRefused(false), 6000)
+    return () => clearTimeout(id)
+  }, [timesRefused])
   const shownMap = useMemo(() => {
     const sorted = [...cues].sort((a, b) => a.start - b.start)
     const at = showView.times(sorted)
@@ -1990,16 +2001,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const selCue = cues.find((c) => c.id === selectedCue) ?? null
   const cueAtIdx = selCue ? sortedCues.findIndex((c) => c.id === selCue.id) : -1
   const selectCue = (id: number | null) => { setSelectedCue(id); if (id !== null) { setSelected(null); setSelectedSfx(null); setCueOpen(!phone) } }
-  /** [c] with its start (or end) at [at], a time picked on screen: within the room its neighbours leave, and in the video at any shift. */
-  const retimed = (cs: Cue[], c: Cue, start: boolean, at: number) => {
-    const [lo, hi] = cueRoom(cs, c, Math.max(showView.latestEnd(), c.start + MIN_CUE))
-    const to = showView.stored(at, !start)
-    return retimeCue(c, start, start ? Math.min(to, showView.latestStart(MIN_CUE)) : to, lo, hi)
-  }
   /** The selected subtitle now starts (or ends) at the playhead: the video's words stay where they were said. */
   const cueEdgeHere = (start: boolean) => {
-    if (!selCue) return
-    setCuesH(cues.map((c) => (c.id === selCue.id ? retimed(cues, c, start, state.current.mediaTime) : c)), true)
+    if (!selCue || !handTimes()) return
+    const [lo, hi] = cueRoom(cues, selCue, dur)
+    setCuesH(cues.map((c) => (c.id === selCue.id ? retimeCue(c, start, state.current.mediaTime, lo, hi) : c)), true)
   }
   const splitSelCue = () => {
     if (!selCue) return
@@ -2260,11 +2266,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
   const maskWarned = useMemo(() => {
     if (subStyle.maskBleeped === false) return []
-    const key = [words, bleeped, orphans.join(','), cutMap, subTiming.moved]
+    const key = [words, bleeped, orphans.join(','), cutMap]
     if (key.some((k, i) => k !== warnCache.current.key[i])) warnCache.current = { key, byCue: new WeakMap() }
     const by = warnCache.current.byCue
     return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
-  }, [cues, words, bleeped, orphans, cutMap, subTiming.moved, subStyle.maskBleeped])
+  }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: atShown(selCue),
@@ -2606,7 +2612,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             videoLength={dur}
             timing={subTiming}
             onTiming={(x) => setSubTiming(timingOf(x))}
-            showing={{ at: atShown, point: showView.point, stored: showView.stored, latestStart: showView.latestStart, times: showView.times }}
+            showing={{ at: atShown, point: showView.point }}
+            handTimes={handTimes}
             time={tab === 'subs' ? (subsTime.current = time) : subsTime.current}
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />
@@ -3024,12 +3031,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           selectedCue={selCue ? selCue.id : null}
           onSelectCue={selectCue}
           maskWarn={new Set(maskWarned.map((c) => c.id))}
-          onTrimCueStart={() => record(false)}
+          onTrimCueStart={() => { if (handTimes()) record(false) }}
           onTrimCue={(id, start, at) => {
+            if (!handTimes()) return
             setCues((cs) => {
               const c = cs.find((x) => x.id === id)
               if (!c) return cs
-              return cs.map((x) => (x.id === id ? retimed(cs, x, start, at) : x))
+              const [lo, hi] = cueRoom(cs, c, dur)
+              return cs.map((x) => (x.id === id ? retimeCue(x, start, at, lo, hi) : x))
             })
             seek(Math.min(dur, Math.max(0, at)))
           }}
@@ -3146,7 +3155,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {!hidden && rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <NoticeToast key={rerunToast.token} text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+      <NoticeToast key={rerunToast.token} cls="rerun-toast" text={rerunToast.text} action={t('בטל')} lift={snackLift} onAction={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+    )}
+    {!hidden && timesRefused && subTiming.shift !== 0 && !full && (
+      <NoticeToast cls="timing-toast" text={t('כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות')} action={t('איפוס')} lift={null}
+        onAction={() => { setTimesRefused(false); setSubTiming((x) => ({ ...x, shift: 0 })) }} onDismiss={() => setTimesRefused(false)} />
     )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (

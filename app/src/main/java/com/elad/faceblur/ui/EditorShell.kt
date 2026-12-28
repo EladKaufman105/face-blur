@@ -85,6 +85,11 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
         }
+        if (ctrl.timesRefused) {
+            val msg = timesRefusedText()
+            LaunchedEffect(Unit) { delay(noticeMillis(msg)); ctrl.timesRefused = false }
+            Banner(msg, action = t("איפוס")) { ctrl.resetShift() }
+        }
         ctrl.notice?.let { msg ->
             LaunchedEffect(msg) {
                 // A message with technical details stays long enough to be read (or captured).

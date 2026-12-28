@@ -16,7 +16,6 @@ import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditModel
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
-import com.elad.faceblur.subs.Align
 import com.elad.faceblur.subs.SpokenWord
 import com.elad.faceblur.edit.SfxClip
 import com.elad.faceblur.edit.Subtitles
@@ -107,7 +106,6 @@ object ProjectStore {
     private const val WORDS_MAGIC = 0x57445331
     /** The guessed boxes (see HoleCover), the last section of both files: an older app stops reading before it; a file without it has none. */
     private const val COVER_MAGIC = 0x43565231
-    private const val SEEN_MAGIC = 0x53454e31
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -655,17 +653,6 @@ object ProjectStore {
             o.writeInt(pieces.size)
             for (t in pieces) o.writeInt(t.id)
         }
-        // What lines typed by hand were typed over ([Cue.seen]), after everything else (an older app stops reading before it). Only with the
-        // words section, whose words it points into.
-        val seen = e.cues.filter { it.seen != null }
-        if (ws != null && seen.isNotEmpty()) {
-            o.writeInt(SEEN_MAGIC)
-            o.writeInt(seen.size)
-            for (c in seen) {
-                val s = c.seen!!
-                o.writeInt(c.id); o.writeLong(s.startMs); o.writeLong(s.endMs); o.writeInt(s.wi.size); for (k in s.wi) o.writeInt(k)
-            }
-        }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -782,18 +769,7 @@ object ProjectStore {
                 times = LongArray(i.readInt()) { i.readLong() }
                 magic = i.readInt()
             }
-            if (magic == COVER_MAGIC) {
-                readCover()
-                magic = i.readInt()
-            }
-            if (magic != SEEN_MAGIC) return@runCatching
-            val byId = cues.associateBy { it.id }
-            repeat(i.readInt()) {
-                val c = byId[i.readInt()]
-                val a = i.readLong(); val b = i.readLong()
-                val wi = List(i.readInt()) { i.readInt() }
-                c?.seen = Align.Seen(wi.filter { it in words!!.indices }, a, b)
-            }
+            if (magic == COVER_MAGIC) readCover()
         }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null

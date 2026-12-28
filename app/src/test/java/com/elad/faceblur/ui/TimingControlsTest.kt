@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -28,6 +29,7 @@ import com.elad.faceblur.edit.SubTiming
 import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
@@ -123,10 +125,65 @@ class TimingControlsTest {
         assertEquals("שלום", ctrl.shownCueAt(1700)?.he)
         tap(Tags.SHIFT_LATER)
         val saved = JSONObject(ctrl.projectFields(SubtitleStyle()).toString())
-        assertEquals(SubTiming(50, true, moved = true), subTimingOf(saved))
+        assertEquals(SubTiming(50, true), subTimingOf(saved))
         // A project saved before them.
         saved.remove("timing")
         assertEquals(SubTiming(), subTimingOf(saved))
+    }
+
+    /** Every way of setting a subtitle's times by hand, with the subtitles shifted: nothing changes, and a message with a Reset says why. */
+    @Test fun handTimesWithAShiftChangeNothingAndOfferAReset() {
+        val ctrl = controller()
+        rule.setContent { EditorTheme { EditorMessages(ctrl) } }
+        rule.waitForIdle()
+        val id = ctrl.model.cues.first().id
+        ctrl.selectCue(id)
+        fun lines() = ctrl.model.cues.map { listOf(it.id, it.startMs, it.endMs, it.he, it.wi) }
+        val untouched = lines()
+        ctrl.model.editCueTexts(id, "טקסט אחר", "")
+        val before = lines()
+        ctrl.changeTiming(SubTiming(-100, true))
+        val acts = listOf<Pair<String, () -> Unit>>(
+            "add here" to { assertEquals(-1, ctrl.addCueHere(dialog = false)) },
+            "start here" to { ctrl.setSelectedCueEdgeHere(true) },
+            "end here" to { ctrl.setSelectedCueEdgeHere(false) },
+            "a dragged edge" to { assertEquals(false, ctrl.beginCueTrim()); ctrl.trimCueTo(id, false, 1_900_000L) },
+        )
+        for ((name, act) in acts) {
+            ctrl.timesRefused = false
+            act()
+            assertEquals(name, before, lines())
+            assertEquals(name, true, ctrl.timesRefused)
+            rule.waitForIdle()
+            rule.onNodeWithText(timesRefusedText()).assertExists()
+        }
+        // The Reset in the message: the shift goes back to 0, the message goes, and nothing was edited by itself.
+        rule.onNodeWithText(t("איפוס")).performClick()
+        rule.waitForIdle()
+        assertEquals(0, ctrl.subTiming.shiftMs)
+        assertEquals(true, ctrl.subTiming.noGaps)
+        rule.onNodeWithText(timesRefusedText()).assertDoesNotExist()
+        assertEquals(before, lines())
+        // No undo step was made by the refused ones: the next undo is the typing's.
+        ctrl.model.undo()
+        assertEquals(untouched, lines())
+        ctrl.model.redo()
+        // And now they work.
+        ctrl.setSelectedCueEdgeHere(false)
+        assertEquals(1100L, ctrl.model.cue(id)?.endMs)
+        assertEquals(true, ctrl.beginCueTrim())
+        ctrl.trimCueTo(id, false, 1_900_000L)
+        assertEquals(1900L, ctrl.model.cue(id)?.endMs)
+        assertEquals(false, ctrl.timesRefused)
+    }
+
+    /** An imported .srt is taken as written: the shift goes back to 0, so the file's times are the ones shown. */
+    @Test fun anImportSetsTheShiftToZero() {
+        val ctrl = controller()
+        ctrl.changeTiming(SubTiming(-500))
+        ctrl.importSubtitles(listOf(NewCue(100, 900, "ראשונה", "", "he", null), NewCue(3000, 3600, "שנייה", "", "he", null)))
+        assertEquals(0, ctrl.subTiming.shiftMs)
+        assertEquals(listOf(100L to 900L, 3000L to 3600L), ctrl.model.srtCues(true).map { it.startMs to it.endMs })
     }
 
     @Test fun screenshots() {

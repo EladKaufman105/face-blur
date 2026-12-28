@@ -885,6 +885,7 @@ const EN: Record<string, string> = {
   '%s שנ׳ מוקדם יותר': '%s s earlier',
   '%s שנ׳ מאוחר יותר': '%s s later',
   'איפוס': 'Reset',
+  'כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות': 'To set times by hand, reset the subtitle timing first',
   'מוקדם יותר': 'Earlier',
   'מאוחר יותר': 'Later',
   'בלי רווחים בין כתוביות': 'No gaps between subtitles',

@@ -7,6 +7,7 @@ internal val English: Map<String, String> = mapOf(
     "%s שנ׳ מוקדם יותר" to "%s s earlier",
     "%s שנ׳ מאוחר יותר" to "%s s later",
     "איפוס" to "Reset",
+    "כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות" to "To set times by hand, reset the subtitle timing first",
     "מוקדם יותר" to "Earlier",
     "מאוחר יותר" to "Later",
     "בלי רווחים בין כתוביות" to "No gaps between subtitles",

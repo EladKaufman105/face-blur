@@ -1,18 +1,11 @@
 import type { CutMap } from './cutmap'
-import { CUE_NO_GAP_MS, CUE_SHIFT_MAX_MS, CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
+import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
 import type { Envelope } from './silence'
 import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
 export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number; /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */ fs?: number; fe?: number }
 export interface Cue {
-  /** On a copy made to be shown or exported (see lib/cueshow.ts): its times are the shown ones, with these. Never saved. */
-  shown?: { sayEnd: number; words: number[] | null }
-  /**
-   * On a line made by hand while the subtitles were shifted or held: the words a line made there with no shift would hold ([wi] holds those of its
-   * stored time) and when it was on screen. Only the masking reads it (see [analyse]): what is typed into the line was typed over those words.
-   */
-  seen?: Seen
   id: number
   start: number
   end: number
@@ -66,7 +59,6 @@ export function mergeCues(a: Cue, b: Cue): Cue {
   const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...new Set([...cueWi(a), ...cueWi(b)])] }
   if (tr !== undefined) merged.trm = [a.trm ?? a.text, b.trm ?? b.text].join(' ').trim()
   else delete merged.trm
-  if (a.seen || b.seen) merged.seen = { wi: [...new Set([...(a.seen?.wi ?? cueWi(a)), ...(b.seen?.wi ?? cueWi(b))])], start: a.seen?.start ?? a.start, end: b.seen?.end ?? b.end }
   return merged
 }
 
@@ -594,20 +586,6 @@ export function handWords(cues: Cue[], words: Word[], start: number, end: number
   return words.map((w, k) => (!isNoise(w.text) && w.start < hi && free(w, k) ? k : -1)).filter((k) => k >= 0)
 }
 
-export interface Seen { wi: number[]; start: number; end: number }
-
-/**
- * [Cue.seen] of [line], being added to [cues]: what [handWords] finds with every line where it is on screen ([times]: lib/cueshow.ts, without
- * the stretch "no gaps" adds, which a line made with no shift doesn't have when it takes its words). Nothing when that is where it is stored.
- */
-export function seenOnScreen(cues: Cue[], words: Word[], line: Cue, times: (sorted: Cue[]) => { start: number; sayEnd: number }[]): Seen | undefined {
-  const sorted = [...cues, line].sort((a, b) => a.start - b.start)
-  const on = times(sorted).map((t, i) => ({ ...sorted[i], start: t.start, end: t.sayEnd }))
-  const i = sorted.indexOf(line), at = on[i]
-  if (on.every((c, k) => c.start === sorted[k].start && c.end === sorted[k].end)) return undefined
-  return { wi: handWords(on.filter((_, k) => k !== i), words, at.start, at.end), start: at.start, end: at.end }
-}
-
 /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
 function near(a: string, b: string): boolean {
   if (!a || !b || a === b) return false
@@ -813,9 +791,6 @@ export interface Said { keys: Set<string>; norms: string[]; heard: Set<string>; 
 const cutsOf = new WeakMap<Word[], CutMap>()
 /** Tells the masking which stretches of the video are cut out (a word mostly cut is not "heard"); call it with the recording's words before masking. */
 export function setWordCuts(words: Word[], cuts: CutMap) { cutsOf.set(words, cuts) }
-/** The words of the projects whose subtitles have been shifted or held on screen (see [analyseReach]). */
-const movedOf = new WeakSet<Word[]>()
-export function setMoved(words: Word[], moved: boolean) { if (moved) movedOf.add(words); else movedOf.delete(words) }
 const saidMemo = new WeakMap<Word[], { bleeped: Set<number>; cuts: CutMap | undefined; said: Said }>()
 function saidOf(words: Word[], bleeped: Set<number>): Said {
   const cuts = cutsOf.get(words)
@@ -843,21 +818,16 @@ function saidNow(words: Word[], bleeped: Set<number>, cuts: CutMap | undefined):
   return { keys, norms: [...norms], heard }
 }
 /** What [analyse] worked out for a subtitle (a cue object is replaced when it is edited), good while the words, bleeps, orphans and [Said] stay the same. */
-const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; moved: boolean; result: ReturnType<typeof analyseNow> }>()
+const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; result: ReturnType<typeof analyseNow> }>()
 /** Whether two lists of word numbers hold the same ones (an `orphans` array is new on every edit, its content seldom is). */
 const sameList = (a: number[] | undefined, b: number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]))
 function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
   const bleeped = withCovered(words, bleepedSet)
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
-  if (said && m && m.moved === movedOf.has(words) && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
-  let result = analyseReach(cue, words, bleeped, orphans, said)
-  if (cue.seen) {
-    // And as the line it was when it was typed: where it was on screen, holding what was said there. So it is masked as with no shift.
-    const x = analyseReach({ ...cue, seen: undefined, wi: cue.seen.wi, start: cue.seen.start, end: cue.seen.end }, words, bleeped, orphans, said)
-    result = { tokens: result.tokens, masked: new Set([...result.masked, ...x.masked]), warn: result.warn || x.warn }
-  }
-  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, moved: movedOf.has(words), result })
+  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
+  const result = analyseReach(cue, words, bleeped, orphans, said)
+  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
   return result
 }
 /** For tests (splitmask.cjs): a line judged over its own shown time only, the rule [analyseReach] adds to. */
@@ -877,38 +847,12 @@ export function analyseOwnTime(cue: Cue, words: Word[], bleepedSet: Set<number>,
 function analyseReach(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
   let r = analyseBoth(cue, words, bleeped, orphans, sd)
   const own = cueWi(cue).filter((k) => words[k])
+  // (A line with no word of its own already takes every bleeped word of the video as said in it.)
+  if (!own.length) return r
   const toks = r.tokens
   // Every token is, exactly, an unbleeped word the line holds, in their order: nothing was typed into it.
   const wi = cueWi(cue), al = alignCue(toks.map((x) => x.t), wi, words)
   const asSaid = toks.length > 0 && toks.every((x, p) => { const q = al.tok[p]; return q >= 0 && (p === 0 || q > al.tok[p - 1]) && !bleeped.has(wi[q]) && !!words[wi[q]] && keyOf(x.t) === keyOf(words[wi[q]].text) })
-  // Once the subtitles of a project have been shifted or held on screen (lib/cueshow.ts, [setMoved]), a line typed or retimed by hand may show,
-  // or have been typed while it showed, over a bleeped word said well off its stored time. So a bleeped word that no subtitle holds, said
-  // anywhere a shift or "no gaps" can bring under the line (counted in the cut video's time, whatever the two are set to now), hides a token
-  // that says it, and warns on a line that was typed into and shows none. Nothing is stored or retimed for this.
-  const cuts = cutsOf.get(words), at = (t: number) => (cuts ? cuts.out(t) : t)
-  const reach = (movedOf.has(words) ? orphans ?? [] : []).filter((k) => words[k] && !own.includes(k) && !cue.seen?.wi.includes(k) && at(words[k].end) > at(cue.start) - CUE_SHIFT_MAX_MS / 1000 && at(words[k].start) < at(cue.end) + (CUE_SHIFT_MAX_MS + CUE_NO_GAP_MS) / 1000)
-  if (reach.length) {
-    const masked = new Set(r.masked)
-    let warn = r.warn
-    // (Nothing typed into it: its text is the words it holds, one for one.)
-    const untouched = (toks.length === wi.length && toks.every((x, p) => !!words[wi[p]] && keyOf(x.t) === keyOf(words[wi[p]].text)))
-    for (const k of reach) {
-      const key = keyOf(words[k].text)
-      let found = false
-      toks.forEach((x, p) => {
-        if (!hit(x.t, new Set([key]))) return
-        // (The line's own unbleeped word is not hidden for holding the other inside it, "שרון" for "רון"; the very same text is: which was typed can't be told.)
-        const q = al.tok[p]
-        if (keyOf(x.t) !== key && q >= 0 && !al.weak.has(q) && !bleeped.has(wi[q]) && !!words[wi[q]] && keyOf(x.t) === keyOf(words[wi[q]].text)) return
-        masked.add(p)
-        found = true
-      })
-      if (!found && !untouched && toks.length) warn = true
-    }
-    r = { tokens: toks, masked, warn }
-  }
-  // (A line with no word of its own already takes every bleeped word of the video as said in it.)
-  if (!own.length) return r
   // A line may hold words that do not start in its own time (one said across its start, or past its end): a token typed into it must
   // not pass as one of those, so the line is also judged as holding only the words that do, the bleeped ones among the others as
   // words no subtitle holds.
@@ -1147,12 +1091,6 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   t = Math.min(cue.end - 0.2, Math.max(cue.start + 0.2, t))
   const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trm: undefined, wi: w1 }
   const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trm: undefined, wi: w2, speaker: cue.speaker }
-  if (cue.seen) {
-    const [s1, s2] = splitWi(tokens, cue.seen.wi, words, [0, n1, tokens.length])
-    const mid = Math.min(cue.seen.end, Math.max(cue.seen.start, t + cue.seen.start - cue.start))
-    first.seen = { wi: s1, start: cue.seen.start, end: mid }
-    second.seen = { wi: s2, start: mid, end: cue.seen.end }
-  }
   if (bleeped && bleeped.size > 0) {
     const was = analyse(cue, words, bleeped, orphans)
     const a = analyse(first, words, bleeped, orphans), b = analyse(second, words, bleeped, orphans)

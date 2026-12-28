@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The project's two display settings for subtitles: everything moved by [shiftMs] (negative: earlier), and [noGaps] between them. */
-data class SubTiming(val shiftMs: Int = 0, val noGaps: Boolean = false, /** A shift or "no gaps" was set at some time (it stays set): the masking then looks further for hand-made lines ([com.elad.faceblur.subs.Align.analyse]). */ val moved: Boolean = false) {
+data class SubTiming(val shiftMs: Int = 0, val noGaps: Boolean = false) {
     val isDefault get() = shiftMs == 0 && !noGaps
 
     companion object {
@@ -21,7 +21,7 @@ data class SubTiming(val shiftMs: Int = 0, val noGaps: Boolean = false, /** A sh
 data class ShownCue(val startMs: Long, val endMs: Long, val sayEndMs: Long)
 
 /**
- * Stored subtitle times -> shown ones (the web's `shownTimes` in lib/subtitles.ts; vectors: shared/vectors/subs/timing.json). Display only:
+ * Stored subtitle times -> shown ones (the web's `cueShow` in lib/cueshow.ts; vectors: shared/vectors/subs/timing.json). Display only:
  * cues, words and bleeps keep the stored times, so nothing that decides what is bleeped, masked or cut reads anything made here. The shift
  * and the gaps are counted in the cut video's time (what the viewer watches), so a cut never eats a shift and a gap across a cut is as short
  * as it looks. With no shift and gaps allowed, everything is the stored time exactly.
@@ -49,15 +49,8 @@ class CueShow(removed: List<LongArray>, private val timing: SubTiming, private v
     /** Where the sound of stored time [t] shows. */
     fun point(t: Long): Long = if (timing.shiftMs == 0) t else source(max(0L, kept(t) + timing.shiftMs), true)
 
-    /** The stored time that shows at [t] (a time the person chose on screen: the playhead, a dragged edge). [end]: it is an end. */
-    fun stored(t: Long, end: Boolean = false): Long = if (timing.shiftMs == 0) t else source(max(0L, kept(t) - timing.shiftMs), !end)
-
-    /**
-     * The latest stored start a line made or retimed by hand may take, so that it is in the video at any shift: with the subtitles moved
-     * earlier a time picked near the end stores past it, and the line would be gone once the shift is taken off, so a start leaves [room]
-     * there (else none).
-     */
-    fun latestStart(room: Long): Long = if (timing.shiftMs < 0) source(max(0L, kept(videoEndMs) - room), true) else Long.MAX_VALUE
+    /** The stored time that shows at [t] (the playhead): where "split at the playhead" cuts a line. */
+    fun stored(t: Long): Long = if (timing.shiftMs == 0) t else source(max(0L, kept(t) - timing.shiftMs), true)
 
     /**
      * The shown times of subtitles with the stored [times] (start to end, in order of start). One cut out of the video entirely stays as

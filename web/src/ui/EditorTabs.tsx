@@ -12,7 +12,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, seenOnScreen, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
@@ -394,17 +394,19 @@ function SpeechNote() {
 }
 
 /** Subtitles: made on the device from the speech, then edited, styled and saved as SRT too. */
-/** When subtitles show (lib/cueshow.ts): [at] a subtitle with its shown times, [point] / [stored] a time each way. */
-export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number; stored: (t: number, end?: boolean) => number; latestStart: (room: number) => number; times: (sorted: Cue[]) => { start: number; sayEnd: number }[] }
+/** When subtitles show (lib/cueshow.ts): [at] a subtitle with its shown times, [point] where a stored time shows. */
+export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number }
 
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing }: {
+export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes }: {
   /** The shift of all the subtitles and "no gaps". */
   timing: SubTiming; onTiming: (x: SubTiming) => void
   /** When subtitles show: every time on screen (and in the SRT) is a shown one; [cues] keep the stored ones. */
   showing: Showing
+  /** Asked before a subtitle's times are set by hand: false (the editor says why) while the subtitles are shifted. */
+  handTimes: () => boolean
   /** The video's length (s), so the last subtitle never stays past it; 0 or left out: not known. */
   videoLength?: number
   /** The video's cuts: a line's words are cut from the video here too (one list to edit, cut and bleep subtitle words). */
@@ -468,17 +470,13 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     setFindResult(n === 0 ? t('לא נמצא') : t('הוחלפו %d', n))
   }
   const addHere = () => {
-    // The playhead is a shown time: the new subtitle takes the stored time that shows there, in the video (with room for a line) at any shift.
-    const from = Math.min(showing.stored(time), showing.latestStart(0.4))
-    if (cues.some((c) => from >= c.start && from < c.end)) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
-    const next = sorted.find((c) => c.start > from)
-    const end = Math.min(from + 2, next ? next.start : from + 2)
-    if (end - from < 0.3) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
+    if (!handTimes()) return
+    if (cues.some((c) => time >= c.start && time < c.end)) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
+    const next = sorted.find((c) => c.start > time)
+    const end = Math.min(time + 2, next ? next.start : time + 2)
+    if (end - time < 0.3) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     setListNote(null)
-    const line: Cue = { id: newCueId(), start: from, end, text: '', wi: handWords(cues, words, from, end) }
-    // (With the subtitles moved, what is said while it is on screen is what gets typed into it: the masking is told that too.)
-    const seen = seenOnScreen(cues, words, line, showing.times)
-    onCues([...cues, seen ? { ...line, seen } : line].sort((a, b) => a.start - b.start), true)
+    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: handWords(cues, words, time, end) }].sort((a, b) => a.start - b.start), true)
   }
   const splitAt = (c: Cue) => {
     const parts = splitCue(c, caret.current.get(c.id) ?? Math.floor(c.text.length / 2), words, bleeped, orphans)
@@ -631,8 +629,9 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const applyImport = (list: Cue[]) => {
     setPendingImport(null)
     setOpenId(null)
-    // The file's times are shown ones (as this app writes them): stored so that the file shows as it is, never shifted a second time.
-    onReplace(list.map((c) => { const start = showing.stored(c.start); return { ...c, start, end: Math.max(start + 0.1, showing.stored(c.end, true)) } }), [], new Set())
+    // The file's times are the ones on screen: taken as they are, with the shift back at 0.
+    onReplace(list, [], new Set())
+    onTiming({ ...timing, shift: 0 })
     onSeek(Math.min(...list.map((c) => c.start)) + 0.01)
     onPart?.('list')
   }

@@ -169,7 +169,7 @@ case "${1:?shard}" in
     t style.cjs "$U" $S/speech_two.mp4 ../app/src/main/assets/fonts/heebo.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf $R/style   # 38
     # An SRT imported over subtitles that have bleeped words asks first; keeping changes nothing; replacing is undone with its words and bleeps.
     t subsimport.cjs "$U" $S/speech_two.mp4 $R/subsimport   # 5
-    # The subtitles' timing and "no gaps" on a phone: buttons, slider and reset move the SRT and the paused preview, kept with the project, a bleeped word stays hidden.
+    # The subtitles' timing and "no gaps" on a phone: buttons, slider and reset move the SRT and the paused preview, kept with the project, a bleeped word stays hidden, no hand-set times while shifted, an import resets the shift.
     t subtiming-ui.cjs "$U1" $S/speech_en.mp4 $R/subtiming   # ~20, estimated
     # Speakers found from their voices (the sample's two halves).
     t speakers.cjs "$U" $S/speech_two.mp4 $R/speakers   # 10

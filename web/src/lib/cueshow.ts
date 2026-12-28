@@ -1,13 +1,12 @@
 // When subtitles show (the app's `CueShow` in edit/CueShow.kt; vectors: shared/vectors/subs/timing.json): all of them moved earlier or
 // later, and with no gaps between them. Display only: cues, words and bleeps keep the stored times, so nothing that decides what is
-// bleeped, masked or cut reads anything made here. The shift and the gaps are counted in the cut video's time (what the viewer watches), so
+// bleeped, masked or cut reads anything made here. Times are set by hand only with no shift ([handTimesAllowed]). The shift and the gaps are counted in the cut video's time (what the viewer watches), so
 // a cut never eats a shift and a gap across a cut is as short as it looks. With no shift and gaps allowed, everything is the stored time.
 import { CUE_LAST_MIN_MS, CUE_MIN_WORD_MS, CUE_NO_GAP_MS, CUE_SHIFT_MAX_MS, CUE_SHIFT_STEP_MS } from '../gen/cues.ts'
 import type { Range } from './cutmap'
 
 /** The project's two display settings: every subtitle moved by [shift] seconds (negative: earlier), and no gaps between them. */
-/** [moved]: a shift or "no gaps" was set at some time (it stays set): the masking then looks further for hand-made lines (lib/subtitles.ts). */
-export interface SubTiming { shift: number; noGaps: boolean; moved?: boolean }
+export interface SubTiming { shift: number; noGaps: boolean }
 export const NO_TIMING: SubTiming = { shift: 0, noGaps: false }
 
 /** A shift in range and on the slider's steps (seconds). */
@@ -18,8 +17,20 @@ export function snapShift(seconds: number): number {
 
 /** A saved project's timing (older ones have none). */
 export function timingOf(t: Partial<SubTiming> | undefined): SubTiming {
-  const shift = snapShift(t?.shift ?? 0), noGaps = t?.noGaps === true
-  return t?.moved === true || shift !== 0 || noGaps ? { shift, noGaps, moved: true } : { shift, noGaps }
+  return { shift: snapShift(t?.shift ?? 0), noGaps: t?.noGaps === true }
+}
+
+/**
+ * Whether a subtitle's times may be set by hand: only while nothing is shifted, so that what is on screen is what is stored. With "no gaps"
+ * alone a line only stays up longer; the playhead and the stored times are the same.
+ */
+export const handTimesAllowed = (timing: SubTiming) => timing.shift === 0
+
+declare module './subtitles' {
+  interface Cue {
+    /** On a copy made to be shown or exported: its times are the shown ones, with these. Never saved. */
+    shown?: { sayEnd: number; words: number[] | null }
+  }
 }
 
 /** When a subtitle shows; [sayEnd]: where it would leave without "no gaps" (the effects spread its words up to there). Seconds. */
@@ -53,15 +64,8 @@ export function cueShow(cuts: Range[], timing: SubTiming, videoEnd: number) {
   const point = (t: number) => (shift === 0 ? t : source(Math.max(0, kept(toUs(t)) + shift), true) / 1e6)
   return {
     point,
-    /**
-     * The latest stored times a line made or retimed by hand may take, so that it is in the video at any shift. [latestStart]: with the
-     * subtitles moved earlier a time picked near the end stores past it, and the line would be gone once the shift is taken off, so a start
-     * leaves [room] seconds there (else none). [latestEnd]: the stored time that shows at the end.
-     */
-    latestStart: (room: number) => (shift < 0 ? source(Math.max(0, kept(toUs(videoEnd)) - toUs(room)), true) / 1e6 : Infinity),
-    latestEnd: () => Math.max(videoEnd, shift === 0 ? videoEnd : source(Math.max(0, kept(toUs(videoEnd)) - shift), false) / 1e6),
-    /** The stored time that shows at [t] (a time picked on screen: the playhead, a dragged edge). [end]: it is an end. */
-    stored: (t: number, end = false) => (shift === 0 ? t : source(Math.max(0, kept(toUs(t)) - shift), !end) / 1e6),
+    /** The stored time that shows at [t] (the playhead): where "split at the playhead" cuts a line. */
+    stored: (t: number) => (shift === 0 ? t : source(Math.max(0, kept(toUs(t)) - shift), true) / 1e6),
     /**
      * The shown times of subtitles with the stored [list] (in order of start). One cut out of the video entirely stays as stored (it shows
      * nowhere). A shift never takes one before the video's start or past its end so far that it is gone, or over its neighbor.

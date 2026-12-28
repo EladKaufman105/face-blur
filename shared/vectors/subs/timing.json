@@ -20,11 +20,11 @@
     {"name": "no subtitles", "videoEnd": 10000, "cuts": [], "shift": 250, "noGaps": true, "cues": [], "out": []}
   ],
   "points": [
-    {"name": "no shift", "cuts": [], "shift": 0, "t": 1500, "point": 1500, "stored": 1500, "storedEnd": 1500},
-    {"name": "later", "cuts": [], "shift": 200, "t": 1500, "point": 1700, "stored": 1300, "storedEnd": 1300},
-    {"name": "never before the start", "cuts": [], "shift": -500, "t": 100, "point": 0, "stored": 600, "storedEnd": 600},
-    {"name": "over a cut", "cuts": [[2000,3000]], "shift": 200, "t": 1900, "point": 3100, "stored": 1700, "storedEnd": 1700},
-    {"name": "a place where a cut was", "cuts": [[2000,3000]], "shift": 200, "t": 3000, "point": 3200, "stored": 1800, "storedEnd": 1800}
+    {"name": "no shift", "cuts": [], "shift": 0, "t": 1500, "point": 1500, "stored": 1500},
+    {"name": "later", "cuts": [], "shift": 200, "t": 1500, "point": 1700, "stored": 1300},
+    {"name": "never before the start", "cuts": [], "shift": -500, "t": 100, "point": 0, "stored": 600},
+    {"name": "over a cut", "cuts": [[2000,3000]], "shift": 200, "t": 1900, "point": 3100, "stored": 1700},
+    {"name": "a place where a cut was", "cuts": [[2000,3000]], "shift": 200, "t": 3000, "point": 3200, "stored": 1800}
   ],
   "words": [
     {"name": "no shift: as they are", "shift": 0, "shown": [1000,2000,2000], "times": [1000,1300,1600], "out": [1000,1300,1600]},

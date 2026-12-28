@@ -89,14 +89,7 @@ object Subtitles {
             f.speaker,
             cs.map { it.trm }.distinct().singleOrNull(),
             if (cs.all { it.wi != null }) cs.flatMap { it.wi!! }.distinct() else null,
-        ).also { m ->
-            if (latest.handEnd == latest.endMs) m.handEnd = end
-            if (cs.any { it.seen != null }) m.seen = Align.Seen(
-                cs.flatMap { it.seen?.wi ?: it.wi.orEmpty() }.distinct(),
-                cs.minOf { it.seen?.startMs ?: it.startMs },
-                cs.maxOf { it.seen?.endMs ?: it.endMs },
-            )
-        }
+        ).also { if (latest.handEnd == latest.endMs) it.handEnd = end }
     }
 
     /** Word index bounds of the pieces of [ws] under [rule]. */
@@ -147,8 +140,7 @@ object Subtitles {
         val src = words(c.srcText)
         val k = bounds.size - 1
         val wis = c.wi?.let { Align.splitWi(Align.tokensOf(c.srcText), it, recorded.orEmpty(), if (k <= 1) intArrayOf(0, src.size) else bounds) }
-        val seenWis = c.seen?.let { Align.splitWi(Align.tokensOf(c.srcText), it.wi, recorded.orEmpty(), if (k <= 1) intArrayOf(0, src.size) else bounds) }
-        if (k <= 1) return listOf(Cue(newId(), c.startMs, c.endMs, c.he, c.en, group, c.src, c.words, c.speaker, c.trm, wis?.first()).also { p -> p.seen = c.seen?.let { s -> Align.Seen(seenWis!!.first(), s.startMs, s.endMs) } })
+        if (k <= 1) return listOf(Cue(newId(), c.startMs, c.endMs, c.he, c.en, group, c.src, c.words, c.speaker, c.trm, wis?.first()))
         val srcIsEnglish = c.src == "en" || (c.src == "" && c.he.isBlank())
         val other = words(c.otherText)
         val otherParts = spread(other, (0 until k).map { bounds[it + 1] - bounds[it] })
@@ -201,15 +193,6 @@ object Subtitles {
             val he = if (srcIsEnglish) otherText else srcText
             val en = if (srcIsEnglish) srcText else otherText
             out += Cue(newId(), start, end, he, en, group, c.src, wt?.subList(a, e)?.toList(), c.speaker, c.trm, wis?.get(j))
-        }
-        // What it was typed over goes with the text too, its time cut where the pieces are.
-        c.seen?.let { s ->
-            var from = s.startMs
-            out.forEachIndexed { j, p ->
-                val to = if (j == k - 1) s.endMs else (out[j + 1].startMs + s.startMs - c.startMs).coerceIn(from, s.endMs)
-                p.seen = Align.Seen(seenWis!![j], from, to)
-                from = to
-            }
         }
         val tail = out.last()
         if (c.handEnd == c.endMs && tail.endMs == c.endMs) tail.handEnd = c.endMs

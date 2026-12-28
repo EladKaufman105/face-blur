@@ -144,9 +144,6 @@ class Cue(
      */
     var wi: List<Int>? = null,
 ) {
-    /** See [Align.Seen]. */
-    var seen: Align.Seen? = null
-
     /** The end the user gave this subtitle by moving its edge (-1: none). Holds while [endMs] is still it: a regrouping keeps it. */
     var handEnd: Long = -1
 
@@ -161,7 +158,7 @@ class Cue(
 
     var shownAs: Shown? = null
 
-    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom; it.seen = seen }
+    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom }
 
     /** The text in the spoken language (Hebrew if unknown). */
     val srcText get() = when (src) {
@@ -770,20 +767,17 @@ class EditModel(
      */
     private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
-    private var ctxMoved = false
     private var ctxStamp = 0
     /** The word list was replaced since [ctx] last looked: what was worked out for a subtitle is no longer good, even when the bleeped words and the texts look the same. */
     private var wordsReplaced = false
     private var ctxValue = Ctx(emptySet(), emptyList(), Align.Said.EMPTY, 0)
     private fun ctx(): Ctx {
-        if (ctxVersion != version || ctxMoved != timing.moved) {
-            ctxMoved = timing.moved
+        if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
             val owned = HashSet<Int>()
             for (c in cues) c.wi?.let { owned += it }
             val orphans = Align.orphansOf(owned, b)
-            val heardIn = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
-            val said = if (b.isEmpty() || !timing.moved) heardIn else heardIn.within(Align.Reach(removed.map { (a, z) -> a to z }))
+            val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
             val old = ctxValue
             ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
             wordsReplaced = false
@@ -793,7 +787,7 @@ class EditModel(
     }
 
     /** What [analysis] worked out for a subtitle, good while its text, words and times and the [Ctx] stay as they were. */
-    private class Memo(val stamp: Int, val text: String, val wi: List<Int>?, val startMs: Long, val endMs: Long, val result: Align.Analysis, val seen: Align.Seen?)
+    private class Memo(val stamp: Int, val text: String, val wi: List<Int>?, val startMs: Long, val endMs: Long, val result: Align.Analysis)
     private val memo = HashMap<Int, Memo>()
 
     fun undo(): Boolean {
@@ -907,10 +901,10 @@ class EditModel(
         if (bleeps.isEmpty()) return Align.Analysis(emptyList(), emptySet(), false, emptySet())
         val x = ctx()
         val m = memo[c.id]
-        if (m != null && m.stamp == x.stamp && m.startMs == c.startMs && m.endMs == c.endMs && m.text == c.srcText && m.wi == c.wi && m.seen == c.seen) return m.result
-        val r = Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans, x.said, c.seen)
+        if (m != null && m.stamp == x.stamp && m.startMs == c.startMs && m.endMs == c.endMs && m.text == c.srcText && m.wi == c.wi) return m.result
+        val r = Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans, x.said)
         if (memo.size > 20_000) memo.clear()
-        memo[c.id] = Memo(x.stamp, c.srcText, c.wi?.toList(), c.startMs, c.endMs, r, c.seen)
+        memo[c.id] = Memo(x.stamp, c.srcText, c.wi?.toList(), c.startMs, c.endMs, r)
         return r
     }
 
@@ -1329,7 +1323,9 @@ class EditModel(
 
     /** Moves all the subtitles and closes their gaps on screen, in the export and in the .srt files; the stored times never change. */
     var timing = SubTiming()
-        set(value) { field = if (field.moved || !value.isDefault) value.copy(moved = true) else value }
+
+    /** A subtitle's times are set by hand only while nothing is shifted, so that what is on screen is what is stored (the web's `handTimesAllowed`). */
+    val handTimesLocked get() = timing.shiftMs != 0
 
     private val videoEndMs: Long get() = if (times.isEmpty()) 0L else (times.last() + (1e6f / fps.coerceAtLeast(1f)).toLong()) / 1000
 
@@ -1359,8 +1355,8 @@ class EditModel(
         return cues.firstOrNull { c -> all[c.id]?.let { ms >= it.startMs && ms < it.endMs } == true }
     }
 
-    /** The stored time that shows at [ms]: for a time the person picked on screen. [end]: it is a subtitle's end. */
-    fun storedMs(ms: Long, end: Boolean = false): Long = if (timing.shiftMs == 0) ms else cueShow().stored(ms, end)
+    /** The stored time that shows at [ms] (the playhead): where "split at the playhead" cuts a line. */
+    fun storedMs(ms: Long): Long = if (timing.shiftMs == 0) ms else cueShow().stored(ms)
 
     /** When each word of [c] shows (µs), from the stored [c] or a copy of it whose text lost words; null: spread by length. */
     fun shownWordStartsUs(c: Cue): LongArray? = c.wordStartsUs()?.let { cueShow().words(it, shown(c)) }
@@ -1471,7 +1467,7 @@ class EditModel(
      */
     private fun keepsMask(before: List<Cue>, after: List<Cue>): Boolean {
         val x = ctx()
-        fun part(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, c.seen)
+        fun part(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs)
         return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans, x.said)
     }
 
@@ -1488,7 +1484,7 @@ class EditModel(
         // A subtitle that shows a bleeped word, or a half that would hide less than the whole did, is not split (the web's splitCue): the halves could not tell which word went where.
         if (bleeps.isNotEmpty()) {
             val x = ctx()
-            fun part(p: Cue) = Align.Part(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs, p.seen)
+            fun part(p: Cue) = Align.Part(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs)
             if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans, x.said)) return -1
         }
         snapshot()
@@ -1526,13 +1522,12 @@ class EditModel(
 
     /**
      * A new empty subtitle at [ms], fitted into the free time there: after the subtitle under
-     * [ms] if any, up to the next one (at most 2.5 s). -1 if there's no room (< 0.4 s).
+     * [ms] if any, up to the next one (at most 2.5 s). -1 if there's no room (< 0.4 s) or times are not set by hand now ([handTimesLocked]).
      */
     fun addCueInGap(ms: Long, maxMs: Long): Int {
-        // (In the video at any shift of the subtitles, with room for a line.)
-        val at = if (videoEndMs > 0) min(ms, cueShow().latestStart(400)) else ms
-        val inside = cues.firstOrNull { at >= it.startMs && at < it.endMs }
-        val start = inside?.endMs ?: at
+        if (handTimesLocked) return -1
+        val inside = cues.firstOrNull { ms >= it.startMs && ms < it.endMs }
+        val start = inside?.endMs ?: ms
         val next = cues.filter { it !== inside && it.startMs >= start }.minOfOrNull { it.startMs } ?: maxMs
         val end = min(next, start + 2500)
         if (end - start < 400) return -1
@@ -1541,22 +1536,8 @@ class EditModel(
         c.wi = handWords(start, end)
         cues += c
         cues.sortBy { it.startMs }
-        // (With the subtitles moved, what is said while it is on screen is what gets typed into it: the masking is told that too.)
-        c.seen = seenOnScreen(c)
         changed()
         return c.id
-    }
-
-    /**
-     * [Cue.seen] of [c], just added: what [handWords] finds with every line where it is on screen ([CueShow], without the stretch "no gaps"
-     * adds, which a line made with no shift doesn't have when it takes its words). Null when that is where it is stored (the web's `seenOnScreen`).
-     */
-    private fun seenOnScreen(c: Cue): Align.Seen? {
-        val at = cueShow().times(cues.map { it.startMs to it.endMs })
-        if (cues.indices.all { at[it].startMs == cues[it].startMs && at[it].sayEndMs == cues[it].endMs }) return null
-        val on = cues.mapIndexed { k, x -> x.copy().also { it.startMs = at[k].startMs; it.endMs = at[k].sayEndMs } }
-        val mine = on[cues.indexOfFirst { it === c }]
-        return Align.Seen(handWords(mine.startMs, mine.endMs, on.filter { it !== mine }), mine.startMs, mine.endMs)
     }
 
     /**
@@ -1565,7 +1546,7 @@ class EditModel(
      * subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length takes
      * nothing past its end: that is left for the next line made by hand.
      */
-    private fun handWords(start: Long, end: Long, cues: List<Cue> = this.cues): List<Int> {
+    private fun handWords(start: Long, end: Long): List<Int> {
         fun own(c: Cue) = c.wi.orEmpty().filter { it in words.indices }
         val next = cues.filter { it.startMs > start }.minByOrNull { it.startMs }
         val prev = cues.filter { it.startMs <= start }.maxByOrNull { it.startMs }
@@ -1606,7 +1587,6 @@ class EditModel(
         a.src = m.src
         a.words = m.words
         a.wi = m.wi
-        a.seen = m.seen
         cues.remove(b)
         changed()
         return true
@@ -1712,6 +1692,7 @@ class EditModel(
 
     /** New subtitle at [ms] lasting up to 2 s (until the next one); returns its id. */
     fun addCue(ms: Long, maxMs: Long): Int {
+        if (handTimesLocked) return -1
         snapshot()
         val next = cues.filter { it.startMs > ms }.minOfOrNull { it.startMs } ?: maxMs
         val c = Cue(nextCueId++, ms, min(next, ms + 2000).coerceAtLeast(ms + 300), "", "")
@@ -1724,9 +1705,9 @@ class EditModel(
 
     /** Moves a subtitle edge; no undo snapshot (see [beginGesture]). */
     fun setCueEdge(id: Int, start: Boolean, ms: Long) {
+        if (handTimesLocked) return
         val c = cue(id) ?: return
-        val inVideo = videoEndMs > 0
-        if (start) c.startMs = (if (inVideo) min(ms, cueShow().latestStart(100)) else ms).coerceIn(0, max(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
+        if (start) c.startMs = ms.coerceIn(0, max(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
         cues.sortBy { it.startMs }
         changed()
     }
