@@ -223,4 +223,66 @@ class CueShowTest {
             check()
         }
     }
+
+    // ---- a respelling typed into a line added over the bleeped word is masked, at any shift it was added at (the web's subtiming.cjs)
+
+    private fun addedOverIt(made: SubTiming, text: String): Pair<EditModel, Int> {
+        val m = deleted(listOf("כהן" to 4000L))
+        m.timing = made
+        val id = m.addHere(4000, text)
+        assertTrue("no line at $made", id >= 0)
+        return m to id
+    }
+
+    /** The first token of [id] (the respelled word) is masked. */
+    private fun EditModel.masked(id: Int) = 0 in bleepedWords(cues.first { it.id == id })
+
+    @Test
+    fun aRespellingTypedOverTheBleepedWordIsMaskedAtAnyShift() {
+        for (text in listOf("קאן", "כהן", "כאהן")) for (shift in listOf(-1000, -500, -300, 0, 500, 700, 1000)) for (noGaps in listOf(false, true)) {
+            val (m, id) = addedOverIt(SubTiming(shift, noGaps), text)
+            val why = "$text added at $shift, no gaps $noGaps"
+            assertTrue(why, m.masked(id))
+            for (later in shifts + SubTiming()) {
+                m.timing = later
+                assertTrue("$why, then $later", m.masked(id))
+            }
+            // Saved and opened again (with the timing taken off).
+            val f = File.createTempFile("edits", ".bin").also { it.deleteOnExit() }
+            com.elad.faceblur.project.ProjectStore.writeEdits(f, m.exportState())
+            val again = EditModel(LongArray(180) { it * 33_333L }, IntArray(0), FloatArray(360), 16f / 9f, emptyMap(), 30f, emptyList())
+            again.restore(com.elad.faceblur.project.ProjectStore.readEdits(f))
+            assertTrue("$why, reopened", again.masked(id))
+            // Retimed, and joined with the next one.
+            m.setCueEdge(id, true, m.storedMs(3000))
+            assertTrue("$why, retimed", m.masked(id))
+            assertTrue(m.mergeWithNext(id))
+            assertTrue("$why, joined", m.masked(id))
+            assertTrue(m.undo())
+            assertTrue("$why, undone", m.masked(id))
+        }
+    }
+
+    @Test
+    fun aSplitOfATypedLineKeepsItsRespellingMasked() {
+        for (shift in listOf(-500, 0, 700)) {
+            val (m, id) = addedOverIt(SubTiming(shift), "קאן טוב")
+            val before = m.masked(id)
+            m.splitCueAtWord(id, 1)
+            if (before) assertTrue("split at $shift", m.masked(id))
+        }
+    }
+
+    @Test
+    fun aLineAddedAwayFromAnyBleepKeepsItsWordTimesAndShows() {
+        for (t in shifts + SubTiming()) {
+            val m = model()
+            m.timing = t
+            val id = m.addHere(2500, "שלום לכולם")
+            assertTrue("no line at $t", id >= 0)
+            // The highlight is timed by the words the line holds: none here, as with no shift.
+            assertTrue("words held at $t: ${m.cues.first { it.id == id }.wi}", m.cues.first { it.id == id }.wi.isNullOrEmpty())
+            assertTrue("masked at $t", !m.hidden(id))
+        }
+    }
 }

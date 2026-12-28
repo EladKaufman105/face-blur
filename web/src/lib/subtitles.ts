@@ -8,6 +8,11 @@ export interface Word { start: number; end: number; text: string; /** What the r
 export interface Cue {
   /** On a copy made to be shown or exported (see lib/cueshow.ts): its times are the shown ones, with these. Never saved. */
   shown?: { sayEnd: number; words: number[] | null }
+  /**
+   * On a line made by hand while the subtitles were shifted or held: the words a line made there with no shift would hold ([wi] holds those of its
+   * stored time) and when it was on screen. Only the masking reads it (see [analyse]): what is typed into the line was typed over those words.
+   */
+  seen?: Seen
   id: number
   start: number
   end: number
@@ -61,6 +66,7 @@ export function mergeCues(a: Cue, b: Cue): Cue {
   const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...new Set([...cueWi(a), ...cueWi(b)])] }
   if (tr !== undefined) merged.trm = [a.trm ?? a.text, b.trm ?? b.text].join(' ').trim()
   else delete merged.trm
+  if (a.seen || b.seen) merged.seen = { wi: [...new Set([...(a.seen?.wi ?? cueWi(a)), ...(b.seen?.wi ?? cueWi(b))])], start: a.seen?.start ?? a.start, end: b.seen?.end ?? b.end }
   return merged
 }
 
@@ -588,6 +594,20 @@ export function handWords(cues: Cue[], words: Word[], start: number, end: number
   return words.map((w, k) => (!isNoise(w.text) && w.start < hi && free(w, k) ? k : -1)).filter((k) => k >= 0)
 }
 
+export interface Seen { wi: number[]; start: number; end: number }
+
+/**
+ * [Cue.seen] of [line], being added to [cues]: what [handWords] finds with every line where it is on screen ([times]: lib/cueshow.ts, without
+ * the stretch "no gaps" adds, which a line made with no shift doesn't have when it takes its words). Nothing when that is where it is stored.
+ */
+export function seenOnScreen(cues: Cue[], words: Word[], line: Cue, times: (sorted: Cue[]) => { start: number; sayEnd: number }[]): Seen | undefined {
+  const sorted = [...cues, line].sort((a, b) => a.start - b.start)
+  const on = times(sorted).map((t, i) => ({ ...sorted[i], start: t.start, end: t.sayEnd }))
+  const i = sorted.indexOf(line), at = on[i]
+  if (on.every((c, k) => c.start === sorted[k].start && c.end === sorted[k].end)) return undefined
+  return { wi: handWords(on.filter((_, k) => k !== i), words, at.start, at.end), start: at.start, end: at.end }
+}
+
 /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
 function near(a: string, b: string): boolean {
   if (!a || !b || a === b) return false
@@ -831,7 +851,12 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
   if (said && m && m.moved === movedOf.has(words) && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
-  const result = analyseReach(cue, words, bleeped, orphans, said)
+  let result = analyseReach(cue, words, bleeped, orphans, said)
+  if (cue.seen) {
+    // And as the line it was when it was typed: where it was on screen, holding what was said there. So it is masked as with no shift.
+    const x = analyseReach({ ...cue, seen: undefined, wi: cue.seen.wi, start: cue.seen.start, end: cue.seen.end }, words, bleeped, orphans, said)
+    result = { tokens: result.tokens, masked: new Set([...result.masked, ...x.masked]), warn: result.warn || x.warn }
+  }
   if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, moved: movedOf.has(words), result })
   return result
 }
@@ -861,7 +886,7 @@ function analyseReach(cue: Cue, words: Word[], bleeped: Set<number>, orphans: nu
   // anywhere a shift or "no gaps" can bring under the line (counted in the cut video's time, whatever the two are set to now), hides a token
   // that says it, and warns on a line that was typed into and shows none. Nothing is stored or retimed for this.
   const cuts = cutsOf.get(words), at = (t: number) => (cuts ? cuts.out(t) : t)
-  const reach = (movedOf.has(words) ? orphans ?? [] : []).filter((k) => words[k] && !own.includes(k) && at(words[k].end) > at(cue.start) - CUE_SHIFT_MAX_MS / 1000 && at(words[k].start) < at(cue.end) + (CUE_SHIFT_MAX_MS + CUE_NO_GAP_MS) / 1000)
+  const reach = (movedOf.has(words) ? orphans ?? [] : []).filter((k) => words[k] && !own.includes(k) && !cue.seen?.wi.includes(k) && at(words[k].end) > at(cue.start) - CUE_SHIFT_MAX_MS / 1000 && at(words[k].start) < at(cue.end) + (CUE_SHIFT_MAX_MS + CUE_NO_GAP_MS) / 1000)
   if (reach.length) {
     const masked = new Set(r.masked)
     let warn = r.warn
@@ -1122,6 +1147,12 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   t = Math.min(cue.end - 0.2, Math.max(cue.start + 0.2, t))
   const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trm: undefined, wi: w1 }
   const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trm: undefined, wi: w2, speaker: cue.speaker }
+  if (cue.seen) {
+    const [s1, s2] = splitWi(tokens, cue.seen.wi, words, [0, n1, tokens.length])
+    const mid = Math.min(cue.seen.end, Math.max(cue.seen.start, t + cue.seen.start - cue.start))
+    first.seen = { wi: s1, start: cue.seen.start, end: mid }
+    second.seen = { wi: s2, start: mid, end: cue.seen.end }
+  }
   if (bleeped && bleeped.size > 0) {
     const was = analyse(cue, words, bleeped, orphans)
     const a = analyse(first, words, bleeped, orphans), b = analyse(second, words, bleeped, orphans)

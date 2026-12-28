@@ -13,7 +13,7 @@ const load = (file) => {
 const lib = (name) => load(path.join(__dirname, '../src/lib', name))
 const { cueShow, snapShift, timingOf } = lib('cueshow.ts')
 const { atShownTimes } = lib('shownexport.ts')
-const { maskCue, maskWarning, handWords, orphansOf, retimeCue, cueRoom, splitCue, setMoved, setWordCuts, dropCutWords, toSrt, parseSrt, bleepRanges, MIN_CUE } = lib('subtitles.ts')
+const { maskCue, maskWarning, handWords, orphansOf, retimeCue, cueRoom, splitCue, mergeCues, seenOnScreen, setMoved, setWordCuts, dropCutWords, toSrt, parseSrt, bleepRanges, MIN_CUE } = lib('subtitles.ts')
 const { CutMap } = lib('cutmap.ts')
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
 const same = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: ${JSON.stringify(got)} (wanted ${JSON.stringify(want)})`) }
@@ -105,7 +105,9 @@ same('and shows the same once imported', view.times(back).map((c) => [ms(c.start
     const next = inOrder(cues).find((c) => c.start > from)
     const end = Math.min(from + 2, next ? next.start : from + 2)
     if (end - from < 0.3) return null
-    return { id: 99, start: from, end, text, wi: handWords(cues, words, from, end) }
+    const line = { id: 99, start: from, end, text, wi: handWords(cues, words, from, end) }
+    const seen = seenOnScreen(cues, words, line, view.times)
+    return seen ? { ...line, seen } : line
   }
   const retimed = (cues, c, t, start, at) => {
     const view = viewOf(t)
@@ -136,6 +138,45 @@ same('and shows the same once imported', view.times(back).map((c) => [ms(c.start
       moved(c.words)
       const got = look(line, cues, c.words, bleeped)
       if (!got.masked && !got.warn) fail(`${c.name}: readable, made at ${JSON.stringify(made)}: ${JSON.stringify([line, got.text])}`)
+    }
+  }
+
+  // A respelling typed into a line added over the bleeped word is masked (not only warned about), whatever shift it was added at, and
+  // stays so when the timing is changed, or taken off, and after the project is saved and read back.
+  for (const [text, at] of [['קאן', 4], ['כהן', 4], ['כאהן', 4]]) {
+    for (const shift of [-1, -0.5, -0.3, 0, 0.5, 0.7, 1]) {
+      for (const noGaps of [false, true]) {
+        const words = [W('אחת', 0.5, 0.9), W('כהן', 4, 4.25), W('שלוש', 8, 8.4)], bleeped = new Set([1])
+        const cues = [{ id: 1, start: 0.4, end: 0.9, text: 'אחת', wi: [0] }, { id: 3, start: 7.9, end: 8.4, text: 'שלוש', wi: [2] }]
+        if (shift || noGaps) moved(words)
+        const line = JSON.parse(JSON.stringify(addHere(cues, words, { shift, noGaps }, at, text)))
+        const why = `${text} added at ${shift}, no gaps ${noGaps}: ${JSON.stringify(line)}`
+        if (look(line, cues, words, bleeped).text !== '****') fail('not masked: ' + why)
+        for (const later of SHIFTS) if (look({ ...line }, cues, moved(words), bleeped).text !== '****') fail('not masked after ' + JSON.stringify(later) + ': ' + why)
+        // Retimed afterwards, joined with its neighbour: still hidden.
+        const near = retimed(inOrder([...cues, line]), line, { shift, noGaps }, true, 3)
+        if (look(near, cues, words, bleeped).text !== '****') fail('not masked once retimed: ' + why)
+        if (!look(mergeCues(near, cues[1]), [cues[0]], words, bleeped).text.startsWith('**** ')) fail('not masked once merged: ' + why)
+      }
+    }
+  }
+  // Typed as two words, then split: the respelled half stays hidden, or it is not split.
+  for (const shift of [-0.5, 0, 0.7]) {
+    const words = moved([W('כהן', 4, 4.25), W('טוב', 4.3, 4.6)]), bleeped = new Set([0])
+    const line = addHere([], words, { shift, noGaps: false }, 4, 'קאן טוב')
+    const parts = splitCue(line, 3, words, bleeped, orphansOf([line], bleeped))
+    if (parts && maskCue(parts[0], words, bleeped, orphansOf(parts, bleeped)) !== '****') fail('a half shows the word: ' + JSON.stringify(parts))
+  }
+  // With no bleeped word nearby a shift changes neither the words the highlight is timed by nor the text, also once one is bleeped far away.
+  for (const t of SHIFTS) {
+    const words = moved([W('אחת', 0.5, 0.9), W('שתיים', 4, 4.4), W('שלוש', 4.5, 4.9), W('כהן', 14, 14.4)])
+    const cues = [{ id: 1, start: 0.4, end: 0.9, text: 'אחת', wi: [0] }]
+    const line = addHere(cues, words, t, 4, 'שלום לכולם')
+    const plain = handWords(cues, words, line.start, line.end)
+    if (JSON.stringify(line.wi) !== JSON.stringify(plain)) fail('the words the highlight goes by changed: ' + JSON.stringify([t, line, plain]))
+    for (const bleeped of [new Set(), new Set([3])]) {
+      const got = look(line, cues, words, bleeped)
+      if (got.masked || got.warn) fail('a false masking or warning: ' + JSON.stringify([t, line, got.text]))
     }
   }
 

@@ -398,8 +398,23 @@ object Align {
      * show (the web's `analyse`). [bleeped]: the recording's bleeped words (indices into [words]); [orphans]: those in no subtitle:
      * the ones that start inside the subtitle's time count as its own, by text.
      */
-    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Analysis {
+    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, seen: Seen? = null): Analysis {
         val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
+        val r = analyseLine(text, wi, startMs, endMs, words, bleeped, orphans, sd, seen?.wi.orEmpty())
+        if (seen == null) return r
+        // And as the line it was when it was typed: where it was on screen, holding what was said there. So it is masked as with no shift.
+        val x = analyseLine(text, seen.wi, seen.startMs, seen.endMs, words, bleeped, orphans, sd, emptyList())
+        return Analysis(r.tokens, r.masked + x.masked, r.warn || x.warn, r.sound + x.sound)
+    }
+
+    /**
+     * On a line made by hand while the subtitles were shifted or held: the words a line made there with no shift would hold (the line's own
+     * `wi` holds those of its stored time) and when it was on screen. Only the masking reads it: what is typed was typed over those words.
+     */
+    data class Seen(val wi: List<Int>, val startMs: Long, val endMs: Long)
+
+    /** [held]: words judged by the line's [Seen], left to that. */
+    private fun analyseLine(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, sd: Said, held: List<Int>): Analysis {
         var r = analyseBoth(text, wi, startMs, endMs, words, bleeped, orphans, sd)
         // Again over the time the line's words say it covers: from CUE_ORPHAN_LEAD_MS before its first own word to CUE_ORPHAN_REACH_MS past the
         // later of its end and its last own word's. A line appears and leaves apart from its words, so its display time alone says too little of
@@ -414,7 +429,7 @@ object Align {
         // token that says it, and warns on a line that was typed into and shows none. Nothing is stored or retimed for this.
         val at = sd.reach
         val near = if (at == null) emptyList() else orphans.filter { k ->
-            words.getOrNull(k) != null && k !in own && at.at(words[k].t.endMs) > at.at(startMs) - CueConst.CUE_SHIFT_MAX_MS &&
+            words.getOrNull(k) != null && k !in own && k !in held && at.at(words[k].t.endMs) > at.at(startMs) - CueConst.CUE_SHIFT_MAX_MS &&
                 at.at(words[k].t.startMs) < at.at(endMs) + CueConst.CUE_SHIFT_MAX_MS + CueConst.CUE_NO_GAP_MS
         }
         if (near.isNotEmpty()) {
@@ -698,7 +713,7 @@ object Align {
     }
 
     /** A subtitle as the analysis sees it: its text, its words, its time. */
-    class Part(val text: String, val wi: List<Int>, val startMs: Long, val endMs: Long)
+    class Part(val text: String, val wi: List<Int>, val startMs: Long, val endMs: Long, val seen: Seen? = null)
 
     /**
      * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid and does not warn,
@@ -712,7 +727,7 @@ object Align {
             var off = 0
             var warn = false
             for (c in list) {
-                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans, sd)
+                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans, sd, c.seen)
                 for (p in r.masked) m += off + p
                 if (r.warn) warn = true
                 off += r.tokens.size
@@ -729,9 +744,9 @@ object Align {
     fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Boolean {
         if (bleeped.isEmpty()) return true
         val sd = said ?: saidOf(words, bleeped)
-        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans, sd)
-        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans, sd)
-        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans, sd)
+        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans, sd, whole.seen)
+        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans, sd, a.seen)
+        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans, sd, b.seen)
         val n1 = h1.tokens.size
         return !(was.warn || h1.warn || h2.warn || was.masked.any { p -> !(if (p < n1) p in h1.masked else (p - n1) in h2.masked) })
     }

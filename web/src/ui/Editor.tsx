@@ -2606,7 +2606,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             videoLength={dur}
             timing={subTiming}
             onTiming={(x) => setSubTiming(timingOf(x))}
-            showing={{ at: atShown, point: showView.point, stored: showView.stored, latestStart: showView.latestStart }}
+            showing={{ at: atShown, point: showView.point, stored: showView.stored, latestStart: showView.latestStart, times: showView.times }}
             time={tab === 'subs' ? (subsTime.current = time) : subsTime.current}
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />

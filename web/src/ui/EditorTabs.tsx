@@ -12,7 +12,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, seenOnScreen, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
@@ -395,7 +395,7 @@ function SpeechNote() {
 
 /** Subtitles: made on the device from the speech, then edited, styled and saved as SRT too. */
 /** When subtitles show (lib/cueshow.ts): [at] a subtitle with its shown times, [point] / [stored] a time each way. */
-export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number; stored: (t: number, end?: boolean) => number; latestStart: (room: number) => number }
+export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number; stored: (t: number, end?: boolean) => number; latestStart: (room: number) => number; times: (sorted: Cue[]) => { start: number; sayEnd: number }[] }
 
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
@@ -475,7 +475,10 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     const end = Math.min(from + 2, next ? next.start : from + 2)
     if (end - from < 0.3) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     setListNote(null)
-    onCues([...cues, { id: newCueId(), start: from, end, text: '', wi: handWords(cues, words, from, end) }].sort((a, b) => a.start - b.start), true)
+    const line: Cue = { id: newCueId(), start: from, end, text: '', wi: handWords(cues, words, from, end) }
+    // (With the subtitles moved, what is said while it is on screen is what gets typed into it: the masking is told that too.)
+    const seen = seenOnScreen(cues, words, line, showing.times)
+    onCues([...cues, seen ? { ...line, seen } : line].sort((a, b) => a.start - b.start), true)
   }
   const splitAt = (c: Cue) => {
     const parts = splitCue(c, caret.current.get(c.id) ?? Math.floor(c.text.length / 2), words, bleeped, orphans)
