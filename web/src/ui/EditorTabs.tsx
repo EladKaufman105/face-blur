@@ -763,7 +763,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                 <button class={byChars ? 'on' : ''} role="radio" aria-checked={byChars} onClick={() => setByChars(true)}>{t('תווים')}</button>
               </div>
             </div>
-            <div class="chips scroll-row">
+            <div class="chips scroll-row split-grid">
               {(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8]).map((n) => {
                 const rule = byChars ? { words: 0, chars: n } : { words: n, chars: 0 }
                 return <button class={'chip' + (split.words === rule.words && split.chars === rule.chars ? ' on' : '')} aria-pressed={!!(split.words === rule.words && split.chars === rule.chars)} onClick={() => regroup(rule)}>{byChars ? t('עד %d', n) : <bdi dir="ltr">{n}</bdi>}</button>

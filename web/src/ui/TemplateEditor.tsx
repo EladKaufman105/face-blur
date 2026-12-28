@@ -193,7 +193,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 <div class="row">
                   <span class="small grow">{t('חלוקת הכתוביות')}</span>
                 </div>
-                <div class="chips tpl-split">
+                <div class="chips tpl-split split-grid">
                   {chip(!subs.splitWords && !subs.splitChars, t('משפט שלם'), () => patch('subs', { splitWords: 0, splitChars: 0 }))}
                   {[1, 2, 3, 4, 6].map((n) => chip(subs.splitWords === n, t('עד %d מילים', n), () => patch('subs', { splitWords: n, splitChars: 0 })))}
                   {[20, 32, 42].map((n) => chip(subs.splitChars === n && !subs.splitWords, t('עד %d תווים', n), () => patch('subs', { splitWords: 0, splitChars: n })))}
