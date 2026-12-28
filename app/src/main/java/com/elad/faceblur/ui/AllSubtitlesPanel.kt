@@ -1,6 +1,15 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.derivedStateOf
@@ -11,11 +20,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -81,10 +87,9 @@ private val CharChoices = listOf(10, 15, 20, 25, 32, 42)
  * How the subtitles are cut, after they're made: by spoken words (TikTok-style 1-3) or by
  * characters, up to whole sentences. Every change re-cuts from the whole sentences.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SplitControls(ctrl: EditorController) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         SplitControls(ctrl.split) { ctrl.changeSplit(it) }
         val t = ctrl.subTiming
         NoGapsSwitch(t.noGaps) { ctrl.changeTiming(ctrl.subTiming.copy(noGaps = it)) }
@@ -93,36 +98,91 @@ fun SplitControls(ctrl: EditorController) {
 }
 
 /** The same choices on a plain value (a template's, where there is no video to cut yet). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SplitControls(split: SplitRule, onChange: (SplitRule) -> Unit) {
     var byChars by remember { mutableStateOf(split.chars > 0) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Caption(t("חלוקת הכתוביות"))
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.width(180.dp)) {
-                Segments(listOf(false to t("מילים"), true to t("תווים")), byChars) { byChars = it }
+            Box(Modifier.weight(1f).padding(end = Space.S)) { Caption(t("חלוקת הכתוביות")) }
+            Box(Modifier.width(180.dp).testTag(Tags.SPLIT_BY)) {
+                // A segment of 48 dp inside the track's 4 dp.
+                TallSegments(MinTouch + Space.S, listOf(false to t("מילים"), true to t("תווים")), byChars) { byChars = it }
             }
         }
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val choices = if (byChars) CharChoices else WordChoices
-            for (n in choices) {
-                val rule = if (byChars) SplitRule(chars = n) else SplitRule(words = n)
-                FilterChip(
-                    selected = split == rule,
-                    onClick = { onChange(rule) },
-                    label = { Text(if (byChars) t("עד %d").format(n) else ltr("$n")) },
-                )
+        val rules = (if (byChars) CharChoices.map { SplitRule(chars = it) } else WordChoices.map { SplitRule(words = it) }) + SplitRule()
+        LengthGrid(
+            rules.map { rule ->
+                val label = when {
+                    rule.isSentence -> t("משפט שלם")
+                    rule.chars > 0 -> t("עד %d").format(rule.chars)
+                    else -> ltr("${rule.words}")
+                }
+                Length(label, if (rule.isSentence) split.isSentence else split == rule, rule)
+            },
+            onChange,
+        )
+    }
+}
+
+/** One cell of [LengthGrid]. */
+private class Length(val label: String, val on: Boolean, val rule: SplitRule)
+
+private const val LENGTHS_IN_ROW = 4
+
+/**
+ * The lengths of a subtitle: equal cells, 4 in a row, every cell as tall as the tallest, so choosing one changes no size (as the web's
+ * `.split-grid`). A name may take two lines; where its longest word is wider than a cell (large system text) all the names are drawn
+ * smaller, so no word is broken or cut. The chosen one: a fill and a 2 dp border, as the app's other choices.
+ */
+@Composable
+private fun LengthGrid(choices: List<Length>, onChange: (SplitRule) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val base = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = (maxWidth - Space.S * (LENGTHS_IN_ROW - 1)) / LENGTHS_IN_ROW - Space.XS * 2
+        val longest = with(density) {
+            choices.flatMap { it.label.split(' ') }.maxOf { measurer.measure(it, base.copy(fontWeight = FontWeight.ExtraBold), softWrap = false).size.width }.toDp()
+        }
+        // (A little under the exact fit: large system text doesn't scale every size by the same factor.)
+        val scale = if (longest > room) room / longest * 0.95f else 1f
+        val style = base.copy(fontSize = base.fontSize * scale, lineHeight = base.lineHeight * scale)
+        Layout(
+            content = {
+                for (c in choices) {
+                    Surface(
+                        shape = PanelChipCorners,
+                        color = if (c.on) colors.surfaceContainerHighest else Color.Transparent,
+                        border = BorderStroke(if (c.on) 2.dp else 1.dp, if (c.on) colors.onSurface else colors.outlineVariant),
+                        modifier = Modifier
+                            .testTag(Tags.length(c.rule.words, c.rule.chars))
+                            .selectable(selected = c.on, role = Role.Checkbox) { onChange(c.rule) },
+                    ) {
+                        Box(Modifier.padding(horizontal = Space.XS, vertical = Space.S), contentAlignment = Alignment.Center) {
+                            Text(
+                                c.label,
+                                style = style,
+                                fontWeight = if (c.on) FontWeight.ExtraBold else FontWeight.Bold,
+                                color = if (c.on) colors.onSurface else colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            },
+        ) { cells, constraints ->
+            val gap = Space.S.roundToPx()
+            val width = (constraints.maxWidth - gap * (LENGTHS_IN_ROW - 1)) / LENGTHS_IN_ROW
+            val height = maxOf(MinTouch.roundToPx(), cells.maxOf { it.minIntrinsicHeight(width) })
+            val placed = cells.map { it.measure(Constraints.fixed(width, height)) }
+            val rows = (placed.size + LENGTHS_IN_ROW - 1) / LENGTHS_IN_ROW
+            layout(constraints.maxWidth, rows * height + (rows - 1) * gap) {
+                // The last column ends at the margin exactly (the rounding is spread over the gaps). Mirrored in Hebrew.
+                placed.forEachIndexed { i, cell ->
+                    cell.placeRelative((i % LENGTHS_IN_ROW) * (constraints.maxWidth - width) / (LENGTHS_IN_ROW - 1), (i / LENGTHS_IN_ROW) * (height + gap))
+                }
             }
-            FilterChip(
-                selected = split.isSentence,
-                onClick = { onChange(SplitRule()) },
-                label = { Text(t("משפט שלם")) },
-            )
         }
     }
 }

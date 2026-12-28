@@ -1,8 +1,11 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -21,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.SubTiming
@@ -45,13 +48,20 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
     val value = shiftText(shiftMs)
     val step = CueConst.CUE_SHIFT_STEP_MS
     val max = CueConst.CUE_SHIFT_MAX_MS
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+        // As tall with Reset as without, so nothing below moves.
+        Row(Modifier.fillMaxWidth().heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Caption(title)
                 Text(value, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.testTag(Tags.SHIFT_VALUE))
             }
-            if (shiftMs != 0) TextButton(onClick = { onChange(0) }, modifier = Modifier.testTag(Tags.SHIFT_RESET).heightIn(min = MinTouch)) { Text(t("איפוס"), color = colors.onSurface) }
+            // Not a TextButton: its words end at the margin, where the controls end (a button's minimum width centers them).
+            if (shiftMs != 0) {
+                Box(
+                    Modifier.testTag(Tags.SHIFT_RESET).heightIn(min = MinTouch).widthIn(min = MinTouch).clickable(role = Role.Button) { onChange(0) },
+                    contentAlignment = Alignment.CenterEnd,
+                ) { Text(t("איפוס"), style = MaterialTheme.typography.labelLarge, color = colors.onSurface) }
+            }
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -69,9 +79,10 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
                 )
                 PanelButton("+", { onChange(SubTiming.snapShift(shiftMs + step.toFloat())) }, Modifier.width(MinTouch).testTag(Tags.SHIFT_LATER).semantics { contentDescription = later }, enabled = shiftMs < max)
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.XS), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(t("מוקדם יותר"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                Text(t("מאוחר יותר"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            // Under the slider's ends, not under the step buttons.
+            Row(Modifier.fillMaxWidth().padding(horizontal = MinTouch + Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                Text(t("מוקדם יותר"), Modifier.weight(1f).testTag(Tags.SHIFT_END_EARLIER), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(t("מאוחר יותר"), Modifier.weight(1f).testTag(Tags.SHIFT_END_LATER), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, textAlign = TextAlign.End)
             }
         }
     }
@@ -80,5 +91,5 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
 /** Each subtitle stays until the next one appears. */
 @Composable
 internal fun NoGapsSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
-    SwitchRow(t("בלי רווחים בין כתוביות"), on, t("חוץ משקט של שנייה"), Modifier.testTag(Tags.NO_GAPS), onChange)
+    SwitchRow(t("בלי רווחים בין כתוביות"), on, t("חוץ משקט של שנייה"), Modifier.testTag(Tags.NO_GAPS).heightIn(min = MinTouch), onChange)
 }

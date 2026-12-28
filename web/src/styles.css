@@ -719,12 +719,26 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .step-group .icon-btn { width: 40px; height: 40px; color: var(--text); }
 .split-cues { display: grid; gap: var(--space-2); }
 .split-by { width: 180px; }
-.sub-timing { display: grid; gap: var(--space-2); }
+.split-by.seg button { min-height: 44px; }
+/* The lengths of a subtitle: equal cells, 4 in a row (a template's, whose names are longer: 3), every row as tall as the tallest, so
+   choosing one changes no size. A name may take two lines; the chosen one is its fill and 2 px border (as the app's LengthGrid). */
+.chips.split-grid, .panel-body .chips.split-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--space-2); overflow: visible; padding-bottom: 0; container-type: inline-size; }
+.chips.split-grid .chip { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 0; min-height: 48px; padding: 4px 2px; text-align: center; white-space: normal; overflow-wrap: anywhere; hyphens: auto; line-height: 1.2; font-size: min(14px, 4.6cqi); }
+.chips.split-grid .chip.on { background: var(--surface-3); font-weight: 800; }
+.chips.split-grid .chip.on::before { content: none; }
+.chips.tpl-split { --cols: 3; }
+.sub-timing { display: grid; gap: var(--space-3); }
+.sub-shift { display: grid; gap: var(--space-1); }
+.sub-shift > .row { min-height: 44px; }
+/* Reset's words end where the controls end. */
+.sub-shift .shift-reset { min-width: 44px; padding-inline: 12px 0; text-align: end; }
 .sub-timing .switch-row { margin-top: 0; min-height: 44px; }
 .shift-row { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: var(--space-2); }
 .shift-row .btn { min-height: 44px; padding: 0; font-size: 20px; }
-.shift-row input[type=range] { width: 100%; }
-.shift-ends { display: flex; justify-content: space-between; }
+.shift-row input[type=range] { width: 100%; min-width: 0; margin: 0; }
+/* Under the slider's ends, not under the step buttons. */
+.shift-ends { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-inline: calc(44px + var(--space-2)); line-height: 1.25; }
+.shift-ends span:last-child { text-align: right; }
 .banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-2); background: rgb(20 22 40 / 0.92); color: #fff; border-radius: 999px; padding: 4px 6px 4px 14px; font: var(--text-label); box-shadow: var(--shadow); white-space: nowrap; z-index: 2; }
 .banner .btn { color: var(--amber); padding: 4px 10px; }
 
@@ -963,17 +977,19 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor.narrow .keys { display: none; }
   .panel { background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-panel); overflow: hidden; display: flex; flex-direction: column; flex: 0 1 var(--slot-h); min-height: 200px; }
   .panel > * { flex: none; }
-  .panel-head { display: flex; align-items: flex-start; gap: 2px; padding: 4px 4px 0 8px; }
+  /* The header's row (the group's tabs or title, and Done) has the body's side margins; both are as tall as each other, and the
+     gap under them stays when the body scrolls (6 px here and the body's first 2 px, for a focus ring). */
+  .panel-head { display: flex; align-items: stretch; gap: var(--space-2); padding: 4px var(--space-3) 6px; }
   .panel-close { width: 44px; height: 44px; flex: none; color: var(--muted); }
   .panel-head .subtabs { flex: 1; min-width: 0; }
-  .panel-title { margin: 0; flex: 1; min-height: 44px; display: flex; align-items: center; padding-inline: 6px; font: var(--text-heading); color: var(--g); }
+  .panel-title { margin: 0; flex: 1; min-height: 48px; display: flex; align-items: center; padding-inline: 0; font: var(--text-heading); color: var(--g); }
   /* A row of a tool's chips shares the row's width, whole and in one line (the short names when the whole ones do not fit, see ChipTabs): never scrolled, never wrapped. */
   /* One row of tabs in a group: a segmented control (2 to 4 equal segments), the open one in the group's color. */
   .panel .subtabs { flex-wrap: nowrap; overflow: hidden; gap: 0; min-width: 0; background: var(--surface-2); border-radius: var(--radius-card); }
   .panel .subtabs .chip { flex: 1 1 0; justify-content: center; min-height: 48px; padding-inline: 4px; font: var(--text-label); white-space: nowrap; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--text-2); }
   .panel .subtabs.tight .chip { flex: 1 1 0; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; line-height: 48px; padding-block: 0; }
   .panel .subtabs .chip.on { background: color-mix(in srgb, var(--g) var(--pill-fill), var(--surface)); color: var(--g); box-shadow: inset 0 0 0 1px var(--g); }
-  .panel > .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .panel > .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px var(--space-3) 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
   .panel-body > * { min-width: 0; }
   .panel-body .card, .panel-body .sub-fine { grid-template-columns: minmax(0, 1fr); }
   .panel-body .card > *, .panel-body .sub-fine > * { min-width: 0; }
@@ -1093,8 +1109,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .player > .tl { min-height: 80px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .side > .panel { min-height: 76px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) > .side { gap: 0; }
-  .panel .subtabs .chip { min-height: 40px; }
-  .panel-body { padding-block: 4px 6px; }
+  .panel .subtabs .chip, .panel-title { min-height: 44px; }
+  .panel-head { padding-bottom: 2px; }
+  .panel-body { padding-block: 2px 6px; }
   /* With a blur's bar under the video, the panel gives up more: it must not reach the bar. */
   .editor.narrow.panel-open:has(.player > .ctx-bar) { --slot-h: clamp(96px, calc(100dvh - 404px), 300px); }
   .editor.narrow:has(.player > .ctx-bar) .player > .screen { min-height: 48px; }
@@ -1366,7 +1383,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.tsheet .ts-groups .tabs button { min-height: 0; height: 56px; }
 .editor.tsheet > .side > .panel { flex: 1 1 0; min-height: 0; border: 0; border-top: 1px solid var(--outline-soft); border-radius: 0; background: none; }
 .editor.tsheet.ts-peek > .side > .panel { display: none; }
-.editor.tsheet .panel-done { flex: none; width: auto; height: auto; min-height: 44px; margin: 4px 2px 0; }
+.editor.tsheet .panel-done { flex: none; width: auto; height: auto; min-height: 44px; margin: 0; }
 /* One vertical scroller per page of the sheet (the panel's body): what scrolled sideways inside it (chips, faces, colors) wraps instead. The timeline scrolls sideways, and nothing else does. */
 .editor.tsheet .panel-body .chips, .editor.tsheet .panel-body .chips.scroll-row, .editor.tsheet .panel-body .swatches { flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
 .editor.tsheet .panel-body .faces { flex-wrap: wrap; overflow: visible; }

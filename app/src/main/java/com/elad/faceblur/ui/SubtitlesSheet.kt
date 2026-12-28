@@ -173,7 +173,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             @Suppress("UNUSED_VARIABLE") val v = ctrl.version
             val count = ctrl.model.cues.size
             val busy = ctrl.subsBusy
-            Column(Modifier.padding(horizontal = 20.dp)) {
+            Column(Modifier.padding(horizontal = Space.L)) {
                 Text(
                     if (count == 0) t("עדיין אין כתוביות. המערכת תזהה את הדיבור, הכול במכשיר.") else t("יש %d כתוביות. הקש על כתובית בסרטון או בציר הזמן כדי לערוך.").format(count),
                     style = MaterialTheme.typography.bodyMedium,
@@ -184,26 +184,26 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             // Progress is in the strip under the video; messages stay in view whatever is folded.
             val prog = ctrl.subsProgress
             val spk = ctrl.speakersProgress
-            if (spk != null || (models != null && prog != null)) TaskPointer(Modifier.padding(horizontal = 20.dp))
+            if (spk != null || (models != null && prog != null)) TaskPointer(Modifier.padding(horizontal = Space.L))
             ctrl.notice?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = Space.L))
             }
             // A run the phone stopped: go on from where it got to.
-            if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = 20.dp)) { ResumeCard(ctrl, it) } }
+            if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = Space.L)) { ResumeCard(ctrl, it) } }
             // Or subtitles from a file: a card of its own before there are subtitles, else a row beside saving them.
             val srtImport = rememberSrtImport(ctrl)
             if (!busy && count == 0) {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                Column(Modifier.padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
                     PanelActions { srtImport.row() }
                     srtImport.messages()
                 }
             }
             // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
-            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = 20.dp))
+            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = Space.L))
 
             if (count > 0) {
                 SubsectionTitle(t("עריכה"))
-                Box(Modifier.padding(horizontal = 20.dp)) { SplitControls(ctrl) }
+                Box(Modifier.padding(horizontal = Space.L)) { SplitControls(ctrl) }
                 val tint = Feature.SUBTITLES.tint
                 val missing = ctrl.untranslatedCount
                 val again = ctrl.staleCount
@@ -212,17 +212,17 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     ActionItem(Icons.Filled.Add, t("הוסף כתובית"), { ctrl.subsSheet = false; ctrl.addCueHere() }, note = t("במיקום הנוכחי בסרטון"), enabled = !busy, tint = tint)
                     if (models != null) SpeakersRow(ctrl, busy)
                 }
-                PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                PanelActions(Modifier.padding(horizontal = Space.L)) {
                     ActionItem(AppIcons.ListLines, t("כל הכתוביות"), { ctrl.subsSheet = false; ctrl.listEditor = true }, note = t("לתקן את הטקסט של כולן ברשימה אחת"), opens = true, tint = tint)
                     ActionItem(AppIcons.TextFormat, t("עיצוב"), { ctrl.subsSheet = false; ctrl.stylePanel = true }, note = t("סגנון, גופן, צבע ואפקטים"), opens = true, tint = tint)
                     ActionItem(AppIcons.Download, t("שמור כתוביות (SRT)"), saveSrt, note = t("קובצי SRT ב-Download/ONIT, בלי לייצא את הסרטון"), enabled = !busy, tint = tint)
                     if (!busy) srtImport.row()
                     if (!translating) more()
                 }
-                if (!busy) Column(Modifier.padding(horizontal = 20.dp)) { srtImport.messages() }
+                if (!busy) Column(Modifier.padding(horizontal = Space.L)) { srtImport.messages() }
                 if (translating) {
-                    Box(Modifier.padding(horizontal = 20.dp)) { TranslateToPicker(ctrl, !busy) }
-                    PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                    Box(Modifier.padding(horizontal = Space.L)) { TranslateToPicker(ctrl, !busy) }
+                    PanelActions(Modifier.padding(horizontal = Space.L)) {
                         ActionItem(
                             AppIcons.Translate,
                             if (ctrl.hasTranslation) t("השלם תרגום") else t("הוסף תרגום"),
@@ -245,13 +245,13 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 if (count > 0) {
                     SubsectionTitle(t("יצירה מחדש"))
                     if (!createOpen) {
-                        PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                        PanelActions(Modifier.padding(horizontal = Space.L)) {
                             ActionItem(AppIcons.Subtitles, t("צור כתוביות מחדש"), { createOpen = true }, note = t("מזהה את הדיבור שוב ומחליף את הכתוביות"), enabled = !busy, opens = true, tint = Feature.SUBTITLES.tint)
                         }
                     }
                 }
                 if (createOpen) {
-                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Caption(t("מודל זיהוי דיבור"))
                             // Each model with the size of the tier that would run for it.
@@ -355,7 +355,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 }
             }
             if (count == 0) {
-                PanelActions(Modifier.padding(horizontal = 20.dp)) {
+                PanelActions(Modifier.padding(horizontal = Space.L)) {
                     ActionItem(
                         Icons.Filled.Add, t("או כתוב כתוביות בעצמך"), { ctrl.subsSheet = false; ctrl.addCueHere() },
                         note = t("כתובית ריקה במיקום הנוכחי"), enabled = !busy, tint = Feature.SUBTITLES.tint,
@@ -364,7 +364,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             }
 
             SubsectionTitle(t("בייצוא"))
-            Box(Modifier.padding(horizontal = 20.dp)) { SubtitleExportOptions(export, onExportChange, ctrl.hasTranslation) }
+            Box(Modifier.padding(horizontal = Space.L)) { SubtitleExportOptions(export, onExportChange, ctrl.hasTranslation) }
         }
       }
     }
@@ -410,7 +410,7 @@ private fun SubsectionTitle(text: String) {
         Text(
             text,
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
+            modifier = Modifier.padding(start = Space.L, end = Space.L, top = 14.dp),
         )
     }
 }
