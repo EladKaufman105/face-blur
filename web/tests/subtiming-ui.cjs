@@ -84,6 +84,30 @@ async function layout(p, at) {
   await p.click('.split-by button >> nth=0')
 }
 
+/** A short phone: the header takes no more of it than before, and an open line's masking warning stays at the top of the body, uncovered. */
+async function shortPhone(p, at) {
+  const head = await p.$eval('.panel-head', (e) => e.getBoundingClientRect().height)
+  if (head > 52.5) fail(`${at}: the header is ${head} px tall`)
+  await p.click('.cue-list .line-row >> nth=0')
+  await p.waitForSelector('.clip.open')
+  await p.click('.clip.open .word >> nth=0')
+  await p.click('.word-acts .act-beep')
+  // Another text over the bleeped word: it may show.
+  await p.fill('.clip.open .line-input', 'משהו אחר לגמרי כאן ועוד')
+  await p.waitForSelector('.clip.open .cue-mask-warn', { timeout: 3000 })
+  await p.evaluate(() => document.activeElement && document.activeElement.blur())
+  // Scrolled until the warning's own place is above the body: it sticks.
+  await p.evaluate(() => { const body = document.querySelector('.panel-body'), w = document.querySelector('.clip.open .cue-mask-warn'); body.scrollTop += w.getBoundingClientRect().top - body.getBoundingClientRect().top + 40 })
+  await p.waitForTimeout(300)
+  const w = await p.evaluate(() => {
+    const e = document.querySelector('.clip.open .cue-mask-warn'), r = e.getBoundingClientRect(), b = document.querySelector('.panel-body').getBoundingClientRect()
+    const hits = [0.1, 0.5, 0.9].flatMap((x) => [0.25, 0.75].map((y) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))
+    return { top: r.top, bottom: r.bottom, bodyTop: b.top, bodyBottom: b.bottom, covered: hits.filter((h) => !h || !e.contains(h)).length }
+  })
+  if (Math.abs(w.top - w.bodyTop) > 1 || w.bottom > w.bodyBottom + 1 || w.covered) fail(`${at}: the masking warning is not at the top and uncovered: ${JSON.stringify(w)}`)
+  await p.screenshot({ path: `${out}/shots/warn-${at.replace(' ', '-')}.png` })
+}
+
 ;(async () => {
   fs.mkdirSync(out + '/shots', { recursive: true })
   const b = await chromium.launch()
@@ -275,8 +299,9 @@ async function layout(p, at) {
     if (JSON.stringify(back.map((c) => [c.start, c.end, c.text])) !== JSON.stringify(imported)) fail('the SRT after an import: ' + JSON.stringify(back))
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('the panel scrolls sideways')
     // ---- the layout
-    for (const [locale, width] of [['he-IL', 390], ['he-IL', 360], ['en-US', 390], ['en-US', 360]]) {
-      const c = await b.newContext({ viewport: { width, height: 844 }, locale, hasTouch: true, isMobile: true, colorScheme: 'dark' })
+    // The last two are short phones, where the header is more compact.
+    for (const [locale, width, height = 844] of [['he-IL', 390], ['he-IL', 360], ['en-US', 390], ['en-US', 360], ['he-IL', 360, 640], ['en-US', 360, 640]]) {
+      const c = await b.newContext({ viewport: { width, height }, locale, hasTouch: true, isMobile: true, colorScheme: 'dark' })
       await c.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
       await c.route(/subs\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: worker }))
       const q = await c.newPage()
@@ -291,8 +316,9 @@ async function layout(p, at) {
       await q.waitForSelector('.sub-timing .shift-slider')
       // With a shift, so Reset is there.
       await q.click('.shift-later')
-      await layout(q, `${locale} ${width}`)
-      await q.screenshot({ path: `${out}/shots/layout-${locale}-${width}.png` })
+      await layout(q, `${locale} ${width}x${height}`)
+      await q.screenshot({ path: `${out}/shots/layout-${locale}-${width}x${height}.png` })
+      if (height <= 640) await shortPhone(q, `${locale} ${width}x${height}`)
       await c.close()
     }
     if (errors.length) fail('page errors: ' + errors.join('; '))
