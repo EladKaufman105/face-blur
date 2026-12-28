@@ -260,4 +260,3 @@ class PanelMarginsTest {
         verdict("tabfit")
     }
 }
-

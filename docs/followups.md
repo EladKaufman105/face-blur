@@ -804,3 +804,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - `PanelMarginsTest` does not cover `PropertiesPanel` (the selected blur or subtitle). [tests]
 - Nothing tests that a subtitle length cell's press ripple is clipped to its rounded corners. [tests]
+- The tab width tests use a plain `Density` (probably linear font scaling) at one pixel density. Phones scale text non-linearly: at 1.15 on a 360 dp phone the English Picture tabs fit with only about 1.6 dp to spare (calculated). If they don't, the tabs are equal and "Background" is shortened, as before. [app, tests] — look at that screen on a device, or use Android's font scale converter in the test.
