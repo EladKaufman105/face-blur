@@ -41,8 +41,9 @@ class HeldWordsTest {
         }
         val orphans = Align.orphansOf(lines.flatMapTo(HashSet()) { it.wi }, bleeped)
         val off = Align.offScreen(lines, bleeped, words)
+        val over = Align.overDrawn(lines, bleeped, words)
         return lines.map { l ->
-            val r = Align.analyse(l.text, l.wi, l.startMs, l.endMs, words, bleeped, orphans, said, off)
+            val r = Align.analyse(l.text, l.wi, l.startMs, l.endMs, words, bleeped, orphans, said, off, over)
             Align.maskText(l.text, r.masked) to (bleeped.isNotEmpty() && r.warn)
         }
     }

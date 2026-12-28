@@ -33,7 +33,20 @@ object EditOps {
         return m
     }
 
-    fun apply(m: EditModel, start: Start, op: Op) {
+    /**
+     * "Start here" / "End here" as it was before an edge stopped at the neighbouring subtitle: the lines a project saved then can hold,
+     * overlapping ones among them.
+     */
+    fun freeEdge(m: EditModel, id: Int, start: Boolean, ms: Long) {
+        val c = m.cue(id) ?: return
+        if (start) c.startMs = ms.coerceIn(0, maxOf(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
+        m.cues.sortBy { it.startMs }
+        // (Nothing changes by this: it only tells the model that the lines did.)
+        m.setCueTexts(id, c.he, c.en)
+    }
+
+    /** [free]: the edges go where they are asked to ([freeEdge]), as when the stored sequences were made. */
+    fun apply(m: EditModel, start: Start, op: Op, free: Boolean = false) {
         val lines = m.cues.sortedBy { it.startMs }
         val c = lines.getOrNull(op.i.toInt())
         when (op.name) {
@@ -45,7 +58,7 @@ object EditOps {
             "bleep" -> m.toggleBleepWord(op.i.toInt())
             "cut" -> start.words[op.i.toInt()].let { m.cut(it.second, it.third) }
             "type" -> c?.let { m.editCueTexts(it.id, op.text, "") }
-            "start", "end" -> c?.let { m.beginGesture(); m.setCueEdge(it.id, op.name == "start", op.ms) }
+            "start", "end" -> c?.let { m.beginGesture(); if (free) freeEdge(m, it.id, op.name == "start", op.ms) else m.setCueEdge(it.id, op.name == "start", op.ms) }
             "split" -> c?.let { m.splitCueAtTime(it.id, op.ms) }
             "join" -> c?.let { m.mergeWithNext(it.id) }
             "del" -> c?.let { m.deleteCue(it.id) }
@@ -61,7 +74,8 @@ object EditOps {
 
     /**
      * [ops] again, against what each gave before ([got]): the words hidden or asked about then that show now with no warning. A sequence
-     * ends early where the lines no longer match (a split one version refused and the other did not).
+     * ends early where the lines no longer match (a split one version refused and the other did not). The edges go as they did then
+     * ([freeEdge]), so that the lines are the ones those results are about.
      */
     fun replay(start: Start, ops: List<Op>, got: List<List<Line>>): Replayed {
         val m = model(start)
@@ -73,7 +87,7 @@ object EditOps {
             l.text.split(space).filter { it.isNotEmpty() }.mapIndexed { p, t -> Triple(t, shown.getOrNull(p)?.contains("****") == true, l.warn) }
         }
         for (s in ops.indices) {
-            apply(m, start, ops[s])
+            apply(m, start, ops[s], free = true)
             val now = results(m)
             states += now.size
             val a = flat(got[s])

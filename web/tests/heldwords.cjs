@@ -180,6 +180,67 @@ console.log('heldwords: cases ok')
   console.log(`heldwords: ${vec.sequences.length} of develop's edit sequences ok (${states} line states, ${diverged} ended early)`)
 }
 
+// ---------------------------------------------------------------- lines that overlap
+// An imported file (and a project of the app, before an edge stopped at the neighbour) can hold overlapping lines, and only the first one in
+// the list that has the time is drawn (cueAt). Random edits with free edges: at every moment a bleeped word is said while no subtitle holding
+// it is drawn and one holding it lies under the drawn one (or none is drawn for the whole word), the drawn line hides it and its forms or asks.
+{
+  const vocab = [['כהן', 'כהנ', 'וכהן'], ['דני', 'דאני', 'לדני'], ['תפוז', 'תפוס', 'טפוז'], ['שלום'], ['מחר'], ['גזר']]
+  let judged = 0
+  const leaks = []
+  for (let round = 0; round < 1500; round++) {
+    let x = 911 + round
+    const rnd = () => { x = (x + 0x6D2B79F5) >>> 0; let t = Math.imul(x ^ (x >>> 15), 1 | x); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    const pick = (a) => a[Math.floor(rnd() * a.length)], r3 = (v) => +v.toFixed(3)
+    let t = 0.4
+    const words = Array.from({ length: 4 + Math.floor(rnd() * 6) }, () => { t += 0.05 + (rnd() < 0.3 ? 0.5 + rnd() * 0.9 : rnd() * 0.3); const a = r3(t); t += 0.15 + rnd() * 0.35; return { text: pick(pick(vocab)), start: a, end: r3(t) } })
+    let cues = S.wordsToCues(words, 1 + Math.floor(rnd() * 3)), b = new Set([...words.keys()].filter(() => rnd() < 0.25))
+    const log = []
+    for (let step = 0; step < 10 && cues.length; step++) {
+      const c = pick(cues), r = rnd()
+      if (r < 0.45) {
+        const start = rnd() < 0.5, at = r3((start ? c.start : c.end) + rnd() * 3 - 1.5)
+        cues = cues.map((y) => (y === c ? S.retimeCue(y, start, at, 0, DUR * 10) : y)); log.push(['edge', c.id, start, at])
+      } else if (r < 0.7) {
+        const text = rnd() < 0.5 ? pick(words).text : pick(pick(vocab))
+        cues = cues.map((y) => (y === c ? { ...y, text } : y)); log.push(['type', c.id, text])
+      } else if (r < 0.77) {
+        const n = cues[cues.indexOf(c) + 1]
+        if (n) { cues = cues.filter((y) => y !== n).map((y) => (y === c ? S.mergeCues(c, n) : y)); log.push(['join', c.id]) }
+      } else if (r < 0.84) {
+        const parts = S.splitCueAtTime(c, (c.start + c.end) / 2, words, b, S.orphansOf(cues, b, words))
+        if (parts) { cues = cues.flatMap((y) => (y === c ? parts : [y])); log.push(['split', c.id]) }
+      } else if (r < 0.92) {
+        cues = cues.filter((y) => y !== c); log.push(['delete', c.id])
+      } else {
+        const k = Math.floor(rnd() * words.length)
+        b = new Set(b); if (b.has(k)) b.delete(k); else b.add(k); log.push(['bleep', k])
+      }
+      const o = S.orphansOf(cues, b, words)
+      for (const k of b) {
+        const w = words[k], at = []
+        for (let q = w.start; q < Math.max(w.end, w.start + 0.08) - 0.0105; q += 0.01) at.push(q)
+        const holders = cues.filter((y) => y.wi.includes(k))
+        const never = holders.some((y) => Math.min(y.end, Math.max(w.end, w.start + 0.08)) - Math.max(y.start, w.start) >= 0.01) && !at.some((q) => holders.includes(S.cueAt(cues, q)))
+        for (const q of at) {
+          const d = S.cueAt(cues, q)
+          if (!d || holders.includes(d) || d.end - q < 0.01 || (!never && !holders.some((y) => q >= y.start && q + 0.01 <= y.end))) continue
+          judged++
+          // (The word itself, and the word it is a form of or its forms: two forms of one word can be further apart than the rules go.)
+          const group = vocab.find((v) => v.includes(w.text)), forms = w.text === group[0] ? group : [w.text, group[0]]
+          const shown = S.maskCue(d, words, b, o)
+          // (Another form that the drawn line says itself, unbleeped, is that word and not this one.)
+          const own = (f) => f !== w.text && d.wi.some((j) => !b.has(j) && words[j].text === f)
+          if (!S.maskWarning(d, words, b, o) && shown.split(' ').some((f) => forms.includes(f) && !own(f))) leaks.push({ round, shown, q: r3(q), word: w, cues: cues.map((y) => [y.start, y.end, y.text, y.wi]), log })
+        }
+      }
+    }
+  }
+  console.log('heldwords overlapping lines, random edits:', JSON.stringify({ judged, readable: leaks.length }))
+  if (judged < 3000) fail('the run no longer reaches lines drawn over a holder: ' + judged)
+  if (leaks.length) fail('a bleeped word is readable over a hidden line: ' + JSON.stringify(leaks.sort((a, b) => a.log.length - b.log.length)[0]))
+}
+
 // ---------------------------------------------------------------- part 2
 // [onto]: also "moved onto a word": a hand-made line brought onto a bleeped word after the word began, or to end inside it, once its holder
 // was taken off it. Such a run makes far more respellings that the rules have never seen (in a line that holds the word, or beside one that

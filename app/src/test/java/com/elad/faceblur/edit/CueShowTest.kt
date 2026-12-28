@@ -154,7 +154,8 @@ class CueShowTest {
             m.timing = SubTiming(0, noGaps)
             assertTrue(why, m.addCueInGap(2500, 6000) >= 0)
             m.setCueEdge(id, false, 3000)
-            assertEquals(why, 3000L, m.cues.first { it.id == id }.endMs)
+            // (The line added at 2500 is the neighbour: the end stops there.)
+            assertEquals(why, 2500L, m.cues.first { it.id == id }.endMs)
         }
     }
 

@@ -3835,6 +3835,641 @@
      true
     ]
    ]
+  },
+  {
+   "name": "overlap: line 1 (\"דני\") over the bleeped \"דני\"",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "דני",
+     "start": 1.85,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: line 1 (\"לדני\") over the bleeped \"דני\"",
+   "words": [
+    {
+     "text": "לדני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "לדני",
+     "start": 1.85,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: line 1 (\"דאני\") over the bleeped \"דני\"",
+   "words": [
+    {
+     "text": "דאני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "דאני",
+     "start": 1.85,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "דאני",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: line 1 (\"קאן\") over the bleeped \"כהן\"",
+   "words": [
+    {
+     "text": "גזר",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "קאן",
+     "start": 1.85,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "כהן",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: line 1 (\"דאני\") over the bleeped \"דני\"",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "דאני",
+     "start": 1.85,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "דאני",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: line 1 (\"דני\") over the bleeped \"דני\"",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "דני",
+     "start": 1.85,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: the line under shows for the end of the word only",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "דני",
+     "start": 1.85,
+     "end": 4.89,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: an untouched line that ends close after its own word, over the next",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 2.7,
+     "end": 3.1
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "דני",
+     "start": 1.85,
+     "end": 3.2,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 2.55,
+     "end": 3.2,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: the typed line starts first and covers the bleeped one",
+   "words": [
+    {
+     "text": "כהן",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "גזר",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "קאן",
+     "start": 1.8,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "כהן",
+     "start": 1.85,
+     "end": 2.5,
+     "wi": [
+      0
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: three lines over each other, the first \"שלום\"",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 1,
+     "end": 1.4
+    },
+    {
+     "text": "מחר",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4,
+     "end": 4.4
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 0.85,
+     "end": 4.6,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "מחר",
+     "start": 2.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 3.85,
+     "end": 4.5,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "מחר",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: three lines over each other, the first \"דאני\"",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 1,
+     "end": 1.4
+    },
+    {
+     "text": "מחר",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4,
+     "end": 4.4
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "דאני",
+     "start": 0.85,
+     "end": 4.6,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "מחר",
+     "start": 2.35,
+     "end": 5,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 3.85,
+     "end": 4.5,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "דאני",
+     true
+    ],
+    [
+     "מחר",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "overlap: the holder is hidden and the line drawn after it does not overlap it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 1,
+     "end": 1.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "text": "שלום",
+     "start": 0.85,
+     "end": 4.6,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4,
+     "end": 4.55,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "דאני",
+     "start": 4.6,
+     "end": 6,
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ],
+    [
+     "דאני",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "overlap: a line with no word of its own lies under the bleeped one",
+   "words": [
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "דני",
+     "start": 4,
+     "end": 5,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דאני",
+     "start": 4.6,
+     "end": 6,
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "דאני",
+     true
+    ]
+   ]
   }
  ]
 }

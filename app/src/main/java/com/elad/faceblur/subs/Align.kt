@@ -374,6 +374,47 @@ object Align {
         return held.filter { it !in shown }.sorted()
     }
 
+    /** While [k] (an index into the words) is said from [fromMs] to [toMs], a line on screen may have to speak for it (see [overDrawn]). */
+    data class Over(val k: Int, val fromMs: Long, val toMs: Long)
+
+    private fun shared(startMs: Long, endMs: Long, fromMs: Long, toMs: Long) = min(endMs, toMs) - max(startMs, fromMs) >= CueConst.CUE_SAID_MIN_MS
+
+    /** Whether a part of [fromMs]..[toMs] is not under any of [above]. */
+    private fun shows(fromMs: Long, toMs: Long, above: List<Part>): Boolean {
+        var at = fromMs
+        for (c in above.filter { it.startMs < toMs && it.endMs > fromMs }.sortedBy { it.startMs }) {
+            if (c.startMs - at >= CueConst.CUE_SAID_MIN_MS) return true
+            at = max(at, c.endMs)
+        }
+        return toMs - at >= CueConst.CUE_SAID_MIN_MS
+    }
+
+    /**
+     * Where lines overlap, only the first of [lines] (in the order they are drawn from) that has the time is on screen, so a holder's time
+     * does not say that it shows (the web's `Orphans.over`). The stretches of bleeped words that the other lines are judged for because of
+     * it: the part of a word's time that a holder shares with a line that does not hold it, and the whole word when every holder that has
+     * it in its time is hidden while it is said. Empty when no lines overlap. [offScreen] stays as it is: this is judged besides it.
+     */
+    fun overDrawn(lines: List<Part>, bleeped: Set<Int>, words: List<SpokenWord>): List<Over> {
+        if (bleeped.isEmpty()) return emptyList()
+        var end = Long.MIN_VALUE
+        if (lines.sortedBy { it.startMs }.none { c -> (c.startMs < end).also { end = max(end, c.endMs) } }) return emptyList()
+        val over = LinkedHashSet<Over>()
+        val held = LinkedHashMap<Int, Boolean>() // (a word some holder has the time of -> some holder is drawn while it is said)
+        lines.forEachIndexed { i, c ->
+            for (k in c.wi) {
+                val w = words.getOrNull(k)?.t ?: continue
+                if (k !in bleeped || !saidDuring(words[k], c.startMs, c.endMs)) continue
+                val from = max(w.startMs, c.startMs)
+                val to = min(max(w.endMs, w.startMs + 80), c.endMs)
+                if (lines.any { k !in it.wi && shared(it.startMs, it.endMs, from, to) }) over += Over(k, from, to)
+                held[k] = held[k] == true || shows(from, to, lines.subList(0, i))
+            }
+        }
+        for ((k, drawn) in held) if (!drawn) words[k].t.let { over += Over(k, it.startMs, max(it.endMs, it.startMs + 80)) }
+        return over.toList()
+    }
+
     /** Whether [tokens] are the words [wi] as said, one for one: a line of the recognizer that nothing was typed into. */
     private fun asSaid(tokens: List<Tok>, wi: List<Int>, words: List<SpokenWord>): Boolean =
         wi.isNotEmpty() && tokens.size == wi.size && wi.indices.all { p -> words.getOrNull(wi[p])?.let { keyOf(it.text) == keyOf(tokens[p].t) } == true }
@@ -442,14 +483,20 @@ object Align {
      * show (the web's `analyse`). [bleeped]: the recording's bleeped words (indices into [words]); [orphans]: those in no subtitle:
      * the ones that start inside the subtitle's time count as its own, by text. [off]: see [offScreen].
      */
-    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList()): Analysis {
-        val r = analyseReach(text, wi, startMs, endMs, words, bleeped, orphans, said)
-        val more = wordsSaidUnder(text, wi, startMs, endMs, words, orphans, off)
-        if (more.isEmpty()) return r
-        // Again with them, counted as said in the line's time: what either run masks is masked, and either run's warning is the warning, so
+    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList(), over: List<Over> = emptyList()): Analysis {
+        var r = analyseReach(text, wi, startMs, endMs, words, bleeped, orphans, said)
+        // Again with [more], counted as said in the line's time: what either run masks is masked, and either run's warning is the warning, so
         // they only ever add.
-        val x = analyseReach(text, wi, startMs, endMs, words, bleeped, (orphans + more).distinct(), said, more.toSet())
-        return Analysis(r.tokens, r.masked + x.masked, r.warn || x.warn, r.sound + x.sound)
+        fun add(more: List<Int>) {
+            val x = analyseReach(text, wi, startMs, endMs, words, bleeped, (orphans + more).distinct(), said, more.toSet())
+            r = Analysis(r.tokens, r.masked + x.masked, r.warn || x.warn, r.sound + x.sound)
+        }
+        val more = wordsSaidUnder(text, wi, startMs, endMs, words, orphans, off)
+        if (more.isNotEmpty()) add(more)
+        // Words under this line whose holder overlaps it or is hidden ([overDrawn]); also for an untouched line, as it is drawn over another.
+        val under = over.filter { it.k !in wi && words.getOrNull(it.k) != null && shared(startMs, endMs, it.fromMs, it.toMs) }.map { it.k }.distinct()
+        if (under.any { it !in more }) add((more + under).distinct())
+        return r
     }
 
     private fun analyseReach(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said?, during: Set<Int> = emptySet()): Analysis {
@@ -733,7 +780,7 @@ object Align {
      * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid and does not warn,
      * and [before] did not warn either: otherwise the words could not tell where they went, and a bleeped word may show.
      */
-    fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList()): Boolean {
+    fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList(), over: List<Over> = emptyList()): Boolean {
         if (bleeped.isEmpty() && orphans.isEmpty()) return true
         val sd = if (said != null) said else saidOf(words, bleeped)
         fun scan(list: List<Part>): Pair<Set<Int>, Boolean> {
@@ -741,7 +788,7 @@ object Align {
             var at = 0
             var warn = false
             for (c in list) {
-                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans, sd, off)
+                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans, sd, off, over)
                 for (p in r.masked) m += at + p
                 if (r.warn) warn = true
                 at += r.tokens.size
@@ -755,12 +802,12 @@ object Align {
     }
 
     /** The split of one subtitle into two (the web's `splitCue`): refused when the subtitle or a half warns, or a half masks less than the whole did. */
-    fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList()): Boolean {
+    fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList(), over: List<Over> = emptyList()): Boolean {
         if (bleeped.isEmpty()) return true
         val sd = said ?: saidOf(words, bleeped)
-        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans, sd, off)
-        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans, sd, off)
-        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans, sd, off)
+        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans, sd, off, over)
+        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans, sd, off, over)
+        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans, sd, off, over)
         val n1 = h1.tokens.size
         return !(was.warn || h1.warn || h2.warn || was.masked.any { p -> !(if (p < n1) p in h1.masked else (p - n1) in h2.masked) })
     }
