@@ -812,11 +812,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Subtitles that overlap when stored (only from an imported .srt, or an edge set by hand in the app) are not pushed apart, so one of them can get no time on screen when a shift squeezes it at an end of the video: 8-9, 9-9.6 and 9.5-10 s in a 10 s video at +0.5 s lose the last one. [app, web] — push overlapping ones too in `times()`.
 - `EveryEffectShowsTest` has no cuts, and neither it nor `subtiming.cjs` has overlapping subtitles; the time noted beside `subtiming.cjs` in `ci/web-tests.sh` (1 s) is now about 3 s. [tests]
 
-## The row of subtitle lengths (PR #194, review round 1): not fixed in the PR
+## The row of subtitle lengths (PR #194, review rounds 1 and 2): not fixed in the PR
 
 - The row's unit and scroll position don't follow a length changed from outside while the row is on screen (a new transcription goes back to whole sentences: the unit stays "characters"), and in the app a unit picked without a length is forgotten when the row scrolls out of the list and back. [app, web] — key both on the length when the change is not a tap.
 - Screen readers hear "Subtitle length" twice: on the control and on its row of chips. [app, web]
 - The buttons of the snack bar and of the small menus have a `font: ... inherit` that browsers drop, so they are not bold. [web] — set the size and weight apart, and check that no message gets cut.
+- The words / characters menu can stay open when its button hides or moves with no scroll or resize event (the panel closed from the keyboard, an alert that arrives while the menu is open), and then takes the first Escape. [web] — close it when the focus leaves it, and follow the sheet with a `ResizeObserver`; stop the Escape with `stopImmediatePropagation`.
+- No test opens that menu while the video plays (the timeline scrolls on every frame). [tests]
 
 ## Panel margins (PR #192, review round 1): not fixed in the PR
 
