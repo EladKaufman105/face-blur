@@ -84,8 +84,8 @@ class SubsPanelLayoutTest {
     private var hebrew by mutableStateOf(true)
     private var fontScale by mutableFloatStateOf(1f)
 
-    private val words = listOf(1, 2, 3, 4, 5, 6, 8).map { it to 0 } + (0 to 0)
-    private val chars = listOf(10, 15, 20, 25, 32, 42).map { 0 to it } + (0 to 0)
+    private val words = listOf(0 to 0) + listOf(1, 2, 3, 4, 5, 6, 8).map { it to 0 }
+    private val chars = listOf(0 to 0) + listOf(10, 15, 20, 25, 32, 42).map { 0 to it }
 
     private fun controller(): EditorController {
         val analysis = AnalysisResult(LongArray(180) { it * 33_333L }, IntArray(0), FloatArray(360), emptyMap(), emptyList(), 1080, 1920, 0, 30f, null)
