@@ -380,14 +380,31 @@ object Align {
 
     /**
      * The words that a subtitle is also judged for, besides what [orphans] gives by their start: those said while it is on screen that it does
-     * not hold, of the ones held only off screen ([off], see [offScreen]) and of those no subtitle holds that began before it appeared. None
-     * for a recognizer's line left as it was: it says nothing new, and one may leave before a short last word of its own, so the next such
-     * line is not asked about.
+     * not hold, of the ones held only off screen ([off], see [offScreen]) and of those no subtitle holds that began before it appeared. A
+     * line that shows its own words as said says nothing new, and a recognizer's line may leave before a short last word of its own, so the
+     * next such line is not asked about: none while it is around its words ([aroundItsWords]), and once retimed off them only the ones whose
+     * text it shows.
      */
     private fun wordsSaidUnder(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, orphans: List<Int>, off: List<Int>): List<Int> {
         fun under(k: Int) = words.getOrNull(k) != null && k !in wi && saidDuring(words[k], startMs, endMs)
         val more = off.filter(::under) + orphans.filter { under(it) && words[it].t.startMs < startMs - 10 }
-        return if (more.isEmpty() || asSaid(tokensOf(text), wi, words)) emptyList() else more
+        if (more.isEmpty()) return more
+        val tokens = tokensOf(text)
+        if (!asSaid(tokens, wi, words)) return more
+        if (aroundItsWords(wi, startMs, endMs, words)) return emptyList()
+        val own = tokens.mapTo(HashSet()) { keyOf(it.t) }
+        return more.filter { keyOf(words[it].text) in own }
+    }
+
+    /**
+     * Whether a subtitle at [startMs]..[endMs] still sits around its own words [wi] as a recognizer's line can: it starts before its first
+     * word ends, and reaches at most [CueConst.CUE_TAIL_MAX_MS] past them, earlier or later. A line as said that does not was retimed.
+     * (Not asked: that it ends after its last word starts. A recognizer's line may leave before that.)
+     */
+    private fun aroundItsWords(wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>): Boolean {
+        val own = wi.map { words[it].t }
+        val ends = own.map { max(it.endMs, it.startMs + 80) }
+        return startMs >= own.minOf { it.startMs } - CueConst.CUE_TAIL_MAX_MS && startMs <= ends.min() && endMs <= ends.max() + CueConst.CUE_TAIL_MAX_MS
     }
 
     /**

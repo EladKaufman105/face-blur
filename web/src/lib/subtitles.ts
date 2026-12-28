@@ -586,15 +586,29 @@ function asSaid(c: Cue, words: Word[]): boolean {
 
 /**
  * The words that [c] is also judged for, besides what [orphans] gives by their start: those said while it is on screen that it does not hold,
- * of the ones held only off screen ([Orphans.off]) and of those no subtitle holds that began before it appeared. None for a recognizer's line
- * left as it was: it says nothing new, and one may leave before a short last word of its own, so the next such line is not asked about.
+ * of the ones held only off screen ([Orphans.off]) and of those no subtitle holds that began before it appeared. A line that shows its own
+ * words as said says nothing new, and a recognizer's line may leave before a short last word of its own, so the next such line is not asked
+ * about: none while it is around its words ([aroundItsWords]), and once retimed off them only the ones whose text it shows.
  */
 function wordsSaidUnder(c: Cue, words: Word[], orphans: Orphans | undefined): number[] {
   if (!orphans) return []
   const wi = cueWi(c)
   const under = (k: number) => !!words[k] && !wi.includes(k) && saidDuring(c.start, c.end, words[k])
   const more = [...(orphans.off ?? []).filter(under), ...orphans.filter((k) => under(k) && words[k].start < c.start - 0.01)]
-  return more.length && !asSaid(c, words) ? more : []
+  if (!more.length || !asSaid(c, words)) return more
+  if (aroundItsWords(c, words)) return []
+  const own = new Set(tokensOf(c.text).map((t) => keyOf(t.t)))
+  return more.filter((k) => own.has(keyOf(words[k].text)))
+}
+
+/**
+ * Whether [c] still sits around its own words as a recognizer's line can: it starts before its first word ends, and reaches at most
+ * CUE_TAIL_MAX_MS past them, earlier or later. A line as said that does not was retimed. (Not asked: that it ends after its last word
+ * starts. A recognizer's line may leave before that.)
+ */
+function aroundItsWords(c: Cue, words: Word[]): boolean {
+  const at = cueWi(c).map((k) => mendedSpan(words[k])), to = at.map((x) => x[1]), reach = CUE_TAIL_MAX_MS / 1000 + 0.0001
+  return c.start >= Math.min(...at.map((x) => x[0])) - reach && c.start <= Math.min(...to) && c.end <= Math.max(...to) + reach
 }
 
 /** The words with no subtitle yet that start inside [start, end] (what a subtitle made by hand there holds). */

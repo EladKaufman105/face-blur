@@ -2549,6 +2549,508 @@
      1
     ]
    }
+  },
+  {
+   "name": "a hand-made line of its own words \"דני שלום\", stretched over a later bleeped namesake",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "דני שלום",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "**** שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a hand-made line of its own words \"דני\", stretched over a later bleeped namesake",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "דני",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "the same line moved fully off its own words, onto the later namesake",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "דני שלום",
+     "start": 4.4,
+     "end": 5,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5.1,
+     "end": 6.2,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "**** שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a line of its own word, stretched earlier over a bleeped namesake",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 1.9,
+     "end": 6.45,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "גזר",
+     true
+    ],
+    [
+     "****",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a line of its own word, moved fully earlier onto a bleeped namesake",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.5,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 1.9,
+     "end": 2.6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "גזר",
+     true
+    ],
+    [
+     "****",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a line of its own word between two bleeped namesakes, stretched earlier",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "דני",
+     "start": 7,
+     "end": 7.4
+    }
+   ],
+   "bleeped": [
+    0,
+    2
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 0.5,
+     "end": 1,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 10,
+     "end": 11,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a line of its own word between two bleeped namesakes, stretched later",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "דני",
+     "start": 7,
+     "end": 7.4
+    }
+   ],
+   "bleeped": [
+    0,
+    2
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 0.5,
+     "end": 1,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני",
+     "start": 4.45,
+     "end": 7.2,
+     "wi": [
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 10,
+     "end": 11,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a recognizer line that hangs 900 ms past its words is left as it was",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "כן",
+     "start": 5,
+     "end": 5.4
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 0.5,
+     "end": 1,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני כן",
+     "start": 4.3,
+     "end": 6.3,
+     "wi": [
+      2,
+      3
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "דני כן",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "a recognizer line that leaves before its short last word is left as it was",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "כן",
+     "start": 5,
+     "end": 5.4
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 0.5,
+     "end": 1,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דני כן",
+     "start": 4.4,
+     "end": 4.95,
+     "wi": [
+      2,
+      3
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "דני כן",
+     false
+    ]
+   ]
   }
  ]
 }

@@ -190,6 +190,12 @@ function random(onto, rounds, seed) {
   const VOCAB = [['כהן', ['כהנ', 'וכהן', 'קאן']], ['דני', ['דאני', 'דניי', 'תאני']], ['תפוז', ['תפוס', 'טפוז', 'דבוס']], ['שלום', []], ['מחר', []], ['בית', []], ['ענן', []], ['לא', []], ['כן', []]]
   const OTHER = ['חתול', 'גזר', 'מנורה', 'אופק']
   const during = (c, w) => Math.min(Math.max(w.end, w.start + 0.08), c.end) - Math.max(w.start, c.start) >= 0.00999
+  // Whether a line still sits around its own words: it starts before its first word ends and reaches at most 1 s (CUE_TAIL_MAX_MS) past
+  // them, earlier or later.
+  const around = (c, words) => {
+    const own = c.wi.map((k) => words[k]), ends = own.map((w) => Math.max(w.end, w.start + 0.08))
+    return c.start >= Math.min(...own.map((w) => w.start)) - 1.0001 && c.start <= Math.min(...ends) && c.end <= Math.max(...ends) + 1.0001
+  }
   const stats = { steps: 0, typed: 0, judged: 0, leaks: 0, leakKinds: {}, far: 0, farHit: 0 }
   const examples = {}
   for (let round = 0; round < rounds; round++) {
@@ -224,8 +230,12 @@ function random(onto, rounds, seed) {
           const w = words[k].text.trim()
           const forms = [w, ...VOCAB.find((v) => v[0] === w)[1]]
           // The word typed, or a respelling of it, is readable in a line on screen while it is said (unless it is, as typed, an unbleeped
-          // word that the line holds or that is said while it is on screen).
-          const bad = forms.filter((f) => shown.has(f) && !words.some((x, j) => !b.has(j) && x.text.trim() === f && (c.wi.includes(j) || (x.start < c.end && x.end > c.start))))
+          // word that is said while the line is on screen, or one that the line holds). A line retimed off the words it holds does not get
+          // away with showing one of them over a bleeped word that no line on screen holds (held off screen, or by none and begun before it).
+          const holders = cues.filter((x) => x.wi.includes(k))
+          const nobody = !c.wi.includes(k) && (holders.length ? !holders.some((x) => during(x, words[k])) : words[k].start < c.start - 0.01)
+          const kept = !nobody || (c.wi.length && around(c, words))
+          const bad = forms.filter((f) => shown.has(f) && !words.some((x, j) => !b.has(j) && x.text.trim() === f && (c.wi.includes(j) ? kept : x.start < c.end && x.end > c.start)))
           if (!bad.length) continue
           const f = bad[0]
           const kind = (f === w ? 'exact' : forms.indexOf(f) === forms.length - 1 ? 'far respelling' : 'near respelling') + (c.wi.includes(k) ? ', holds the word' : cues.some((x) => x.id !== c.id && x.wi.includes(k) && during(x, words[k])) ? ', another line on screen holds it' : cues.some((x) => x.id !== c.id && x.wi.includes(k)) ? ', another line off screen holds it' : ', no line holds it') + (c.wi.length ? '' : ', line without words') + (c.start > words[k].start ? ', began during the word' : '')

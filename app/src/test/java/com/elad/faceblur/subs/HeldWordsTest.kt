@@ -251,6 +251,13 @@ class HeldWordsTest {
      */
     @Test fun randomLinesMovedOntoAWord() = randomEdits(true, 29L, 800)
 
+    /** Whether a line still sits around its own words: it starts before its first word ends and reaches at most 1 s (CUE_TAIL_MAX_MS) past them. */
+    private fun around(wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>): Boolean {
+        val own = wi.map { words[it].t }
+        val ends = own.map { max(it.endMs, it.startMs + 80) }
+        return startMs >= own.minOf { it.startMs } - 1000 && startMs <= ends.min() && endMs <= ends.max() + 1000
+    }
+
     private fun randomEdits(onto: Boolean, seed: Long, rounds: Int) {
         // (A word and its respellings; the last one is far: only the word's place gives it away.)
         val vocab = listOf(
@@ -303,11 +310,16 @@ class HeldWordsTest {
                     // Every line on screen during any real part of the word: CUE_SAID_MIN_MS of it or more, from its start to its end.
                     for (k in b.filter { Align.saidDuring(m.words[it], c.startMs, c.endMs) }) {
                         judged++
+                        val holding = m.cues.filter { k in it.wi.orEmpty() }
+                        val nobody = k !in c.wi.orEmpty() &&
+                            if (holding.isEmpty()) m.words[k].t.startMs < c.startMs - 10 else holding.none { Align.saidDuring(m.words[k], it.startMs, it.endMs) }
+                        val kept = !nobody || (!c.wi.isNullOrEmpty() && around(c.wi.orEmpty(), c.startMs, c.endMs, m.words))
                         val word = m.words[k].text
                         val forms = listOf(word) + vocab.first { it.first == word }.second
-                        // (Unless it is, as typed, an unbleeped word that the line holds or that is said while it is on screen.)
+                        // (Unless it is, as typed, an unbleeped word said while the line is on screen, or one that the line holds. A line retimed
+                        // off the words it holds does not get away with showing one of them over a bleeped word that no line on screen holds.)
                         val bad = forms.firstOrNull { f ->
-                            f in tokens && m.words.indices.none { j -> j !in b && m.words[j].text == f && (j in c.wi.orEmpty() || (m.words[j].t.startMs < c.endMs && m.words[j].t.endMs > c.startMs)) }
+                            f in tokens && m.words.indices.none { j -> j !in b && m.words[j].text == f && if (j in c.wi.orEmpty()) kept else m.words[j].t.startMs < c.endMs && m.words[j].t.endMs > c.startMs }
                         } ?: continue
                         if (forms.size > 1 && bad == forms.last()) {
                             farLeaks++
