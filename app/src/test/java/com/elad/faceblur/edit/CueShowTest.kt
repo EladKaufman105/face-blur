@@ -229,7 +229,7 @@ class CueShowTest {
                 }
                 val why = "run $run: $said $log"
                 assertEquals(why, r.lines(), p.lines())
-                assertEquals(why, r.bleeps.map { it.toList() }, p.bleeps.map { it.toList() })
+                assertEquals(why, r.bleeps.toMap(), p.bleeps.toMap())
                 assertEquals(why, r.maskWarned().map { it.id }, p.maskWarned().map { it.id })
                 assertEquals(why, r.exportCues(true).map { it.he }, p.exportCues(true).map { it.he })
             }
