@@ -1,5 +1,5 @@
 import type { CutMap } from './cutmap'
-import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
+import { CUE_NO_GAP_MS, CUE_SHIFT_MAX_MS, CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
 import type { Envelope } from './silence'
 import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
@@ -793,6 +793,9 @@ export interface Said { keys: Set<string>; norms: string[]; heard: Set<string>; 
 const cutsOf = new WeakMap<Word[], CutMap>()
 /** Tells the masking which stretches of the video are cut out (a word mostly cut is not "heard"); call it with the recording's words before masking. */
 export function setWordCuts(words: Word[], cuts: CutMap) { cutsOf.set(words, cuts) }
+/** The words of the projects whose subtitles have been shifted or held on screen (see [analyseReach]). */
+const movedOf = new WeakSet<Word[]>()
+export function setMoved(words: Word[], moved: boolean) { if (moved) movedOf.add(words); else movedOf.delete(words) }
 const saidMemo = new WeakMap<Word[], { bleeped: Set<number>; cuts: CutMap | undefined; said: Said }>()
 function saidOf(words: Word[], bleeped: Set<number>): Said {
   const cuts = cutsOf.get(words)
@@ -820,16 +823,16 @@ function saidNow(words: Word[], bleeped: Set<number>, cuts: CutMap | undefined):
   return { keys, norms: [...norms], heard }
 }
 /** What [analyse] worked out for a subtitle (a cue object is replaced when it is edited), good while the words, bleeps, orphans and [Said] stay the same. */
-const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; result: ReturnType<typeof analyseNow> }>()
+const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; moved: boolean; result: ReturnType<typeof analyseNow> }>()
 /** Whether two lists of word numbers hold the same ones (an `orphans` array is new on every edit, its content seldom is). */
 const sameList = (a: number[] | undefined, b: number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]))
 function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
   const bleeped = withCovered(words, bleepedSet)
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
-  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
+  if (said && m && m.moved === movedOf.has(words) && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
   const result = analyseReach(cue, words, bleeped, orphans, said)
-  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
+  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, moved: movedOf.has(words), result })
   return result
 }
 /** For tests (splitmask.cjs): a line judged over its own shown time only, the rule [analyseReach] adds to. */
@@ -849,12 +852,38 @@ export function analyseOwnTime(cue: Cue, words: Word[], bleepedSet: Set<number>,
 function analyseReach(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
   let r = analyseBoth(cue, words, bleeped, orphans, sd)
   const own = cueWi(cue).filter((k) => words[k])
-  // (A line with no word of its own already takes every bleeped word of the video as said in it.)
-  if (!own.length) return r
   const toks = r.tokens
   // Every token is, exactly, an unbleeped word the line holds, in their order: nothing was typed into it.
   const wi = cueWi(cue), al = alignCue(toks.map((x) => x.t), wi, words)
   const asSaid = toks.length > 0 && toks.every((x, p) => { const q = al.tok[p]; return q >= 0 && (p === 0 || q > al.tok[p - 1]) && !bleeped.has(wi[q]) && !!words[wi[q]] && keyOf(x.t) === keyOf(words[wi[q]].text) })
+  // Once the subtitles of a project have been shifted or held on screen (lib/cueshow.ts, [setMoved]), a line typed or retimed by hand may show,
+  // or have been typed while it showed, over a bleeped word said well off its stored time. So a bleeped word that no subtitle holds, said
+  // anywhere a shift or "no gaps" can bring under the line (counted in the cut video's time, whatever the two are set to now), hides a token
+  // that says it, and warns on a line that was typed into and shows none. Nothing is stored or retimed for this.
+  const cuts = cutsOf.get(words), at = (t: number) => (cuts ? cuts.out(t) : t)
+  const reach = (movedOf.has(words) ? orphans ?? [] : []).filter((k) => words[k] && !own.includes(k) && at(words[k].end) > at(cue.start) - CUE_SHIFT_MAX_MS / 1000 && at(words[k].start) < at(cue.end) + (CUE_SHIFT_MAX_MS + CUE_NO_GAP_MS) / 1000)
+  if (reach.length) {
+    const masked = new Set(r.masked)
+    let warn = r.warn
+    // (Nothing typed into it: its text is the words it holds, one for one.)
+    const untouched = (toks.length === wi.length && toks.every((x, p) => !!words[wi[p]] && keyOf(x.t) === keyOf(words[wi[p]].text)))
+    for (const k of reach) {
+      const key = keyOf(words[k].text)
+      let found = false
+      toks.forEach((x, p) => {
+        if (!hit(x.t, new Set([key]))) return
+        // (The line's own unbleeped word is not hidden for holding the other inside it, "שרון" for "רון"; the very same text is: which was typed can't be told.)
+        const q = al.tok[p]
+        if (keyOf(x.t) !== key && q >= 0 && !al.weak.has(q) && !bleeped.has(wi[q]) && !!words[wi[q]] && keyOf(x.t) === keyOf(words[wi[q]].text)) return
+        masked.add(p)
+        found = true
+      })
+      if (!found && !untouched && toks.length) warn = true
+    }
+    r = { tokens: toks, masked, warn }
+  }
+  // (A line with no word of its own already takes every bleeped word of the video as said in it.)
+  if (!own.length) return r
   // A line may hold words that do not start in its own time (one said across its start, or past its end): a token typed into it must
   // not pass as one of those, so the line is also judged as holding only the words that do, the bleeped ones among the others as
   // words no subtitle holds.

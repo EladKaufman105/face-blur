@@ -788,3 +788,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Undo does not cover the shift or "no gaps" (settings, like the subtitle look). [app, web]
 - With "no gaps" on, an end set by hand (or dragged) is still held until the next subtitle when the silence between them is under 1 s. [app, web] — turn the switch off to see the stored end.
 - A shift pushes subtitles together at the video's start and end (each keeps a moment, none is lost), so those few can be very short; an imported .srt is stored unshifted, and at the start of the video a positive shift clamps it at 0. [app, web]
+- Importing an .srt with a positive shift set crushes and overlaps the subtitles near 0, and Reset does not restore them. [app, web] — take the file's times as they are on import and set the shift to 0.
+- With a negative shift set, an imported .srt line near the video's end can be stored past it and is then gone after Reset (a line made or retimed by hand cannot). [app, web] — the same fix.
+- The 150 ms lead is still missing for a generated subtitle whose first word is at 0.0, and for the second half of a subtitle split by hand. [app, web]
+- The `CueShow.kt` header comment names the wrong web twin; it should name `cueShow` in `lib/cueshow.ts`. [app]
+- Once a project's shift or "no gaps" was used, a line typed by hand up to about 1 s before or 2 s after a bleeped word that no subtitle holds is warned about, even if it has nothing to do with it (a namesake of that word is masked). Masking a respelling of it depends on where the line is stored: it can be a warning only. [app, web]

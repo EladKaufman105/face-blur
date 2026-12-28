@@ -1,6 +1,7 @@
 {
   "about": "When subtitles show (app: edit/CueShow.kt, web: lib/cueshow.ts). Times in ms. cases: the stored cues [start, end] and the shown [start, end, sayEnd]; points: the shown time of a stored one and back; words: word times moved into the shown subtitle [start, end, sayEnd].",
   "cases": [
+    { "name": "a line made by hand near the end, ending past the video, still starts inside it when moved later", "cuts": [], "shift": 1000, "noGaps": false, "videoEnd": 6000, "cues": [[5600, 7600]], "out": [[5800, 7600, 7600]] },
     {"name": "no shift, gaps allowed: as stored", "videoEnd": 10000, "cuts": [], "shift": 0, "noGaps": false, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[1000,1800,1800],[2000,2600,2600],[4000,5000,5000]]},
     {"name": "later", "videoEnd": 10000, "cuts": [], "shift": 100, "noGaps": false, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[1100,1900,1900],[2100,2700,2700],[4100,5100,5100]]},
     {"name": "earlier", "videoEnd": 10000, "cuts": [], "shift": -300, "noGaps": false, "cues": [[1000,1800],[2000,2600],[4000,5000]], "out": [[700,1500,1500],[1700,2300,2300],[3700,4700,4700]]},

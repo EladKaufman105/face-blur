@@ -126,4 +126,101 @@ class CueShowTest {
         // The block the preview and the export draw.
         assertTrue(m.shownBlockTimes(c, SubLang.ORIGINAL, false).isNotEmpty())
     }
+
+    // ---- a line typed or retimed by hand, over a bleeped word as it is on screen (the web's subtiming.cjs)
+
+    /** A 6 s video: "אחת" (1 s), [mid] in the middle, "שלוש" (5 s); [mid]'s word at [bleep] is bleeped and its subtitle deleted. */
+    private fun deleted(mid: List<Pair<String, Long>>, bleep: Int = 0): EditModel {
+        val m = EditModel(LongArray(180) { it * 33_333L }, IntArray(0), FloatArray(360), 16f / 9f, emptyMap(), 30f, emptyList())
+        fun line(text: String, at: Long) = NewCue(at, at + 400, text, "", "he", listOf(TimedWord(at, at + 300)))
+        m.setSentences(listOf(line("אחת", 500)) + mid.map { line(it.first, it.second) } + line("שלוש", 5500))
+        val c = m.cues.sortedBy { it.startMs }[1 + bleep]
+        assertTrue(m.toggleBleep(c.id, 0))
+        m.deleteCue(c.id)
+        return m
+    }
+
+    private val shifts = (-1000..1000 step 100).flatMap { s -> listOf(false, true).map { SubTiming(s, it) } }
+
+    /** As the editor's "add a subtitle here", with the playhead at [atMs]. */
+    private fun EditModel.addHere(atMs: Long, text: String): Int {
+        val id = addCueInGap(storedMs(atMs), maxOf(6000L, storedMs(6000, end = true)))
+        if (id >= 0) editCueTexts(id, text, "")
+        return id
+    }
+
+    private fun EditModel.hidden(id: Int): Boolean = maskWarned().any { it.id == id } || bleepedWords(cues.first { it.id == id }).isNotEmpty()
+
+    @Test
+    fun aTypedLineOverABleepedWordIsHiddenOrWarnedAtAnyShift() {
+        for (made in shifts) for ((word, text, mid) in listOf(
+            Triple(2500L, "קאן", listOf("כהן" to 2500L)),
+            Triple(3900L, "קאן", listOf("כהן" to 3900L)),
+            Triple(2500L, "כהן", listOf("כהן" to 2500L, "כהן" to 3700L)),
+        )) {
+            val m = deleted(mid)
+            m.timing = made
+            val id = m.addHere(2500, text)
+            val why = "word at $word, typed $text at $made"
+            assertTrue("no line: $why", id >= 0)
+            for (t in shifts + SubTiming()) {
+                m.timing = t
+                assertTrue("readable with no warning, $why, then $t", m.hidden(id))
+            }
+        }
+    }
+
+    @Test
+    fun startHereBackOverABleepedWordIsWarnedAtAnyShift() {
+        for (t in shifts) {
+            val m = deleted(listOf("כהן" to 2500L))
+            m.timing = t
+            val id = m.addHere(4000, "קאן")
+            m.setCueEdge(id, true, m.storedMs(2400))
+            assertTrue("start here at $t", m.hidden(id))
+        }
+    }
+
+    @Test
+    fun theTimingDecidesNothingUntilItWasUsed() {
+        val m = deleted(listOf("כהן" to 2500L))
+        val id = m.addHere(3200, "קאן")
+        assertTrue(!m.hidden(id))
+        m.timing = SubTiming(-500)
+        assertTrue(m.hidden(id))
+        m.timing = SubTiming()
+        assertTrue(m.hidden(id))
+        // The recognized lines are not typed into: no new warning.
+        assertEquals(listOf(id), m.maskWarned().map { it.id })
+    }
+
+    @Test
+    fun aLineMadeOrRetimedByHandStaysInTheVideoAtAnyShift() {
+        for (shift in listOf(-1000, -500, 0, 500, 1000)) for (at in listOf(0L, 200L, 5400L, 5900L, 6000L)) {
+            val m = model()
+            for (c in m.cues.toList()) m.deleteCue(c.id)
+            m.timing = SubTiming(shift)
+            val id = m.addHere(at, "טקסט")
+            assertTrue("no line at $at, shift $shift", id >= 0)
+            fun check() {
+                val c = m.cues.first { it.id == id }
+                val stored = c.startMs to c.endMs
+                for (other in listOf(-1000, 0, 1000)) {
+                    m.timing = SubTiming(other)
+                    val s = m.shown(c)
+                    assertTrue("gone at $other (made at $at, shift $shift): $stored -> $s", s.endMs > s.startMs && s.startMs < 6000)
+                }
+                m.timing = SubTiming(shift)
+            }
+            check()
+            for (start in listOf(true, false)) {
+                m.setCueEdge(id, start, m.storedMs(6000, end = !start))
+                check()
+            }
+            // The end can be dragged to the video's end as it is shown.
+            if (shift <= 0) assertEquals(6000L, m.shown(m.cues.first { it.id == id }).endMs)
+            m.setCueEdge(id, false, m.storedMs(0, end = true))
+            check()
+        }
+    }
 }

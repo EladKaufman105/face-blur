@@ -112,6 +112,32 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     s = await srt()
     if (s.filter((c) => c.text.includes('****')).length !== 1 || s.some((c) => c.text.includes('שתיים'))) fail('the bleeped word in the shifted SRT: ' + JSON.stringify(s))
 
+    // ---- a line typed by hand while the subtitles are shifted, over the bleeped word as it is on screen
+    await p.click('.cue-list .line-row >> nth=1')
+    await p.click('.clip.open .cue-delete')
+    await p.locator('.shift-slider').fill('-0.5')
+    await p.evaluate((t) => { const v = document.querySelector('video'); v.pause(); v.currentTime = t }, W[1].start)
+    await p.waitForTimeout(700)
+    await p.click('.cue-add')
+    await p.waitForTimeout(400)
+    if (!(await p.$('.clip.open textarea.line-input'))) await p.click('.cue-list .line-row >> nth=1')
+    await p.waitForSelector('.clip.open textarea.line-input')
+    await p.fill('.clip.open textarea.line-input', 'טוו')
+    await p.click('.line-back')
+    // The line was typed for what was on screen then: it is warned about (its word may be the bleeped one respelled), at this and any later shift.
+    for (const shift of ['-0.5', '0', '0.5']) {
+      await p.locator('.shift-slider').fill(shift)
+      await p.waitForTimeout(400)
+      if (!(await p.$('.mask-warn'))) fail(`no warning for the typed line at ${shift}`)
+    }
+    await p.screenshot({ path: `${out}/shots/subtiming-typed.png` })
+    // (The rest of the run reads the SRT without the question the warning asks.)
+    await p.click('.cue-list .line-row >> nth=1')
+    await p.click('.clip.open .cue-delete')
+    await p.locator('.shift-slider').fill('0.5')
+    await p.waitForTimeout(400)
+    s = await srt()
+
     // ---- kept with the project
     await p.screenshot({ path: `${out}/shots/subtiming.png` })
     await p.waitForTimeout(2500)

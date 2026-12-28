@@ -123,7 +123,7 @@ class TimingControlsTest {
         assertEquals("שלום", ctrl.shownCueAt(1700)?.he)
         tap(Tags.SHIFT_LATER)
         val saved = JSONObject(ctrl.projectFields(SubtitleStyle()).toString())
-        assertEquals(SubTiming(50, true), subTimingOf(saved))
+        assertEquals(SubTiming(50, true, moved = true), subTimingOf(saved))
         // A project saved before them.
         saved.remove("timing")
         assertEquals(SubTiming(), subTimingOf(saved))

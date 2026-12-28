@@ -6,7 +6,8 @@ import { CUE_LAST_MIN_MS, CUE_MIN_WORD_MS, CUE_NO_GAP_MS, CUE_SHIFT_MAX_MS, CUE_
 import type { Range } from './cutmap'
 
 /** The project's two display settings: every subtitle moved by [shift] seconds (negative: earlier), and no gaps between them. */
-export interface SubTiming { shift: number; noGaps: boolean }
+/** [moved]: a shift or "no gaps" was set at some time (it stays set): the masking then looks further for hand-made lines (lib/subtitles.ts). */
+export interface SubTiming { shift: number; noGaps: boolean; moved?: boolean }
 export const NO_TIMING: SubTiming = { shift: 0, noGaps: false }
 
 /** A shift in range and on the slider's steps (seconds). */
@@ -16,7 +17,10 @@ export function snapShift(seconds: number): number {
 }
 
 /** A saved project's timing (older ones have none). */
-export const timingOf = (t: Partial<SubTiming> | undefined): SubTiming => ({ shift: snapShift(t?.shift ?? 0), noGaps: t?.noGaps === true })
+export function timingOf(t: Partial<SubTiming> | undefined): SubTiming {
+  const shift = snapShift(t?.shift ?? 0), noGaps = t?.noGaps === true
+  return t?.moved === true || shift !== 0 || noGaps ? { shift, noGaps, moved: true } : { shift, noGaps }
+}
 
 /** When a subtitle shows; [sayEnd]: where it would leave without "no gaps" (the effects spread its words up to there). Seconds. */
 export interface Shown { start: number; end: number; sayEnd: number }
@@ -49,6 +53,12 @@ export function cueShow(cuts: Range[], timing: SubTiming, videoEnd: number) {
   const point = (t: number) => (shift === 0 ? t : source(Math.max(0, kept(toUs(t)) + shift), true) / 1e6)
   return {
     point,
+    /**
+     * The latest stored times a line made or retimed by hand may take, so that it is in the video at any shift (one stored past the end would
+     * be gone once the shift is taken off). [start]: for a start, [room] seconds before the end; [end]: the stored time that shows at the end.
+     */
+    latestStart: (room: number) => source(Math.max(0, kept(toUs(videoEnd)) - toUs(room)), true) / 1e6,
+    latestEnd: () => Math.max(videoEnd, shift === 0 ? videoEnd : source(Math.max(0, kept(toUs(videoEnd)) - shift), false) / 1e6),
     /** The stored time that shows at [t] (a time picked on screen: the playhead, a dragged edge). [end]: it is an end. */
     stored: (t: number, end = false) => (shift === 0 ? t : source(Math.max(0, kept(toUs(t)) - shift), !end) / 1e6),
     /**
@@ -70,8 +80,10 @@ export function cueShow(cuts: Range[], timing: SubTiming, videoEnd: number) {
       }
       if (shift > 0) {
         const last = Math.max(kept(toUs(videoEnd)), ...b, 0)
+        // (One that ends past the video, a line made by hand near the end, still starts inside it.)
+        const edge = videoEnd > 0 ? kept(toUs(videoEnd)) : last
         for (let i = n - 1; i >= 0; i--) {
-          x[i] = Math.min(x[i], Math.max(a[i], last - keep[i]))
+          x[i] = Math.min(x[i], Math.max(a[i], edge - keep[i]))
           y[i] = Math.min(y[i], last)
           if (i + 1 < n && b[i] <= a[i + 1] && y[i] > x[i + 1]) {
             y[i] = x[i + 1]

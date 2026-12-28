@@ -50,7 +50,7 @@ import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { cueShow, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setMoved, setWordCuts, MIN_CUE, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -463,6 +463,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The shift of all the subtitles and "no gaps" (kept with the project; settings like the style, not part of undo).
   const [subTiming, setSubTiming] = useState<SubTiming>(() => timingOf(saved?.subTiming))
   const showView = useMemo(() => cueShow(cuts, subTiming, dur), [cuts, subTiming, dur])
+  setMoved(words, subTiming.moved === true)
   const shownMap = useMemo(() => {
     const sorted = [...cues].sort((a, b) => a.start - b.start)
     const at = showView.times(sorted)
@@ -1139,7 +1140,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         try {
           ws = await transcribe(file, tpl.language, (st) => { const l = speechLine(st); setTplRun({ step: l.text, progress: l.progress ?? 0, indet: l.progress === null, notes: [...notes] }) }, ctl.signal)
           const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur, speechEnvelope(file))
-          if (tpl.noGaps) setSubTiming((x) => ({ ...x, noGaps: true }))
+          if (tpl.noGaps) setSubTiming((x) => timingOf({ ...x, noGaps: true }))
           reserveCueIds(cs)
           setWords(ws)
           setBleeped(new Set())
@@ -1989,11 +1990,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const selCue = cues.find((c) => c.id === selectedCue) ?? null
   const cueAtIdx = selCue ? sortedCues.findIndex((c) => c.id === selCue.id) : -1
   const selectCue = (id: number | null) => { setSelectedCue(id); if (id !== null) { setSelected(null); setSelectedSfx(null); setCueOpen(!phone) } }
+  /** [c] with its start (or end) at [at], a time picked on screen: within the room its neighbours leave, and in the video at any shift. */
+  const retimed = (cs: Cue[], c: Cue, start: boolean, at: number) => {
+    const [lo, hi] = cueRoom(cs, c, Math.max(showView.latestEnd(), c.start + MIN_CUE))
+    const to = showView.stored(at, !start)
+    return retimeCue(c, start, start ? Math.min(to, showView.latestStart(MIN_CUE)) : to, lo, hi)
+  }
   /** The selected subtitle now starts (or ends) at the playhead: the video's words stay where they were said. */
   const cueEdgeHere = (start: boolean) => {
     if (!selCue) return
-    const [lo, hi] = cueRoom(cues, selCue, dur)
-    setCuesH(cues.map((c) => (c.id === selCue.id ? retimeCue(c, start, showView.stored(state.current.mediaTime, !start), lo, hi) : c)), true)
+    setCuesH(cues.map((c) => (c.id === selCue.id ? retimed(cues, c, start, state.current.mediaTime) : c)), true)
   }
   const splitSelCue = () => {
     if (!selCue) return
@@ -2254,11 +2260,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
   const maskWarned = useMemo(() => {
     if (subStyle.maskBleeped === false) return []
-    const key = [words, bleeped, orphans.join(','), cutMap]
+    const key = [words, bleeped, orphans.join(','), cutMap, subTiming.moved]
     if (key.some((k, i) => k !== warnCache.current.key[i])) warnCache.current = { key, byCue: new WeakMap() }
     const by = warnCache.current.byCue
     return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
-  }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
+  }, [cues, words, bleeped, orphans, cutMap, subTiming.moved, subStyle.maskBleeped])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: atShown(selCue),
@@ -2599,8 +2605,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onStyle={setSubStyle}
             videoLength={dur}
             timing={subTiming}
-            onTiming={setSubTiming}
-            showing={{ at: atShown, point: showView.point, stored: showView.stored }}
+            onTiming={(x) => setSubTiming(timingOf(x))}
+            showing={{ at: atShown, point: showView.point, stored: showView.stored, latestStart: showView.latestStart }}
             time={tab === 'subs' ? (subsTime.current = time) : subsTime.current}
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />
@@ -3023,8 +3029,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             setCues((cs) => {
               const c = cs.find((x) => x.id === id)
               if (!c) return cs
-              const [lo, hi] = cueRoom(cs, c, dur)
-              return cs.map((x) => (x.id === id ? retimeCue(x, start, showView.stored(at, !start), lo, hi) : x))
+              return cs.map((x) => (x.id === id ? retimed(cs, x, start, at) : x))
             })
             seek(Math.min(dur, Math.max(0, at)))
           }}

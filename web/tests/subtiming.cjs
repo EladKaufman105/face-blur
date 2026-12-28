@@ -13,7 +13,7 @@ const load = (file) => {
 const lib = (name) => load(path.join(__dirname, '../src/lib', name))
 const { cueShow, snapShift, timingOf } = lib('cueshow.ts')
 const { atShownTimes } = lib('shownexport.ts')
-const { maskCue, dropCutWords, toSrt, parseSrt, bleepRanges } = lib('subtitles.ts')
+const { maskCue, maskWarning, handWords, orphansOf, retimeCue, cueRoom, splitCue, setMoved, setWordCuts, dropCutWords, toSrt, parseSrt, bleepRanges, MIN_CUE } = lib('subtitles.ts')
 const { CutMap } = lib('cutmap.ts')
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
 const same = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: ${JSON.stringify(got)} (wanted ${JSON.stringify(want)})`) }
@@ -35,6 +35,7 @@ for (const c of V.words) {
 }
 same('snapped to the step', [snapShift(0.074), snapShift(-0.076), snapShift(3), snapShift(-3), snapShift(NaN), snapShift(-0.01)], [0.05, -0.1, 1, -1, 0, 0])
 same('an older project', timingOf(undefined), { shift: 0, noGaps: false })
+same('used once, it stays marked', [timingOf({ shift: 0.2, noGaps: false }), timingOf({ shift: 0, noGaps: false, moved: true })], [{ shift: 0.2, noGaps: false, moved: true }, { shift: 0, noGaps: false, moved: true }])
 
 // ---- random subtitles: in order, inside the video, never over each other, none lost
 let seed = 11
@@ -88,4 +89,174 @@ const file = parseSrt(toSrt(written(timing)))
 same('the SRT has the shown times', file.map((c) => [ms(c.start), ms(c.end)]), [[1200, 2200], [4200, 5300]])
 const back = file.map((c) => ({ ...c, start: view.stored(c.start), end: view.stored(c.end, true) }))
 same('and shows the same once imported', view.times(back).map((c) => [ms(c.start), ms(c.end)]), file.map((c) => [ms(c.start), ms(c.end)]))
+// ---- privacy: a line typed or retimed by hand, shown over a bleeped word at any shift. The editor's two ways of making such a line
+// (EditorTabs.addHere, Editor.retimed), at the playhead [at]; what it then shows and whether the export asks first (maskWarned).
+{
+  const W = (text, start, end) => ({ text: ' ' + text, start, end })
+  const END = 20
+  const viewOf = (t, cuts = []) => cueShow(cuts, t, END)
+  // (As the editor does once a shift or "no gaps" was set in the project.)
+  const moved = (words) => { setMoved(words, true); return words }
+  const inOrder = (list) => [...list].sort((a, b) => a.start - b.start)
+  const addHere = (cues, words, t, at, text, cuts) => {
+    const view = viewOf(t, cuts)
+    const from = Math.min(view.stored(at), view.latestStart(0.4))
+    if (cues.some((c) => from >= c.start && from < c.end)) return null
+    const next = inOrder(cues).find((c) => c.start > from)
+    const end = Math.min(from + 2, next ? next.start : from + 2)
+    if (end - from < 0.3) return null
+    return { id: 99, start: from, end, text, wi: handWords(cues, words, from, end) }
+  }
+  const retimed = (cues, c, t, start, at) => {
+    const view = viewOf(t)
+    const [lo, hi] = cueRoom(cues, c, Math.max(view.latestEnd(), c.start + MIN_CUE))
+    const to = view.stored(at, !start)
+    return retimeCue(c, start, start ? Math.min(to, view.latestStart(MIN_CUE)) : to, lo, hi)
+  }
+  const look = (line, cues, words, bleeped) => {
+    const all = inOrder([...cues.filter((c) => c.id !== line.id), line])
+    const orph = orphansOf(all, bleeped)
+    const text = maskCue(line, words, bleeped, orph)
+    return { text, masked: text.includes('****'), warn: maskWarning(line, words, bleeped, orph), all, orph }
+  }
+  const SHIFTS = []
+  for (let step = -20; step <= 20; step += 2) for (const noGaps of [false, true]) SHIFTS.push({ shift: step / 20, noGaps })
+
+  // The reported cases: typed (a respelling, or the word itself) over a bleeped word whose subtitle was deleted, then the shift changed.
+  const around = [{ id: 1, start: 0.9, end: 1.4, text: 'אחת', wi: [0] }, { id: 3, start: 8.9, end: 9.4, text: 'שלוש', wi: null }]
+  const cases = [
+    { name: 'under its start', words: [W('אחת', 1, 1.4), W('כהן', 5, 5.25), W('שלוש', 9, 9.4)], text: 'קאן' },
+    { name: 'later in the line', words: [W('אחת', 1, 1.4), W('כהן', 6.4, 6.7), W('שלוש', 9, 9.4)], text: 'קאן' },
+    { name: 'a namesake said unbleeped', words: [W('אחת', 1, 1.4), W('כהן', 5, 5.25), W('כהן', 6.2, 6.5), W('שלוש', 9, 9.4)], text: 'כהן' },
+  ]
+  for (const c of cases) {
+    const bleeped = new Set([1]), cues = [around[0], { ...around[1], wi: [c.words.length - 1] }]
+    for (const made of SHIFTS) {
+      const line = addHere(cues, c.words, made, 5, c.text)
+      moved(c.words)
+      const got = look(line, cues, c.words, bleeped)
+      if (!got.masked && !got.warn) fail(`${c.name}: readable, made at ${JSON.stringify(made)}: ${JSON.stringify([line, got.text])}`)
+    }
+  }
+
+  // "Start here" pulling a hand-made line back over a bleeped word.
+  {
+    const words = moved([W('אחת', 1, 1.4), W('כהן', 4, 4.25)])
+    const cues = [{ id: 1, start: 0.9, end: 1.4, text: 'אחת', wi: [0] }]
+    for (const t of SHIFTS) {
+      const line = { id: 99, start: 6, end: 8, text: 'קאן', wi: [] }
+      const moved = retimed(inOrder([...cues, line]), line, t, true, 3.9)
+      const got = look(moved, cues, words, new Set([1]))
+      if (!got.masked && !got.warn) fail(`start here at ${JSON.stringify(t)}: ${JSON.stringify([moved, got.text])}`)
+    }
+  }
+
+  // A cut between the word and the line's stored time: counted in the cut video, the word is still within reach.
+  {
+    const words = moved([W('אחת', 1, 1.4), W('כהן', 5, 5.25)]), cues = [{ id: 1, start: 0.9, end: 1.4, text: 'אחת', wi: [0] }]
+    const cuts = [[5.3, 9]]
+    setWordCuts(words, new CutMap(cuts))
+    const line = addHere(cues, words, { shift: -0.5, noGaps: false }, 5.1, 'קאן', cuts)
+    const got = look(line, cues, words, new Set([1]))
+    if (!(line.start >= 9) || (!got.masked && !got.warn)) fail('across a cut: ' + JSON.stringify([line, got.text]))
+  }
+
+  // Random videos. A line is typed (and maybe retimed) under one timing, then the timing is changed: wherever it shows over a bleeped word
+  // that no subtitle holds, it is masked or warned about, as a line made there with no shift is.
+  const names = ['כהן', 'לוי', 'דוד', 'שרה', 'מלך', 'גדול', 'בית', 'ספר']
+  let checked = 0
+  for (let run = 0; run < 1500; run++) {
+    const words = moved([])
+    let t0 = rnd()
+    for (let i = 0, n = 3 + Math.floor(rnd() * 8); i < n; i++) {
+      const len = 0.15 + rnd() * 0.5
+      words.push(W(names[Math.floor(rnd() * names.length)], t0, t0 + len))
+      t0 += len + (rnd() < 0.5 ? 0.05 : rnd() * 1.5)
+    }
+    // Recognized lines of 1 or 2 words; some of them deleted.
+    const cues = []
+    for (let i = 0; i < words.length;) {
+      const n = 1 + Math.floor(rnd() * 2), wi = [i, i + 1].slice(0, n).filter((k) => k < words.length)
+      if (rnd() < 0.6) cues.push({ id: cues.length + 1, start: Math.max(0, words[wi[0]].start - 0.1), end: words[wi[wi.length - 1]].end, text: wi.map((k) => words[k].text.trim()).join(' '), wi })
+      i += n
+    }
+    const bleeped = new Set(words.map((_, k) => k).filter(() => rnd() < 0.3))
+    if (!bleeped.size) bleeped.add(Math.floor(rnd() * words.length))
+    const made = SHIFTS[Math.floor(rnd() * SHIFTS.length)]
+    const said = words[[...bleeped][0]].text.trim()
+    const text = [said, said.slice(0, -1) + 'ם', 'קאן', names[Math.floor(rnd() * names.length)]][Math.floor(rnd() * 4)]
+    let line = addHere(cues, words, made, rnd() * t0, text)
+    if (!line) continue
+    if (rnd() < 0.4) line = retimed(inOrder([...cues, line]), line, made, rnd() < 0.5, rnd() * t0)
+    const got = look(line, cues, words, bleeped)
+    const i = got.all.indexOf(line)
+    for (const t of SHIFTS) {
+      const view = viewOf(t), at = view.times(got.all)
+      const under = got.orph.filter((k) => words[k].start < at[i].end && words[k].end > at[i].start)
+      if (!under.length) continue
+      checked++
+      const why = () => JSON.stringify({ words, cues, bleeped: [...bleeped], line, made, t, shown: at[i], under, got: [got.text, got.warn] })
+      // The same screen with no shift: every line stored where it now shows.
+      const there = got.all.map((c, k) => ({ ...c, start: at[k].start, end: at[k].end }))
+      const ref = { ...there[i], wi: handWords(there.filter((_, k) => k !== i), words, there[i].start, there[i].end) }
+      const want = look(ref, there.filter((_, k) => k !== i), words, bleeped)
+      // (A line whose text is its own words, one for one, was not typed into.)
+      const own = line.wi.length > 0 && line.text === line.wi.map((k) => words[k].text.trim()).join(' ')
+      if (!own && (want.masked || want.warn) && !got.masked && !got.warn) fail('shown here, readable with no warning: ' + why())
+      // A token that says the word shown under it is hidden, or warned about.
+      if (under.some((k) => words[k].text.trim() === text) && !got.masked && !got.warn) fail('the word itself shows: ' + why())
+    }
+    // Recognized lines nobody typed into get no new warning from a deleted neighbour, and with nothing bleeped nothing is masked.
+    for (const c of cues) {
+      if (c.wi.some((k) => bleeped.has(k))) continue
+      if (maskWarning(c, words, bleeped, got.orph)) fail('a warning on an untouched line: ' + JSON.stringify({ words, cues, bleeped: [...bleeped], c }))
+      if (maskCue(c, words, new Set(), []) !== c.text) fail('masked with nothing bleeped')
+    }
+    // A split never shows what the whole hid.
+    if (line.text.includes(' ') || cues.some((c) => c.text.includes(' '))) {
+      for (const c of got.all) {
+        if (!c.text.includes(' ')) continue
+        const was = maskCue(c, words, bleeped, got.orph)
+        const parts = splitCue(c, c.text.indexOf(' '), words, bleeped, got.orph)
+        if (!parts) continue
+        const after = got.all.flatMap((x) => (x === c ? parts : [x])), o = orphansOf(after, bleeped)
+        const now = parts.map((x) => maskCue(x, words, bleeped, o)).join(' ').split(' ')
+        if (was.split(' ').some((x, p) => x.includes('****') && !now[p].includes('****'))) fail('a split showed a hidden word: ' + JSON.stringify({ words, cues, c, was, now }))
+      }
+    }
+  }
+  if (checked < 2000) fail(`the property test did not test much: ${checked}`)
+
+  // The timing decides nothing until it was used: then what was masked or warned about still is (only more).
+  for (let run = 0; run < 600; run++) {
+    const words = []
+    let t0 = rnd()
+    for (let i = 0; i < 6; i++) { const len = 0.2 + rnd() * 0.4; words.push(W(names[Math.floor(rnd() * names.length)], t0, t0 + len)); t0 += len + rnd() }
+    const bleeped = new Set([Math.floor(rnd() * 6)]), k = Math.floor(rnd() * 5)
+    const line = { id: 1, start: words[k].start, end: words[k + 1].end, text: [words[k].text.trim(), words[[...bleeped][0]].text.trim(), 'קאן'][Math.floor(rnd() * 3)], wi: rnd() < 0.5 ? [k] : [] }
+    const before = look(line, [], words, bleeped)
+    moved(words)
+    const after = look({ ...line }, [], words, bleeped)
+    if (before.warn && !after.warn) fail('a warning lost')
+    if (before.text.split(' ').some((x, p) => x.includes('****') && !after.text.split(' ')[p].includes('****'))) fail('a masked word shows once the timing was used')
+  }
+
+  // A line made or retimed near either end of the video is still in it at any shift, and after the shift is taken off.
+  for (const shift of [-1, -0.5, 0, 0.5, 1]) {
+    const t = { shift, noGaps: false }
+    for (const at of [0, 0.2, END - 0.6, END - 0.1, END]) {
+      const line = addHere([], [], t, at, 'טקסט')
+      for (const c of [line, retimed([line], line, t, true, END), retimed([line], line, t, false, END), retimed([line], line, t, false, 0)]) {
+        if (!(c.end > c.start && c.start >= 0 && c.start < END)) fail(`outside the video at ${shift}, at ${at}: ${JSON.stringify(c)}`)
+        for (const other of [-1, 0, 1]) {
+          const [s] = viewOf({ shift: other, noGaps: false }).times([c])
+          if (!(s.end > s.start && s.start < END)) fail(`gone at shift ${other} (made at ${shift}, at ${at}): ${JSON.stringify([c, s])}`)
+        }
+      }
+      // The end can be dragged to the video's end as it is shown.
+      const [s] = viewOf(t).times([retimed([line], line, t, false, END)])
+      if (shift <= 0 && Math.abs(s.end - END) > 1e-6) fail(`the end stops short of the video's end at ${shift}: ${JSON.stringify(s)}`)
+    }
+  }
+}
 console.log('PASS')

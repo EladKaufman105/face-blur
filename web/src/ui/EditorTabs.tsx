@@ -395,7 +395,7 @@ function SpeechNote() {
 
 /** Subtitles: made on the device from the speech, then edited, styled and saved as SRT too. */
 /** When subtitles show (lib/cueshow.ts): [at] a subtitle with its shown times, [point] / [stored] a time each way. */
-export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number; stored: (t: number, end?: boolean) => number }
+export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number; stored: (t: number, end?: boolean) => number; latestStart: (room: number) => number }
 
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
@@ -468,8 +468,8 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     setFindResult(n === 0 ? t('לא נמצא') : t('הוחלפו %d', n))
   }
   const addHere = () => {
-    // The playhead is a shown time: the new subtitle takes the stored time that shows there.
-    const from = showing.stored(time)
+    // The playhead is a shown time: the new subtitle takes the stored time that shows there, in the video (with room for a line) at any shift.
+    const from = Math.min(showing.stored(time), showing.latestStart(0.4))
     if (cues.some((c) => from >= c.start && from < c.end)) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     const next = sorted.find((c) => c.start > from)
     const end = Math.min(from + 2, next ? next.start : from + 2)

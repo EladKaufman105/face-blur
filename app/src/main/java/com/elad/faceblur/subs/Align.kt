@@ -355,10 +355,17 @@ object Align {
      * What the recording says of the bleeped words, worked out once for all subtitles: the keys and normalized texts of the bleeped
      * words, and the texts said unbleeped and not cut out ("heard": a token that is one of them is a word heard as is).
      */
-    class Said(val keys: Set<String>, val norms: Set<String>, val heard: Set<String>, /** The same worked out as develop normalised quotes; null when no word's text is normalised differently. */ val legacy: Said? = null) {
-        override fun equals(other: Any?) = other is Said && keys == other.keys && norms == other.norms && heard == other.heard && legacy == other.legacy
+    class Said(val keys: Set<String>, val norms: Set<String>, val heard: Set<String>, /** The same worked out as develop normalised quotes; null when no word's text is normalised differently. */ val legacy: Said? = null,
+        /** Set once the project's subtitles have been shifted or held on screen: a hand-made line is then judged further (see [analyse]). */ val reach: Reach? = null) {
+        fun within(r: Reach?) = Said(keys, norms, heard, legacy, r)
+        override fun equals(other: Any?) = other is Said && keys == other.keys && norms == other.norms && heard == other.heard && legacy == other.legacy && reach == other.reach
         override fun hashCode() = keys.hashCode()
         companion object { val EMPTY = Said(emptySet(), emptySet(), emptySet()) }
+    }
+
+    /** The stretches cut out of the video (ms), to count in the cut video's time. */
+    data class Reach(val cuts: List<Pair<Long, Long>>) {
+        fun at(t: Long): Long = t - cuts.sumOf { (a, b) -> (min(t, b) - a).coerceAtLeast(0L) }
     }
 
     /** The [Said] of [words] with the [bleeped] ones; [cut] says which words are (mostly) cut out of the video. */
@@ -400,9 +407,38 @@ object Align {
         // warn on a line whose every token is, exactly, an unbleeped word the line holds (nothing was typed into it). A line that starts and ends
         // exactly with its own words is taken as it is; one with no word of its own already takes every bleeped word of the video as said in it.
         val own = wi.filter { words.getOrNull(it) != null }
+        val al = alignCue(r.tokens.map { it.t }, wi, words)
+        // Once the subtitles of a project have been shifted or held on screen ([CueShow]), a line typed or retimed by hand may show, or have
+        // been typed while it showed, over a bleeped word said well off its stored time. So a bleeped word that no subtitle holds, said
+        // anywhere a shift or "no gaps" can bring under the line (counted in the cut video's time, whatever the two are set to now), hides a
+        // token that says it, and warns on a line that was typed into and shows none. Nothing is stored or retimed for this.
+        val at = sd.reach
+        val near = if (at == null) emptyList() else orphans.filter { k ->
+            words.getOrNull(k) != null && k !in own && at.at(words[k].t.endMs) > at.at(startMs) - CueConst.CUE_SHIFT_MAX_MS &&
+                at.at(words[k].t.startMs) < at.at(endMs) + CueConst.CUE_SHIFT_MAX_MS + CueConst.CUE_NO_GAP_MS
+        }
+        if (near.isNotEmpty()) {
+            // (Nothing typed into it: its text is the words it holds, one for one.)
+            val untouched = r.tokens.size == wi.size && r.tokens.indices.all { p -> words.getOrNull(wi[p])?.let { keyOf(r.tokens[p].t) == keyOf(it.text) } == true }
+            val masked = LinkedHashSet(r.masked)
+            var warn = r.warn
+            for (k in near) {
+                val key = keyOf(words[k].text)
+                var found = false
+                r.tokens.forEachIndexed { p, x ->
+                    if (!hit(x.t, setOf(key))) return@forEachIndexed
+                    // (The line's own unbleeped word is not hidden for holding the other inside it, "שרון" for "רון"; the very same text is: which was typed can't be told.)
+                    val q = al.tok[p]
+                    if (keyOf(x.t) != key && q >= 0 && q !in al.weak && wi[q] !in bleeped && words.getOrNull(wi[q])?.let { keyOf(x.t) == keyOf(it.text) } == true) return@forEachIndexed
+                    masked += p
+                    found = true
+                }
+                if (!found && !untouched && r.tokens.isNotEmpty()) warn = true
+            }
+            r = Analysis(r.tokens, masked, warn, r.sound)
+        }
         if (own.isEmpty()) return r
         // Every token is, exactly, an unbleeped word the line holds, in their order: nothing was typed into it.
-        val al = alignCue(r.tokens.map { it.t }, wi, words)
         val asSaid = r.tokens.isNotEmpty() && r.tokens.indices.all { p ->
             val q = al.tok[p]
             q >= 0 && (p == 0 || q > al.tok[p - 1]) && wi[q] !in bleeped && words.getOrNull(wi[q])?.let { keyOf(r.tokens[p].t) == keyOf(it.text) } == true

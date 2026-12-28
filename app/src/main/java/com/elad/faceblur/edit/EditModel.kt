@@ -767,17 +767,20 @@ class EditModel(
      */
     private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
+    private var ctxMoved = false
     private var ctxStamp = 0
     /** The word list was replaced since [ctx] last looked: what was worked out for a subtitle is no longer good, even when the bleeped words and the texts look the same. */
     private var wordsReplaced = false
     private var ctxValue = Ctx(emptySet(), emptyList(), Align.Said.EMPTY, 0)
     private fun ctx(): Ctx {
-        if (ctxVersion != version) {
+        if (ctxVersion != version || ctxMoved != timing.moved) {
+            ctxMoved = timing.moved
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
             val owned = HashSet<Int>()
             for (c in cues) c.wi?.let { owned += it }
             val orphans = Align.orphansOf(owned, b)
-            val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
+            val heardIn = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
+            val said = if (b.isEmpty() || !timing.moved) heardIn else heardIn.within(Align.Reach(removed.map { (a, z) -> a to z }))
             val old = ctxValue
             ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
             wordsReplaced = false
@@ -1323,6 +1326,7 @@ class EditModel(
 
     /** Moves all the subtitles and closes their gaps on screen, in the export and in the .srt files; the stored times never change. */
     var timing = SubTiming()
+        set(value) { field = if (field.moved || !value.isDefault) value.copy(moved = true) else value }
 
     private val videoEndMs: Long get() = if (times.isEmpty()) 0L else (times.last() + (1e6f / fps.coerceAtLeast(1f)).toLong()) / 1000
 
@@ -1522,8 +1526,10 @@ class EditModel(
      * [ms] if any, up to the next one (at most 2.5 s). -1 if there's no room (< 0.4 s).
      */
     fun addCueInGap(ms: Long, maxMs: Long): Int {
-        val inside = cues.firstOrNull { ms >= it.startMs && ms < it.endMs }
-        val start = inside?.endMs ?: ms
+        // (In the video at any shift of the subtitles, with room for a line.)
+        val at = if (videoEndMs > 0) min(ms, cueShow().latestStart(400)) else ms
+        val inside = cues.firstOrNull { at >= it.startMs && at < it.endMs }
+        val start = inside?.endMs ?: at
         val next = cues.filter { it !== inside && it.startMs >= start }.minOfOrNull { it.startMs } ?: maxMs
         val end = min(next, start + 2500)
         if (end - start < 400) return -1
@@ -1701,7 +1707,13 @@ class EditModel(
     /** Moves a subtitle edge; no undo snapshot (see [beginGesture]). */
     fun setCueEdge(id: Int, start: Boolean, ms: Long) {
         val c = cue(id) ?: return
-        if (start) c.startMs = ms.coerceIn(0, max(0L, c.endMs - 100)) else { c.endMs = ms.coerceAtLeast(c.startMs + 100); c.handEnd = c.endMs }
+        val inVideo = videoEndMs > 0
+        if (start) {
+            c.startMs = (if (inVideo) min(ms, cueShow().latestStart(100)) else ms).coerceIn(0, max(0L, c.endMs - 100))
+        } else {
+            c.endMs = (if (inVideo) min(ms, cueShow().latestEnd()) else ms).coerceAtLeast(c.startMs + 100)
+            c.handEnd = c.endMs
+        }
         cues.sortBy { it.startMs }
         changed()
     }

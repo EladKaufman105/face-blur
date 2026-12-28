@@ -743,7 +743,7 @@ class EditorController(
 
     fun changeTiming(t: SubTiming) {
         model.timing = t
-        timingState = t
+        timingState = model.timing
     }
 
     /** When [c] shows (read in a composition it follows the edits and [subTiming]). */
@@ -804,7 +804,9 @@ class EditorController(
     /** A new, empty subtitle at the playhead, opened for typing (in a dialog, or in the list). */
     fun addCueHere(dialog: Boolean = true): Int {
         // Into the free time at the playhead (after the subtitle that's there, if any).
-        val id = model.addCueInGap(model.storedMs(nowMs), model.storedMs(msAtRelUs(timeOf(frameCount - 1) + frameUs), end = true))
+        val videoEnd = msAtRelUs(timeOf(frameCount - 1) + frameUs)
+        // (Not short of the video's end when the subtitles are moved later, as on the web.)
+        val id = model.addCueInGap(model.storedMs(nowMs), max(videoEnd, model.storedMs(videoEnd, end = true)))
         if (id < 0) {
             notice = t("אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.")
             return -1

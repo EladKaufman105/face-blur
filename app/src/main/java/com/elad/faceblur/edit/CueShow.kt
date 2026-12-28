@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The project's two display settings for subtitles: everything moved by [shiftMs] (negative: earlier), and [noGaps] between them. */
-data class SubTiming(val shiftMs: Int = 0, val noGaps: Boolean = false) {
+data class SubTiming(val shiftMs: Int = 0, val noGaps: Boolean = false, /** A shift or "no gaps" was set at some time (it stays set): the masking then looks further for hand-made lines ([com.elad.faceblur.subs.Align.analyse]). */ val moved: Boolean = false) {
     val isDefault get() = shiftMs == 0 && !noGaps
 
     companion object {
@@ -53,6 +53,14 @@ class CueShow(removed: List<LongArray>, private val timing: SubTiming, private v
     fun stored(t: Long, end: Boolean = false): Long = if (timing.shiftMs == 0) t else source(max(0L, kept(t) - timing.shiftMs), !end)
 
     /**
+     * The latest stored times a line made or retimed by hand may take, so that it is in the video at any shift (one stored past the end
+     * would be gone once the shift is taken off): [latestStart] leaves [room] before the end, [latestEnd] is the stored time that shows there.
+     */
+    fun latestStart(room: Long): Long = source(max(0L, kept(videoEndMs) - room), true)
+
+    fun latestEnd(): Long = if (timing.shiftMs == 0) videoEndMs else max(videoEndMs, source(max(0L, kept(videoEndMs) - timing.shiftMs), false))
+
+    /**
      * The shown times of subtitles with the stored [times] (start to end, in order of start). One cut out of the video entirely stays as
      * stored (it shows nowhere). A shift never takes one before the video's start or past its end so far that it is gone, or over its
      * neighbor: those keep at least [CueConst.CUE_LAST_MIN_MS] and push each other.
@@ -75,8 +83,10 @@ class CueShow(removed: List<LongArray>, private val timing: SubTiming, private v
         }
         if (shift > 0) {
             val last = max(kept(videoEndMs), b.maxOrNull() ?: 0L)
+            // (One that ends past the video, a line made by hand near the end, still starts inside it.)
+            val edge = if (videoEndMs > 0) kept(videoEndMs) else last
             for (i in n - 1 downTo 0) {
-                x[i] = min(x[i], max(a[i], last - keep[i]))
+                x[i] = min(x[i], max(a[i], edge - keep[i]))
                 y[i] = min(y[i], last)
                 if (i + 1 < n && b[i] <= a[i + 1] && y[i] > x[i + 1]) {
                     y[i] = x[i + 1]
