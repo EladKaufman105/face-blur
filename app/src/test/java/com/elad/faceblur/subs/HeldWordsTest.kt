@@ -12,46 +12,87 @@ import java.io.File
 import kotlin.math.max
 
 /**
- * A subtitle retimed off a word it holds ("Start here", "End here", a dragged edge) no longer keeps it, unless it shows it: the web's
- * tests/heldwords.cjs, with its shared vectors (shared/vectors/subs/held.json) and the reported case in the editor's model.
+ * A bleeped word that no subtitle holding it is on screen for (retimed off it: "Start here", "End here", a dragged edge) is masked or asked
+ * about by a subtitle that is on screen while it is said: the web's tests/heldwords.cjs, with its shared vectors
+ * (shared/vectors/subs/held.json and held-develop.json) and the reported cases in the editor's model.
  */
 class HeldWordsTest {
-    private fun vectors(): JSONObject {
+    private fun vectors(name: String): JSONObject {
         var d: File? = File("").absoluteFile
         while (d != null) {
-            val f = File(d, "shared/vectors/subs/held.json")
+            val f = File(d, "shared/vectors/subs/$name")
             if (f.exists()) return JSONObject(f.readText())
             d = d.parentFile
         }
-        error("shared/vectors/subs/held.json not found")
+        error("shared/vectors/subs/$name not found")
     }
 
     private fun ints(a: org.json.JSONArray) = (0 until a.length()).map { a.getInt(it) }
+    private fun ms(sec: Double) = Math.round(sec * 1000)
+
+    /** Per line of a vector's state: what it shows and whether it asks, as the editor's model works it out. */
+    private fun judge(words: List<SpokenWord>, lines: List<Align.Part>, bleeped: Set<Int>, cuts: org.json.JSONArray?): List<Pair<String, Boolean>> {
+        val spans = if (cuts == null) emptyList() else (0 until cuts.length()).map { cuts.getJSONArray(it).let { c -> ms(c.getDouble(0)) to ms(c.getDouble(1)) } }
+        val said = Align.saidOf(words, bleeped) { k ->
+            val a = words[k].t.rawStartMs
+            val b = max(words[k].t.rawEndMs, a + 80)
+            spans.sumOf { (x, y) -> max(0L, kotlin.math.min(y, b) - max(x, a)) } * 2 >= b - a
+        }
+        val orphans = Align.orphansOf(lines.flatMapTo(HashSet()) { it.wi }, bleeped)
+        val off = Align.offScreen(lines, bleeped, words)
+        return lines.map { l ->
+            val r = Align.analyse(l.text, l.wi, l.startMs, l.endMs, words, bleeped, orphans, said, off)
+            Align.maskText(l.text, r.masked) to (bleeped.isNotEmpty() && r.warn)
+        }
+    }
 
     @Test fun sharedVectors() {
-        val cases = vectors().getJSONArray("cases")
+        val cases = vectors("held.json").getJSONArray("cases")
         for (n in 0 until cases.length()) {
             val c = cases.getJSONObject(n)
             val ws = c.getJSONArray("words")
             val words = (0 until ws.length()).map {
                 val w = ws.getJSONObject(it)
-                SpokenWord(w.getString("text"), TimedWord(Math.round(w.getDouble("start") * 1000), Math.round(w.getDouble("end") * 1000)))
+                SpokenWord(w.getString("text"), TimedWord(ms(w.getDouble("start")), ms(w.getDouble("end"))))
             }
             val ls = c.getJSONArray("lines")
             val lines = (0 until ls.length()).map {
                 val l = ls.getJSONObject(it)
-                Align.Part(l.getString("text"), ints(l.getJSONArray("wi")), Math.round(l.getDouble("start") * 1000), Math.round(l.getDouble("end") * 1000))
+                Align.Part(l.getString("text"), ints(l.getJSONArray("wi")), ms(l.getDouble("start")), ms(l.getDouble("end")))
             }
-            val bleeped = ints(c.getJSONArray("bleeped")).toSet()
-            val orphans = Align.orphansOf(lines, bleeped, words)
+            val got = judge(words, lines, ints(c.getJSONArray("bleeped")).toSet(), c.optJSONArray("cut"))
             val want = c.getJSONArray("want")
-            lines.forEachIndexed { i, l ->
+            got.forEachIndexed { i, g ->
                 val w = want.getJSONArray(i)
-                val name = c.getString("name") + ", line $i"
-                assertEquals(name, w.getString(0), Align.maskCue(l.text, l.wi, l.startMs, l.endMs, words, bleeped, orphans))
-                assertEquals(name, w.getBoolean(1), Align.maskWarning(l.text, l.wi, l.startMs, l.endMs, words, bleeped, orphans))
+                assertEquals(c.getString("name") + ", line $i", w.getString(0) to w.getBoolean(1), g)
             }
         }
+    }
+
+    /** On the same states, nothing the rules masked or asked about before this one (held-develop.json) shows now. */
+    @Test fun nothingHiddenBeforeShows() {
+        val cases = vectors("held-develop.json").getJSONArray("cases")
+        var tokens = 0
+        for (n in 0 until cases.length()) {
+            val c = cases.getJSONObject(n)
+            val ws = c.getJSONArray("words")
+            val words = (0 until ws.length()).map { val w = ws.getJSONArray(it); SpokenWord(w.getString(0), TimedWord(ms(w.getDouble(1)), ms(w.getDouble(2)))) }
+            val ls = c.getJSONArray("lines")
+            val lines = (0 until ls.length()).map { val l = ls.getJSONArray(it); Align.Part(l.getString(2), ints(l.getJSONArray(3)), ms(l.getDouble(0)), ms(l.getDouble(1))) }
+            val got = judge(words, lines, ints(c.getJSONArray("bleeped")).toSet(), c.optJSONArray("cut"))
+            val before = c.getJSONArray("develop")
+            got.forEachIndexed { i, (text, warn) ->
+                val was = before.getJSONArray(i)
+                val now = text.split(Regex("\\s+"))
+                was.getString(0).split(Regex("\\s+")).forEachIndexed { p, t ->
+                    if (was.getBoolean(1) || t.contains("****")) {
+                        tokens++
+                        assertTrue("case $n, line $i showed \"${was.getString(0)}\", now \"$text\" with no warning", warn || now.getOrNull(p)?.contains("****") == true)
+                    }
+                }
+            }
+        }
+        assertTrue("$tokens tokens", tokens > 100)
     }
 
     /** "שלום" (2.2-2.6 s) and "כהן" (4.5-4.9 s), in no subtitle. */
@@ -64,10 +105,10 @@ class HeldWordsTest {
 
     private fun EditModel.shows(id: Int) = cue(id)!!.let { c -> Align.maskText(c.srcText, analysis(c).masked) to analysis(c).warn }
 
-    private fun reported(m: EditModel, bleepFirst: Boolean): Pair<Int, Int> {
+    private fun reported(m: EditModel, bleepFirst: Boolean, first: String = "שלום"): Pair<Int, Int> {
         if (bleepFirst) m.toggleBleepWord(1)
         val a = m.addCue(3500, 10_000)
-        m.editCueTexts(a, "שלום", "")
+        m.editCueTexts(a, first, "")
         m.setCueEdge(a, false, 4200)
         val b = m.addCue(4300, 10_000)
         m.editCueTexts(b, "קאן", "")
@@ -76,45 +117,59 @@ class HeldWordsTest {
     }
 
     @Test fun theReportedCase() {
-        for (first in listOf(true, false)) {
+        for (text in listOf("שלום", "כהן", "שלום כהן", "גזר", "")) for (bleepFirst in listOf(true, false)) {
             val m = model()
-            val (a, b) = reported(m, first)
-            assertEquals(listOf(1), m.cue(b)!!.wi)
-            assertEquals("****" to false, m.shows(b))
-            assertEquals("שלום" to false, m.shows(a))
-            // The first line deleted, or joined to the second: still hidden or asked about.
+            val (a, b) = reported(m, bleepFirst, text)
+            // (Bleeped after the lines were made: the second one does not hold the word, and is masked or asks.)
+            fun hidden() = m.shows(b).let { (shown, warn) -> warn || !shown.contains("קאן") }
+            if (bleepFirst) {
+                assertEquals("first line \"$text\"", listOf(1), m.cue(b)!!.wi)
+                assertEquals("first line \"$text\"", "****" to false, m.shows(b))
+            }
+            assertTrue("first line \"$text\"", hidden())
+            // The first line keeps the word and is judged as before.
+            assertEquals(listOf(1), m.cue(a)!!.wi)
+            // The first line deleted: still hidden.
             m.deleteCue(a)
-            assertEquals("****" to false, m.shows(b))
+            assertTrue("first line \"$text\"", hidden())
             assertTrue(m.undo())
-            assertTrue(m.mergeWithNext(a))
-            assertTrue(m.shows(a).let { (text, warn) -> warn || !text.contains("קאן") })
-            assertTrue(m.undo())
-            assertEquals("****" to false, m.shows(b))
+            assertTrue("first line \"$text\"", hidden())
         }
+        val m = model()
+        val (a, _) = reported(m, true)
+        assertTrue(m.mergeWithNext(a))
+        assertTrue(m.shows(a).let { (text, warn) -> warn || !text.contains("קאן") })
     }
 
     @Test fun aSecondLineMovedOntoTheWordAsks() {
-        val m = model()
-        m.toggleBleepWord(1)
-        val a = m.addCue(3500, 10_000)
-        m.editCueTexts(a, "שלום", "")
-        val b = m.addCue(6000, 10_000)
-        m.editCueTexts(b, "קאן", "")
-        m.setCueEdge(a, false, 4200)
-        m.setCueEdge(b, true, 4300)
-        assertEquals("קאן" to true, m.shows(b))
-        assertEquals("שלום" to false, m.shows(a))
-        // The first line back over the word: it is that line's again.
-        m.deleteCue(b)
-        m.setCueEdge(a, false, 5200)
-        assertEquals("****" to false, m.shows(a))
-        assertTrue(m.orphanWords().isEmpty())
-        m.setCueEdge(a, false, 4200)
-        assertEquals(listOf(1), m.orphanWords())
-        // A first line whose text may be the word keeps it hidden.
-        m.editCueTexts(a, "קאן", "")
-        assertEquals("****" to false, m.shows(a))
-        assertFalse(m.shows(a).first.contains("קאן"))
+        for (text in listOf("שלום", "כהן", "שלום כהן")) {
+            val m = model()
+            m.toggleBleepWord(1)
+            val a = m.addCue(3500, 10_000)
+            m.editCueTexts(a, text, "")
+            val b = m.addCue(6000, 10_000)
+            m.editCueTexts(b, "קאן", "")
+            m.setCueEdge(a, false, 4200)
+            m.setCueEdge(b, true, 4300)
+            assertEquals("first line \"$text\"", "קאן" to true, m.shows(b))
+            // The first line back over the word: it is that line's alone again.
+            m.deleteCue(b)
+            m.setCueEdge(a, false, 5200)
+            assertTrue(m.shows(a).let { (shown, warn) -> warn || !shown.contains("כהן") })
+            assertTrue(m.orphanWords().isEmpty())
+        }
+    }
+
+    /** A recognizer's line shortened off a word, then a new line over it, typed. */
+    @Test fun aRecognizedLineShortened() {
+        val said = listOf("אני" to (3000L to 3300L), "מכיר" to (3400L to 3800L), "את" to (3900L to 4100L), "כהן" to (4500L to 4900L), "היטב" to (5000L to 5400L))
+        val m = EditModel(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
+        m.setSentences(listOf(NewCue(2900, 5500, said.joinToString(" ") { it.first }, "", "he", said.map { TimedWord(it.second.first, it.second.second) })))
+        m.toggleBleepWord(3)
+        m.setCueEdge(m.cues[0].id, false, 4200)
+        val c = m.addCue(4300, 10_000)
+        m.editCueTexts(c, "קאן היטב", "")
+        assertTrue(m.shows(c).let { (text, warn) -> warn || !text.contains("קאן") })
     }
 
     /**
@@ -135,6 +190,7 @@ class HeldWordsTest {
         var farHit = 0
         val nearLeaks = ArrayList<String>()
         var farLeaks = 0
+        var offLeaks = 0
         for (round in 0 until rounds) {
             val rnd = java.util.Random(20261228L + round)
             val n = 6 + rnd.nextInt(8)
@@ -179,7 +235,11 @@ class HeldWordsTest {
                         val bad = forms.firstOrNull { f ->
                             f in tokens && m.words.indices.none { j -> j !in b && m.words[j].text == f && (j in c.wi.orEmpty() || (m.words[j].t.startMs < c.endMs && m.words[j].t.endMs > c.startMs)) }
                         } ?: continue
-                        if (forms.size > 1 && bad == forms.last()) farLeaks++
+                        if (forms.size > 1 && bad == forms.last()) {
+                            farLeaks++
+                            val holders = m.cues.filter { k in it.wi.orEmpty() }
+                            if (k !in c.wi.orEmpty() && holders.isNotEmpty() && holders.none { Align.saidDuring(m.words[k], it.startMs, it.endMs) }) offLeaks++
+                        }
                         else nearLeaks += "round $round: \"${c.srcText}\" ${c.startMs}-${c.endMs} wi ${c.wi} shows $bad for $word; $log"
                     }
                 }
@@ -244,9 +304,10 @@ class HeldWordsTest {
                 check()
             }
         }
-        println("held words random: judged $judged, far respellings readable $farLeaks, others ${nearLeaks.size}, hidden or asked far from any bleep $farHit of $far")
+        println("held words random: judged $judged, far respellings readable $farLeaks (held only off screen $offLeaks), others ${nearLeaks.size}, hidden or asked far from any bleep $farHit of $far")
         assertTrue("judged $judged", judged > 1000)
         assertTrue(nearLeaks.take(3).joinToString("\n"), nearLeaks.isEmpty())
+        assertEquals("far respellings readable, the word held only off screen", 0, offLeaks)
         assertTrue("$farLeaks far respellings readable", farLeaks <= rounds / 100)
         assertTrue("hidden or asked far from any bleep: $farHit of $far", farHit <= far * 0.08)
     }

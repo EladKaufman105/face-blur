@@ -30,7 +30,7 @@ for (const c of split) {
   let ok = JSON.stringify(got) === JSON.stringify(c.wi)
   if ('allowed' in c) {
     const bl = new Set(c.bleeped)
-    const r = splitCue({ id: 1, start: c.cue.start, end: c.cue.end, text: c.cue.text, wi: c.cue.wi }, toks[c.bounds[1]].i, c.words, bl, orphansOf([{ id: 1, start: 0, end: 1, text: "", wi: c.cue.wi }], bl))
+    const r = splitCue({ id: 1, start: c.cue.start, end: c.cue.end, text: c.cue.text, wi: c.cue.wi }, toks[c.bounds[1]].i, c.words, bl, orphansOf([{ id: 1, start: 0, end: 1, text: "", wi: c.cue.wi }], bl, c.words))
     ok = ok && (r !== null) === c.allowed && (!r || (r[0].text === c.a && r[1].text === c.b))
   }
   if (!ok) { bad++; console.error('FAIL split', c.name) }

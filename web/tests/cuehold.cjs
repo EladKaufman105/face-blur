@@ -112,13 +112,13 @@ const oldCues = (cues, ws) => cues.map((c, i) => {
   const spans = JSON.stringify(ws.map((w) => bleepSpan(w)))
   for (let mask = 1; mask < 256; mask += 7) {
     const b = new Set([0, 1, 2, 3, 4, 5, 6, 7].filter((k) => mask & (1 << k)))
-    const both = (cues) => cues.map((c) => [maskCue(c, ws, b, orphansOf(cues, b)), maskWarning(c, ws, b, orphansOf(cues, b))])
+    const both = (cues) => cues.map((c) => [maskCue(c, ws, b, orphansOf(cues, b, ws)), maskWarning(c, ws, b, orphansOf(cues, b, ws))])
     if (JSON.stringify(both(held)) !== JSON.stringify(both(old))) fail('masked text or warning differs for ' + [...b] + ': ' + JSON.stringify(both(held)) + ' vs ' + JSON.stringify(both(old)))
     // a cue deleted (whose first word may be bleeped): the neighbours' times decide which of them takes its words for orphans: it may mask more
     // or warn, never less (only stricter, never weaker)
     for (let d = 0; d < held.length; d++) {
       const rest = (cues) => cues.filter((_, i) => i !== d)
-      const w2 = (cues) => rest(cues).map((c) => [maskCue(c, ws, b, orphansOf(rest(cues), b)), maskWarning(c, ws, b, orphansOf(rest(cues), b))])
+      const w2 = (cues) => rest(cues).map((c) => [maskCue(c, ws, b, orphansOf(rest(cues), b, ws)), maskWarning(c, ws, b, orphansOf(rest(cues), b, ws))])
       // per token: every token the old cue's text masked is masked in the new cue's text too (not only as many)
       const toks = (x) => x.split(/\s+/)
       const weaker = (m, om) => { const a = toks(m), b = toks(om); return a.length !== b.length || b.some((tk, k) => /\*{4}/.test(tk) && !/\*{4}/.test(a[k])) }
@@ -158,7 +158,7 @@ for (let r = 0; r < 4000; r++) {
     const cues = made.slice(1), b = new Set([4])
     const c = { id: 1e6, start: made[0].start, end: cues[0].start, text: typed, wi: handWords(cues, ws, made[0].start, cues[0].start) }
     const all = [c, ...cues]
-    if (!maskCue(c, ws, b, orphansOf(all, b)).endsWith('****')) fail('a bleeped short last word typed in another spelling shows: ' + maskCue(c, ws, b, orphansOf(all, b)))
+    if (!maskCue(c, ws, b, orphansOf(all, b, ws)).endsWith('****')) fail('a bleeped short last word typed in another spelling shows: ' + maskCue(c, ws, b, orphansOf(all, b, ws)))
   }
 }
 

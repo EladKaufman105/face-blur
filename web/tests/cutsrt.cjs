@@ -76,7 +76,7 @@ eq('line break kept in the middle', dropCutWords([br], new CutMap([[3, 3.9]]), w
   const c = { id: 20, start: 0, end: 1.9, text: 'john said hi there', wi: [0, 1, 2, 3] }
   const out = dropCutWords([c], new CutMap([[0.5, 0.9]]), w)
   eq('john cut', out.map((x) => [x.text, x.wi]), [['said hi there', [0, 2, 3]]])
-  const shownOut = maskCue(out[0], w, bl, orphansOf(out, bl))
+  const shownOut = maskCue(out[0], w, bl, orphansOf(out, bl, w))
   if (/john/i.test(shownOut)) fail('john shows after the cut: ' + shownOut)
   // A filler of no length, cut by its 80 ms.
   const z = W([['a', 0, 0.5], ['ummm', 0.6, 0.6], ['b', 0.7, 1.2]])
@@ -108,7 +108,7 @@ eq('line break kept in the middle', dropCutWords([br], new CutMap([[3, 3.9]]), w
 
 // ---- round 5 review: the export is the preview with the cut words taken out; the warnings; retimed and imported subtitles
 {
-  const exportOf = (cue, w, bl, cut) => dropCutWords([cue], new CutMap([cut]), w, (c) => maskCue(c, w, bl, orphansOf([cue], bl))).map((c) => c.text)
+  const exportOf = (cue, w, bl, cut) => dropCutWords([cue], new CutMap([cut]), w, (c) => maskCue(c, w, bl, orphansOf([cue], bl, w))).map((c) => c.text)
   eq('export, jhon after um cut', exportOf({ id: 30, start: 0, end: 1, text: 'hey um jhon', wi: [0, 1] }, W([['um', 0, 0.3], ['john', 0.5, 0.8]]), new Set([1]), [0, 0.3]), ['hey ****'])
   eq('export, דאני after אמ cut', exportOf({ id: 31, start: 0, end: 1, text: 'טוב אמ דאני', wi: [0, 1] }, W([['אמ', 0, 0.3], ['דני', 0.5, 0.8]]), new Set([1]), [0, 0.3]), ['טוב ****'])
   // A bleeped word that is not its text or a prefix form of it says so (and is hidden where it was found).
@@ -140,7 +140,7 @@ eq('line break kept in the middle', dropCutWords([br], new CutMap([[3, 3.9]]), w
   const tb = new Set([0])
   for (const cuts of [[], [[5, 6]]]) for (const trm of [undefined, 'דני אמר שלום']) {
     const c = { id: 38, start: 0, end: 1.2, text: 'דני אמר שלום', wi: [0, 1, 2], tr: 'Danny said hello', ...(trm ? { trm } : {}) }
-    const orph = orphansOf([c], tb), masked = (x) => maskCue(x, tw, tb, orph)
+    const orph = orphansOf([c], tb, tw), masked = (x) => maskCue(x, tw, tb, orph)
     const out = dropCutWords([c], new CutMap(cuts), tw, masked).map((x) => shownText(x, x.text, 'both', true))
     if (out[0].includes('Danny')) fail('translation leaked: ' + JSON.stringify(out) + ' trm=' + trm)
   }

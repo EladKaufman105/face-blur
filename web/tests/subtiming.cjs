@@ -132,11 +132,11 @@ for (const list of [file, [{ start: 0.1, end: 0.4 }, { start: 5.9, end: 7.5 }]])
     const sorted = (l) => [...l].sort((a, b) => a.start - b.start)
     const stored = (q) => sorted(q.cues).map((c) => [ms(c.start), ms(c.end), c.text, c.wi ?? []])
     const looks = (q) => {
-      const orph = S.orphansOf(q.cues, q.bleeped)
+      const orph = S.orphansOf(q.cues, q.bleeped, q.words)
       return sorted(q.cues).map((c) => [maskCue(c, q.words, q.bleeped, orph), maskWarning(c, q.words, q.bleeped, orph)])
     }
     const exported = (q, timing) => {
-      const orph = S.orphansOf(q.cues, q.bleeped)
+      const orph = S.orphansOf(q.cues, q.bleeped, q.words)
       return atShownTimes(dropCutWords(q.cues, cm, q.words, (c) => maskCue(c, q.words, q.bleeped, orph)), q.cues, q.words, cuts, timing, end).map((c) => [c.text, c.wi ?? []])
     }
     const log = []
@@ -174,7 +174,7 @@ for (const list of [file, [{ start: 0.1, end: 0.4 }, { start: 5.9, end: 7.5 }]])
       else if (op === 'split') {
         const space = of(p).text.indexOf(' ')
         if (space < 0) continue
-        both((s, c) => { const two = S.splitCue(c, space, s.words, s.bleeped, S.orphansOf(s.cues, s.bleeped)); if (two) { put(s, c, ...two); if (s === p) count.split++ } })
+        both((s, c) => { const two = S.splitCue(c, space, s.words, s.bleeped, S.orphansOf(s.cues, s.bleeped, s.words)); if (two) { put(s, c, ...two); if (s === p) count.split++ } })
       } else if (op === 'playhead') {
         // The playhead inside the line: the same place in it, on screen with the settings and as stored without.
         const c = of(p)
@@ -184,7 +184,7 @@ for (const list of [file, [{ start: 0.1, end: 0.4 }, { start: 5.9, end: 7.5 }]])
         // (Not a place inside a cut, or one the shift takes before the video's start: nothing shows there.)
         if (Math.abs(back - place) > 2e-6) continue
         count.playhead++
-        both((s, c2) => { const two = S.splitCueAtTime(c2, s === p ? back : place, s.words, s.bleeped, S.orphansOf(s.cues, s.bleeped)); if (two) put(s, c2, ...two) })
+        both((s, c2) => { const two = S.splitCueAtTime(c2, s === p ? back : place, s.words, s.bleeped, S.orphansOf(s.cues, s.bleeped, s.words)); if (two) put(s, c2, ...two) })
       } else if (op === 'join') {
         if (i + 1 >= p.cues.length) continue
         count.join++

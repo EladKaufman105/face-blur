@@ -50,7 +50,7 @@ import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -2266,7 +2266,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
   const maskWarned = useMemo(() => {
     if (subStyle.maskBleeped === false) return []
-    const key = [words, bleeped, orphans.join(','), cutMap]
+    const key = [words, bleeped, orphansKey(orphans), cutMap]
     if (key.some((k, i) => k !== warnCache.current.key[i])) warnCache.current = { key, byCue: new WeakMap() }
     const by = warnCache.current.byCue
     return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })

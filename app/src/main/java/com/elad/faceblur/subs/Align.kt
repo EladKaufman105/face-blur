@@ -348,54 +348,41 @@ object Align {
         return Alignment(false, tok, word, near, weak, form)
     }
 
-    /** The bleeped words outside [owned] (the words some subtitle keeps), in order. */
+    /** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said. [owned]: the words some subtitle holds. */
     fun orphansOf(owned: Set<Int>, bleeped: Set<Int>): List<Int> = bleeped.filter { it !in owned }.sorted()
 
     // A retime ("Start here", "End here", a dragged edge) keeps a subtitle's words, so it can hold one that is no longer said while it is on
-    // screen. It still [keepsWord] it only while its text shows it; else the word counts for the other subtitles as one that none holds (the
-    // web's `keepsWord`; shared vectors: shared/vectors/subs/held.json).
+    // screen. Another subtitle that is on screen while such a word is said must mask it or ask, as for a word that no subtitle holds. The
+    // holder keeps the word and is judged as before: all of this only adds masking and warnings (the web's `Orphans.off` and `orphansFor`).
 
-    /** Whether [w] is said while a subtitle at [startMs]..[endMs] is on screen. */
-    fun saidDuring(w: SpokenWord, startMs: Long, endMs: Long) = w.t.startMs < endMs - 1 && max(w.t.endMs, w.t.startMs + 80) > startMs + 1
+    /** Whether [w] is said while a subtitle shown from [startMs] to [endMs] is on screen. */
+    fun saidDuring(w: SpokenWord, startMs: Long, endMs: Long): Boolean = w.t.startMs < endMs - 1 && max(w.t.endMs, w.t.startMs + 80) > startMs + 1
 
-    /** Whether some token of [text] is exactly the word [w]. */
-    fun showsWord(text: String, w: SpokenWord): Boolean = keyOf(w.text).let { key -> tokensOf(text).any { keyOf(it.t) == key } }
-
-    /**
-     * Whether [line] still holds word [k] as far as the other subtitles go. A text that shows it may mean another word that reads the same, so
-     * then it counts only if there is none, or the line has some other word of its own on screen (the recognizer's lines can leave before a
-     * short last word).
-     */
-    private fun keepsWord(line: Part, k: Int, words: List<SpokenWord>): Boolean {
-        val w = words[k]
-        if (saidDuring(w, line.startMs, line.endMs)) return true
-        if (!showsWord(line.text, w)) return false
-        val key = keyOf(w.text)
-        return words.indices.none { it != k && keyOf(words[it].text) == key } ||
-            line.wi.any { it != k && it in words.indices && saidDuring(words[it], line.startMs, line.endMs) }
-    }
-
-    /** The bleeped words that no subtitle of [lines] keeps (deleted, or retimed off them): they are still said. */
-    fun orphansOf(lines: List<Part>, bleeped: Set<Int>, words: List<SpokenWord>): List<Int> {
+    /** The bleeped words that only subtitles off screen hold: not said while any holder is on screen. */
+    fun offScreen(lines: List<Part>, bleeped: Set<Int>, words: List<SpokenWord>): List<Int> {
         if (bleeped.isEmpty()) return emptyList()
-        val owned = HashSet<Int>()
-        for (c in lines) for (k in c.wi) if (k in bleeped && (k !in words.indices || keepsWord(c, k, words))) owned += k
-        return orphansOf(owned, bleeped)
+        val held = HashSet<Int>()
+        val shown = HashSet<Int>()
+        for (c in lines) for (k in c.wi) if (k in bleeped && words.getOrNull(k) != null) {
+            held += k
+            if (saidDuring(words[k], c.startMs, c.endMs)) shown += k
+        }
+        return held.filter { it !in shown }.sorted()
     }
 
+    /** Whether [tokens] are the words [wi] as said, one for one: a line of the recognizer that nothing was typed into. */
+    private fun asSaid(tokens: List<Tok>, wi: List<Int>, words: List<SpokenWord>): Boolean =
+        wi.isNotEmpty() && tokens.size == wi.size && wi.indices.all { p -> words.getOrNull(wi[p])?.let { keyOf(it.text) == keyOf(tokens[p].t) } == true }
+
     /**
-     * The words a subtitle is judged by: its own, without the bleeped ones not said while it is on screen when its text is surely about something
-     * else (every token is exactly another word of the recording, and none looks like the one left out). Any other text may be that word respelled.
+     * The words that count for a subtitle as held by no subtitle: [orphans], and for one that was typed into or made by hand those of [off]
+     * (see [offScreen]) that are said while it is on screen. A recognizer's line left as it was says nothing new, and one may leave before a
+     * short last word of its own, so the next such line is not asked about.
      */
-    private fun judgedWi(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>): List<Int> {
-        fun out(k: Int): Boolean {
-            if (k !in bleeped || k !in words.indices || saidDuring(words[k], startMs, endMs)) return false
-            val key = setOf(keyOf(words[k].text))
-            val norm = normWord(words[k].text)
-            val toks = tokensOf(text)
-            return toks.isNotEmpty() && toks.all { x -> !hit(x.t, key) && !looksLike(x.t, norm) && keyOf(x.t).let { t -> words.any { keyOf(it.text) == t } } }
-        }
-        return if (wi.any { out(it) }) wi.filterNot { out(it) } else wi
+    private fun orphansFor(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, orphans: List<Int>, off: List<Int>): List<Int> {
+        if (off.isEmpty()) return orphans
+        val more = off.filter { it !in wi && words.getOrNull(it) != null && saidDuring(words[it], startMs, endMs) }
+        return if (more.isEmpty() || asSaid(tokensOf(text), wi, words)) orphans else orphans + more
     }
 
     /**
@@ -436,10 +423,10 @@ object Align {
     /**
      * Which tokens of a subtitle ([text], its words [wi], shown from [startMs] to [endMs]) are masked, and whether a bleeped word may
      * show (the web's `analyse`). [bleeped]: the recording's bleeped words (indices into [words]); [orphans]: those in no subtitle:
-     * the ones that start inside the subtitle's time count as its own, by text.
+     * the ones that start inside the subtitle's time count as its own, by text. [off]: see [offScreen].
      */
-    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Analysis =
-        analyseReach(text, judgedWi(text, wi, startMs, endMs, words, bleeped), startMs, endMs, words, bleeped, orphans, said)
+    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList()): Analysis =
+        analyseReach(text, wi, startMs, endMs, words, bleeped, orphansFor(text, wi, startMs, endMs, words, orphans, off), said)
 
     private fun analyseReach(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said?): Analysis {
         val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
@@ -659,14 +646,14 @@ object Align {
     }
 
     /** The subtitle's text as the video shows it: its bleeped words as ****. */
-    fun maskCue(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): String {
+    fun maskCue(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, off: List<Int> = emptyList()): String {
         if (bleeped.isEmpty()) return text
-        return maskText(text, analyse(text, wi, startMs, endMs, words, bleeped, orphans).masked)
+        return maskText(text, analyse(text, wi, startMs, endMs, words, bleeped, orphans, off = off).masked)
     }
 
     /** Whether a bleeped word of the subtitle is in none of its tokens and the text no longer fits its words: it may show. */
-    fun maskWarning(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean =
-        bleeped.isNotEmpty() && analyse(text, wi, startMs, endMs, words, bleeped, orphans).warn
+    fun maskWarning(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, off: List<Int> = emptyList()): Boolean =
+        bleeped.isNotEmpty() && analyse(text, wi, startMs, endMs, words, bleeped, orphans, off = off).warn
 
     /** The words with no subtitle yet that start inside [startMs, endMs] (what a subtitle made by hand there holds). */
     fun unownedIn(owned: Set<Int>, words: List<SpokenWord>, startMs: Long, endMs: Long): List<Int> =
@@ -718,18 +705,18 @@ object Align {
      * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid and does not warn,
      * and [before] did not warn either: otherwise the words could not tell where they went, and a bleeped word may show.
      */
-    fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Boolean {
+    fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList()): Boolean {
         if (bleeped.isEmpty() && orphans.isEmpty()) return true
         val sd = if (said != null) said else saidOf(words, bleeped)
         fun scan(list: List<Part>): Pair<Set<Int>, Boolean> {
             val m = HashSet<Int>()
-            var off = 0
+            var at = 0
             var warn = false
             for (c in list) {
-                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans, sd)
-                for (p in r.masked) m += off + p
+                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans, sd, off)
+                for (p in r.masked) m += at + p
                 if (r.warn) warn = true
-                off += r.tokens.size
+                at += r.tokens.size
             }
             return m to warn
         }
@@ -740,12 +727,12 @@ object Align {
     }
 
     /** The split of one subtitle into two (the web's `splitCue`): refused when the subtitle or a half warns, or a half masks less than the whole did. */
-    fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Boolean {
+    fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null, off: List<Int> = emptyList()): Boolean {
         if (bleeped.isEmpty()) return true
         val sd = said ?: saidOf(words, bleeped)
-        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans, sd)
-        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans, sd)
-        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans, sd)
+        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans, sd, off)
+        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans, sd, off)
+        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans, sd, off)
         val n1 = h1.tokens.size
         return !(was.warn || h1.warn || h2.warn || was.masked.any { p -> !(if (p < n1) p in h1.masked else (p - n1) in h2.masked) })
     }

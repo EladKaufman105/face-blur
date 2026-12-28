@@ -69,7 +69,7 @@ for (let it = 0; it < cases; it++) {
   const info = { it, edits, text, words: words.map((w) => w.text.trim() + (w.end === w.start ? '(0)' : '')), cuts: cuts.map((c) => c.map((x) => +x.toFixed(2))), bleeped: [...bleeped] }
   const isCut = (k) => covers(cm, ...wordSpan(words[k]))
   const keyCount = (k) => words.filter((w) => normWord(w.text) === normWord(words[k].text)).length
-  const orph = orphansOf([cue], bleeped)
+  const orph = orphansOf([cue], bleeped, words)
   const preview = toks(maskCue(cue, words, bleeped, orph))
   const rawWarn = maskWarning(cue, words, bleeped, orph)
   // the export pipeline of the editor

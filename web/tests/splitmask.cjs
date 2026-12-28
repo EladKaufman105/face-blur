@@ -133,7 +133,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
 {
   const w = W([['hello.', 1], ['you', 3], ['are', 3.3], ['bad.', 3.6]])
   const cues = wordsToCues(w), b = new Set([3])
-  const left = [cues[0]], orph = orphansOf(left, b)
+  const left = [cues[0]], orph = orphansOf(left, b, w)
   eq('orphan', orph, [3])
   const typed = { id: 999, start: 3, end: 4.2, text: 'you are bad.', wi: [] }
   eq('typed over the orphan', [maskCue(typed, w, b, orph), maskWarning(typed, w, b, orph)], ['you are ****.', false])
@@ -142,7 +142,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
   eq('typed far from it', maskCue({ ...typed, start: 10, end: 11 }, w, b, orph), 'you are ****.')
   eq('made by hand: the free words are its', unownedIn(left, w, 3, 4.2), [1, 2, 3])
   const owned = { ...typed, wi: unownedIn(left, w, 3, 4.2) }
-  eq('hand-made with its words', [maskCue(owned, w, b, orphansOf([...left, owned], b)), maskWarning(owned, w, b)], ['you are ****.', false])
+  eq('hand-made with its words', [maskCue(owned, w, b, orphansOf([...left, owned], b, w)), maskWarning(owned, w, b)], ['you are ****.', false])
 }
 // ---- a bleeped name joined to another word, a name taken out of a first word, a word heard only where it is cut out
 {
@@ -152,24 +152,24 @@ const toks = (s) => s.match(/\S+/g) ?? []
   const b = new Set([1])
   for (const text of ['teran labe-fevur lipe', 'teran fevur-labe lipe', 'teran fevur־labe lipe']) {
     const B = { id: 2, start: 2, end: 3.5, text, wi: [3, 4, 5] }
-    const o = orphansOf([A, B], b)
+    const o = orphansOf([A, B], b, w)
     eq('joined name hidden: ' + text, [maskCue(B, w, b, o).includes('****'), maskCue(B, w, b, o).includes('labe')], [true, false])
   }
   const J = { id: 2, start: 2, end: 3.5, text: 'teran fevur-labey lipe', wi: [3, 4, 5] }
-  eq('joined respelling warns', maskWarning(J, w, b, orphansOf([A, J], b)), true)
+  eq('joined respelling warns', maskWarning(J, w, b, orphansOf([A, J], b, w)), true)
   // The name taken out of the first word of a cue: the cue before it is innocent.
   const w2 = W([['teran', 0], ['fevur', 0.5], ['lipe', 1], ['labe', 1.5], ['kote', 2], ['muver', 2.5]])
   const P = { id: 1, start: 0, end: 1.5, text: 'teran fevur lipe', wi: [0, 1, 2] }
   const Q = { id: 2, start: 1.5, end: 3, text: 'he kote muver', wi: [3, 4, 5] }
-  const b2 = new Set([3]), o2 = orphansOf([P, Q], b2)
+  const b2 = new Set([3]), o2 = orphansOf([P, Q], b2, w2)
   eq('neighbour of a taken-out name', [maskWarning(P, w2, b2, o2), maskWarning(Q, w2, b2, o2)], [false, false])
   // "dani" said elsewhere but cut out of the video is not a word heard.
   const w3 = W([['kote', 0], ['danny', 0.5], ['muver', 1], ['teran', 2], ['dani', 2.5], ['lipe', 3]])
   const H = { id: 3, start: 5, end: 6, text: 'dani said', wi: [] }
   const b3 = new Set([1]), cues3 = [{ id: 1, start: 0, end: 1.5, text: 'kote danny muver', wi: [0, 1, 2] }, { id: 2, start: 2, end: 3.5, text: 'teran dani lipe', wi: [3, 4, 5] }, H]
-  eq('dani is heard', maskWarning(H, w3, b3, orphansOf(cues3, b3)), false)
+  eq('dani is heard', maskWarning(H, w3, b3, orphansOf(cues3, b3, w3)), false)
   S.setWordCuts(w3, new CutMap([[2.45, 2.75]]))
-  eq('dani is cut out: not heard', maskWarning(H, w3, b3, orphansOf(cues3, b3)), true)
+  eq('dani is cut out: not heard', maskWarning(H, w3, b3, orphansOf(cues3, b3, w3)), true)
   S.setWordCuts(w3, new CutMap([]))
 }
 // ---- migration: a word goes to one subtitle only; an empty one has no warning
@@ -216,9 +216,9 @@ const toks = (s) => s.match(/\S+/g) ?? []
     for (const x of cues) {
       const wi = cueWi(x)
       const mine = wi.filter((k) => b.has(k))
-      const orph0 = orphansOf(cues, b).filter((k) => words[k].start >= x.start - 0.01 && words[k].start < x.end + 0.01)
+      const orph0 = orphansOf(cues, b, words).filter((k) => words[k].start >= x.start - 0.01 && words[k].start < x.end + 0.01)
       if (!mine.length && !orph0.length) continue
-      const orph = orphansOf(cues, b)
+      const orph = orphansOf(cues, b, words)
       const m = maskCue(x, words, b, orph), warn = maskWarning(x, words, b, orph)
       const tk = toks(x.text), mt = toks(m)
       const exact = tk.length === wi.length && wi.every((k, p) => normWord(tk[p]) === normWord(words[k].text) || (normWord(tk[p]) === '' && tk[p] === words[k].text.trim()))
@@ -262,13 +262,13 @@ const toks = (s) => s.match(/\S+/g) ?? []
         const tk = [...c.text.matchAll(/\S+/g)]
         if (tk.length < 2) continue
         const at = rnd() < 0.7 ? tk[1 + Math.floor(rnd() * (tk.length - 1))].index : Math.floor(rnd() * c.text.length)
-        const p = splitCue(c, at, words, b, orphansOf(cues, b))
+        const p = splitCue(c, at, words, b, orphansOf(cues, b, words))
         log.push(['split', c.id, at, !!p])
         if (!p) { ops.refused++; continue }
         push(); ops.split++; cues = cues.flatMap((x) => (x.id === c.id ? p : [x]))
       } else if (r < 0.32) {
         const tm = c.start + rnd() * (c.end - c.start)
-        const p = splitCueAtTime(c, tm, words, b, orphansOf(cues, b))
+        const p = splitCueAtTime(c, tm, words, b, orphansOf(cues, b, words))
         log.push(['splitT', c.id, tm, !!p])
         if (!p) { ops.refused++; continue }
         push(); ops.splitT++; cues = cues.flatMap((x) => (x.id === c.id ? p : [x]))
@@ -291,7 +291,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
         b = new Set(b); if (b.has(k)) b.delete(k); else b.add(k)
       } else if (r < 0.8) {
         // a subtitle made by hand over a bleeped word that has none, typed as said or not; sometimes it is given the free words
-        const orph = orphansOf(cues, b)
+        const orph = orphansOf(cues, b, words)
         if (!orph.length) continue
         const k = pick(orph), start = words[k].start - 0.3, end = words[k].end + 0.5
         const free = handWords(cues, words, start, end)
@@ -314,7 +314,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
         log.push(['edit', c.id, text]); push(); ops.edit++; cues = cues.map((x) => (x.id === c.id ? { ...x, text, _re: undefined } : x))
       } else if (r < 0.95) {
         // translated from the masked text (as the tab does), or an old translation of the raw text
-        const fromMasked = rnd() < 0.6, src = fromMasked ? maskCue(c, words, b, orphansOf(cues, b)) : c.text
+        const fromMasked = rnd() < 0.6, src = fromMasked ? maskCue(c, words, b, orphansOf(cues, b, words)) : c.text
         log.push(['tr', c.id, fromMasked]); push(); ops.tr++
         cues = cues.map((x) => (x.id === c.id ? (fromMasked ? { ...x, tr: '«T» ' + src, trm: src } : { ...x, tr: '«T» ' + src, trm: undefined }) : x))
       } else if (stack.length) {
@@ -375,7 +375,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
       both.push([oc.find((c) => c.id === made[k].id), oc, nc.find((c) => c.id === made[k].id), nc, (p) => p >= at])
     }
     for (const [oc, ocs, nc, ncs, ofTheWord] of both) {
-      const was = maskCue(oc, words, b, orphansOf(ocs, b)).split(/\s+/), now = maskCue(nc, words, b, orphansOf(ncs, b)).split(/\s+/)
+      const was = maskCue(oc, words, b, orphansOf(ocs, b, words)).split(/\s+/), now = maskCue(nc, words, b, orphansOf(ncs, b, words)).split(/\s+/)
       was.forEach((tk, p) => {
         if (!tk.includes('****') || !ofTheWord(p)) return
         checked++
@@ -442,13 +442,13 @@ console.log('PASS')
       const out = new Map()
       const rest = L.filter((_, i) => !gone.has(i))
       const judge = (kind, cues, line, pos) => {
-        const orphans = orphansOf(cues, b)
+        const orphans = orphansOf(cues, b, ws)
         const of = (c) => judgeLine(c, ws, b, orphans)
         const r = of(line)
         out.set(kind, { said: line.text, mask: r.masked.has(pos), warn: r.warn, any: cues.some((c) => of(c).warn) })
       }
       // untouched lines
-      const orphans = orphansOf(rest, b)
+      const orphans = orphansOf(rest, b, ws)
       const untouched = rest.map((c) => judgeLine(c, ws, b, orphans))
       // a neighbour edited to hold the word
       for (const [kind, c] of [['editPrev', [...L.slice(0, d)].reverse().find((x) => rest.includes(x))], ['editNext', L.slice(d + 1).find((x) => rest.includes(x))]]) {
@@ -524,7 +524,7 @@ console.log('PASS')
 {
   const Si = load(path.join(__dirname, '../src/lib/silence.ts'))
   const env = (tot, sp) => { const db = Float32Array.from({ length: tot * 50 }, (_, i) => (sp.some(([a, z]) => i * 0.02 >= a && i * 0.02 < z) ? -20 : -60)); return { db, thr: Si.quietBelow(db) } }
-  const view = (cues, ws, b) => { const o = orphansOf(cues, b); return cues.map((c) => ({ text: maskCue(c, ws, b, o), warn: maskWarning(c, ws, b, o) })) }
+  const view = (cues, ws, b) => { const o = orphansOf(cues, b, ws); return cues.map((c) => ({ text: maskCue(c, ws, b, o), warn: maskWarning(c, ws, b, o) })) }
   const hand = (cs, ws, at, id, maxEnd) => { const next = cs.find((c) => c.start > at), end = Math.min(at + 2, next ? next.start : maxEnd); return { id, start: at, end, text: '', wi: handWords(cs, ws, at, end) } }
   // The recognizer starts the bleeped first word 0.4 s early, in the pause, so the line appears after it; typed again by hand there.
   {
