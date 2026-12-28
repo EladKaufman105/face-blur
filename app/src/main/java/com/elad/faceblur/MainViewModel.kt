@@ -631,6 +631,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             translate = ctrl.translateOnCreate,
             subStyle = subtitleStyle,
             split = ctrl.split,
+            noGaps = ctrl.subTiming.noGaps,
             audio = ctrl.audio.copy(gainDb = 0f),
             cutSilences = ctrl.cutCount > 0, cutFillers = ctrl.cutCount > 0 && ctrl.model.cues.isNotEmpty(),
             background = ctrl.background,
@@ -757,7 +758,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         autosave?.cancel()
         autosave = viewModelScope.launch {
-            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
+            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
                 .drop(1)
                 .collectLatest {
                     delay(1500)
@@ -870,6 +871,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 j.optInt("frame"),
                 Background.fromJson(j.optJSONObject("background")),
                 when (val st = j.opt("stabilize")) { is Boolean -> if (st) 2 else 0; is Number -> st.toInt(); else -> 0 },
+                com.elad.faceblur.project.subTimingOf(j),
             )
             ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
             j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }

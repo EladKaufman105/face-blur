@@ -472,7 +472,7 @@ class CueHoldTest {
     @Test
     fun theSharedRevealVectorsGiveTheSameTimesAsTheWeb() {
         val cases = vectors().getJSONArray("reveal")
-        assertTrue(cases.length() >= 7)
+        assertTrue(cases.length() >= 8)
         for (n in 0 until cases.length()) {
             val c = cases.getJSONObject(n)
             val wa = c.getJSONArray("words")

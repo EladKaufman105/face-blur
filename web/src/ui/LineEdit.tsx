@@ -27,7 +27,9 @@ export function lineGone(c: Cue, words: Word[], cuts: Range[]): boolean {
  * A subtitle as one compact row of the list: its time, its text (two lines at most), and marks for the words cut or bleeped in it and for
  * the mask warning. No words, no text box: a tap opens the line (see [WordPicker] and the subtitles list).
  */
-export function LineRow({ c, words, cuts, bleeped, covered, warn, now, onOpen }: {
+export function LineRow({ c, at = c.start, words, cuts, bleeped, covered, warn, now, onOpen }: {
+  /** When it shows (the time on the row): [c] itself holds the stored times. */
+  at?: number
   c: Cue; words: Word[]; cuts: Range[]; bleeped: Set<number>; covered: Set<number>; warn: boolean; now: boolean; onOpen: () => void
 }) {
   const ws = cueWi(c)
@@ -35,7 +37,7 @@ export function LineRow({ c, words, cuts, bleeped, covered, warn, now, onOpen }:
   const beepN = ws.filter((k) => bleeped.has(k) || covered.has(k)).length
   return (
     <button class={'line-row' + (now ? ' now' : '') + (lineGone(c, words, cuts) ? ' gone' : '')} aria-expanded="false" onClick={onOpen}>
-      <span class="line-time" dir="ltr">{duration(c.start)}</span>
+      <span class="line-time" dir="ltr">{duration(at)}</span>
       <span class="line-body">
         <span class="line-text" dir="auto">{c.text.trim() || '…'}</span>
         {c.tr ? <span class="line-tr" dir="auto">{c.tr}</span> : null}

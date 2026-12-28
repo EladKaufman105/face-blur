@@ -1297,7 +1297,7 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
         val live = ctrl.previewOn && ctrl.liveBlur
         // Subtitles as they'll be burned in (faded when they won't be; a sample while styling).
         val nowMs = ctrl.nowMs
-        val cue = ctrl.model.cueAt(nowMs)
+        val cue = ctrl.shownCueAt(nowMs)
         // (The full-screen preview is the export: subtitles that will not be exported are not shown, nor the style panel's sample.)
         val faded = subs == SubLang.NONE
         val lang = if (faded) SubLang.BOTH else subs
@@ -1347,9 +1347,10 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             nc.save()
             nc.translate(fl, ft)
             if (cue != null) {
+                val at = ctrl.shown(cue)
                 subHit.rect = renderer.draw(
-                    nc, blocks, cue.startMs * 1000, cue.endMs * 1000, nowMs * 1000, style.forSpeaker(cue.speaker),
-                    fw.toInt(), fh.toInt(), cue.blockTimes(lang, trShown),
+                    nc, blocks, at.startMs * 1000, at.endMs * 1000, nowMs * 1000, style.forSpeaker(cue.speaker),
+                    fw.toInt(), fh.toInt(), ctrl.model.shownBlockTimes(cue, lang, trShown), at.sayEndMs * 1000,
                 )?.apply { offset(fl, ft) }
                 subHit.cueId = cue.id
             } else {
@@ -1642,8 +1643,8 @@ private class TimelineGeo(
         return null
     }
 
-    fun cueX0(c: Cue) = x(ctrl.cueRelUs(c.startMs))
-    fun cueX1(c: Cue) = x(ctrl.cueRelUs(c.endMs))
+    fun cueX0(c: Cue) = x(ctrl.cueRelUs(ctrl.shown(c).startMs))
+    fun cueX1(c: Cue) = x(ctrl.cueRelUs(ctrl.shown(c).endMs))
 
     fun sfxX0(c: SfxClip) = x(ctrl.cueRelUs(c.startMs))
     fun sfxX1(c: SfxClip) = max(x(ctrl.cueRelUs(c.endMs)), sfxX0(c) + sfxH * 1.6f)
@@ -2348,9 +2349,10 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                             Text(t("דובר"), style = MaterialTheme.typography.labelLarge)
                             SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
                         }
+                        val at = ctrl.shown(cue)
                         PropTimes(
-                            ltr(timecode(ctrl.cueRelUs(cue.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(cue.endMs))),
-                            (cue.endMs - cue.startMs) / 1000f,
+                            ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
+                            (at.endMs - at.startMs) / 1000f,
                         )
                         PanelPair {
                             PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })

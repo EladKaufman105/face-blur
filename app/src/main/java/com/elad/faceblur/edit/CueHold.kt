@@ -145,15 +145,15 @@ object CueHold {
     }
 
     /**
-     * When each word shows in the effects that reveal them one by one (the web's `revealStarts`; µs). A subtitle appears before its first
-     * word is said: the first word shows with it, and each later one as much before its recognized start (at most CUE_WORD_LEAD_MAX_MS),
-     * inside the subtitle, so none is left out. A subtitle that starts no earlier than its first word and lasts through its last one (moved
-     * by hand, or saved before this) keeps the recognized times as they are. Display only: the words keep their times.
+     * When each word shows in the effects that reveal them one by one (the web's `revealStarts`; µs): the first with the subtitle, each
+     * later one CUE_WORD_LEAD_MAX_MS before its recognized start (about when it would appear as a subtitle of its own), inside the subtitle,
+     * so none is left out. A subtitle that starts exactly at its first word and lasts through its last one (timed by the words alone, as
+     * saved before subtitles had a lead) keeps the recognized times as they are. Display only: the words keep their times.
      */
     fun revealStarts(starts: LongArray, lastEnd: Long, start: Long, end: Long): LongArray {
         val n = starts.size
-        if (n == 0 || !(start < starts[0] - 1000 || end < lastEnd - 1000 || starts[n - 1] >= end)) return starts
-        val lead = min(CueConst.CUE_WORD_LEAD_MAX_MS * 1000L, max(0L, starts[0] - start))
+        if (n == 0 || (kotlin.math.abs(start - starts[0]) <= 1000 && end >= lastEnd - 1000 && starts[n - 1] < end)) return starts
+        val lead = CueConst.CUE_WORD_LEAD_MAX_MS * 1000L
         val show = min(CueConst.CUE_WORD_SHOW_MS * 1000L, max(0L, end - start) / n)
         val out = LongArray(n) { if (it == 0) start else starts[it] - lead }
         var top = end - show

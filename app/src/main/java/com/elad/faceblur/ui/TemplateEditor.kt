@@ -394,6 +394,7 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
             }
         }
         SplitControls(SplitRule(p.splitWords ?: 0, p.splitChars ?: 0)) { r -> onChange(p.copy(splitWords = r.words, splitChars = r.chars)) }
+        NoGapsSwitch(p.noGaps == true) { onChange(p.copy(noGaps = it)) }
         SubtitleExportOptions(
             ExportOptions(subs = p.burn ?: SubLang.ORIGINAL, saveSrt = p.saveSrt ?: true),
             { o -> onChange(p.copy(burn = o.subs, saveSrt = o.saveSrt)) },

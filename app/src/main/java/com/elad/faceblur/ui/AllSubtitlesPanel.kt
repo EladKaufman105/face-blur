@@ -83,7 +83,14 @@ private val CharChoices = listOf(10, 15, 20, 25, 32, 42)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SplitControls(ctrl: EditorController) = SplitControls(ctrl.split) { ctrl.changeSplit(it) }
+fun SplitControls(ctrl: EditorController) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        SplitControls(ctrl.split) { ctrl.changeSplit(it) }
+        val t = ctrl.subTiming
+        NoGapsSwitch(t.noGaps) { ctrl.changeTiming(ctrl.subTiming.copy(noGaps = it)) }
+        TimingControls(t.shiftMs) { ctrl.changeTiming(ctrl.subTiming.copy(shiftMs = it)) }
+    }
+}
 
 /** The same choices on a plain value (a template's, where there is no video to cut yet). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -137,7 +144,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
         derivedStateOf {
             ctrl.version
             val ms = ctrl.nowMs
-            ctrl.model.cues.firstOrNull { ms >= it.startMs && ms < it.endMs }?.id
+            ctrl.shownCueAt(ms)?.id
         }
     }
     val speakers by remember(ctrl) {
@@ -313,7 +320,7 @@ internal fun lineData(ctrl: EditorController, id: Int): LineData? {
     val words = c.wi.orEmpty()
     return LineData(
         id = c.id,
-        startMs = c.startMs,
+        startMs = ctrl.shown(c).startMs,
         text = c.srcText.trim(),
         translation = c.otherText,
         cutN = words.count { m.wordCut(it) },
@@ -369,7 +376,7 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
     val actions = remember(ctrl, id) {
         LineActions(
             onClose = { ctrl.openLineId = null },
-            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, it.startMs) } },
+            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, ctrl.shown(it).startMs) } },
             onCutLine = { ctrl.toggleCutLine(id) },
             onTextFocus = ctrl::beginTextEdit,
             onText = { spoken, translation -> ctrl.typeCueText(id, spoken, translation) },

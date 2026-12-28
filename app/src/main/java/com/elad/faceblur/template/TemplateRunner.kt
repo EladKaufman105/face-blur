@@ -55,6 +55,7 @@ object TemplateRunner {
                                 ctrl.awaitIdle()
                             }
                         }
+                        if (s.noGaps) ctrl.changeTiming(ctrl.subTiming.copy(noGaps = true))
                         // Not a failure: the template asked for it.
                         if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
                     }

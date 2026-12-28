@@ -7,10 +7,10 @@ const DISMISS = 56
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } }
 
 /**
- * A notice at the bottom edge ("N faces found", with Undo): in its own color (not the timeline's), with an × and a swipe sideways (either way) to dismiss it. It does
+ * A notice at the bottom edge with one action ("N faces found" with Undo; the subtitle timing's Reset): in its own color (not the timeline's), with an × and a swipe sideways (either way) to dismiss it. It does
  * not move anything (it is fixed to the screen, where the editor puts it so that it covers no alert, strip or picture, see Editor.tsx).
  */
-export function NoticeToast({ text, lift, onUndo, onDismiss }: { text: string; lift: number | null; onUndo: () => void; onDismiss: () => void }) {
+export function NoticeToast({ cls, text, action, lift, onAction, onDismiss }: { cls: 'rerun-toast' | 'timing-toast'; text: string; action: string; lift: number | null; onAction: () => void; onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const gone = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -47,10 +47,10 @@ export function NoticeToast({ text, lift, onUndo, onDismiss }: { text: string; l
     addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
   }
   return (
-    <div ref={ref} class="snack notice-toast rerun-toast" role="status" style={lift !== null ? { bottom: `${lift}px` } : undefined} onPointerDown={(e) => { e.stopPropagation(); down(e) }}>
-      <span class="nt-ic" aria-hidden="true"><FacesLineIcon size={20} /></span>
+    <div ref={ref} class={'snack notice-toast ' + cls} role="status" style={lift !== null ? { bottom: `${lift}px` } : undefined} onPointerDown={(e) => { e.stopPropagation(); down(e) }}>
+      {cls === 'rerun-toast' && <span class="nt-ic" aria-hidden="true"><FacesLineIcon size={20} /></span>}
       <span class="snack-text">{text}</span>
-      <button class="rerun-undo" onClick={onUndo}>{t('בטל')}</button>
+      <button class={cls === 'rerun-toast' ? 'rerun-undo' : 'timing-reset'} onClick={onAction}>{action}</button>
       <button class="snack-x" aria-label={t('סגור')} title={t('סגור')} onClick={() => dismiss(1)}><CloseIcon size={18} /></button>
     </div>
   )

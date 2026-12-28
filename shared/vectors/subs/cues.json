@@ -27,11 +27,12 @@
  ],
  "reveal": [
   {"name":"no lead, lasting through the last word: as recognized","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[1000,2300],"out":[1000,1400,1900]},
-  {"name":"moved by hand to start later: as recognized","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[1200,3000],"out":[1000,1400,1900]},
-  {"name":"a lead of 0.1 s","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[900,2260],"out":[900,1300,1800]},
+  {"name":"starts after the first word (moved by hand): the later words still lead","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[1200,3000],"out":[1200,1320,1750]},
+  {"name":"a first word given in silence (the subtitle starts at the sound): every later word leads","words":[[2100,2300],[3000,3400],[3500,3900]],"cue":[2900,3860],"out":[2900,3020,3350]},
+  {"name":"a lead of 0.1 s","words":[[1000,1300],[1400,1800],[1900,2300]],"cue":[900,2260],"out":[900,1250,1750]},
   {"name":"at most 0.15 s","words":[[1000,1300],[1400,1800]],"cue":[400,2000],"out":[400,1250]},
   {"name":"a short last word the subtitle leaves before","words":[[1000,1500],[1500,2000],[2000,2100]],"cue":[850,1950],"out":[850,1350,1830]},
-  {"name":"no lead at the video's start, the last word starting at the end","words":[[0,500],[500,900],[900,1000]],"cue":[0,860],"out":[0,500,740]},
+  {"name":"at the video's start: the later words still lead, the last one starting at the end","words":[[0,500],[500,900],[900,1000]],"cue":[0,860],"out":[0,350,740]},
   {"name":"too short for all the words","words":[[1000,1100],[1100,1200],[1200,1300],[1300,1400]],"cue":[900,1100],"out":[900,950,1000,1050]}
  ]
 }

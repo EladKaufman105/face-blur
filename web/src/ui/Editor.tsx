@@ -48,6 +48,8 @@ import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
+import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
+import { atShownTimes } from '../lib/shownexport'
 import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
@@ -458,7 +460,33 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   setWordCuts(words, cutMap)
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const anRef = useRef(an)
-  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true, full: false, burn: true, searching: false })
+  // The shift of all the subtitles and "no gaps" (kept with the project; settings like the style, not part of undo).
+  const [subTiming, setSubTiming] = useState<SubTiming>(() => timingOf(saved?.subTiming))
+  const showView = useMemo(() => cueShow(cuts, subTiming, dur), [cuts, subTiming, dur])
+  // Setting a subtitle's times by hand (add here, start/end here, a dragged edge): the one place that allows it (see handTimesAllowed).
+  const [timesRefused, setTimesRefused] = useState(false)
+  const handTimes = () => {
+    const ok = handTimesAllowed(subTiming)
+    if (!ok) setTimesRefused(true)
+    return ok
+  }
+  useEffect(() => {
+    if (!timesRefused) return
+    const id = setTimeout(() => setTimesRefused(false), 6000)
+    return () => clearTimeout(id)
+  }, [timesRefused])
+  const shownMap = useMemo(() => {
+    const sorted = [...cues].sort((a, b) => a.start - b.start)
+    const at = showView.times(sorted)
+    return new Map(sorted.map((c, i) => [c.id, at[i]]))
+  }, [cues, showView])
+  /** A subtitle with its shown times, for what is on screen (never to be stored back). */
+  const atShown = (c: Cue): Cue => {
+    const s = shownMap.get(c.id)
+    return !s || (s.start === c.start && s.end === c.end && s.sayEnd === c.end) ? c : { ...c, start: s.start, end: s.end, shown: { sayEnd: s.sayEnd, words: null } }
+  }
+  const shownCues = useMemo(() => cues.map(atShown), [cues, shownMap])
+  const state = useRef({ shownCues, showView, off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true, full: false, burn: true, searching: false })
   // (The drawing runs in callbacks made once: it reads the frame times from here, as they can
   // arrive later, from a search for faces or a first blur by hand.)
   state.current.times = times
@@ -488,6 +516,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.sfx = sfx
   state.current.mark = mark
   state.current.cues = cues
+  // When the subtitles show (shifted, "no gaps"). Only what is seen: cues, bleeps and masking keep the stored times.
+  state.current.shownCues = shownCues
+  state.current.showView = showView
   state.current.subStyle = subStyle
   state.current.words = words
   state.current.bleeped = bleeped
@@ -706,7 +737,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const tc = top.getContext('2d')!
       const [cw, ch] = state.current.crop
       const m = state.current.mark
-      const cue = cueAt(state.current.cues, state.current.mediaTime)
+      const cue = cueAt(state.current.shownCues, state.current.mediaTime)
       // (The full-screen preview is the export: with the subtitles not burned in, none is shown.)
       const showCue = !!cue && (state.current.burn || !state.current.full)
       const wantTop = cw < 0.999 || ch < 0.999 || watermarkOn(m) || showCue || (state.current.safeOn && !state.current.full)
@@ -736,10 +767,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (watermarkOn(m)) drawWatermark(tc, m, fw, fh, m.image ? logo.current : null)
       if (cue && showCue) {
         const st = state.current.subStyle
-        const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped, state.current.orphans)
-        const blocks = shownText(cue, text, st.show, st.maskBleeped !== false).split('\n')
-        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.wi, state.current.words, cue.start, cue.end)]
-        drawCue(tc, blocks, cue.start, cue.end, state.current.mediaTime, { ...st, color: speakerColor(st.color, cue.speaker, st.speakerColors) }, fw, fh, times)
+        // What is hidden is decided on the stored subtitle (a typed line's words go by its time); only its times here are the shown ones.
+        const own = state.current.cues.find((c) => c.id === cue.id) ?? cue
+        const text = state.current.subStyle.maskBleeped === false ? own.text : maskCue(own, state.current.words, state.current.bleeped, state.current.orphans)
+        const blocks = shownText(own, text, st.show, st.maskBleeped !== false).split('\n')
+        const sayEnd = cue.shown?.sayEnd ?? cue.end
+        const said = st.show === 'tr' ? null : cueWordTimes(text, own.wi, state.current.words, own.start, own.end)
+        const times = st.show === 'tr' ? [] : [said && state.current.showView.words(said, { start: cue.start, end: cue.end, sayEnd })]
+        drawCue(tc, blocks, cue.start, cue.end, state.current.mediaTime, { ...st, color: speakerColor(st.color, cue.speaker, st.speakerColors) }, fw, fh, times, sayEnd)
       }
       tc.restore()
       // The safe zone's mock of a platform's screens, over everything and only here (never in the export).
@@ -1041,7 +1076,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
     redraw()
-  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMenu, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
+  }, [off, look, mark, cues, shownCues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMenu, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
@@ -1116,6 +1151,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         try {
           ws = await transcribe(file, tpl.language, (st) => { const l = speechLine(st); setTplRun({ step: l.text, progress: l.progress ?? 0, indet: l.progress === null, notes: [...notes] }) }, ctl.signal)
           const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur, speechEnvelope(file))
+          if (tpl.noGaps) setSubTiming((x) => timingOf({ ...x, noGaps: true }))
           reserveCueIds(cs)
           setWords(ws)
           setBleeped(new Set())
@@ -1247,7 +1283,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const timer = setTimeout(() => {
       const state: ProjectState = {
         analysis: an, analyzed, blurWanted, checkDone, okDone, seenHoles, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
-        sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
+        sfx, mark, subStyle, subTiming, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
       }
       const pic = savedPicture.current !== picture ? picture : undefined
       savedPicture.current = picture
@@ -1263,7 +1299,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // (Quickly while blur is wanted and not done: leaving the editor, or the browser closing the tab, must find "detection didn't finish" saved.)
     }, blurWanted && !analyzed ? 150 : 1200)
     return () => clearTimeout(timer)
-  }, [projectTick, an, analyzed, blurWanted, checkDone, okDone, seenHoles, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
+  }, [projectTick, an, analyzed, blurWanted, checkDone, okDone, seenHoles, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, subTiming, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
@@ -1967,14 +2003,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const selectCue = (id: number | null) => { setSelectedCue(id); if (id !== null) { setSelected(null); setSelectedSfx(null); setCueOpen(!phone) } }
   /** The selected subtitle now starts (or ends) at the playhead: the video's words stay where they were said. */
   const cueEdgeHere = (start: boolean) => {
-    if (!selCue) return
+    if (!selCue || !handTimes()) return
     const [lo, hi] = cueRoom(cues, selCue, dur)
     setCuesH(cues.map((c) => (c.id === selCue.id ? retimeCue(c, start, state.current.mediaTime, lo, hi) : c)), true)
   }
   const splitSelCue = () => {
     if (!selCue) return
     video.current?.pause()
-    const parts = splitCueAtTime(selCue, state.current.mediaTime, words, bleeped, orphans)
+    const parts = splitCueAtTime(selCue, showView.stored(state.current.mediaTime), words, bleeped, orphans)
     if (!parts) { setNotice(t('אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת')); return }
     setCuesH(cues.flatMap((c) => (c.id === selCue.id ? parts : [c])), true)
   }
@@ -2224,7 +2260,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** The subtitles as the video and the .srt file have them: the words cut out of the video taken out first (a translation goes with them), then what shows. */
   const exportedCues = () =>
     // The masking is the preview's (decided on the whole subtitle); the cut words are taken out of that, and it is never masked again.
-    dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false) }))
+    atShownTimes(dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false) })), cues, words, cuts, subTiming, dur)
   /** The subtitles whose text was edited so that a bleeped word of theirs may show (see [maskWarning]). */
   // Only the subtitles that changed are checked again (a cue object is replaced when it is edited).
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
@@ -2237,7 +2273,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
-    cue: selCue,
+    cue: atShown(selCue),
     hasNext: cueAtIdx >= 0 && cueAtIdx < sortedCues.length - 1,
     hasPrev: cueAtIdx > 0,
     hasTranslation: cues.some((c) => c.tr !== undefined),
@@ -2574,6 +2610,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             style={subStyle}
             onStyle={setSubStyle}
             videoLength={dur}
+            timing={subTiming}
+            onTiming={(x) => setSubTiming(timingOf(x))}
+            showing={{ at: atShown, point: showView.point }}
+            handTimes={handTimes}
             time={tab === 'subs' ? (subsTime.current = time) : subsTime.current}
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />
@@ -2604,7 +2644,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       body: (
         <>
           <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
-          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(atShown(c).start + 0.01) }}>{t('עבור לכתובית')}</button></div>
         </>
       ),
     }] : []),
@@ -2984,15 +3024,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           times={times}
           tracks={tracks}
           off={off}
-          cues={cues.map((c) => ({ ...c, text: shown(c) }))}
+          cues={cues.map((c) => ({ ...atShown(c), text: shown(c) }))}
           sfx={sfx}
           sfxLength={sfxLength}
           selectedSfx={selectedSfx}
           selectedCue={selCue ? selCue.id : null}
           onSelectCue={selectCue}
           maskWarn={new Set(maskWarned.map((c) => c.id))}
-          onTrimCueStart={() => record(false)}
+          onTrimCueStart={() => { if (handTimes()) record(false) }}
           onTrimCue={(id, start, at) => {
+            if (!handTimes()) return
             setCues((cs) => {
               const c = cs.find((x) => x.id === id)
               if (!c) return cs
@@ -3094,7 +3135,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {!sheet && maskWarned.length > 0 && (
           <div class="mask-warn card confirm" role="alert">
             <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
-            <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+            <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(atShown(c).start + 0.01) }}>{t('עבור לכתובית')}</button></div>
           </div>
         )}
         {!sheet && soundFail && (
@@ -3114,14 +3155,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {!hidden && rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <NoticeToast key={rerunToast.token} text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+      <NoticeToast key={rerunToast.token} cls="rerun-toast" text={rerunToast.text} action={t('בטל')} lift={snackLift} onAction={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+    )}
+    {!hidden && timesRefused && subTiming.shift !== 0 && !full && (
+      <NoticeToast cls="timing-toast" text={t('כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות')} action={t('איפוס')} lift={null}
+        onAction={() => { setTimesRefused(false); setSubTiming((x) => ({ ...x, shift: 0 })) }} onDismiss={() => setTimesRefused(false)} />
     )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (
       <SaveTemplate
         settings={{
           blurOff: false, look, sensitive: !!an.sensitive, fast: !!an.fast, selfie: !!an.selfie, sensitivity: an.sensitivity ?? 0, createSubs: cues.length > 0, language: savedLanguage(lang.value === 'he'), translate: false, subStyle,
-          split: { words: 0, chars: 0 }, burn: exportOpts.burn === false ? 'NONE' : subStyle.show === 'tr' ? 'TRANSLATED' : subStyle.show === 'both' ? 'BOTH' : 'ORIGINAL', saveSrt: exportOpts.srt,
+          split: { words: 0, chars: 0 }, noGaps: subTiming.noGaps, burn: exportOpts.burn === false ? 'NONE' : subStyle.show === 'tr' ? 'TRANSLATED' : subStyle.show === 'both' ? 'BOTH' : 'ORIGINAL', saveSrt: exportOpts.srt,
           voice, denoise, enhance, loud: loudOn, cutSilences: cuts.length > 0, minPauseMs: 800, cutFillers: cuts.length > 0 && cues.length > 0,
           background, stabilize: steadyLevel, aspect: exportOpts.aspect, shortSide: exportOpts.shortSide, fps: exportOpts.fps, quality: exportOpts.quality, codec: exportOpts.codec, watermark: mark,
         }}

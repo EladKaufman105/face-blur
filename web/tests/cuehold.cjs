@@ -206,8 +206,8 @@ const { DEFAULT_SUB_STYLE } = lib('substyle.ts')
     }
   }
   same('no lead, lasting through the last word: as recognized', revealStarts([1, 1.4, 1.9], 2.3, 1, 2.3), [1, 1.4, 1.9])
-  same('moved by hand to start later: as recognized', revealStarts([1, 1.4, 1.9], 2.3, 1.2, 3), [1, 1.4, 1.9])
-  same('a lead of 0.1 s', revealStarts([1, 1.4, 1.9], 2.3, 0.9, 2.3).map((x) => ms(x)), [900, 1300, 1800])
+  same('starting after the first word: the later words still lead', revealStarts([1, 1.4, 1.9], 2.3, 1.2, 3).map((x) => ms(x)), [1200, 1320, 1750])
+  same('a lead however late the subtitle starts', revealStarts([1, 1.4, 1.9], 2.3, 0.9, 2.3).map((x) => ms(x)), [900, 1250, 1750])
   same('at most 0.15 s', revealStarts([1, 1.4], 1.8, 0.4, 2).map((x) => ms(x)), [400, 1250])
 }
 

@@ -258,7 +258,7 @@ function thumbOf(bitmap: ImageBitmap): string | null {
 function stateOf(s: TemplateSettings, p: Processed): ProjectState {
   return {
     analysis: p.analysis, analyzed: !s.blurOff, detectInfo: p.detectInfo, tracks: p.tracks, thumbs: p.thumbs, off: [], look: s.look, cues: p.cues, words: p.words,
-    bleeped: [], tone: true, voice: s.voice, sfx: [], mark: s.watermark, subStyle: styleOf(s), cuts: p.cuts, denoise: s.denoise, enhance: s.enhance, loud: s.loud,
+    bleeped: [], tone: true, voice: s.voice, sfx: [], mark: s.watermark, subStyle: styleOf(s), subTiming: { shift: 0, noGaps: s.noGaps }, cuts: p.cuts, denoise: s.denoise, enhance: s.enhance, loud: s.loud,
     background: s.background, steady: s.stabilize, aspect: s.aspect,
   }
 }

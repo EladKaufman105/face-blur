@@ -1,6 +1,7 @@
 package com.elad.faceblur.project
 
 import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.edit.SubTiming
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.subs.SubtitleStyle
 import org.json.JSONObject
@@ -13,6 +14,7 @@ import org.json.JSONObject
 fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? = null): JSONObject = JSONObject()
     .put("style", style.toJson())
     .put("split", JSONObject().put("words", split.words).put("chars", split.chars))
+    .put("timing", JSONObject().put("shiftMs", subTiming.shiftMs).put("noGaps", subTiming.noGaps))
     .put("audio", audio.toJson())
     .put("frame", frame)
     // The blurs grouping into people already looked at (never grouped by itself again).
@@ -36,6 +38,11 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .also { o -> translateTo?.let { o.put("translateTo", it) } }
     // The decoded sound's name (a file in the cache with the original voice): kept so deleting the project deletes it, whether or not the video can still be opened.
     .also { o -> soundKey?.let { o.put("soundKey", it) } }
+
+/** The subtitles' shift and "no gaps", as [projectFields] wrote them (older projects have neither). */
+fun subTimingOf(j: JSONObject): SubTiming = j.optJSONObject("timing").let { o ->
+    SubTiming(SubTiming.snapShift((o?.optInt("shiftMs") ?: 0).toFloat()), o?.optBoolean("noGaps") == true)
+}
 
 /** The holes seen, as [projectFields] wrote them. */
 fun seenHolesOf(j: JSONObject): List<List<Int>> = j.optJSONArray("seenHoles")?.let { a ->

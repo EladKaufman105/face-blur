@@ -31,7 +31,7 @@ export const CUE_NO_SOUND_TAIL_MS = 100
 export const CUE_STEP_APART_MS = 100
 /** A subtitle appears at least this long after the one before it, so none has no length (a frame at 25 a second). */
 export const CUE_MIN_PIECE_MS = 40
-/** Effects that show words one by one: each later word shows this much before its recognized start at most, as early as its subtitle appears before its first word. */
+/** Effects that show words one by one: each later word shows this much before its recognized start, about as early as it would appear as a subtitle of its own (CUE_LEAD_MS and CUE_UNSURE_LEAD_MS). */
 export const CUE_WORD_LEAD_MAX_MS = 150
 /** Effects that show words one by one: each word gets at least this long inside its subtitle (less when the subtitle is too short for all of them). */
 export const CUE_WORD_SHOW_MS = 120
@@ -39,3 +39,9 @@ export const CUE_WORD_SHOW_MS = 120
 export const CUE_ORPHAN_LEAD_MS = 600
 /** Masking: a bleeped word no subtitle holds that starts this long after a subtitle's end or last word counts as inside it too (only ever masks or warns more). */
 export const CUE_ORPHAN_REACH_MS = 2000
+/** "No gaps": a subtitle stays until the next one appears, unless the gap between them is this long (a real silence). */
+export const CUE_NO_GAP_MS = 1000
+/** The most the person can move all the subtitles, earlier or later. */
+export const CUE_SHIFT_MAX_MS = 1000
+/** One step of moving all the subtitles. */
+export const CUE_SHIFT_STEP_MS = 50

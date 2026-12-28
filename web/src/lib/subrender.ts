@@ -42,15 +42,15 @@ function starts(text: string, times: number[] | null | undefined, start: number,
 }
 
 /**
- * When each word shows in the effects that reveal them one by one (the app's `CueHold.revealStarts`; seconds). A subtitle appears before its
- * first word is said: the first word shows with it, and each later one as much before its recognized start (at most CUE_WORD_LEAD_MAX_MS),
- * inside the subtitle, so none is left out. A subtitle that starts no earlier than its first word and lasts through its last one (moved by
- * hand, or saved before this) keeps the recognized times as they are. Display only: the words keep their times.
+ * When each word shows in the effects that reveal them one by one (the app's `CueHold.revealStarts`; seconds): the first with the subtitle,
+ * each later one CUE_WORD_LEAD_MAX_MS before its recognized start (about when it would appear as a subtitle of its own), inside the
+ * subtitle, so none is left out. A subtitle that starts exactly at its first word and lasts through its last one (timed by the words alone,
+ * as saved before subtitles had a lead) keeps the recognized times as they are. Display only: the words keep their times.
  */
 export function revealStarts(starts: number[], lastEnd: number, start: number, end: number): number[] {
   const n = starts.length
-  if (!n || !(start < starts[0] - 0.001 || end < lastEnd - 0.001 || starts[n - 1] >= end)) return starts
-  const lead = Math.min(CUE_WORD_LEAD_MAX_MS / 1000, Math.max(0, starts[0] - start))
+  if (!n || (Math.abs(start - starts[0]) <= 0.001 && end >= lastEnd - 0.001 && starts[n - 1] < end)) return starts
+  const lead = CUE_WORD_LEAD_MAX_MS / 1000
   const show = Math.min(CUE_WORD_SHOW_MS / 1000, Math.max(0, end - start) / n)
   const out = starts.map((s, i) => (i === 0 ? start : s - lead))
   for (let i = n - 1, top = end - show; i > 0; i--, top = out[i + 1] - show) out[i] = Math.min(out[i], top)
@@ -74,8 +74,9 @@ type Placed = { w: W; x: number; width: number; line: number; look: Look }
 /**
  * Draws a subtitle of [blocks] (paragraphs: the text, then its translation) shown from [start] to
  * [end] (seconds), at [t], into a [w] x [h] frame. [times]: per block, when each word starts.
+ * [sayEnd]: where the words end when the subtitle stays on past them ("no gaps"): the effects spread them up to there.
  */
-export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, t: number, st: SubStyle, w: number, h: number, times?: (number[] | null)[]) {
+export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, t: number, st: SubStyle, w: number, h: number, times?: (number[] | null)[], sayEnd = end) {
   if (!blocks.some((b) => b.trim()) || w <= 0 || h <= 0) return
   const effect = st.effect
   const oneWord = effect === 'oneWord'
@@ -103,7 +104,7 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
   blocks.forEach((full, bi) => {
     if (!full.trim()) return
     const ws = wordsOf(full)
-    const st0 = starts(full, times?.[bi], start, end)
+    const st0 = starts(full, times?.[bi], start, sayEnd)
     const a = active(st0, t)
     const size = laid.length === 0 ? base : base * 0.86
     let text = full
@@ -157,13 +158,13 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
       else if (effect === 'letters') {
         if (a < 0) visibleEnd = 0
         else {
-          const nextStart = a + 1 < st0.length ? st0[a + 1] : end
+          const nextStart = a + 1 < st0.length ? st0[a + 1] : sayEnd
           const span = Math.max(0.001, (nextStart - st0[a]) * 0.7)
           const len = ws[a].to - ws[a].from
           visibleEnd = ws[a].from + Math.max(1, Math.min(len, Math.floor(len * clamp01((t - st0[a]) / span))))
         }
       } else if (effect === 'typing') {
-        const perChar = Math.min(75, Math.max(28, ((end - start) * 1000 * 0.75) / Math.max(1, text.length)))
+        const perChar = Math.min(75, Math.max(28, ((sayEnd - start) * 1000 * 0.75) / Math.max(1, text.length)))
         visibleEnd = Math.min(text.length, Math.max(0, Math.floor(since / perChar)))
       }
     }
