@@ -801,3 +801,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A second blocked try to set a time by hand does not restart the message's timer, so it can leave soon after that try. [app, web] — restart the timer on every try.
 - Subtitles that overlap when stored (only from an imported .srt, or an edge set by hand in the app) are not pushed apart, so one of them can get no time on screen when a shift squeezes it at an end of the video: 8-9, 9-9.6 and 9.5-10 s in a 10 s video at +0.5 s lose the last one. [app, web] — push overlapping ones too in `times()`.
 - `EveryEffectShowsTest` has no cuts, and neither it nor `subtiming.cjs` has overlapping subtitles; the time noted beside `subtiming.cjs` in `ci/web-tests.sh` (1 s) is now about 3 s. [tests]
+
+## Subtitle panel layout (PR #190, review round 1): not fixed in the PR
+
+- On short phones (360x640) the gap under the tabs row is 4 px, and 2 px once scrolled, instead of 8 and 6; the layout test runs at height 844 only. [web] — raise it in the short-screen block of `styles.css` and test at 360x640.
+- Subtitles > Style (`SubtitleStylePanel.kt`) and Sound > Effects (`VoicePanel.kt`) still have 12 dp side margins under the 16 dp header. [app]
+- "Background" (Picture, English) barely fits its tab on a 360 dp phone; at a font scale of about 1.05 to 1.10 it may be shortened with "…" (calculated, not seen). [app]
+- The press ripple on a subtitle length cell is probably square over its rounded corners (`AllSubtitlesPanel.kt`, `.selectable` outside the clip). [app]
+- At 320 px in English the chosen "Whole sentence" breaks inside a word and the cells grow. [web] — below the 360 px target.

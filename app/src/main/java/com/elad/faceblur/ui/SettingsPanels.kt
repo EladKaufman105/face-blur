@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
@@ -102,11 +103,15 @@ import androidx.compose.material3.TextButton
  * SegmentedButton mirrored its rounded ends in some layouts, and its check mark cut labels short.)
  */
 @Composable
-internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = SegmentsOf(options, selected, null, onSelect)
+internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = SegmentsOf(options, selected, null, 44.dp, onSelect)
+
+/** [Segments] with a track [height] high (where each segment should be a whole finger's target). */
+@Composable
+internal fun <T> TallSegments(height: Dp, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = SegmentsOf(options, selected, null, height, onSelect)
 
 /** [Segments]; [under]: a small second line under each option's name (the export's quality: its estimated size). */
 @Composable
-private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)?, onSelect: (T) -> Unit) {
+private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)?, height: Dp = 44.dp, onSelect: (T) -> Unit) {
     val shape = PanelCorners
     val idx = options.indexOfFirst { it.first == selected }
     val colors = MaterialTheme.colorScheme
@@ -114,7 +119,7 @@ private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: (
         Modifier
             .fillMaxWidth()
             // Two lines: as tall as they come out at the phone's font size (no sum of sp: large text doesn't scale evenly).
-            .then(if (under == null) Modifier.height(44.dp) else Modifier.heightIn(min = 52.dp))
+            .then(if (under == null) Modifier.height(height) else Modifier.heightIn(min = 52.dp))
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .padding(Space.XS),
