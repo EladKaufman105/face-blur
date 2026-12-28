@@ -154,7 +154,7 @@ private fun LengthGrid(choices: List<Length>, onChange: (SplitRule) -> Unit) {
                     Surface(
                         shape = PanelChipCorners,
                         color = if (c.on) colors.surfaceContainerHighest else Color.Transparent,
-                        border = BorderStroke(if (c.on) 2.dp else 1.dp, if (c.on) colors.onSurface else colors.outlineVariant),
+                        border = BorderStroke(if (c.on) 2.dp else 1.dp, if (c.on) colors.onSurface else colors.outline),
                         modifier = Modifier
                             .testTag(Tags.length(c.rule.words, c.rule.chars))
                             .selectable(selected = c.on, role = Role.Checkbox) { onChange(c.rule) },

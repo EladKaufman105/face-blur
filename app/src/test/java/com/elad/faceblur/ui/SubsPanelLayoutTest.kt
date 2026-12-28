@@ -118,7 +118,13 @@ class SubsPanelLayoutTest {
 
     private fun box(tag: String): DpRect = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
-    private fun near(a: Dp, b: Dp, what: String) = assertTrue("$what: $a and $b", abs(a.value - b.value) <= 1f)
+    /** As [assertTrue], and prints what failed: the CI log shows a test's output, not its assertion's message. */
+    private fun expect(what: String, ok: Boolean) {
+        if (!ok) println("LAYOUT: $what")
+        assertTrue(what, ok)
+    }
+
+    private fun near(a: Dp, b: Dp, what: String) = expect("$what: $a and $b", abs(a.value - b.value) <= 1f)
 
     /** The cell's name: whole, and broken only between words. */
     private fun assertWhole(tag: String, what: String) {
@@ -129,16 +135,16 @@ class SubsPanelLayoutTest {
         val text = r.layoutInput.text.text
         // By the lines themselves: the semantics' own overflow flag is set for texts that wrap their width.
         for (line in 0 until r.lineCount) {
-            assertTrue("$what: \"$text\" ends with an ellipsis", !r.isLineEllipsized(line))
-            assertTrue("$what: \"$text\" is wider than its box", r.getLineRight(line) - r.getLineLeft(line) <= r.size.width + 1f)
+            expect("$what: \"$text\" ends with an ellipsis", !r.isLineEllipsized(line))
+            expect("$what: \"$text\" is wider than its box", r.getLineRight(line) - r.getLineLeft(line) <= r.size.width + 1f)
         }
-        assertTrue("$what: \"$text\" is taller than its box", r.getLineBottom(r.lineCount - 1) <= r.size.height + 1f)
+        expect("$what: \"$text\" is taller than its box", r.getLineBottom(r.lineCount - 1) <= r.size.height + 1f)
         val cell = box(tag)
         val name = rule.onNode(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("$what: \"$text\" leaves its cell: $name in $cell", name.left >= cell.left && name.right <= cell.right && name.top >= cell.top && name.bottom <= cell.bottom)
+        expect("$what: \"$text\" leaves its cell: $name in $cell", name.left >= cell.left && name.right <= cell.right && name.top >= cell.top && name.bottom <= cell.bottom)
         for (line in 0 until r.lineCount - 1) {
             val end = r.getLineEnd(line)
-            assertTrue("$what: \"$text\" is broken inside a word", text[end - 1] == ' ' || text[end] == ' ')
+            expect("$what: \"$text\" is broken inside a word", text[end - 1] == ' ' || text[end] == ' ')
         }
     }
 
@@ -156,11 +162,11 @@ class SubsPanelLayoutTest {
                 near(c.width, cells[0].width, "$what: cell $i's width")
                 near(c.height, cells[0].height, "$what: cell $i's height")
                 near(c.top, cells[i - i % 4].top, "$what: cell $i's row")
-                assertTrue("$what: cell $i is ${c.width} x ${c.height}", c.width >= 48.dp && c.height >= 48.dp)
-                assertTrue("$what: cell $i is outside the margins: ${c.left}..${c.right}", c.left >= 15.dp && c.right <= 345.dp)
+                expect("$what: cell $i is ${c.width} x ${c.height}", c.width >= 48.dp && c.height >= 48.dp)
+                expect("$what: cell $i is outside the margins: ${c.left}..${c.right}", c.left >= 15.dp && c.right <= 345.dp)
                 assertWhole(Tags.length(choices[i].first, choices[i].second), what)
             }
-            assertTrue("$what: the rows touch", cells[4].top - cells[0].bottom >= 7.dp)
+            expect("$what: the rows touch", cells[4].top - cells[0].bottom >= 7.dp)
             before?.let { was -> cells.forEachIndexed { i, c -> near(c.left, was[i].left, "$what: cell $i moved"); near(c.height, was[i].height, "$what: cell $i grew") } }
             before = cells
         }
@@ -189,7 +195,7 @@ class SubsPanelLayoutTest {
             near(if (he) done.left else done.right, if (he) 16.dp else 344.dp, "$at: Done at the margin")
             near(if (he) first.right + 2.dp else first.left - 2.dp, if (he) 344.dp else 16.dp, "$at: the tabs at the margin")
             val splitBy = box(Tags.SPLIT_BY)
-            assertTrue("$at: the gap under the header is ${splitBy.top - done.bottom}", splitBy.top - done.bottom >= 8.dp)
+            expect("$at: the gap under the header is ${splitBy.top - done.bottom}", splitBy.top - done.bottom >= 8.dp)
             near(splitBy.height, 56.dp, "$at: the words / characters switch")
             // The buttons: whole segments first, then both grids.
             rule.onNodeWithTag(Tags.length(1, 0)).assertExists()
@@ -201,7 +207,7 @@ class SubsPanelLayoutTest {
             near(box(Tags.SHIFT_END_LATER).right, slider.right, "$at: the right end's name")
             val reset = box(Tags.SHIFT_RESET)
             near(if (he) reset.left else reset.right, if (he) 16.dp else 344.dp, "$at: Reset at the margin")
-            for (tag in listOf(Tags.SHIFT_EARLIER, Tags.SHIFT_LATER, Tags.SHIFT_RESET, Tags.NO_GAPS)) assertTrue("$at: $tag is ${box(tag).height}", box(tag).height >= 48.dp)
+            for (tag in listOf(Tags.SHIFT_EARLIER, Tags.SHIFT_LATER, Tags.SHIFT_RESET, Tags.NO_GAPS)) expect("$at: $tag is ${box(tag).height}", box(tag).height >= 48.dp)
         }
         // By characters: the same grid (the segment is picked by its words).
         I18n.lang = Lang.HE
