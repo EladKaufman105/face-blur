@@ -552,7 +552,7 @@ const EN: Record<string, string> = {
   'חלוקת הכתוביות': 'Subtitle length',
   'עד 3 מילים': 'Up to 3 words',
   'עד 6 מילים': 'Up to 6 words',
-  'משפט שלם': 'Whole sentence',
+  'משפט שלם': 'Sentence',
   'פצל במקום הסמן': 'Split at the cursor',
   'חבר עם הבאה': 'Join with next',
   'היום': 'Today',

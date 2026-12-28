@@ -260,7 +260,7 @@ internal val English: Map<String, String> = mapOf(
     "כתוביות לסרטון" to "Subtitles for a video",
     "לא נמצא" to "Not found",
     "מילים בכל כתובית" to "Words per subtitle",
-    "משפט שלם" to "Whole sentence",
+    "משפט שלם" to "Sentence",
     "עריכת כל הכתוביות ברשימה" to "Edit all subtitles in a list",
     // Translation opt-in, split
     "בתיקייה Download/ONIT" to "In Download/ONIT",

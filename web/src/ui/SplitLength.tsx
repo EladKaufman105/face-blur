@@ -29,16 +29,16 @@ export function SplitLength({ split, onPick, byChars, onByChars }: { split: Spli
       el.style.setProperty('--fl', (rtl ? after : before) ? `${FADE}px` : '0px')
       el.style.setProperty('--fr', (rtl ? before : after) ? `${FADE}px` : '0px')
     }
-    // The numbers widen a little so that the row's edge cuts one in half: it shows there is more to scroll to (as the app's).
+    // The row's edge cuts a number (at 0.4 to 0.75 of it), to show there is more to scroll to: the numbers widen only as much as that needs (as the app's).
     const peek = () => {
       el.style.removeProperty('--num')
       const chips = [...el.querySelectorAll<HTMLElement>('.chip')]
       const gap = parseFloat(getComputedStyle(el).columnGap) || 0
       const least = Math.max(...chips.slice(1).map((c) => c.getBoundingClientRect().width))
       const room = el.clientWidth - chips[0].getBoundingClientRect().width - gap
-      const whole = Math.floor((room - least / 2) / (least + gap))
-      // (Room for hardly one: it is cut near its end.)
-      const num = whole >= 1 ? (room - gap * whole) / (whole + 0.5) : room > least * 0.75 ? Math.max(least, room / 0.7) : least
+      const whole = Math.max(0, Math.floor((room - least * 0.4) / (least + gap)))
+      // (With room for hardly one, that one is cut nearer its end, so that it isn't too wide.)
+      const num = Math.max(least, (room - gap * whole) / (whole + (whole ? 0.75 : 0.85)))
       el.style.setProperty('--num', `${num}px`)
     }
     const show = () => {

@@ -136,15 +136,11 @@ fun SplitControls(split: SplitRule, endMargin: Dp = Space.L, onChange: (SplitRul
     BoxWithConstraints(Modifier.fillMaxWidth().testTag(Tags.SPLIT_CONTROL)) {
         // With large text there may be no room beside the unit for the whole sentence and a glimpse of the next: the unit goes above.
         val stacked = unitWidth + Space.S + sentenceWidth + Space.S + numberLeast / 2 > maxWidth
-        // The numbers widen a little so that the row's edge cuts one in half: it shows there is more to scroll to.
+        // The row's edge cuts a number (at 0.4 to 0.75 of it), to show there is more to scroll to: the numbers widen only as much as that needs.
         val room = (if (stacked) maxWidth else maxWidth - unitWidth - Space.S) + endMargin - sentenceWidth - Space.S
-        val whole = ((room - numberLeast / 2) / (numberLeast + Space.S)).toInt()
-        val numberWidth = when {
-            whole >= 1 -> (room - Space.S * whole) / (whole + 0.5f)
-            // Room for hardly one: it is cut near its end.
-            room > numberLeast * 0.75f -> maxOf(numberLeast, room / 0.7f)
-            else -> numberLeast
-        }
+        val whole = ((room - numberLeast * 0.4f) / (numberLeast + Space.S)).toInt().coerceAtLeast(0)
+        // (With room for hardly one, that one is cut nearer its end, so that it isn't too wide.)
+        val numberWidth = maxOf(numberLeast, (room - Space.S * whole) / (whole + if (whole > 0) 0.75f else 0.85f))
         val unit: @Composable () -> Unit = { SplitUnit(byChars, unitWidth, style) { byChars = it } }
         val row: @Composable (Modifier) -> Unit = { m ->
             LengthRow(rules, split, byChars, sentenceWidth, numberWidth, endMargin, style, m, onChange)
