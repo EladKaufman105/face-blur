@@ -1116,6 +1116,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) > .side { gap: 0; }
   .panel .subtabs .chip, .panel-title { min-height: 44px; }
   .panel-head { padding-bottom: 2px; }
+  /* In the tool sheet the gap under the tabs is as on a taller phone, mostly taken from above them. (The layout without the sheet has no height to spare.) */
+  .editor.tsheet .panel-head { padding-block: 2px 6px; }
   .panel-body { padding-block: 2px 6px; }
   /* With a blur's bar under the video, the panel gives up more: it must not reach the bar. */
   .editor.narrow.panel-open:has(.player > .ctx-bar) { --slot-h: clamp(96px, calc(100dvh - 404px), 300px); }
