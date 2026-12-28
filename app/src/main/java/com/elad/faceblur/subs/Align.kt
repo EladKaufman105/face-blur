@@ -380,20 +380,15 @@ object Align {
 
     /**
      * The words that a subtitle is also judged for, besides what [orphans] gives by their start: those said while it is on screen that it does
-     * not hold, of the ones held only off screen ([off], see [offScreen]) and of those no subtitle holds that began before it appeared. A
-     * line that shows its own words as said says nothing new, and a recognizer's line may leave before a short last word of its own, so the
-     * next such line is not asked about: none while it is around its words ([aroundItsWords]), and once retimed off them only the ones whose
-     * text it shows.
+     * not hold, of the ones held only off screen ([off], see [offScreen]) and of those no subtitle holds that began before it appeared. None
+     * for a line that shows its own words as said and is still around them ([aroundItsWords]): it says nothing new, and a recognizer's line
+     * may leave before a short last word of its own, so the next such line is not asked about. Once retimed off its words it is judged like
+     * any typed line.
      */
     private fun wordsSaidUnder(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, orphans: List<Int>, off: List<Int>): List<Int> {
         fun under(k: Int) = words.getOrNull(k) != null && k !in wi && saidDuring(words[k], startMs, endMs)
         val more = off.filter(::under) + orphans.filter { under(it) && words[it].t.startMs < startMs - 10 }
-        if (more.isEmpty()) return more
-        val tokens = tokensOf(text)
-        if (!asSaid(tokens, wi, words)) return more
-        if (aroundItsWords(wi, startMs, endMs, words)) return emptyList()
-        val own = tokens.mapTo(HashSet()) { keyOf(it.t) }
-        return more.filter { keyOf(words[it].text) in own }
+        return if (more.isNotEmpty() && asSaid(tokensOf(text), wi, words) && aroundItsWords(wi, startMs, endMs, words)) emptyList() else more
     }
 
     /**

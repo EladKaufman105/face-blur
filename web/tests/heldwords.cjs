@@ -184,7 +184,9 @@ console.log('heldwords: cases ok')
 // [onto]: also "moved onto a word": a hand-made line brought onto a bleeped word after the word began, or to end inside it, once its holder
 // was taken off it. Such a run makes far more respellings that the rules have never seen (in a line that holds the word, or beside one that
 // is on screen for it), so only the run without it bounds those and what is hidden far from any bleep.
-function random(onto, rounds, seed) {
+// [spokenForms]: prefixed forms and respellings are among the spoken words too, so a line's own word can be a form of a bleeped one. Such a
+// run shows the limits in docs/followups.md that only typed text reaches otherwise, so it bounds only what this rule promises there.
+function random(onto, rounds, seed, spokenForms = false) {
   const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
   // Made-up lines. [word, respellings]: the first respellings are near the word, the last one far (only the word's place gives it away).
   const VOCAB = [['כהן', ['כהנ', 'וכהן', 'קאן']], ['דני', ['דאני', 'דניי', 'תאני']], ['תפוז', ['תפוס', 'טפוז', 'דבוס']], ['שלום', []], ['מחר', []], ['בית', []], ['ענן', []], ['לא', []], ['כן', []]]
@@ -197,16 +199,25 @@ function random(onto, rounds, seed) {
     return c.start >= Math.min(...own.map((w) => w.start)) - 1.0001 && c.start <= Math.min(...ends) && c.end <= Math.max(...ends) + 1.0001
   }
   const stats = { steps: 0, typed: 0, judged: 0, leaks: 0, leakKinds: {}, far: 0, farHit: 0 }
+  // (The word and its forms; the last of a group is the far one.)
+  const group = (w) => { const v = VOCAB.find((x) => x[0] === w || x[1].includes(w)); return [v[0], ...v[1]] }
+  // Lines that show a form of a bleeped word no line on screen holds, with nothing masked and no warning, though they are typed or retimed
+  // off their own words.
+  let nobodys = 0
+  const offForm = []
   const examples = {}
   for (let round = 0; round < rounds; round++) {
     const r0 = seed
     const words = []
     let t = 0.4
     const n = 6 + Math.floor(rnd() * 8)
-    for (let k = 0; k < n; k++) { t += 0.05 + (rnd() < 0.3 ? 0.6 + rnd() * 1.5 : rnd() * 0.3); const len = 0.2 + rnd() * 0.3; words.push({ text: ' ' + VOCAB[Math.floor(rnd() * VOCAB.length)][0], start: +t.toFixed(3), end: +(t + len).toFixed(3) }); t += len }
+    for (let k = 0; k < n; k++) { t += 0.05 + (rnd() < 0.3 ? 0.6 + rnd() * 1.5 : rnd() * 0.3); const len = 0.2 + rnd() * 0.3; // (With forms: mostly the words that have them.)
+      let said = VOCAB[Math.floor(rnd() * (spokenForms ? 4 : VOCAB.length))][0]
+      if (spokenForms && group(said).length > 1 && rnd() < 0.5) { const g = group(said); said = g[Math.floor(rnd() * g.length)] }
+      words.push({ text: ' ' + said, start: +t.toFixed(3), end: +(t + len).toFixed(3) }); t += len }
     const dur = t + 3
     let b = new Set()
-    for (let k = 0; k < n; k++) if (rnd() < 0.15) b.add(k)
+    for (let k = 0; k < n; k++) if (rnd() < (spokenForms ? 0.25 : 0.15)) b.add(k)
     // Generated subtitles, with 2 to 4 of them taken out to make room for hand-made ones.
     let cues = S.wordsToCues(words, 1 + Math.floor(rnd() * 3))
     const out = 2 + Math.floor(rnd() * 3)
@@ -228,15 +239,18 @@ function random(onto, rounds, seed) {
         for (const k of said) {
           stats.judged++
           const w = words[k].text.trim()
-          const forms = [w, ...VOCAB.find((v) => v[0] === w)[1]]
+          const forms = [w, ...group(w).filter((f) => f !== w)]
           // The word typed, or a respelling of it, is readable in a line on screen while it is said (unless it is, as typed, an unbleeped
           // word that is said while the line is on screen, or one that the line holds). A line retimed off the words it holds does not get
           // away with showing one of them over a bleeped word that no line on screen holds (held off screen, or by none and begun before it).
           const holders = cues.filter((x) => x.wi.includes(k))
           const nobody = !c.wi.includes(k) && (holders.length ? !holders.some((x) => during(x, words[k])) : words[k].start < c.start - 0.01)
           const kept = !nobody || (c.wi.length && around(c, words))
+          if (nobody) nobodys++
           const bad = forms.filter((f) => shown.has(f) && !words.some((x, j) => !b.has(j) && x.text.trim() === f && (c.wi.includes(j) ? kept : x.start < c.end && x.end > c.start)))
           if (!bad.length) continue
+          const typedAs = c.text.split(/\s+/), asSaid = c.wi.length && typedAs.length === c.wi.length && c.wi.every((i, p) => words[i].text.trim() === typedAs[p])
+          if (nobody && !m.includes('****') && !(asSaid && around(c, words))) offForm.push({ round, f: bad[0], w, line: [c.start, c.end, c.text, c.wi], log: log.slice() })
           const f = bad[0]
           const kind = (f === w ? 'exact' : forms.indexOf(f) === forms.length - 1 ? 'far respelling' : 'near respelling') + (c.wi.includes(k) ? ', holds the word' : cues.some((x) => x.id !== c.id && x.wi.includes(k) && during(x, words[k])) ? ', another line on screen holds it' : cues.some((x) => x.id !== c.id && x.wi.includes(k)) ? ', another line off screen holds it' : ', no line holds it') + (c.wi.length ? '' : ', line without words') + (c.start > words[k].start ? ', began during the word' : '')
           stats.leaks++
@@ -272,12 +286,14 @@ function random(onto, rounds, seed) {
         const w = nearby[Math.floor(p2 * nearby.length)]
         let tk = OTHER[Math.floor(p4 * OTHER.length)]
         if (w && p3 < 0.4) tk = w.text.trim()
-        else if (w && p3 < 0.75) { const f = VOCAB.find((v) => v[0] === w.text.trim())[1]; if (f.length) tk = f[Math.floor(p4 * f.length)] }
-        const text = h.text && p4 < 0.3 ? h.text + ' ' + tk : tk
+        else if (w && p3 < 0.75) { const f = group(w.text.trim()).filter((x) => x !== w.text.trim()); if (f.length) tk = f[Math.floor(p4 * f.length)] }
+        // (With forms, often the line's own words as said.)
+        const text = spokenForms && h.wi.length && p2 < 0.6 ? h.wi.map((k) => words[k].text.trim()).join(' ') : h.text && p4 < 0.3 ? h.text + ' ' + tk : tk
         save(); cues = cues.map((x) => (x.id === h.id ? { ...x, text } : x)); stats.typed++; log.push(['type', h.id, text])
       } else if (r < 0.65) {
         // Retime: "Start here", "End here" or a dragged edge, mostly of a hand-made line.
-        const x = p4 < 0.8 ? h : c
+        // (With forms, often a generated line: it shows its own words as said.)
+        const x = p4 < (spokenForms ? 0.4 : 0.8) ? h : c
         if (!x) continue
         const [lo, hi] = S.cueRoom(cues, x, dur), start = p2 < 0.5, at = +((start ? x.start : x.end) + (p3 - 0.5) * 3).toFixed(3)
         save(); cues = cues.map((y) => (y.id === x.id ? S.retimeCue(y, start, at, lo, hi) : y)); log.push(['retime', x.id, start, at])
@@ -317,7 +333,14 @@ function random(onto, rounds, seed) {
       check()
     }
   }
-  console.log('heldwords random' + (onto ? ', moved onto a word:' : ':'), JSON.stringify(stats))
+  const label = 'heldwords random' + (onto ? ', moved onto a word' : '') + (spokenForms ? ', forms among the spoken words' : '') + ':'
+  if (spokenForms) {
+    console.log(label, JSON.stringify({ steps: stats.steps, judged: stats.judged, offScreen: nobodys, readable: offForm.length }))
+    if (nobodys < rounds / 20) fail('the run no longer reaches lines over a word held off screen: ' + nobodys)
+    if (offForm.length) fail('a form of a word held off screen is readable with no warning: ' + JSON.stringify(offForm.sort((a, b) => a.log.length - b.log.length)[0]))
+    return
+  }
+  console.log(label, JSON.stringify(stats))
   // The one thing left is a respelling two letters off a short word ("תאני" for "דני"): where the line does not hold the word by its place, the
   // rule for respellings has never seen it (before this test's rule too). Everything else must be hidden or asked about.
   const bad = Object.keys(stats.leakKinds).filter((k) => !k.startsWith('far respelling') || k.includes('off screen') || (k.includes('no line holds it') && k.includes('began during')))
@@ -329,3 +352,5 @@ function random(onto, rounds, seed) {
 }
 random(false, Number(process.argv[2] || 3000), Number(process.argv[3] || 20261228) >>> 0)
 random(true, Number(process.argv[2] || 3000), Number(process.argv[3] || 29) >>> 0)
+random(false, Number(process.argv[2] || 3000), Number(process.argv[3] || 7) >>> 0, true)
+random(true, Number(process.argv[2] || 3000), Number(process.argv[3] || 11) >>> 0, true)

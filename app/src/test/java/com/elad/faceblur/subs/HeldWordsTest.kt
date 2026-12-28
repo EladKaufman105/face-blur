@@ -258,7 +258,17 @@ class HeldWordsTest {
         return startMs >= own.minOf { it.startMs } - 1000 && startMs <= ends.min() && endMs <= ends.max() + 1000
     }
 
-    private fun randomEdits(onto: Boolean, seed: Long, rounds: Int) {
+    /**
+     * The same two runs with prefixed forms and respellings among the spoken words too (the web's), so a line's own word can be a form of a
+     * bleeped one. Such a run also shows the limits in docs/followups.md that only typed text reaches otherwise, so it bounds only this: a
+     * line typed, or retimed off its own words, over a bleeped word that no line on screen holds, is masked or asks.
+     */
+    @Test fun randomEditsWithFormsSpoken() {
+        randomEdits(false, 7L, 800, true)
+        randomEdits(true, 11L, 800, true)
+    }
+
+    private fun randomEdits(onto: Boolean, seed: Long, rounds: Int, spokenForms: Boolean = false) {
         // (A word and its respellings; the last one is far: only the word's place gives it away.)
         val vocab = listOf(
             "כהן" to listOf("כהנ", "וכהן", "קאן"), "דני" to listOf("דאני", "דניי", "תאני"), "תפוז" to listOf("תפוס", "טפוז", "דבוס"),
@@ -271,6 +281,9 @@ class HeldWordsTest {
         val nearLeaks = ArrayList<String>()
         var farLeaks = 0
         var offLeaks = 0
+        fun group(w: String) = vocab.first { it.first == w || w in it.second }.let { listOf(it.first) + it.second }
+        var nobodys = 0
+        val offForm = ArrayList<String>()
         for (round in 0 until rounds) {
             val rnd = java.util.Random(seed + round)
             val n = 6 + rnd.nextInt(8)
@@ -279,7 +292,10 @@ class HeldWordsTest {
                 t += 50 + if (rnd.nextDouble() < 0.3) 600 + rnd.nextInt(1500) else rnd.nextInt(300)
                 val w = TimedWord(t, t + 200 + rnd.nextInt(300))
                 t = w.endMs
-                vocab[rnd.nextInt(vocab.size)].first to w
+                // (With forms: mostly the words that have them.)
+                var word = vocab[rnd.nextInt(if (spokenForms) 4 else vocab.size)].first
+                if (spokenForms && group(word).size > 1 && rnd.nextDouble() < 0.5) word = group(word).let { it[rnd.nextInt(it.size)] }
+                word to w
             }
             val dur = t + 3000
             val m = EditModel(LongArray((dur / 33).toInt() + 1) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
@@ -292,7 +308,7 @@ class HeldWordsTest {
             }
             m.setSentences(sentences)
             repeat(2 + rnd.nextInt(3)) { if (m.cues.isNotEmpty()) m.deleteCue(m.cues[rnd.nextInt(m.cues.size)].id) }
-            for (k in 0 until n) if (rnd.nextDouble() < 0.15) m.toggleBleepWord(k)
+            for (k in 0 until n) if (rnd.nextDouble() < (if (spokenForms) 0.25 else 0.15)) m.toggleBleepWord(k)
             val hand = HashSet<Int>()
             val log = ArrayList<String>()
             fun check() {
@@ -315,12 +331,16 @@ class HeldWordsTest {
                             if (holding.isEmpty()) m.words[k].t.startMs < c.startMs - 10 else holding.none { Align.saidDuring(m.words[k], it.startMs, it.endMs) }
                         val kept = !nobody || (!c.wi.isNullOrEmpty() && around(c.wi.orEmpty(), c.startMs, c.endMs, m.words))
                         val word = m.words[k].text
-                        val forms = listOf(word) + vocab.first { it.first == word }.second
+                        val forms = listOf(word) + group(word).filter { it != word }
+                        if (nobody) nobodys++
                         // (Unless it is, as typed, an unbleeped word said while the line is on screen, or one that the line holds. A line retimed
                         // off the words it holds does not get away with showing one of them over a bleeped word that no line on screen holds.)
                         val bad = forms.firstOrNull { f ->
                             f in tokens && m.words.indices.none { j -> j !in b && m.words[j].text == f && if (j in c.wi.orEmpty()) kept else m.words[j].t.startMs < c.endMs && m.words[j].t.endMs > c.startMs }
                         } ?: continue
+                        val typed = c.srcText.split(" ")
+                        val asSaid = !c.wi.isNullOrEmpty() && typed.size == c.wi!!.size && c.wi!!.indices.all { m.words[c.wi!![it]].text == typed[it] }
+                        if (nobody && "****" !in shown && !(asSaid && around(c.wi.orEmpty(), c.startMs, c.endMs, m.words))) offForm += "round $round: \"${c.srcText}\" ${c.startMs}-${c.endMs} wi ${c.wi} shows $bad for $word; $log"
                         if (forms.size > 1 && bad == forms.last()) {
                             farLeaks++
                             val holders = m.cues.filter { k in it.wi.orEmpty() }
@@ -354,12 +374,16 @@ class HeldWordsTest {
                     val w = nearby.getOrNull((p2 * nearby.size).toInt())
                     var tk = other[(p4 * other.size).toInt()]
                     if (w != null && p3 < 0.4) tk = w.text
-                    else if (w != null && p3 < 0.75) vocab.first { it.first == w.text }.second.let { if (it.isNotEmpty()) tk = it[(p4 * it.size).toInt()] }
-                    val text = if (h.srcText.isNotEmpty() && p4 < 0.3) h.srcText + " " + tk else tk
+                    else if (w != null && p3 < 0.75) group(w.text).filter { it != w.text }.let { if (it.isNotEmpty()) tk = it[(p4 * it.size).toInt()] }
+                    // (With forms, often the line's own words as said.)
+                    val own = h.wi.orEmpty()
+                    val text = if (spokenForms && own.isNotEmpty() && p2 < 0.6) own.joinToString(" ") { m.words[it].text }
+                        else if (h.srcText.isNotEmpty() && p4 < 0.3) h.srcText + " " + tk else tk
                     m.editCueTexts(h.id, text, "")
                     log += "type ${h.id} $text"
                 } else if (r < 0.65) {
-                    val x = (if (p4 < 0.8) h else c) ?: continue
+                    // (With forms, often a generated line: it shows its own words as said.)
+                    val x = (if (p4 < (if (spokenForms) 0.4 else 0.8)) h else c) ?: continue
                     val start = p2 < 0.5
                     val to = (if (start) x.startMs else x.endMs) + ((p3 - 0.5) * 3000).toLong()
                     m.beginGesture()
@@ -404,6 +428,12 @@ class HeldWordsTest {
                 }
                 check()
             }
+        }
+        if (spokenForms) {
+            println("held words random, forms among the spoken words${if (onto) ", moved onto a word" else ""}: judged $judged, over a word held off screen $nobodys, readable ${offForm.size}")
+            assertTrue("$nobodys", nobodys >= rounds / 20)
+            assertTrue(offForm.take(3).joinToString("\n"), offForm.isEmpty())
+            return
         }
         println("held words random${if (onto) ", moved onto a word" else ""}: judged $judged, far respellings readable $farLeaks (held off screen or by none and late $offLeaks), others ${nearLeaks.size}, hidden or asked far from any bleep $farHit of $far")
         assertTrue("judged $judged", judged > 1000)

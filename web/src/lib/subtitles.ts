@@ -586,19 +586,16 @@ function asSaid(c: Cue, words: Word[]): boolean {
 
 /**
  * The words that [c] is also judged for, besides what [orphans] gives by their start: those said while it is on screen that it does not hold,
- * of the ones held only off screen ([Orphans.off]) and of those no subtitle holds that began before it appeared. A line that shows its own
- * words as said says nothing new, and a recognizer's line may leave before a short last word of its own, so the next such line is not asked
- * about: none while it is around its words ([aroundItsWords]), and once retimed off them only the ones whose text it shows.
+ * of the ones held only off screen ([Orphans.off]) and of those no subtitle holds that began before it appeared. None for a line that shows
+ * its own words as said and is still around them ([aroundItsWords]): it says nothing new, and a recognizer's line may leave before a short
+ * last word of its own, so the next such line is not asked about. Once retimed off its words it is judged like any typed line.
  */
 function wordsSaidUnder(c: Cue, words: Word[], orphans: Orphans | undefined): number[] {
   if (!orphans) return []
   const wi = cueWi(c)
   const under = (k: number) => !!words[k] && !wi.includes(k) && saidDuring(c.start, c.end, words[k])
   const more = [...(orphans.off ?? []).filter(under), ...orphans.filter((k) => under(k) && words[k].start < c.start - 0.01)]
-  if (!more.length || !asSaid(c, words)) return more
-  if (aroundItsWords(c, words)) return []
-  const own = new Set(tokensOf(c.text).map((t) => keyOf(t.t)))
-  return more.filter((k) => own.has(keyOf(words[k].text)))
+  return more.length && asSaid(c, words) && aroundItsWords(c, words) ? [] : more
 }
 
 /**

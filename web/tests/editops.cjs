@@ -67,13 +67,15 @@ function editor(S, CutMap, start) {
   }
 }
 
-/** The start and [steps] edits of sequence [n] of [seed], made against [S]'s editor (returned with what it gave after each). */
-function sequence(S, CutMap, seed, n, steps = 14) {
+/** The start and [steps] edits of sequence [n] of [seed] ([spoken]: see [said]), made against [S]'s editor (returned with what it gave after each). */
+function sequence(S, CutMap, seed, n, steps = 14, spoken = false) {
   const rnd = rng((seed * 1000003 + n) >>> 0), pick = (a) => a[Math.floor(rnd() * a.length)]
   const count = 3 + Math.floor(rnd() * 6)
   const words = []
+  // [spoken]: prefixed forms and respellings are said too, not only typed.
+  const said = () => { const [base, forms] = pick(VOCAB); return spoken && forms.length && rnd() < 0.5 ? pick(forms) : base }
   let t = 0.4
-  for (let k = 0; k < count; k++) { t += 0.05 + (rnd() < 0.3 ? 0.5 + rnd() * 1.2 : rnd() * 0.3); const len = 0.12 + rnd() * 0.4; words.push([pick(VOCAB)[0], +t.toFixed(3), +(t + len).toFixed(3)]); t += len }
+  for (let k = 0; k < count; k++) { t += 0.05 + (rnd() < 0.3 ? 0.5 + rnd() * 1.2 : rnd() * 0.3); const len = 0.12 + rnd() * 0.4; words.push([said(), +t.toFixed(3), +(t + len).toFixed(3)]); t += len }
   const bleeped = [...words.keys()].filter(() => rnd() < 0.2)
   if (!bleeped.length) bleeped.push(Math.floor(rnd() * count))
   const perLine = 1 + Math.floor(rnd() * 3)
@@ -89,7 +91,7 @@ function sequence(S, CutMap, seed, n, steps = 14) {
     if (r < 0.22 || !c) op = ['add', r3(rnd() < 0.7 ? w.start - 1.2 + rnd() * 1.8 : rnd() * (ed.dur - 1))]
     else if (r < 0.46) {
       const near = ed.words.filter((x) => x.start < c.end + 0.8 && x.end > c.start - 0.8)
-      const one = () => { const x = near.length && rnd() < 0.8 ? pick(near).text.trim() : pick(OTHER); const forms = VOCAB.find((v) => v[0] === x)?.[1] ?? []; return forms.length && rnd() < 0.45 ? pick(forms) : x }
+      const one = () => { const x = near.length && rnd() < 0.8 ? pick(near).text.trim() : pick(OTHER); const group = VOCAB.find((v) => v[0] === x || v[1].includes(x)), forms = group ? [group[0], ...group[1]].filter((f) => f !== x) : []; return forms.length && rnd() < 0.45 ? pick(forms) : x }
       op = ['type', i, rnd() < 0.3 ? one() + ' ' + one() : rnd() < 0.2 && c.text ? c.text + ' ' + one() : one()]
     } else if (r < 0.72) { const st = rnd() < 0.4; op = [st ? 'start' : 'end', i, r3(rnd() < 0.7 ? around : (st ? c.start : c.end) + (rnd() - 0.5) * 3)] }
     else if (r < 0.78) op = ['split', i, r3(c.start + rnd() * (c.end - c.start))]

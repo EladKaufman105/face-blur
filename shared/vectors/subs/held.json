@@ -3051,6 +3051,790 @@
      false
     ]
    ]
+  },
+  {
+   "name": "own \"לדני\", bleeped \"דני\" later: the line stretched over it",
+   "words": [
+    {
+     "text": "לדני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "לדני שלום",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "**** שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"לדני\", bleeped \"דני\" later: the line moved fully over it",
+   "words": [
+    {
+     "text": "לדני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "לדני שלום",
+     "start": 4.4,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "**** שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"לדני\", bleeped \"דני\" earlier: the line stretched over it",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "לדני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "לדני",
+     "start": 1.9,
+     "end": 6.45,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"לדני\", bleeped \"דני\" earlier: the line moved fully over it",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "לדני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "לדני",
+     "start": 1.9,
+     "end": 2.6,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"ודני\", bleeped \"דני\" later: the line stretched over it",
+   "words": [
+    {
+     "text": "ודני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "ודני שלום",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "**** שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"ודני\", bleeped \"דני\" later: the line moved fully over it",
+   "words": [
+    {
+     "text": "ודני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "ודני שלום",
+     "start": 4.4,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "**** שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"ודני\", bleeped \"דני\" earlier: the line stretched over it",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "ודני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "ודני",
+     "start": 1.9,
+     "end": 6.45,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"ודני\", bleeped \"דני\" earlier: the line moved fully over it",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "ודני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "ודני",
+     "start": 1.9,
+     "end": 2.6,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"דאני\", bleeped \"דני\" later: the line stretched over it",
+   "words": [
+    {
+     "text": "דאני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "דאני שלום",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "דאני שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"דאני\", bleeped \"דני\" later: the line moved fully over it",
+   "words": [
+    {
+     "text": "דאני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "דני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "דאני שלום",
+     "start": 4.4,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "דאני שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"דאני\", bleeped \"דני\" earlier: the line stretched over it",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דאני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דאני",
+     "start": 1.9,
+     "end": 6.45,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "דאני",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"דאני\", bleeped \"דני\" earlier: the line moved fully over it",
+   "words": [
+    {
+     "text": "דני",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "דאני",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "דאני",
+     "start": 1.9,
+     "end": 2.6,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "דאני",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"קאן\", bleeped \"כהן\" later: the line stretched over it",
+   "words": [
+    {
+     "text": "קאן",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "קאן שלום",
+     "start": 1.9,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"קאן\", bleeped \"כהן\" later: the line moved fully over it",
+   "words": [
+    {
+     "text": "קאן",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 2.9
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    2
+   ],
+   "lines": [
+    {
+     "text": "קאן שלום",
+     "start": 4.4,
+     "end": 4.95,
+     "wi": [
+      0,
+      1
+     ]
+    },
+    {
+     "text": "גזר",
+     "start": 5,
+     "end": 6,
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן שלום",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "own \"קאן\", bleeped \"כהן\" earlier: the line stretched over it",
+   "words": [
+    {
+     "text": "כהן",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "קאן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "קאן",
+     "start": 1.9,
+     "end": 6.45,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "own \"קאן\", bleeped \"כהן\" earlier: the line moved fully over it",
+   "words": [
+    {
+     "text": "כהן",
+     "start": 2,
+     "end": 2.4
+    },
+    {
+     "text": "קאן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "lines": [
+    {
+     "text": "גזר",
+     "start": 1,
+     "end": 1.9,
+     "wi": [
+      0
+     ]
+    },
+    {
+     "text": "קאן",
+     "start": 1.9,
+     "end": 2.6,
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
   }
  ]
 }
