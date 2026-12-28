@@ -798,8 +798,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Subtitle panel layout (PR #190, review round 1): not fixed in the PR
 
-- On short phones (360x640) the gap under the tabs row is 4 px, and 2 px once scrolled, instead of 8 and 6; the layout test runs at height 844 only. [web] — raise it in the short-screen block of `styles.css` and test at 360x640.
-- Subtitles > Style (`SubtitleStylePanel.kt`) and Sound > Effects (`VoicePanel.kt`) still have 12 dp side margins under the 16 dp header. [app]
-- "Background" (Picture, English) barely fits its tab on a 360 dp phone; at a font scale of about 1.05 to 1.10 it may be shortened with "…" (calculated, not seen). [app]
-- The press ripple on a subtitle length cell is probably square over its rounded corners (`AllSubtitlesPanel.kt`, `.selectable` outside the clip). [app]
 - At 320 px in English the chosen "Whole sentence" breaks inside a word and the cells grow. [web] — below the 360 px target.
+
+## Panel margins (PR #192, review round 1): not fixed in the PR
+
+- `PanelMarginsTest` does not cover `PropertiesPanel` (the selected blur or subtitle). [tests]
+- Nothing tests that a subtitle length cell's press ripple is clipped to its rounded corners. [tests]
+- The tab width tests use a plain `Density` (probably linear font scaling) at one pixel density. Phones scale text non-linearly: at 1.15 on a 360 dp phone the English Picture tabs fit with only about 1.6 dp to spare (calculated). If they don't, the tabs are equal and "Background" is shortened, as before. [app, tests] — look at that screen on a device, or use Android's font scale converter in the test.

@@ -173,6 +173,8 @@ private fun LengthGrid(choices: List<Length>, onChange: (SplitRule) -> Unit) {
                         border = BorderStroke(if (c.on) 2.dp else 1.dp, if (c.on) colors.onSurface else colors.outline),
                         modifier = Modifier
                             .testTag(Tags.length(c.rule.words, c.rule.chars))
+                            // (So the press ripple keeps to the cell's round corners.)
+                            .clip(PanelChipCorners)
                             .selectable(selected = c.on, role = Role.Checkbox) { onChange(c.rule) },
                     ) {
                         Box(Modifier.padding(horizontal = Space.XS, vertical = Space.S), contentAlignment = Alignment.Center) {
