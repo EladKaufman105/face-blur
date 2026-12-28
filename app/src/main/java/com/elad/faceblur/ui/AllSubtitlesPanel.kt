@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.edit.Speakers
@@ -102,12 +103,24 @@ fun SplitControls(ctrl: EditorController) {
 fun SplitControls(split: SplitRule, onChange: (SplitRule) -> Unit) {
     var byChars by remember { mutableStateOf(split.chars > 0) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).padding(end = Space.S)) { Caption(t("חלוקת הכתוביות")) }
-            Box(Modifier.width(180.dp).testTag(Tags.SPLIT_BY)) {
-                // A segment of 48 dp inside the track's 4 dp.
-                TallSegments(MinTouch + Space.S, listOf(false to t("מילים"), true to t("תווים")), byChars) { byChars = it }
+        // Words or characters: beside the title, and where a name doesn't fit its half there (large system text), under it, the whole width.
+        val options = listOf(false to t("מילים"), true to t("תווים"))
+        val measurer = rememberTextMeasurer()
+        val nameStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        val longest = with(LocalDensity.current) { options.maxOf { measurer.measure(it.second, nameStyle, softWrap = false).size.width }.toDp() }
+        val beside = longest + Space.S <= (SPLIT_BY_WIDTH - Space.S) / 2
+        val switch: @Composable (Modifier) -> Unit = { m ->
+            // A segment of 48 dp inside the track's 4 dp.
+            Box(m.testTag(Tags.SPLIT_BY)) { TallSegments(MinTouch + Space.S, options, byChars) { byChars = it } }
+        }
+        if (beside) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).padding(end = Space.S)) { Caption(t("חלוקת הכתוביות")) }
+                switch(Modifier.width(SPLIT_BY_WIDTH))
             }
+        } else {
+            Caption(t("חלוקת הכתוביות"))
+            switch(Modifier.fillMaxWidth())
         }
         val rules = (if (byChars) CharChoices.map { SplitRule(chars = it) } else WordChoices.map { SplitRule(words = it) }) + SplitRule()
         LengthGrid(
@@ -128,6 +141,9 @@ fun SplitControls(split: SplitRule, onChange: (SplitRule) -> Unit) {
 private class Length(val label: String, val on: Boolean, val rule: SplitRule)
 
 private const val LENGTHS_IN_ROW = 4
+
+/** The words / characters switch beside its title. */
+private val SPLIT_BY_WIDTH = 180.dp
 
 /**
  * The lengths of a subtitle: equal cells, 4 in a row, every cell as tall as the tallest, so choosing one changes no size (as the web's

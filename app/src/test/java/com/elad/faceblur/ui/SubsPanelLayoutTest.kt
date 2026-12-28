@@ -216,6 +216,14 @@ class SubsPanelLayoutTest {
             val splitBy = box(Tags.SPLIT_BY)
             expect("$at: the gap under the header is ${splitBy.top - done.bottom}", splitBy.top - done.bottom >= 8.dp)
             near(splitBy.height, 56.dp, "$at: the words / characters switch")
+            // Both of its names are whole, also with large text (where it goes under the title).
+            val names = rule.onAllNodes(hasAnyAncestor(hasTestTag(Tags.SPLIT_BY)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            expect("$at: ${names.size} names in the switch", names.size == 2)
+            for (node in names) {
+                val results = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+                expect("$at: \"${results.single().layoutInput.text.text}\" is cut", !results.single().isLineEllipsized(0))
+            }
             // The buttons: whole segments first, then both grids.
             rule.onNodeWithTag(Tags.length(1, 0)).assertExists()
             assertGrid(words, at)
