@@ -113,8 +113,11 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
     // In the phone's tool sheet "Done" brings the sheet to peek (as on the old phone layout it closed the panel).
     val inSheet = LocalSheetPanel.current
     Row(
-        // The body's side margins (the close icon beside the video has its own room inside), and a gap over the body that stays as it scrolls.
-        Modifier.fillMaxWidth().padding(start = Space.L, end = if (side && !inSheet) Space.S else Space.L, bottom = Space.S).heightIn(min = MinTouch),
+        // The body's side margins (the close icon beside the video has its own room inside), and a gap over the body that stays as it
+        // scrolls. In the tool sheet the row is under the groups' line: the same gap over it.
+        Modifier.fillMaxWidth()
+            .padding(start = Space.L, top = if (inSheet) Space.S else 0.dp, end = if (side && !inSheet) Space.S else Space.L, bottom = Space.S)
+            .heightIn(min = MinTouch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (tabs != null && hasTabs) {

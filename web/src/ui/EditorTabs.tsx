@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SubTiming } from '../lib/cueshow'
 import { ShiftControls } from './SubTimingControls'
+import { SplitLength } from './SplitLength'
 import { type ComponentChildren } from 'preact'
 import { storageKey } from '../lib/channel'
 import { lastLogo, readLogo, saveLogo } from '../lib/logostore'
@@ -754,24 +755,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   // How the subtitles are cut and when they show: always in view with the list, above it.
   const timingCard = cues.length > 0 && (
     <section class="card sub-timing">
-        {words.length > 0 && (
-          <div class="split-cues">
-            <div class="row">
-              <span class="small grow">{t('חלוקת הכתוביות')}</span>
-              <div class="seg seg2 split-by" role="radiogroup">
-                <button class={!byChars ? 'on' : ''} role="radio" aria-checked={!byChars} onClick={() => setByChars(false)}>{t('מילים')}</button>
-                <button class={byChars ? 'on' : ''} role="radio" aria-checked={byChars} onClick={() => setByChars(true)}>{t('תווים')}</button>
-              </div>
-            </div>
-            <div class="chips scroll-row split-grid">
-              {(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8]).map((n) => {
-                const rule = byChars ? { words: 0, chars: n } : { words: n, chars: 0 }
-                return <button class={'chip' + (split.words === rule.words && split.chars === rule.chars ? ' on' : '')} aria-pressed={!!(split.words === rule.words && split.chars === rule.chars)} onClick={() => regroup(rule)}>{byChars ? t('עד %d', n) : <bdi dir="ltr">{n}</bdi>}</button>
-              })}
-              <button class={'chip' + (!split.words && !split.chars ? ' on' : '')} aria-pressed={!!(!split.words && !split.chars)} onClick={() => regroup({ words: 0, chars: 0 })}>{t('משפט שלם')}</button>
-            </div>
-          </div>
-        )}
+        {words.length > 0 && <SplitLength split={split} onPick={regroup} byChars={byChars} onByChars={setByChars} />}
       <SwitchRow cls="no-gaps" title={t('בלי רווחים בין כתוביות')} text={t('חוץ משקט של שנייה')} on={timing.noGaps} onChange={(noGaps) => onTiming({ ...timing, noGaps })} />
       <ShiftControls timing={timing} onTiming={onTiming} />
     </section>

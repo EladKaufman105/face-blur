@@ -2,8 +2,8 @@
 // every subtitle in the saved SRT and in the paused preview, the readout says by how much; "no gaps" holds each subtitle until the next one,
 // not over a second of silence; both are kept with the project; a bleeped word stays hidden; with a shift, times are not set by hand (a message
 // with a Reset); an imported .srt sets the shift to 0. A phone (390x844), Hebrew.
-// Then the layout of the panel's top (measured boxes), at 390 and 360 px, in Hebrew and English: the tabs and Done, the gap under them, the
-// lengths' grid, the switch and the timing controls.
+// Then the layout of the panel's top (measured boxes), at 390 and 360 px, in Hebrew and English: the tabs and Done, equal gaps over and under
+// them, the one row of lengths (and its unit), the switch and the timing controls.
 // The speech model is blocked: a fake worker gives the words (as lineedit.cjs).
 // Run: node tests/subtiming-ui.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
@@ -23,7 +23,7 @@ const worker = `const W = ${JSON.stringify(W)}
 self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => self.postMessage({ type: 'done', device: 'wasm', words: W, ms: { load: 1, recognize: 1, first: 1, decode: 1, after: 1, tokens: 1 } }), 600) }`
 
 /** The real boxes of the open list's top, checked; [at] names the screen in a failure. */
-async function layout(p, at) {
+async function layout(p, at, short) {
   const boxes = () => p.evaluate(() => {
     const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, cut: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 } }
     const all = (s) => [...document.querySelectorAll(s)].map(box)
@@ -33,8 +33,9 @@ async function layout(p, at) {
     let words = null
     if (reset) { const range = document.createRange(); range.selectNodeContents(reset); words = range.getBoundingClientRect() }
     return {
-      left: b.left + parseFloat(css.paddingLeft), right: b.right - parseFloat(css.paddingRight), bodyTop: b.top, rtl: css.direction === 'rtl',
-      tabs: one('.panel-head .subtabs'), done: one('.panel-done'), split: one('.split-cues .row'), seg: all('.split-by button'), chips: all('.split-cues .chip'),
+      left: b.left + parseFloat(css.paddingLeft), right: b.right - parseFloat(css.paddingRight), bodyTop: b.top, contentTop: b.top + parseFloat(css.paddingTop), rtl: css.direction === 'rtl',
+      head: one('.panel-head'), sheet: !!document.querySelector('.editor.tsheet'),
+      tabs: one('.panel-head .subtabs'), done: one('.panel-done'), split: one('.split-cues'), unit: one('.split-unit'), row: one('.split-row'), chips: all('.split-row .chip'),
       noGaps: one('.no-gaps'), shift: one('.sub-shift'), slider: one('.shift-slider'), steps: all('.shift-row .btn'), ends: all('.shift-ends span'),
       reset: reset && box(reset), words: words && { l: words.left, r: words.right }, sideways: document.documentElement.scrollWidth > innerWidth,
     }
@@ -48,9 +49,16 @@ async function layout(p, at) {
   near(m.tabs.t, m.done.t, 'the tabs and Done are not on one line')
   near(Math.min(m.tabs.l, m.done.l), m.left, "the header's left edge")
   near(Math.max(m.tabs.r, m.done.r), m.right, "the header's right edge")
-  if (m.split.t - m.tabs.b < 8) fail(`${at}: the gap under the tabs is ${m.split.t - m.tabs.b}`)
-  for (const [name, x] of [['split', m.split], ['no gaps', m.noGaps], ['timing', m.shift]]) inside(m, x, name)
-  for (const [i, x] of [m.done, ...m.seg, ...m.chips, ...m.steps, ...(m.reset ? [m.reset] : [])].entries()) if (x.h < 43.5 || x.w < 43.5) fail(`${at}: target ${i} is ${x.w}x${x.h}`)
+  // A short phone's gaps are smaller, and still equal.
+  const gap = short ? 6 : 8
+  if (!m.sheet) fail(`${at}: not the tool sheet`)
+  if (m.split.t - m.tabs.b < gap) fail(`${at}: the gap under the tabs is ${m.split.t - m.tabs.b}`)
+  near(m.tabs.t - m.head.t, m.contentTop - m.tabs.b, 'the gaps over and under the tabs')
+  near(m.tabs.t - m.head.t, gap, 'the gap over the tabs')
+  for (const [name, x] of [['split', m.split], ['unit', m.unit], ['no gaps', m.noGaps], ['timing', m.shift]]) inside(m, x, name)
+  for (const [i, x] of [m.done, m.unit, ...m.chips, ...m.steps, ...(m.reset ? [m.reset] : [])].entries()) if (x.h < 43.5 || x.w < 43.5) fail(`${at}: target ${i} is ${x.w}x${x.h}`)
+  // The lengths are one row beside their unit.
+  near(m.split.h, 48, 'the length of a subtitle is not one row')
   if (m.reset) near(m.rtl ? m.words.l : m.words.r, m.rtl ? m.left : m.right, "Reset's words do not end at the margin")
   // The ends' names are under the slider's ends.
   near(m.ends[0].l, m.slider.l, "the left end's name"); near(m.ends[1].r, m.slider.r, "the right end's name")
@@ -59,35 +67,101 @@ async function layout(p, at) {
   // Scrolled: the body still starts below the tabs.
   await p.evaluate(() => { document.querySelector('.panel-body').scrollTop = 60 })
   const s = await boxes()
-  if (s.bodyTop - s.tabs.b < 6) fail(`${at}: scrolled, the gap under the tabs is ${s.bodyTop - s.tabs.b}`)
+  // (Scrolled, the body's first 2 px are gone: 6 px, and 4 on a short phone, whose gaps are 6.)
+  if (s.bodyTop - s.tabs.b < (short ? 4 : 6)) fail(`${at}: scrolled, the gap under the tabs is ${s.bodyTop - s.tabs.b}`)
   await top()
-  // The lengths: 4 equal cells in a row, nothing cut, and choosing one moves and resizes nothing.
-  for (const [mode, n] of [[0, 8], [1, 7]]) {
-    await p.click(`.split-by button >> nth=${mode}`)
-    let was = null
-    for (const pick of [0, n - 1, 1]) {
-      await p.click(`.split-cues .chip >> nth=${pick}`)
-      await top()
-      const c = (await boxes()).chips
-      if (c.length !== n) fail(`${at}: ${c.length} lengths, not ${n}`)
-      c.forEach((x, i) => {
-        near(x.w, c[0].w, `length ${i}'s width`); near(x.h, c[0].h, `length ${i}'s height`); near(x.t, c[i - (i % 4)].t, `length ${i}'s row`)
-        inside(m, x, `length ${i}`)
-        if (x.cut) fail(`${at}: length ${i}'s name is cut`)
-      })
-      if (c[4].t < c[0].b + 4) fail(`${at}: the second row touches the first`)
-      const now = JSON.stringify(c.map((x) => [x.l, x.t, x.w, x.h].map(Math.round)))
-      if (was && now !== was) fail(`${at}: choosing a length changed the cells: ${was} then ${now}`)
-      was = now
-    }
+  await lengths(p, at)
+}
+
+/** Both units of the open menu are whole on the screen and nothing covers them (without scrolling, which a click would do by itself). */
+async function unitMenuSeen(p) {
+  const r = await p.evaluate(() => [...document.querySelectorAll('.unit-menu [data-unit]')].map((e) => {
+    const k = e.getBoundingClientRect()
+    const hits = [0.1, 0.5, 0.9].flatMap((x) => [0.05, 0.5, 0.95].map((y) => document.elementFromPoint(k.left + k.width * x, k.top + k.height * y)))
+    return { unit: e.dataset.unit, t: k.top, b: k.bottom, l: k.left, r: k.right, h: k.height, hidden: hits.filter((h) => !h || !e.contains(h)).length }
+  }))
+  if (r.length !== 2 || r.some((k) => k.hidden || k.h < 47.5 || k.t < 0 || k.l < 0 || k.b > innerH(p) || k.r > p.viewportSize().width)) fail(`the unit menu is not all in view: ${JSON.stringify(r)}`)
+}
+const innerH = (p) => p.viewportSize().height
+
+const unit = async (p, chars) => {
+  await p.click('.split-unit')
+  await unitMenuSeen(p)
+  await p.click(`.unit-menu [data-unit=${chars ? 'chars' : 'words'}]`)
+  if (await p.$('.unit-menu')) fail('the unit menu stayed open')
+}
+
+/** The row of lengths: one row of equal chips, the chosen one in view when the row appears and when the unit changes, choosing moves nothing. */
+async function lengths(p, at) {
+  const state = () => p.evaluate(() => {
+    const row = document.querySelector('.split-row'), r = row.getBoundingClientRect()
+    const chips = [...row.querySelectorAll('.chip')].map((e) => { const k = e.getBoundingClientRect(); return { rule: e.dataset.split, on: e.getAttribute('aria-pressed') === 'true', name: e.getAttribute('aria-label'), x: k.left + row.scrollLeft, l: k.left, r: k.right, t: k.top, w: k.width, h: k.height, cut: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 } })
+    return { l: r.left, r: r.right, chips, lines: [...document.querySelectorAll('.cue-list .line-row')].map((e) => e.textContent.trim()), names: [...document.querySelectorAll('.split-cues, .split-row')].map((e) => e.getAttribute('aria-label')), unit: document.querySelector('.split-unit').getAttribute('aria-label') }
+  })
+  const seen = async (rule, what) => {
+    await p.waitForTimeout(100)
+    const s = await state(), c = s.chips.find((x) => x.rule === rule)
+    if (!c) fail(`${at} ${what}: no chip ${rule}`)
+    if (c.l < s.l - 1 || c.r > s.r + 1) fail(`${at} ${what}: the chosen ${rule} is out of view: ${c.l}..${c.r} in ${s.l}..${s.r}`)
   }
-  await p.click('.split-by button >> nth=0')
+  const row = async (rules, what) => {
+    const s = await state()
+    if (s.chips.map((c) => c.rule).join() !== rules.join()) fail(`${at} ${what}: the lengths are ${s.chips.map((c) => c.rule)}`)
+    if (s.chips.some((c) => !c.name)) fail(`${at} ${what}: a length with no spoken name`)
+    s.chips.forEach((c) => {
+      if (Math.abs(c.t - s.chips[0].t) > 1 || Math.abs(c.h - s.chips[0].h) > 1) fail(`${at} ${what}: ${c.rule} is off the row`)
+      if (c.rule !== '0.0' && Math.abs(c.w - s.chips[1].w) > 1) fail(`${at} ${what}: the numbers' widths differ: ${c.w} and ${s.chips[1].w}`)
+      if (c.w < 47.5 || c.h < 47.5 || c.cut) fail(`${at} ${what}: ${c.rule} is ${c.w}x${c.h}${c.cut ? ', cut' : ''}`)
+    })
+  }
+  const choose = async (rule) => {
+    const chip = p.locator(`.split-row .chip[data-split="${rule}"]`)
+    await chip.evaluate((e) => e.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+    await p.waitForTimeout(100)
+    const before = (await state()).chips
+    await chip.click()
+    await p.waitForTimeout(100)
+    const after = (await state()).chips
+    if (!after.find((c) => c.rule === rule).on) fail(`${at}: ${rule} is not chosen`)
+    after.forEach((c, i) => { if (['x', 't', 'w', 'h'].some((k) => Math.abs(c[k] - before[i][k]) > 1)) fail(`${at}: choosing ${rule} moved or resized ${c.rule}`) })
+  }
+  const WORDS = ['0.0', '1.0', '2.0', '3.0', '4.0', '5.0', '6.0', '8.0'], CHARS = ['0.0', '0.10', '0.15', '0.20', '0.25', '0.32', '0.42']
+  await row(WORDS, 'words')
+  const names = (await state())
+  if (names.names.some((n) => !n) || !names.unit.startsWith(names.names[0])) fail(`${at}: the control's names: ${names.names}, ${names.unit}`)
+  await choose('1.0')
+  if ((await state()).lines.length !== W.length) fail(`${at}: one word to a subtitle gave ${(await state()).lines}`)
+  await choose('8.0')
+  if ((await state()).lines.length >= W.length) fail(`${at}: 8 words to a subtitle gave ${(await state()).lines}`)
+  // The row appears again (another tool and back): the chosen last length is in view.
+  await p.click('.panel-head [data-sub=style]')
+  await p.click('.panel-head [data-sub=list]')
+  await p.waitForSelector('.split-row')
+  await seen('8.0', 'on opening')
+  // The unit alone re-cuts nothing.
+  const lines = (await state()).lines.join('|')
+  await unit(p, true)
+  if ((await state()).lines.join('|') !== lines) fail(`${at}: the unit alone re-cut the subtitles`)
+  await row(CHARS, 'characters')
+  await seen('0.0', 'characters, nothing of them chosen')
+  const edge = await state(), rtl = await p.$eval('.split-row', (e) => getComputedStyle(e).direction === 'rtl')
+  if (!edge.chips.some((c) => { const x = rtl ? edge.l : edge.r; return c.l < x - 8 && c.r > x + 8 })) fail(`${at}: no chip is cut at the row's edge: ${edge.l}..${edge.r}: ${edge.chips.map((c) => Math.round(c.l) + '-' + Math.round(c.r))}`)
+  await choose('0.10')
+  if ((await state()).lines.length < 2) fail(`${at}: 10 characters did not cut`)
+  await choose('0.42')
+  await unit(p, false)
+  await unit(p, true)
+  await seen('0.42', 'back to characters')
+  await unit(p, false)
+  await choose('0.0')
+  await choose('1.0')
 }
 
 /** A short phone: the header takes no more of it than before, and an open line's masking warning stays at the top of the body, uncovered. */
 async function shortPhone(p, at) {
   const head = await p.$eval('.panel-head', (e) => e.getBoundingClientRect().height)
-  if (head > 52.5) fail(`${at}: the header is ${head} px tall`)
+  // (6 px over the tabs as under them: 2 px more than when the gap over them was 2.)
+  if (head > 54.5) fail(`${at}: the header is ${head} px tall`)
   await p.click('.cue-list .line-row >> nth=0')
   await p.waitForSelector('.clip.open')
   await p.click('.clip.open .word >> nth=0')
@@ -140,8 +214,7 @@ async function shortPhone(p, at) {
     const value = async () => (await p.textContent('.shift-value')).replace(/[\u200e\u200f\u2066-\u2069]/g, '').trim()
     await list()
     // One word per subtitle.
-    await p.click('.split-by button >> nth=0')
-    await p.click('.split-cues .chip >> text=/^1$/')
+    await p.click('.split-row .chip[data-split="1.0"]')
     const base = await srt()
     if (base.length !== W.length) fail('expected a subtitle per word: ' + JSON.stringify(base))
     // The preview's subtitle layer at [at] seconds: how much is drawn there, and what.
@@ -300,7 +373,7 @@ async function shortPhone(p, at) {
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('the panel scrolls sideways')
     // ---- the layout
     // The last two are short phones, where the header is more compact.
-    for (const [locale, width, height = 844] of [['he-IL', 390], ['he-IL', 360], ['en-US', 390], ['en-US', 360], ['he-IL', 360, 640], ['en-US', 360, 640]]) {
+    for (const [locale, width, height = 844] of [['he-IL', 390], ['he-IL', 360], ['en-US', 390], ['en-US', 360], ['he-IL', 390, 664], ['he-IL', 360, 640], ['en-US', 360, 640]]) {
       const c = await b.newContext({ viewport: { width, height }, locale, hasTouch: true, isMobile: true, colorScheme: 'dark' })
       await c.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
       await c.route(/subs\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: worker }))
@@ -316,9 +389,47 @@ async function shortPhone(p, at) {
       await q.waitForSelector('.sub-timing .shift-slider')
       // With a shift, so Reset is there.
       await q.click('.shift-later')
-      await layout(q, `${locale} ${width}x${height}`)
+      await layout(q, `${locale} ${width}x${height}`, height <= 640)
       await q.screenshot({ path: `${out}/shots/layout-${locale}-${width}x${height}.png` })
       if (height <= 640) await shortPhone(q, `${locale} ${width}x${height}`)
+      await c.close()
+    }
+    // The template editor has the same row, and it widens nothing around it.
+    for (const locale of ['he-IL', 'en-US']) {
+      const c = await b.newContext({ viewport: { width: 360, height: 800 }, locale, hasTouch: true, isMobile: true, colorScheme: 'dark' })
+      const q = await c.newPage()
+      q.on('pageerror', (e) => errors.push(e.message))
+      await q.goto(url)
+      await q.waitForTimeout(800)
+      await q.click('.settings-btn')
+      await q.locator('.tpl-edit').first().click()
+      await q.waitForSelector('.split-row')
+      const w = await q.evaluate(() => {
+        const row = document.querySelector('.split-row'), r = row.getBoundingClientRect(), k = document.querySelector('.split-cues').closest('.card, section, .sheet').getBoundingClientRect()
+        const wider = [...document.querySelectorAll('.tpl-no-gaps, .tpl-burn, .split-cues')].filter((e) => { const x = e.getBoundingClientRect(); return x.left < -0.5 || x.right > innerWidth + 0.5 }).length
+        return { l: r.left, r: r.right, box: [k.left, k.right], scrolls: row.scrollWidth > row.clientWidth, wider }
+      })
+      if (w.wider || w.l < w.box[0] - 1 || w.r > w.box[1] + 1 || !w.scrolls) fail(`${locale} template editor: the row of lengths widens the editor: ${JSON.stringify(w)}`)
+      // The unit's menu is whole wherever its button is (at the foot of the sheet: over it), scrolling closes it, and Escape closes it alone.
+      for (const block of ['start', 'end']) {
+        await q.$eval('.split-unit', (e, block) => e.scrollIntoView({ block }), block)
+        await q.waitForTimeout(200)
+        await q.evaluate(() => document.querySelector('.split-unit').click())
+        await q.waitForSelector('.unit-menu')
+        await unitMenuSeen(q)
+        await q.screenshot({ path: `${out}/shots/tpl-menu-${block}-${locale}.png` })
+        await q.keyboard.press('Escape')
+        await q.waitForTimeout(100)
+        if (await q.$('.unit-menu')) fail(`${locale} template editor: Escape left the unit menu open`)
+        if (!(await q.$('.split-row'))) fail(`${locale} template editor: Escape in the unit menu closed the editor`)
+      }
+      // (A tap right after a scroll, whose event comes only then, opens it all the same.)
+      await q.$eval('.split-unit', (e) => { e.scrollIntoView({ block: 'center' }); e.click() })
+      await q.waitForTimeout(200)
+      await unitMenuSeen(q)
+      await q.$eval('.split-unit', (e) => { let s = e; while (s && !(s.scrollHeight > s.clientHeight + 40 && getComputedStyle(s).overflowY === 'auto')) s = s.parentElement; s.scrollTop -= 40 })
+      await q.waitForTimeout(200)
+      if (await q.$('.unit-menu')) fail(`${locale} template editor: the unit menu stayed open over a scrolled sheet`)
       await c.close()
     }
     if (errors.length) fail('page errors: ' + errors.join('; '))

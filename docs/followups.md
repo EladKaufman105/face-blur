@@ -94,7 +94,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - App: an open "Identify speakers" section folds, and its speaker count resets, when a translation starts or ends (`SubtitlesSheet.kt`, `more()` is composed in two places). [app] (#178, round 1) — keep the state above both.
 - No JVM test that a tile tapped while faces are compared, in "Merge and separate by hand", changes no blur. [app] (#178, round 2) — add it to `PanelButtonsShotsTest` with `groupOverride`.
 - `subsflow.cjs` fails now and then on a slow runner ("the progress is still shown after Cancel"), which also stops that push's web deploy. [web] (seen again after #177) — find what the stall message races with, without loosening the check.
-- `playdet.cjs` failed once on a slow runner ("after a seek ...: the picture is not the video's own frame"; it passed on the rerun, cause not known). [web] (#180) — find out whether the drawing is late; if so, wait for the drawn frame instead of a fixed 350 ms.
+- `playdet.cjs` failed once on a slow runner ("after a seek ...: the picture is not the video's own frame"; it passed on the rerun, cause not known). [web] (#180) — find out whether the drawing is late; if so, wait for the drawn frame instead of a fixed 350 ms. It also failed twice in a row in one run on `develop` (28 Dec 2026, run 52353045619; passed on the rerun of the same commit) with "no draw with the faces the search found": that check looks only at frames drawn in the 700 ms after the search ends, so it probably fails when the playing clip is at a place with no face (not proven). Idea: seek to a time with a known face before the check.
 
 ## Alert strip
 
@@ -812,9 +812,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Subtitles that overlap when stored (only from an imported .srt, or an edge set by hand in the app) are not pushed apart, so one of them can get no time on screen when a shift squeezes it at an end of the video: 8-9, 9-9.6 and 9.5-10 s in a 10 s video at +0.5 s lose the last one. [app, web] — push overlapping ones too in `times()`.
 - `EveryEffectShowsTest` has no cuts, and neither it nor `subtiming.cjs` has overlapping subtitles; the time noted beside `subtiming.cjs` in `ci/web-tests.sh` (1 s) is now about 3 s. [tests]
 
-## Subtitle panel layout (PR #190, review round 1): not fixed in the PR
+## The row of subtitle lengths (PR #194, review rounds 1 and 2): not fixed in the PR
 
-- At 320 px in English the chosen "Whole sentence" breaks inside a word and the cells grow. [web] — below the 360 px target.
+- The row's unit and scroll position don't follow a length changed from outside while the row is on screen (a new transcription goes back to whole sentences: the unit stays "characters"), and in the app a unit picked without a length is forgotten when the row scrolls out of the list and back. [app, web] — key both on the length when the change is not a tap.
+- Screen readers hear "Subtitle length" twice: on the control and on its row of chips. [app, web]
+- The buttons of the snack bar and of the small menus have a `font: ... inherit` that browsers drop, so they are not bold. [web] — set the size and weight apart, and check that no message gets cut.
+- The words / characters menu can stay open when its button hides or moves with no scroll or resize event (the panel closed from the keyboard, an alert that arrives while the menu is open), and then takes the first Escape. [web] — close it when the focus leaves it, and follow the sheet with a `ResizeObserver`; stop the Escape with `stopImmediatePropagation`.
+- No test opens that menu while the video plays (the timeline scrolls on every frame). [tests]
 
 ## Panel margins (PR #192, review round 1): not fixed in the PR
 

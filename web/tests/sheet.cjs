@@ -12,7 +12,7 @@
 //    mini, the video keeps clamp(72, 22% of H, 120), the field in view; the keyboard closing brings the snap back;
 //  - the alert strip: one line per alert, between the timeline and the sheet, visible at every snap and with the keyboard up, a tap opens
 //    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
-//  - the nested scrolls are gone: no sideways scroller in the sheet's body.
+//  - the nested scrolls are gone: no sideways scroller in the sheet's body (but the one row of a subtitle's lengths).
 //  - the strip at its cap, at large text (26 and 40 px): no row squashed, the strip scrolls as a whole, its first row whole at scroll 0, privacy first;
 //    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip (except to bring back a gate that an arrival pushed out of view);
 //    a headline taller than the strip (320x568, 40 px) takes a smaller font so that it is whole.
@@ -128,7 +128,7 @@ function check(label, m, snap, { alert = false } = {}) {
   console.log(label, JSON.stringify({ sheet: Math.round(m.sheet.h), tl: Math.round(m.tl.h), video: Math.round(m.video.h), alert: alert ? Math.round(m.alert.h) : 0 }))
 }
 
-const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.editor > .side *')].filter((e) => { const s = getComputedStyle(e); return (s.overflowX === 'auto' || s.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1 }).map((e) => e.className))
+const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.editor > .side *')].filter((e) => { const s = getComputedStyle(e); return !e.matches('.split-row') && (s.overflowX === 'auto' || s.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1 }).map((e) => e.className))
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
