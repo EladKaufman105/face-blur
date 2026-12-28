@@ -30,6 +30,6 @@
     {"name": "no shift: as they are", "shift": 0, "shown": [1000,2000,2000], "times": [1000,1300,1600], "out": [1000,1300,1600]},
     {"name": "moved with the shift", "shift": 200, "shown": [1200,2200,2200], "times": [1000,1300,1600], "out": [1200,1500,1800]},
     {"name": "held inside a subtitle stopped at the start", "shift": -500, "shown": [0,700,700], "times": [100,400,900], "out": [0,0,400]},
-    {"name": "kept in order before an end pulled in", "shift": 1000, "shown": [9000,10000,10000], "times": [8500,9300,9800], "out": [9500,9920,9960]}
+    {"name": "kept in order before an end pulled in", "shift": 1000, "shown": [9000,10000,10000], "times": [8500,9300,9800], "out": [9000,9920,9960]}
   ]
 }

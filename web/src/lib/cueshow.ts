@@ -108,13 +108,17 @@ export function cueShow(cuts: Range[], timing: SubTiming, videoEnd: number) {
       }
       return out
     },
-    /** A subtitle's word times, from their stored reveal times: moved with the shift and kept inside it, in order. */
+    /**
+     * A subtitle's word times, from their stored reveal times: moved with the shift and kept inside it, in order. The first one shows with
+     * the subtitle, also when a shift pushed against an end of the video pulled its start earlier than the shifted word.
+     */
     words(times: number[], s: Shown): number[] {
       if (shift === 0) return times
       const n = times.length
       const show = Math.min(CUE_MIN_WORD_MS / 1000, Math.max(0, s.end - s.start) / Math.max(1, n))
       const out = times.map((t) => Math.max(s.start, point(t)))
       for (let i = n - 1, top = s.sayEnd - show; i > 0; i--, top = out[i + 1] - show) out[i] = Math.max(s.start, Math.min(out[i], top))
+      if (n > 0) out[0] = s.start
       return out
     },
   }

@@ -209,4 +209,67 @@ for (const list of [file, [{ start: 0.1, end: 0.4 }, { start: 5.9, end: 7.5 }]])
   }
   if (count.hand < 300 || count.refused < 300 || count.playhead < 150 || count.masked < 100 || count.warned < 20 || count.split < 20 || count.join < 100) fail('the random editing did not test much: ' + JSON.stringify(count))
 }
+// ---- every effect draws every subtitle that shows: at any shift, with and without "no gaps", also the ones a shift squeezes against an end of
+// the video (speech running to the end, one word each). Word times stay in order and inside their subtitle, the first one with it.
+{
+  const { drawCue, cueWordTimes } = lib('subrender.ts')
+  const { DEFAULT_SUB_STYLE } = lib('substyle.ts')
+  const EFFECTS = ['none', 'fade', 'pop', 'highlight', 'wordBox', 'oneWord', 'typewriter', 'slideUp', 'zoom', 'rotate', 'glitch', 'flicker', 'letters', 'wordPop', 'wordFade', 'activeZoom', 'bounce', 'shake', 'typing']
+  // A canvas that only counts the text drawn where it can be seen.
+  let seen = 0
+  const alphas = []
+  const ctx = {
+    globalAlpha: 1,
+    measureText: (x) => ({ width: x.length * 20 }),
+    save() { alphas.push(this.globalAlpha) }, restore() { this.globalAlpha = alphas.pop() ?? 1 },
+    fillText() { if (this.globalAlpha > 0.01) seen++ },
+  }
+  for (const f of ['strokeText', 'translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arcTo', 'quadraticCurveTo', 'roundRect', 'rect', 'clip', 'fill', 'stroke', 'fillRect']) ctx[f] = () => {}
+  let seed = 3
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  let squeezed = 0
+  for (let run = 0; run < 40; run++) {
+    const words = []
+    let t = rnd() * (run % 4 ? 2 : 0.05)
+    for (let i = 0, n = 2 + Math.floor(rnd() * 9); i < n; i++) {
+      const len = 0.1 + rnd() * 0.5
+      words.push({ text: ' מילה' + i, start: +t.toFixed(2), end: +(t + len).toFixed(2) })
+      t += len + (rnd() < 0.6 ? 0.02 : rnd() * 1.2)
+    }
+    const videoEnd = words[words.length - 1].end + (run % 3 ? 0 : rnd())
+    const cues = S.wordsToCues(words, run % 2 ? 1 : 1 + Math.floor(rnd() * 4), 0, videoEnd)
+    const cuts = run % 5 === 4 ? [[videoEnd * 0.4, videoEnd * 0.4 + 0.3 + rnd()]] : []
+    const cm = new CutMap(cuts)
+    // The source time at [k] of the cut video.
+    const source = (k) => cuts.reduce((x, [a, b]) => (x >= a ? x + b - a : x), k)
+    for (let step = -20; step <= 20; step++) {
+      for (const noGaps of [false, true]) {
+        const view = cueShow(cuts, { shift: step / 20, noGaps }, videoEnd)
+        const at = view.times(cues)
+        cues.forEach((c, i) => {
+          const s = at[i]
+          if (!(cm.kept(c.start, c.end) > 0.001)) return
+          const said = cueWordTimes(c.text, c.wi, words, c.start, c.end)
+          if (!said) fail('no word times: ' + JSON.stringify(c))
+          const times = view.words(said, s)
+          const why = () => JSON.stringify({ words, cues, cuts, videoEnd, shift: step / 20, noGaps, cue: c, shown: s, times })
+          if (Math.abs(times[0] - s.start) > 0.0011) fail('the first word does not show with its subtitle: ' + why())
+          if (times.some((x, k) => (k && x < times[k - 1] - 1e-6) || x < s.start - 0.0011 || x > s.sayEnd + 1e-6)) fail('word times out of order or outside: ' + why())
+          if (step && Math.abs(s.start - view.point(c.start)) > 0.001) squeezed++
+          const from = cm.out(s.start), to = cm.out(s.end)
+          for (const effect of EFFECTS) {
+            seen = 0
+            for (const f of [0.5, 0.95, 0.25, 0.75]) {
+              ctx.globalAlpha = 1
+              drawCue(ctx, [c.text], s.start, s.end, source(from + f * (to - from)), { ...DEFAULT_SUB_STYLE, effect }, 1000, 1000, [times], s.sayEnd)
+              if (seen) break
+            }
+            if (!seen) fail(`nothing drawn with ${effect}: ` + why())
+          }
+        })
+      }
+    }
+  }
+  if (squeezed < 500) fail('few squeezed subtitles: ' + squeezed)
+}
 console.log('PASS')

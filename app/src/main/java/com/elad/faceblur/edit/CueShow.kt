@@ -102,7 +102,8 @@ class CueShow(removed: List<LongArray>, private val timing: SubTiming, private v
 
     /**
      * The shown word times of a subtitle shown as [s], from its words' stored reveal times [us] (µs, [CueHold.revealStarts]): moved with the
-     * shift and kept inside the subtitle, in order; words pushed against its end still get a moment each.
+     * shift and kept inside the subtitle, in order; words pushed against its end still get a moment each. The first one shows with the
+     * subtitle, also when a shift pushed against an end of the video pulled its start earlier than the shifted word.
      */
     fun words(us: LongArray, s: ShownCue): LongArray {
         if (timing.shiftMs == 0) return us
@@ -115,6 +116,7 @@ class CueShow(removed: List<LongArray>, private val timing: SubTiming, private v
             out[i] = max(from, min(out[i], top))
             top = out[i] - show
         }
+        if (n > 0) out[0] = from
         return out
     }
 }
