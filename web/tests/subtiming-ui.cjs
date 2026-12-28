@@ -73,8 +73,20 @@ async function layout(p, at, short) {
   await lengths(p, at)
 }
 
+/** Both units of the open menu are whole on the screen and nothing covers them (without scrolling, which a click would do by itself). */
+async function unitMenuSeen(p) {
+  const r = await p.evaluate(() => [...document.querySelectorAll('.unit-menu [data-unit]')].map((e) => {
+    const k = e.getBoundingClientRect()
+    const hits = [0.1, 0.5, 0.9].flatMap((x) => [0.05, 0.5, 0.95].map((y) => document.elementFromPoint(k.left + k.width * x, k.top + k.height * y)))
+    return { unit: e.dataset.unit, t: k.top, b: k.bottom, l: k.left, r: k.right, h: k.height, hidden: hits.filter((h) => !h || !e.contains(h)).length }
+  }))
+  if (r.length !== 2 || r.some((k) => k.hidden || k.h < 47.5 || k.t < 0 || k.l < 0 || k.b > innerH(p) || k.r > p.viewportSize().width)) fail(`the unit menu is not all in view: ${JSON.stringify(r)}`)
+}
+const innerH = (p) => p.viewportSize().height
+
 const unit = async (p, chars) => {
   await p.click('.split-unit')
+  await unitMenuSeen(p)
   await p.click(`.unit-menu [data-unit=${chars ? 'chars' : 'words'}]`)
   if (await p.$('.unit-menu')) fail('the unit menu stayed open')
 }
@@ -361,7 +373,7 @@ async function shortPhone(p, at) {
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('the panel scrolls sideways')
     // ---- the layout
     // The last two are short phones, where the header is more compact.
-    for (const [locale, width, height = 844] of [['he-IL', 390], ['he-IL', 360], ['en-US', 390], ['en-US', 360], ['he-IL', 360, 640], ['en-US', 360, 640]]) {
+    for (const [locale, width, height = 844] of [['he-IL', 390], ['he-IL', 360], ['en-US', 390], ['en-US', 360], ['he-IL', 390, 664], ['he-IL', 360, 640], ['en-US', 360, 640]]) {
       const c = await b.newContext({ viewport: { width, height }, locale, hasTouch: true, isMobile: true, colorScheme: 'dark' })
       await c.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
       await c.route(/subs\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: worker }))
@@ -398,6 +410,24 @@ async function shortPhone(p, at) {
         return { l: r.left, r: r.right, box: [k.left, k.right], scrolls: row.scrollWidth > row.clientWidth, wider }
       })
       if (w.wider || w.l < w.box[0] - 1 || w.r > w.box[1] + 1 || !w.scrolls) fail(`${locale} template editor: the row of lengths widens the editor: ${JSON.stringify(w)}`)
+      // The unit's menu is whole wherever its button is (at the foot of the sheet: over it), scrolling closes it, and Escape closes it alone.
+      for (const block of ['start', 'end']) {
+        await q.$eval('.split-unit', (e, block) => e.scrollIntoView({ block }), block)
+        await q.waitForTimeout(200)
+        await q.evaluate(() => document.querySelector('.split-unit').click())
+        await q.waitForSelector('.unit-menu')
+        await unitMenuSeen(q)
+        await q.screenshot({ path: `${out}/shots/tpl-menu-${block}-${locale}.png` })
+        await q.keyboard.press('Escape')
+        await q.waitForTimeout(100)
+        if (await q.$('.unit-menu')) fail(`${locale} template editor: Escape left the unit menu open`)
+        if (!(await q.$('.split-row'))) fail(`${locale} template editor: Escape in the unit menu closed the editor`)
+      }
+      await q.evaluate(() => document.querySelector('.split-unit').click())
+      await q.waitForSelector('.unit-menu')
+      await q.$eval('.split-unit', (e) => { let s = e; while (s && !(s.scrollHeight > s.clientHeight + 40 && getComputedStyle(s).overflowY === 'auto')) s = s.parentElement; s.scrollTop -= 40 })
+      await q.waitForTimeout(200)
+      if (await q.$('.unit-menu')) fail(`${locale} template editor: the unit menu stayed open over a scrolled sheet`)
       await c.close()
     }
     if (errors.length) fail('page errors: ' + errors.join('; '))

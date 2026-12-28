@@ -15,6 +15,7 @@ const nameOf = (rule: Split) => rule.chars ? t('עד %d תווים', rule.chars)
 export function SplitLength({ split, onPick, byChars, onByChars }: { split: Split; onPick: (rule: Split) => void; byChars: boolean; onByChars: (chars: boolean) => void }) {
   const [open, setOpen] = useState(false)
   const unit = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const rules: Split[] = [{ words: 0, chars: 0 }, ...(byChars ? CHARS.map((chars) => ({ words: 0, chars })) : WORDS.map((words) => ({ words, chars: 0 })))]
 
@@ -62,29 +63,45 @@ export function SplitLength({ split, onPick, byChars, onByChars }: { split: Spli
     return () => { seen.disconnect(); el.removeEventListener('scroll', fades) }
   }, [byChars])
 
-  // The menu closes with a tap outside it, and with Escape (which then does nothing else).
+  // The menu is over everything (in the top layer), so that the panel's body, often shorter than it, doesn't cut it: under the button, or
+  // over it when there is no room under it. It closes with a tap outside it, when something scrolls or resizes, and with Escape (which then
+  // does nothing else: the template editor's own Escape waits for it).
   useLayoutEffect(() => {
     if (!open) return
+    const box = menu.current!, at = unit.current!.getBoundingClientRect()
+    try { box.showPopover?.() } catch { /* an old browser: a fixed box where it is */ }
+    const m = box.getBoundingClientRect()
+    const rtl = getComputedStyle(unit.current!).direction === 'rtl'
+    const left = Math.max(8, Math.min(rtl ? at.right - m.width : at.left, innerWidth - m.width - 8))
+    const top = at.bottom + 4 + m.height <= innerHeight - 8 ? at.bottom + 4 : Math.max(8, at.top - 4 - m.height)
+    box.style.left = `${left}px`
+    box.style.top = `${top}px`
+    const close = () => setOpen(false)
     const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest('.unit-menu, .split-unit')) setOpen(false) }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); unit.current?.focus({ preventScroll: true }) } }
-    document.addEventListener('pointerdown', away, true)
-    document.addEventListener('keydown', esc, true)
-    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true) }
+    addEventListener('pointerdown', away, true)
+    addEventListener('keydown', esc, true)
+    addEventListener('scroll', close, true)
+    addEventListener('resize', close)
+    return () => {
+      removeEventListener('pointerdown', away, true); removeEventListener('keydown', esc, true)
+      removeEventListener('scroll', close, true); removeEventListener('resize', close)
+    }
   }, [open])
 
   const name = byChars ? t('תווים') : t('מילים')
   return (
     <div class="split-cues" role="group" aria-label={t('חלוקת הכתוביות')}>
       <div class="split-pick">
-        <button type="button" ref={unit} class="split-unit" aria-haspopup="menu" aria-expanded={open} aria-label={`${t('חלוקת הכתוביות')}: ${name}`} onClick={() => setOpen(!open)}>
+        <button type="button" ref={unit} class="split-unit" aria-expanded={open} aria-label={`${t('חלוקת הכתוביות')}: ${name}`} onClick={() => setOpen(!open)}>
           {/* Both names, one unseen: the button is as wide for either. */}
           <span class="split-unit-names"><span class={byChars ? 'unseen' : ''}>{t('מילים')}</span><span class={byChars ? '' : 'unseen'}>{t('תווים')}</span></span>
           <ChevronDownIcon size={18} />
         </button>
         {open && (
-          <div class="top-menu unit-menu" role="menu">
+          <div class="top-menu unit-menu" ref={menu} popover="manual" role="group" aria-label={t('חלוקת הכתוביות')}>
             {([[false, 'מילים'], [true, 'תווים']] as const).map(([chars, label]) => (
-              <button type="button" class="menu-item" role="menuitemradio" data-unit={chars ? 'chars' : 'words'} aria-checked={byChars === chars}
+              <button type="button" class="menu-item" data-unit={chars ? 'chars' : 'words'} aria-pressed={byChars === chars}
                 onClick={() => { setOpen(false); onByChars(chars); unit.current?.focus({ preventScroll: true }) }}>
                 <span class="grow">{t(label)}</span>{byChars === chars && <CheckIcon size={18} />}
               </button>

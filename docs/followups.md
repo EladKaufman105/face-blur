@@ -812,9 +812,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Subtitles that overlap when stored (only from an imported .srt, or an edge set by hand in the app) are not pushed apart, so one of them can get no time on screen when a shift squeezes it at an end of the video: 8-9, 9-9.6 and 9.5-10 s in a 10 s video at +0.5 s lose the last one. [app, web] — push overlapping ones too in `times()`.
 - `EveryEffectShowsTest` has no cuts, and neither it nor `subtiming.cjs` has overlapping subtitles; the time noted beside `subtiming.cjs` in `ci/web-tests.sh` (1 s) is now about 3 s. [tests]
 
-## Subtitle panel layout (PR #190, review round 1): not fixed in the PR
+## The row of subtitle lengths (PR #194, review round 1): not fixed in the PR
 
-- At 320 px in English the chosen "Whole sentence" breaks inside a word and the cells grow. [web] — below the 360 px target.
+- The row's unit and scroll position don't follow a length changed from outside while the row is on screen (a new transcription goes back to whole sentences: the unit stays "characters"), and in the app a unit picked without a length is forgotten when the row scrolls out of the list and back. [app, web] — key both on the length when the change is not a tap.
+- Screen readers hear "Subtitle length" twice: on the control and on its row of chips. [app, web]
+- The buttons of the snack bar and of the small menus have a `font: ... inherit` that browsers drop, so they are not bold. [web] — set the size and weight apart, and check that no message gets cut.
 
 ## Panel margins (PR #192, review round 1): not fixed in the PR
 

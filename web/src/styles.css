@@ -720,12 +720,13 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 /* The length of a subtitle in one row (ui/SplitLength.tsx, the app's SplitControls): the unit's button, then chips that scroll sideways. Where
    large text leaves the chips too little room beside the button, they go under it. */
 .split-cues { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
-.split-pick { position: relative; flex: none; }
+.split-pick { flex: none; }
 .split-unit { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0; padding-inline: 12px 4px; border: 0; border-radius: var(--radius-control); background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 700; line-height: 20px; white-space: nowrap; cursor: pointer; }
 .split-unit-names { display: grid; }
 .split-unit-names > span { grid-area: 1 / 1; }
 .split-unit-names > .unseen { visibility: hidden; }
-.top-menu.unit-menu { position: absolute; top: calc(100% + 4px); inset-inline-start: 0; min-width: 140px; }
+/* A popover: placed when it opens (ui/SplitLength.tsx). */
+.top-menu.unit-menu { inset: 0 auto auto 0; margin: 0; min-width: 140px; }
 .split-row { flex: 1 1 11em; min-width: 0; contain: inline-size; display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; --fl: 0px; --fr: 0px; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); }
 /* Choosing one changes no chip's size: no check mark, the 2 px border is inside. */
 .split-row .chip { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; min-width: 48px; padding: 0 14px; white-space: nowrap; cursor: pointer; }

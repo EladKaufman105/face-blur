@@ -81,8 +81,8 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const leave = useRef<() => void>(() => {})
   leave.current = () => { if (askRestore) setAskRestore(false); else if (askLeave) setAskLeave(false); else if (dirty) setAskLeave(true); else onClose() }
   useEffect(() => {
-    // In the capture phase: this sheet closes alone (the settings under it stay).
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); leave.current() } }
+    // In the capture phase: this sheet closes alone (the settings under it stay). (An open unit menu closes first: ui/SplitLength.tsx.)
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.unit-menu')) { e.stopPropagation(); leave.current() } }
     addEventListener('keydown', key, true)
     return () => removeEventListener('keydown', key, true)
   }, [])
