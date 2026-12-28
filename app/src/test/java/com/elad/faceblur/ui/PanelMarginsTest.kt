@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -14,26 +16,31 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Box as FaceBox
-import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.NewCue
 import com.elad.faceblur.edit.TimedWord
+import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.pipeline.ExportOptions
@@ -179,7 +186,7 @@ class PanelMarginsTest {
                     if (s.name == "background") rule.onRoot().captureRoboImage(File(out, "00-1-tabs-${if (he) "he" else "en"}-x$scale.png").path)
                     val tab = tabsOf(s.group, true)[s.tab]
                     val node = rule.onNode(
-                        androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(tab.tag)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+                        hasAnyAncestor(hasTestTag(tab.tag)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
                         useUnmergedTree = true,
                     ).fetchSemanticsNode()
                     val results = mutableListOf<TextLayoutResult>()
@@ -190,4 +197,67 @@ class PanelMarginsTest {
         }
         verdict("tabs")
     }
+
+    /**
+     * At every width and font scale, sizing the tabs by their names cuts no name that an equal segment shows whole, and makes no tab
+     * narrower than an equal one unless it keeps 48 dp.
+     */
+    @Test
+    @Config(qualifiers = "w412dp-h800dp-xhdpi")
+    fun tabsSizedByNameCutNothingThatEqualTabsShow() {
+        var tabs by mutableStateOf(emptyList<GroupTab>())
+        var width by mutableFloatStateOf(360f)
+        var round by mutableStateOf("")
+        rule.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                LocalDensity provides Density(density, font),
+            ) {
+                EditorTheme {
+                    if (tabs.isEmpty()) return@EditorTheme
+                    key(round) {
+                        CompositionLocalProvider(LocalPanelTabs provides PanelTabs(tabs, tabs[0], MaterialTheme.colorScheme.primary) {}) {
+                            Box(Modifier.width(width.dp)) { PanelHeader("", MaterialTheme.colorScheme.primary, {}) }
+                        }
+                    }
+                }
+            }
+        }
+        val px = rule.activity.resources.displayMetrics.density
+        for (he in listOf(true, false)) {
+            I18n.lang = if (he) Lang.HE else Lang.EN
+            val rows = ToolGroup.entries.flatMap { listOf(tabsOf(it, true), tabsOf(it, false)) }.filter { it.size > 1 }.distinct()
+            for (row in rows) {
+                for (w in listOf(320f, 360f, 393f)) {
+                    for (scale in listOf(1f, 1.15f, 1.3f, 1.5f, 2f)) {
+                        hebrew = he
+                        font = scale
+                        width = w
+                        tabs = row
+                        round = "$he ${row.map { it.tag }} $w $scale"
+                        rule.waitForIdle()
+                        val widths = row.map { rule.onNodeWithTag(it.tag).fetchSemanticsNode().boundsInRoot.width }
+                        // The tabs share one row, so this is what each would be if they were equal.
+                        val equal = widths.sum() / row.size
+                        row.forEachIndexed { i, tab ->
+                            val at = "${tab.label} ${w.toInt()} x$scale"
+                            val node = rule.onNode(hasAnyAncestor(hasTestTag(tab.tag)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+                                .fetchSemanticsNode()
+                            val results = mutableListOf<TextLayoutResult>()
+                            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+                            val laid = results.single()
+                            val input = laid.layoutInput
+                            val whole = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+                                .measure(input.text, input.style, softWrap = false).size.width
+                            if (whole <= equal - 2 * Space.XS.value * px - 1 && laid.isLineEllipsized(0)) wrong.add("$at: cut, though whole in an equal tab")
+                            if (widths[i] < equal - 1.5f && widths[i] < MinTouch.value * px - 1.5f) wrong.add("$at: ${widths[i] / px} dp, equal ${equal / px}")
+                        }
+                    }
+                }
+            }
+        }
+        verdict("tabfit")
+    }
 }
+

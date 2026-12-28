@@ -799,3 +799,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## Subtitle panel layout (PR #190, review round 1): not fixed in the PR
 
 - At 320 px in English the chosen "Whole sentence" breaks inside a word and the cells grow. [web] — below the 360 px target.
+
+## Panel margins (PR #192, review round 1): not fixed in the PR
+
+- `PanelMarginsTest` does not cover `PropertiesPanel` (the selected blur or subtitle). [tests]
+- Nothing tests that a subtitle length cell's press ripple is clipped to its rounded corners. [tests]

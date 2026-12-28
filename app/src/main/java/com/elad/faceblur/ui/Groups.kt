@@ -1,8 +1,5 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,12 +48,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -306,8 +306,9 @@ internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: B
 }
 
 /**
- * A group's tabs: one row of equal segments (2 to 4), never wrapping or scrolling; the open one is
- * filled and ringed in the group's color.
+ * A group's tabs: one row of segments (2 to 4), never wrapping or scrolling; the open one is filled
+ * and ringed in the group's color. The segments are equal, unless a name doesn't fit an equal one
+ * and all fit side by side with no segment under 48 dp: then each is as wide as its name asks.
  */
 @Composable
 internal fun GroupTabs(tabs: List<GroupTab>, current: GroupTab?, color: Color, modifier: Modifier = Modifier, onSelect: (GroupTab) -> Unit) {
@@ -315,41 +316,42 @@ internal fun GroupTabs(tabs: List<GroupTab>, current: GroupTab?, color: Color, m
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
-        // What each name needs. The tabs are equal; only where the longest doesn't fit an equal share ("Background" beside two short names on a
-        // narrow phone) each gets room by its name.
         val needs = with(density) {
             tabs.map { measurer.measure(it.label, style.copy(fontWeight = FontWeight.Bold), softWrap = false).size.width.toDp().value + (Space.XS * 2).value + 1f }
         }
-        val share = (maxWidth.value - 4f - 2f * (tabs.size - 1)) / tabs.size.coerceAtLeast(1)
-        val byName = needs.any { it > share }
+        // The row less its own padding and the gaps.
+        val room = maxWidth.value - 4f - 2f * (tabs.size - 1)
+        // By name only where it helps ("Background" beside two short names on a narrow phone) and cuts nothing: where the names don't all fit,
+        // sharing by name would cut short ones that an equal segment shows whole.
+        val byName = needs.any { it > room / tabs.size } && needs.sum() <= room && needs.all { it * room / needs.sum() >= MinTouch.value }
         Row(
             Modifier.fillMaxWidth().clip(PanelCorners).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(2.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          tabs.forEachIndexed { i, tab ->
-            val on = tab == current
-            Box(
-                Modifier
-                    .weight(if (byName) needs[i] else 1f)
-                    .height(44.dp)
-                    .testTag(tab.tag)
-                    .clip(PanelInnerCorners)
-                    .background(if (on) color.copy(alpha = 0.14f) else Color.Transparent)
-                    .then(if (on) Modifier.border(BorderStroke(1.dp, color), PanelInnerCorners) else Modifier)
-                    .selectable(selected = on, role = Role.Tab) { onSelect(tab) }
-                    .padding(horizontal = Space.XS),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    tab.label,
-                    style = style,
-                    fontWeight = FontWeight.Bold,
-                    color = if (on) color else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            tabs.forEachIndexed { i, tab ->
+                val on = tab == current
+                Box(
+                    Modifier
+                        .weight(if (byName) needs[i] else 1f)
+                        .height(44.dp)
+                        .testTag(tab.tag)
+                        .clip(PanelInnerCorners)
+                        .background(if (on) color.copy(alpha = 0.14f) else Color.Transparent)
+                        .then(if (on) Modifier.border(BorderStroke(1.dp, color), PanelInnerCorners) else Modifier)
+                        .selectable(selected = on, role = Role.Tab) { onSelect(tab) }
+                        .padding(horizontal = Space.XS),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        tab.label,
+                        style = style,
+                        fontWeight = FontWeight.Bold,
+                        color = if (on) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-          }
         }
     }
 }
