@@ -221,9 +221,10 @@ class SubsPanelLayoutTest {
             assertGrid(words, at)
             rule.onNodeWithTag(Tags.SHIFT_SLIDER).performScrollTo()
             rule.waitForIdle()
-            val slider = box(Tags.SHIFT_SLIDER)
-            near(box(Tags.SHIFT_END_EARLIER).left, slider.left, "$at: the left end's name")
-            near(box(Tags.SHIFT_END_LATER).right, slider.right, "$at: the right end's name")
+            // The slider fills what is between the step buttons, 8 dp from each. (Measured by the buttons: a Material slider's semantics box
+            // is 10 dp wider than the slider on each side.)
+            near(box(Tags.SHIFT_END_EARLIER).left, box(Tags.SHIFT_EARLIER).right + 8.dp, "$at: the left end's name")
+            near(box(Tags.SHIFT_END_LATER).right, box(Tags.SHIFT_LATER).left - 8.dp, "$at: the right end's name")
             val reset = box(Tags.SHIFT_RESET)
             near(if (he) reset.left else reset.right, if (he) 16.dp else 344.dp, "$at: Reset at the margin")
             for (tag in listOf(Tags.SHIFT_EARLIER, Tags.SHIFT_LATER, Tags.SHIFT_RESET, Tags.NO_GAPS)) expect("$at: $tag is ${box(tag).height}", box(tag).height >= 48.dp)
