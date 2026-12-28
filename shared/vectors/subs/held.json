@@ -184,7 +184,7 @@
    "words": [
     {
      "text": "דני",
-     "start": 4.0,
+     "start": 4,
      "end": 4.15
     },
     {
@@ -475,7 +475,7 @@
     },
     {
      "text": "כהן",
-     "start": 2.0,
+     "start": 2,
      "end": 2.1
     },
     {
@@ -486,7 +486,7 @@
     {
      "text": "מחר",
      "start": 2.6,
-     "end": 3.0
+     "end": 3
     }
    ],
    "bleeped": [
@@ -533,7 +533,7 @@
     },
     {
      "text": "כהן",
-     "start": 2.0,
+     "start": 2,
      "end": 2.1
     },
     {
@@ -544,7 +544,7 @@
     {
      "text": "מחר",
      "start": 2.6,
-     "end": 3.0
+     "end": 3
     }
    ],
    "bleeped": [
@@ -752,6 +752,1557 @@
     [
      0.3,
      1.1
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line begins 20 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.52,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line begins 20 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 4.52,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line ends 20 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.52,
+     "text": "קאן",
+     "wi": []
+    },
+    {
+     "start": 5,
+     "end": 5.5,
+     "text": "היטב",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line ends 20 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.52,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 20 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.52,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 20 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.12,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line begins 20 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 4.12,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line ends 20 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.52,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line begins 100 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.6,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line begins 100 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 4.6,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line ends 100 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.6,
+     "text": "קאן",
+     "wi": []
+    },
+    {
+     "start": 5,
+     "end": 5.5,
+     "text": "היטב",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line ends 100 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.6,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 100 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.6,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 100 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.2,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line begins 100 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 4.2,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line ends 100 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.6,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line begins 200 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.7,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line begins 200 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 4.7,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line ends 200 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.7,
+     "text": "קאן",
+     "wi": []
+    },
+    {
+     "start": 5,
+     "end": 5.5,
+     "text": "היטב",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line ends 200 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.7,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 200 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.7,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 200 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.3,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line begins 200 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 4.3,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line ends 200 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.7,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line begins 300 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.8,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line begins 300 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 4.8,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "held off screen, a typed line ends 300 ms into the word",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.8,
+     "text": "קאן",
+     "wi": []
+    },
+    {
+     "start": 5,
+     "end": 5.5,
+     "text": "היטב",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ],
+    [
+     "****",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "no line holds the word, a typed line ends 300 ms into it",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.8,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 300 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.8,
+     "end": 6.5,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words held off screen, a line begins 300 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4,
+     "text": "שלום",
+     "wi": [
+      1,
+      2
+     ]
+    },
+    {
+     "start": 4.4,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "שלום",
+     true
+    ],
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line begins 300 ms into the first",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 4.4,
+     "end": 6.5,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "two bleeped words no line holds, a line ends 300 ms into the second",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "דני",
+     "start": 4.1,
+     "end": 4.45
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1,
+    2
+   ],
+   "lines": [
+    {
+     "start": 3,
+     "end": 4.8,
+     "text": "תאני קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "תאני קאן",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a recognizer line left as it was, beginning inside an off-screen word, is not asked about",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.7,
+     "end": 6,
+     "text": "היטב",
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "היטב",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "the same line typed into is asked about",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.7,
+     "end": 6,
+     "text": "קאן היטב",
+     "wi": [
+      2
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן היטב",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "less than 10 ms of the word on screen is not said under the line",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    },
+    {
+     "text": "היטב",
+     "start": 5.2,
+     "end": 5.6
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 2.05,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.895,
+     "end": 6,
+     "text": "קאן",
+     "wi": []
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "קאן",
+     false
     ]
    ]
   }

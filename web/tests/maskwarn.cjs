@@ -39,18 +39,19 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.click(PHONE ? '.back-btn' : '.editor .btn.ghost >> nth=0')
     await p.waitForSelector('.project', { timeout: 10000 })
     // Give the saved project words and a bleeped word (the first).
-    await p.evaluate(async (words) => {
+    const save = (extra) => p.evaluate(async (extra) => {
       const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /projects/.test(n))
       const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
       await new Promise((res, rej) => {
         const t = db.transaction('state', 'readwrite')
         const s = t.objectStore('state')
         const c = s.openCursor()
-        c.onsuccess = () => { const cur = c.result; if (!cur) return; cur.update({ ...cur.value, words, bleeped: [0] }); cur.continue() }
+        c.onsuccess = () => { const cur = c.result; if (!cur) return; cur.update({ ...cur.value, ...extra }); cur.continue() }
         t.oncomplete = res; t.onerror = () => rej(t.error)
       })
       db.close()
-    }, WORDS)
+    }, extra)
+    await save({ words: WORDS, bleeped: [0] })
     await p.reload()
     await p.waitForSelector('.project')
     await p.click('.project-open')
@@ -120,6 +121,42 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.orphan-bleeps', { timeout: 5000 })
     await p.click('.orphan-clear')
     await p.waitForSelector('.orphan-bleeps', { state: 'detached' })
+    // Shortening one line makes another one warn, though that one did not change: line 1 is on screen for the bleeped word, line 2 (typed
+    // into) appears while it is still said. "End here" before the word on line 1: line 2 is marked in the list and blocks the export.
+    await p.click('.editor .btn.ghost >> nth=0')
+    await p.waitForSelector('.project', { timeout: 10000 })
+    await save({ words: [{ text: ' שלום', start: 1, end: 1.5 }, { text: ' כהן', start: 4.5, end: 4.9 }], bleeped: [1], cues: [{ id: 1, start: 3.5, end: 4.7, text: 'שלום', wi: [1] }, { id: 2, start: 4.7, end: 7, text: 'קאן', wi: [] }] })
+    await p.reload()
+    await p.waitForSelector('.project')
+    await p.click('.project-open')
+    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    await p.waitForSelector('.tl-cue')
+    await p.waitForTimeout(1200)
+    const listWarns = () => p.evaluate(() => [...document.querySelectorAll('.cue-list [data-cue]')].filter((e) => e.querySelector('.cue-mask-warn')).map((e) => Number(e.dataset.cue)))
+    const blocked = async () => {
+      await p.click('.export-bar .btn.primary')
+      await p.waitForSelector('.export-go')
+      const is = await p.$eval('.export-go', (e) => e.disabled)
+      await p.press('body', 'Escape')
+      await p.waitForSelector('.export-go', { state: 'detached' })
+      return is
+    }
+    const openList = async () => { await tap('.tabs button[data-g=subs]'); await p.click('.panel-head [data-sub=list]').catch(() => {}); await p.waitForSelector('.cue-list [data-cue]') }
+    await openList()
+    if ((await listWarns()).length || (await p.$('.mask-warn'))) fail('a warning while line 1 is on screen for the word')
+    if (await blocked()) fail('the export is blocked with nothing to show')
+    await select(0)
+    await seek(4.2)
+    await tap('.cue-end')
+    await p.waitForSelector('.mask-warn', { timeout: 3000 }).catch(() => fail('no warning after line 1 was shortened off the word'))
+    await openList()
+    if (JSON.stringify(await listWarns()) !== '[2]') fail('the list marks ' + JSON.stringify(await listWarns()) + ', not line 2')
+    if (!(await blocked())) fail('exporting is not blocked after line 1 was shortened')
+    await undo()
+    await p.waitForFunction(() => !document.querySelector('.mask-warn'), null, { timeout: 3000 }).catch(() => fail('the warning stays after undo'))
+    await openList()
+    if ((await listWarns()).length) fail('line 2 stays marked after undo')
+    if (await blocked()) fail('the export stays blocked after undo')
     console.log('PASS')
   } catch (e) {
     await p.screenshot({ path: `${out}/failure.png` }).catch(() => {})

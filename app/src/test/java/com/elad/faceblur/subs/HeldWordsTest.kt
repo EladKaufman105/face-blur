@@ -177,14 +177,22 @@ class HeldWordsTest {
      * screen while the word is said is hidden or asked about, except a respelling two letters off a short word, which the rule for respellings
      * has never seen; and where nothing bleeped is near, a typed line is hidden or asked about no more than before this rule.
      */
-    @Test fun randomEditsOfHandMadeLines() {
+    @Test fun randomEditsOfHandMadeLines() = randomEdits(false, 20261228L, 800)
+
+    /**
+     * The same with hand-made lines also brought onto a bleeped word after the word began, or to end inside it, once its holder was taken off
+     * it (the web's "moved onto a word"). Such a run makes far more respellings that the rules have never seen (in a line that holds the word,
+     * or beside one that is on screen for it), so only the run above bounds those and what is hidden far from any bleep.
+     */
+    @Test fun randomLinesMovedOntoAWord() = randomEdits(true, 29L, 800)
+
+    private fun randomEdits(onto: Boolean, seed: Long, rounds: Int) {
         // (A word and its respellings; the last one is far: only the word's place gives it away.)
         val vocab = listOf(
             "כהן" to listOf("כהנ", "וכהן", "קאן"), "דני" to listOf("דאני", "דניי", "תאני"), "תפוז" to listOf("תפוס", "טפוז", "דבוס"),
             "שלום" to emptyList(), "מחר" to emptyList(), "בית" to emptyList(), "ענן" to emptyList(), "לא" to emptyList(), "כן" to emptyList(),
         )
         val other = listOf("חתול", "גזר", "מנורה", "אופק")
-        val rounds = 800
         var judged = 0
         var far = 0
         var farHit = 0
@@ -192,7 +200,7 @@ class HeldWordsTest {
         var farLeaks = 0
         var offLeaks = 0
         for (round in 0 until rounds) {
-            val rnd = java.util.Random(20261228L + round)
+            val rnd = java.util.Random(seed + round)
             val n = 6 + rnd.nextInt(8)
             var t = 400L
             val said = (0 until n).map {
@@ -227,7 +235,8 @@ class HeldWordsTest {
                     }
                     if (r.warn) continue
                     val tokens = shown.split(" ")
-                    for (k in b.filter { m.words[it].t.startMs < c.endMs && m.words[it].t.endMs > c.startMs }) {
+                    // Every line on screen during any real part of the word: CUE_SAID_MIN_MS of it or more, from its start to its end.
+                    for (k in b.filter { Align.saidDuring(m.words[it], c.startMs, c.endMs) }) {
                         judged++
                         val word = m.words[k].text
                         val forms = listOf(word) + vocab.first { it.first == word }.second
@@ -238,7 +247,9 @@ class HeldWordsTest {
                         if (forms.size > 1 && bad == forms.last()) {
                             farLeaks++
                             val holders = m.cues.filter { k in it.wi.orEmpty() }
-                            if (k !in c.wi.orEmpty() && holders.isNotEmpty() && holders.none { Align.saidDuring(m.words[k], it.startMs, it.endMs) }) offLeaks++
+                            val offScreen = holders.isNotEmpty() && holders.none { Align.saidDuring(m.words[k], it.startMs, it.endMs) }
+                            // (Also a word no line holds, in a line that appeared after it began.)
+                            if (k !in c.wi.orEmpty() && (offScreen || (holders.isEmpty() && c.startMs > m.words[k].t.startMs))) offLeaks++
                         }
                         else nearLeaks += "round $round: \"${c.srcText}\" ${c.startMs}-${c.endMs} wi ${c.wi} shows $bad for $word; $log"
                     }
@@ -297,6 +308,19 @@ class HeldWordsTest {
                     val k = (p2 * n).toInt()
                     m.toggleBleepWord(k)
                     log += "bleep $k"
+                } else if (onto && r < 0.97) {
+                    val b = m.bleepedSet().sorted()
+                    if (b.isEmpty() || h == null) continue
+                    val k = b[(p3 * b.size).toInt()]
+                    val w = m.words[k].t
+                    val start = p2 < 0.7
+                    val inside = w.startMs + 12 + (p4 * max(0L, w.endMs - w.startMs - 24)).toLong()
+                    m.beginGesture()
+                    for (x in m.cues.filter { it.id != h.id && k in it.wi.orEmpty() }) {
+                        if (start) m.setCueEdge(x.id, false, w.startMs - 50 - (p1 * 300).toLong()) else m.setCueEdge(x.id, true, w.endMs + 50 + (p1 * 300).toLong())
+                    }
+                    m.setCueEdge(h.id, start, inside)
+                    log += "move onto ${h.id} $k $start $inside"
                 } else {
                     if (!m.undo()) continue
                     log += "undo"
@@ -304,10 +328,11 @@ class HeldWordsTest {
                 check()
             }
         }
-        println("held words random: judged $judged, far respellings readable $farLeaks (held only off screen $offLeaks), others ${nearLeaks.size}, hidden or asked far from any bleep $farHit of $far")
+        println("held words random${if (onto) ", moved onto a word" else ""}: judged $judged, far respellings readable $farLeaks (held off screen or by none and late $offLeaks), others ${nearLeaks.size}, hidden or asked far from any bleep $farHit of $far")
         assertTrue("judged $judged", judged > 1000)
         assertTrue(nearLeaks.take(3).joinToString("\n"), nearLeaks.isEmpty())
-        assertEquals("far respellings readable, the word held only off screen", 0, offLeaks)
+        assertEquals("far respellings readable, the word held only off screen or by no line and begun before the line", 0, offLeaks)
+        if (onto) return
         assertTrue("$farLeaks far respellings readable", farLeaks <= rounds / 100)
         assertTrue("hidden or asked far from any bleep: $farHit of $far", farHit <= far * 0.08)
     }

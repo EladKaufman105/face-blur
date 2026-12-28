@@ -764,8 +764,8 @@ class EditModel(
      * The bleeped words (by their times; see [Subtitles.judgeCoversWord]), those in no subtitle and what the recording says of the bleeped
      * words ([Align.Said], without the words cut out of the video), for [analysis]; kept until the next change. [stamp] stays while
      * they stay the same, so what was worked out for a subtitle (see [analysis]) stays good through the many changes that touch none of it.
+     * [off]: the bleeped words only subtitles off screen hold ([Align.offScreen]).
      */
-    /** [off]: the bleeped words only subtitles off screen hold ([Align.offScreen]). */
     private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val off: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
     private var ctxStamp = 0
@@ -1546,7 +1546,8 @@ class EditModel(
      * The words that a new line made by hand at [start]..[end] holds (the web's `handWords`): those said in its time with no subtitle yet, one
      * still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first own word (a
      * subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length takes
-     * nothing past its end: that is left for the next line made by hand.
+     * nothing past its end: that is left for the next line made by hand. It also takes a bleeped word said while it is on screen
+     * ([Align.saidDuring]) that no holder is on screen for (retimed off it), whatever their texts show; they keep it too.
      */
     private fun handWords(start: Long, end: Long): List<Int> {
         fun own(c: Cue) = c.wi.orEmpty().filter { it in words.indices }
@@ -1565,7 +1566,7 @@ class EditModel(
         return words.indices.filter { k ->
             val w = words[k].t
             if (!Align.hasLetters(words[k].text) || w.startMs >= hi) return@filter false
-            val held = owners[k] ?: return@filter w.startMs >= lo - 10 || w.endMs > start + 1
+            val held = owners[k] ?: return@filter w.startMs >= lo - 10 || w.endMs > start + 1 || (k in bleeped && Align.saidDuring(words[k], start, end))
             // A bleeped word said while this line is on screen, which no holder is on screen for (retimed off it): this line holds it too,
             // whatever the holders' texts show.
             if (k in bleeped && Align.saidDuring(words[k], start, end) && held.none { Align.saidDuring(words[k], it.startMs, it.endMs) }) return@filter true

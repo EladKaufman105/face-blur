@@ -153,13 +153,15 @@ console.log('heldwords: cases ok')
 }
 
 // ---------------------------------------------------------------- part 2
-{
-  const rounds = Number(process.argv[2] || 3000)
-  let seed = Number(process.argv[3] || 20261228) >>> 0
+// [onto]: also "moved onto a word": a hand-made line brought onto a bleeped word after the word began, or to end inside it, once its holder
+// was taken off it. Such a run makes far more respellings that the rules have never seen (in a line that holds the word, or beside one that
+// is on screen for it), so only the run without it bounds those and what is hidden far from any bleep.
+function random(onto, rounds, seed) {
   const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
   // Made-up lines. [word, respellings]: the first respellings are near the word, the last one far (only the word's place gives it away).
   const VOCAB = [['כהן', ['כהנ', 'וכהן', 'קאן']], ['דני', ['דאני', 'דניי', 'תאני']], ['תפוז', ['תפוס', 'טפוז', 'דבוס']], ['שלום', []], ['מחר', []], ['בית', []], ['ענן', []], ['לא', []], ['כן', []]]
   const OTHER = ['חתול', 'גזר', 'מנורה', 'אופק']
+  const during = (c, w) => Math.min(Math.max(w.end, w.start + 0.08), c.end) - Math.max(w.start, c.start) >= 0.00999
   const stats = { steps: 0, typed: 0, judged: 0, leaks: 0, leakKinds: {}, far: 0, farHit: 0 }
   const examples = {}
   for (let round = 0; round < rounds; round++) {
@@ -183,7 +185,8 @@ console.log('heldwords: cases ok')
       for (const c of cues) {
         const m = S.maskCue(c, words, b, orph), warn = S.maskWarning(c, words, b, orph)
         const near = [...b].some((k) => words[k].start < c.end + 1 && words[k].end > c.start - 1)
-        const said = [...b].filter((k) => words[k].start < c.end && words[k].end > c.start)
+        // Every line on screen during any real part of the word: 10 ms of it or more (CUE_SAID_MIN_MS), from its start to its end.
+        const said = [...b].filter((k) => during(c, words[k]))
         // Nothing bleeped is near: how often anything is hidden or asked about.
         if (hand.has(c.id) && c.text && !near) { stats.far++; if (warn || m !== c.text) stats.farHit++ }
         if (warn) continue
@@ -197,7 +200,7 @@ console.log('heldwords: cases ok')
           const bad = forms.filter((f) => shown.has(f) && !words.some((x, j) => !b.has(j) && x.text.trim() === f && (c.wi.includes(j) || (x.start < c.end && x.end > c.start))))
           if (!bad.length) continue
           const f = bad[0]
-          const kind = (f === w ? 'exact' : forms.indexOf(f) === forms.length - 1 ? 'far respelling' : 'near respelling') + (c.wi.includes(k) ? ', holds the word' : cues.some((x) => x.id !== c.id && x.wi.includes(k) && x.start < words[k].end && x.end > words[k].start) ? ', another line on screen holds it' : cues.some((x) => x.id !== c.id && x.wi.includes(k)) ? ', another line off screen holds it' : ', no line holds it') + (c.wi.length ? '' : ', line without words')
+          const kind = (f === w ? 'exact' : forms.indexOf(f) === forms.length - 1 ? 'far respelling' : 'near respelling') + (c.wi.includes(k) ? ', holds the word' : cues.some((x) => x.id !== c.id && x.wi.includes(k) && during(x, words[k])) ? ', another line on screen holds it' : cues.some((x) => x.id !== c.id && x.wi.includes(k)) ? ', another line off screen holds it' : ', no line holds it') + (c.wi.length ? '' : ', line without words') + (c.start > words[k].start ? ', began during the word' : '')
           stats.leaks++
           stats.leakKinds[kind] = (stats.leakKinds[kind] || 0) + 1
           if (!examples[kind] || log.length < examples[kind].log.length) examples[kind] = { round, f, w, k, line: { start: c.start, end: c.end, text: c.text, wi: c.wi }, words: words.map((x, j) => [x.text.trim(), x.start, x.end, b.has(j)]), cues: cues.map((x) => [x.id, x.start, x.end, x.text, x.wi]), log: log.slice() }
@@ -206,7 +209,7 @@ console.log('heldwords: cases ok')
     }
     for (let step = 0; step < 16; step++) {
       // (All draws up front, so that a run with another version of the rules takes the same edits.)
-      const r = rnd(), p1 = rnd(), p2 = rnd(), p3 = rnd(), p4 = rnd()
+      const r = rnd(), p1 = rnd(), p2 = rnd(), p3 = rnd(), p4 = rnd(), p5 = onto ? rnd() : 1, p6 = onto ? rnd() : 1
       const sorted = [...cues].sort((x, y) => x.start - y.start)
       const c = sorted[Math.floor(p1 * sorted.length)]
       const mine = sorted.filter((x) => hand.has(x.id))
@@ -257,6 +260,17 @@ console.log('heldwords: cases ok')
       } else if (r < 0.92) {
         const k = Math.floor(p2 * n)
         save(); b = new Set(b); if (b.has(k)) b.delete(k); else b.add(k); log.push(['bleep', k])
+      } else if (onto && r < 0.97) {
+        // A hand-made line moved onto a bleeped word after the word began ("Start here" inside it), or to end inside it, its holder first
+        // taken off the word: the same buttons, in the order that leaves the word to no line on screen.
+        const near = [...b], k = near[Math.floor(p6 * near.length)]
+        if (k === undefined || !h) continue
+        const w = words[k], start = p5 < 0.7, inside = +(w.start + 0.012 + p3 * Math.max(0, w.end - w.start - 0.024)).toFixed(3)
+        let next = cues
+        const move = (x, st, at) => { const c = next.find((y) => y.id === x); next = next.map((y) => (y.id === x ? S.retimeCue(c, st, at, ...S.cueRoom(next, c, dur)) : y)) }
+        for (const x of cues) if (x.id !== h.id && x.wi.includes(k)) { if (start) move(x.id, false, +(w.start - 0.05 - p2 * 0.3).toFixed(3)); else move(x.id, true, +(w.end + 0.05 + p2 * 0.3).toFixed(3)) }
+        move(h.id, start, inside)
+        save(); cues = next; log.push(['move onto', h.id, k, start, inside])
       } else {
         const s = stack.pop()
         if (!s) continue
@@ -265,13 +279,15 @@ console.log('heldwords: cases ok')
       check()
     }
   }
-  console.log('heldwords random:', JSON.stringify(stats))
+  console.log('heldwords random' + (onto ? ', moved onto a word:' : ':'), JSON.stringify(stats))
   // The one thing left is a respelling two letters off a short word ("תאני" for "דני"): where the line does not hold the word by its place, the
   // rule for respellings has never seen it (before this test's rule too). Everything else must be hidden or asked about.
-  const bad = Object.keys(stats.leakKinds).filter((k) => !k.startsWith('far respelling') || k.includes('off screen'))
+  const bad = Object.keys(stats.leakKinds).filter((k) => !k.startsWith('far respelling') || k.includes('off screen') || (k.includes('no line holds it') && k.includes('began during')))
   if (bad.length) fail('readable with no warning: ' + bad.join('; ') + ' ' + JSON.stringify(examples[bad[0]]))
-  if (stats.leaks > rounds / 500) fail(stats.leaks + ' far respellings readable')
+  if (!onto && stats.leaks > rounds / 500) fail(stats.leaks + ' far respellings readable')
   // Where nothing bleeped is near, a typed line is hidden or asked about no more than before the rule (5.0% then and now).
-  if (stats.farHit > 0.065 * stats.far) fail(`too much hidden or asked about far from any bleep: ${stats.farHit} of ${stats.far}`)
+  if (!onto && stats.farHit > 0.065 * stats.far) fail(`too much hidden or asked about far from any bleep: ${stats.farHit} of ${stats.far}`)
   if (process.env.EXAMPLES) for (const k of process.env.EXAMPLES.split(';')) console.log(k, JSON.stringify(examples[k]))
 }
+random(false, Number(process.argv[2] || 3000), Number(process.argv[3] || 20261228) >>> 0)
+random(true, Number(process.argv[2] || 3000), Number(process.argv[3] || 29) >>> 0)
