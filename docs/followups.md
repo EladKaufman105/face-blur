@@ -30,6 +30,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - A line that ends just before a bleeped word is asked about for a typed respelling when the word's holder was deleted, but not when the holder was moved off the word (only a line on screen for the word is). [both] (from #191, O-1) — decide if a word held only off screen should count for lines near it as one with no subtitle does; measure the warn rate first.
 - The notice after deleting a line counts the words no other line holds by `wi` only, so it does not count one that another line holds off screen. [web] (from #191) — count with `orphansOf`'s two lists, and check the app's notice the same way.
 - The iOS fixture scripts call `orphansOf` without `words` (`make_fixtures_subs_privacy.mjs`, `make_fixtures_subs_speak_translate.mjs`), so iOS fixtures do not cover words held only off screen. [both] (from #191) — pass `words` when iOS ports the rule, and regenerate.
+- A bleeped word whose holder's time was cut out of the video counts as held on screen (the rule looks at the subtitles' own times), so another line over the rest of the word can show a respelling with no warning. [both] (from #191, O2) — decide whether a holder that is never shown should count; measure the warn rate first.
+- A split that is allowed can leave a half that warns at once. [both] (from #191, N1) — refuse such a split, or accept it.
+- With a subtitle shift, or "no gaps", a line is shown at other times than the rule judges by, so a typed respelling can be on screen while the word is said with no warning (for example: line "שלום קאן" 2.05-4.4 s over "שלום" only, shift +0.5 s, the holder of the bleeped "כהן" still on screen by its stored time). [both] (from #191, O1) — judge by the shown times too, without letting a timing setting unmask; measure the warn rate first.
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 

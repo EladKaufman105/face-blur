@@ -2,7 +2,7 @@
  "about": "A subtitle that was retimed off a word it holds (\"Start here\", \"End here\", a dragged edge): the recording's words (seconds), the bleeped ones, the stretches cut out (cut), the subtitles (text, time, the words each holds) and what each shows and whether the export asks first (want). added: a subtitle made by hand at that time, and the words it must hold. Run by HeldWordsTest (app) and tests/heldwords.cjs (web).",
  "cases": [
   {
-   "name": "the reported case: the second line holds the word too",
+   "name": "the reported case: the second line asks",
    "words": [
     {
      "text": "שלום",
@@ -31,9 +31,7 @@
      "text": "קאן",
      "start": 4.3,
      "end": 6.3,
-     "wi": [
-      1
-     ]
+     "wi": []
     }
    ],
    "want": [
@@ -42,8 +40,8 @@
      false
     ],
     [
-     "****",
-     false
+     "קאן",
+     true
     ]
    ]
   },
@@ -289,7 +287,7 @@
    ]
   },
   {
-   "name": "a new line takes the word an off-screen holder shows, the respelling typed",
+   "name": "a new line leaves the word an off-screen holder shows, and asks about the respelling typed",
    "words": [
     {
      "text": "שלום",
@@ -318,9 +316,7 @@
      "text": "קאן",
      "start": 4.3,
      "end": 6.3,
-     "wi": [
-      1
-     ]
+     "wi": []
     }
    ],
    "want": [
@@ -329,20 +325,18 @@
      false
     ],
     [
-     "****",
-     false
+     "קאן",
+     true
     ]
    ],
    "added": {
     "start": 4.3,
     "end": 6.3,
-    "wi": [
-     1
-    ]
+    "wi": []
    }
   },
   {
-   "name": "a new line takes a word whose holder is off screen",
+   "name": "a new line does not take a word whose holder is off screen",
    "words": [
     {
      "text": "שלום",
@@ -377,9 +371,7 @@
    "added": {
     "start": 4.3,
     "end": 6.3,
-    "wi": [
-     1
-    ]
+    "wi": []
    }
   },
   {
@@ -2305,6 +2297,258 @@
      false
     ]
    ]
+  },
+  {
+   "name": "a line added after one that says the word and ends 10 ms into it keeps the word as before",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3.5,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.3,
+     "end": 4.51,
+     "text": "כהן",
+     "wi": []
+    },
+    {
+     "start": 4.56,
+     "end": 6.56,
+     "text": "קאן",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.56,
+    "end": 6.56,
+    "wi": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "a line added after one that says the word and ends 20 ms into it keeps the word as before",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3.5,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.3,
+     "end": 4.52,
+     "text": "כהן",
+     "wi": []
+    },
+    {
+     "start": 4.57,
+     "end": 6.57,
+     "text": "קאן",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.57,
+    "end": 6.57,
+    "wi": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "a line added after one that says the word and ends 50 ms into it keeps the word as before",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3.5,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.3,
+     "end": 4.55,
+     "text": "כהן",
+     "wi": []
+    },
+    {
+     "start": 4.6,
+     "end": 6.6,
+     "text": "קאן",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.6,
+    "end": 6.6,
+    "wi": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "a line added after one that says the word and ends 100 ms into it keeps the word as before",
+   "words": [
+    {
+     "text": "שלום",
+     "start": 2.2,
+     "end": 2.6
+    },
+    {
+     "text": "כהן",
+     "start": 4.5,
+     "end": 4.9
+    }
+   ],
+   "bleeped": [
+    1
+   ],
+   "lines": [
+    {
+     "start": 3.5,
+     "end": 4.2,
+     "text": "שלום",
+     "wi": [
+      1
+     ]
+    },
+    {
+     "start": 4.3,
+     "end": 4.6,
+     "text": "כהן",
+     "wi": []
+    },
+    {
+     "start": 4.65,
+     "end": 6.65,
+     "text": "קאן",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "want": [
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ],
+    [
+     "****",
+     false
+    ]
+   ],
+   "added": {
+    "start": 4.65,
+    "end": 6.65,
+    "wi": [
+     1
+    ]
+   }
   }
  ]
 }

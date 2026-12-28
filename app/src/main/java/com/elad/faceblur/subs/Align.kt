@@ -353,12 +353,11 @@ object Align {
 
     // A retime ("Start here", "End here", a dragged edge) keeps a subtitle's words, so it can hold one that is no longer said while it is on
     // screen. Another subtitle that is on screen while such a word is said must mask it or ask, as for a word that no subtitle holds. The
-    // holder keeps the word and is judged as before: all of this only adds masking and warnings (the web's `Orphans.off` and `orphansFor`).
+    // holder keeps the word and is judged as before: all of this only adds masking and warnings (the web's `Orphans.off` and `wordsSaidUnder`).
 
     /**
      * Whether [w] is said while a subtitle shown from [startMs] to [endMs] is on screen: [CueConst.CUE_SAID_MIN_MS] of it, from its start to
-     * its end, or more is in that time. The one rule for finding such a word ([offScreen], [wordsSaidUnder]), judging it ([analyseOnce]) and
-     * taking it (the editor's `handWords`).
+     * its end, or more is in that time. The one rule for finding such a word ([offScreen], [wordsSaidUnder]) and judging it ([analyseOnce]).
      */
     fun saidDuring(w: SpokenWord, startMs: Long, endMs: Long): Boolean =
         min(max(w.t.endMs, w.t.startMs + 80), endMs) - max(w.t.startMs, startMs) >= CueConst.CUE_SAID_MIN_MS

@@ -1,6 +1,8 @@
 // A retime ("Start here", "End here", a dragged edge) keeps a subtitle's words. A bleeped one that is no longer said while any holder is on
-// screen must not stay the holder's alone: a subtitle over the word masks it or warns, whatever the holder's text says. Nothing is masked or
-// warned about less than before the rule (held-develop.json). Part 1: the reported case and its neighbours. Part 2: seeded random edits of 2-4 hand-made lines among generated ones. Pure: no browser.
+// screen must not stay the holder's alone: a typed subtitle over the word masks it or warns, whatever the holder's text says. Which words a
+// new line takes is as before. Nothing is masked or warned about less than before the rule: on the same lines (held-develop.json) and after
+// the same edits (held-edits-web.json). Part 1: the reported case and its neighbours. Part 2: seeded random edits of 2-4 hand-made lines
+// among generated ones. Pure: no browser.
 // Run: node tests/heldwords.cjs [rounds] [seed]
 const path = require('path'), fs = require('fs'), ts = require('typescript')
 const lib = process.env.SUBS_LIB || path.join(__dirname, '../src/lib')
@@ -20,7 +22,7 @@ const add = (cues, words, at, b) => {
   if (cues.some((c) => at >= c.start && at < c.end)) throw new Error('no room at ' + at)
   const next = [...cues].sort((a, b) => a.start - b.start).find((c) => c.start > at)
   const end = Math.min(at + 2, next ? next.start : at + 2)
-  const c = { id: id++, start: at, end, text: '', wi: S.handWords(cues, words, at, end, S.withCovered(words, b)) }
+  const c = { id: id++, start: at, end, text: '', wi: S.handWords(cues, words, at, end) }
   return [[...cues, c], c.id]
 }
 const type = (cues, i, text) => cues.map((c) => (c.id === i ? { ...c, text } : c))
@@ -49,7 +51,9 @@ for (const first of ['שלום', 'כהן', 'שלום כהן', 'גזר', '']) {
     hidden(`first line "${first}", reopened`, S.migrateCues(JSON.parse(JSON.stringify(r.cues)), WORDS), r.c, bleep)
   }
   const r = reported(bleep, first)
-  eq(`first line "${first}": the second holds the word`, by(r.cues, r.c).wi, [1])
+  // Which words a new line takes is as before the rule: this one takes none, so it asks and does not mask.
+  eq(`first line "${first}": the second holds no word`, by(r.cues, r.c).wi, [])
+  eq(`first line "${first}": the second asks`, see(r.cues, r.c, bleep)[1], true)
 }
 // The first line is judged as before the rule: its own word stays its own.
 {
@@ -79,7 +83,8 @@ for (const first of ['שלום', 'כהן', 'שלום כהן']) {
   ;[cues, a] = add([], WORDS, 3.5, bleep)
   cues = retime(retime(type(cues, a, first), a, false, 6), a, true, 5)
   ;[cues, c] = add(cues, WORDS, 4.3, bleep)
-  eq('a line where the moved one was takes the word', by(cues, c).wi, [1])
+  // (As before the rule: taken unless the moved line's text shows it.)
+  eq('words of a line where the moved one was', by(cues, c).wi, first === 'שלום' ? [1] : [])
   hidden('a line where it was', type(cues, c, 'קאן'), c, bleep)
 }
 // Two bleeped words, and the first line shows one of them.
@@ -110,6 +115,16 @@ for (const at of [2.2, 12]) {
   hidden('namesake: second line', r.cues, r.c, b, 'קאן', words)
   eq('namesake: the first line stays masked', see(r.cues, r.a, b, words)[0], '****')
 }
+// The original holder deleted after other lines were added over the word: the line that was asked about then is still asked about.
+{
+  let cues, a, h, c
+  ;[cues, a] = add([], WORDS, 1, bleep)
+  ;[cues, h] = add(cues, WORDS, 3.5, bleep)
+  cues = retime(type(type(cues, a, 'קאן'), h, 'כהן'), h, false, 4.45)
+  ;[cues, c] = add(cues, WORDS, 4.65, bleep)
+  cues = type(cues, c, 'גזר')
+  eq('the holder deleted: the first line asks', see(cues.filter((x) => x.id !== h), a, bleep)[1], true)
+}
 // The editor keeps each line's warning while this key stays ([Editor.maskWarned]): shortening another line must change it.
 {
   const r = reported(bleep), long = retime(r.cues, r.c, true, 6.5), back = retime(long, r.a, false, 5.5)
@@ -126,7 +141,7 @@ console.log('heldwords: cases ok')
     const o = S.orphansOf(cues, b, words)
     eq('vector ' + c.name, cues.map((x) => [S.maskCue(x, words, b, o), S.maskWarning(x, words, b, o)]), c.want)
     // (The line added is not among [lines] yet where they already hold it.)
-    if (c.added) eq('vector words of a new line: ' + c.name, S.handWords(cues.filter((x) => x.start !== c.added.start), words, c.added.start, c.added.end, b), c.added.wi)
+    if (c.added) eq('vector words of a new line: ' + c.name, S.handWords(cues.filter((x) => x.start !== c.added.start), words, c.added.start, c.added.end), c.added.wi)
   }
   console.log('heldwords: ' + vec.cases.length + ' shared vectors ok')
 }
@@ -150,6 +165,19 @@ console.log('heldwords: cases ok')
     })
   }
   console.log('heldwords: ' + vec.cases.length + " of develop's states ok (" + tokens + ' tokens hidden or asked about)')
+}
+
+// The same edits through develop's rules and these (shared/vectors/subs/held-edits-web.json: edit sequences made with develop's rules, and
+// what they gave after each edit): no word develop hid or asked about shows now with no warning.
+{
+  const { replay } = require('./editops.cjs')
+  const vec = JSON.parse(fs.readFileSync(path.join(__dirname, '../../shared/vectors/subs/held-edits-web.json'), 'utf8'))
+  const lost = []
+  let states = 0, diverged = 0
+  for (const q of vec.sequences) { const r = replay(S, CutMap, q, lost); states += r.states; if (r.diverged) diverged++ }
+  if (lost.length) { lost.sort((a, b) => a.ops.length - b.ops.length); fail(`${lost.length} words develop hid or asked about show after the same edits; the shortest: ${JSON.stringify(lost[0])}`) }
+  if (states < 3000 || diverged > vec.sequences.length / 20) fail(`the sequences no longer line up with develop's: ${states} line states, ${diverged} ended early`)
+  console.log(`heldwords: ${vec.sequences.length} of develop's edit sequences ok (${states} line states, ${diverged} ended early)`)
 }
 
 // ---------------------------------------------------------------- part 2
@@ -225,7 +253,7 @@ function random(onto, rounds, seed) {
         const next = sorted.find((x) => x.start > at)
         const end = Math.min(at + 2, next ? next.start : at + 2)
         if (end - at < 0.3) continue
-        const nc = { id: 100000 + round * 100 + step, start: at, end, text: '', wi: S.handWords(cues, words, at, end, S.withCovered(words, b)) }
+        const nc = { id: 100000 + round * 100 + step, start: at, end, text: '', wi: S.handWords(cues, words, at, end) }
         save(); hand.add(nc.id); cues = [...cues, nc]; log.push(['add', nc.id, at, end])
       } else if (r < 0.45) {
         // Type in a hand-made line: a word said near it (as said or respelled), or something unrelated.

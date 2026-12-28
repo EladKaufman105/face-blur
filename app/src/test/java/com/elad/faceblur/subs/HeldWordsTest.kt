@@ -14,7 +14,8 @@ import kotlin.math.max
 /**
  * A bleeped word that no subtitle holding it is on screen for (retimed off it: "Start here", "End here", a dragged edge) is masked or asked
  * about by a subtitle that is on screen while it is said: the web's tests/heldwords.cjs, with its shared vectors
- * (shared/vectors/subs/held.json and held-develop.json) and the reported cases in the editor's model.
+ * (shared/vectors/subs/held.json and held-develop.json) and the reported cases in the editor's model. Which words a new line takes is as
+ * before: held-edits-app.json holds what the same edits gave with the rules as they were.
  */
 class HeldWordsTest {
     private fun vectors(name: String): JSONObject {
@@ -122,10 +123,9 @@ class HeldWordsTest {
             val (a, b) = reported(m, bleepFirst, text)
             // (Bleeped after the lines were made: the second one does not hold the word, and is masked or asks.)
             fun hidden() = m.shows(b).let { (shown, warn) -> warn || !shown.contains("קאן") }
-            if (bleepFirst) {
-                assertEquals("first line \"$text\"", listOf(1), m.cue(b)!!.wi)
-                assertEquals("first line \"$text\"", "****" to false, m.shows(b))
-            }
+            // (The second line does not hold the word, which is the first one's: it asks.)
+            assertTrue("first line \"$text\"", m.cue(b)!!.wi.orEmpty().isEmpty())
+            if (bleepFirst) assertEquals("first line \"$text\"", "קאן" to true, m.shows(b))
             assertTrue("first line \"$text\"", hidden())
             // The first line keeps the word and is judged as before.
             assertEquals(listOf(1), m.cue(a)!!.wi)
@@ -139,6 +139,71 @@ class HeldWordsTest {
         val (a, _) = reported(m, true)
         assertTrue(m.mergeWithNext(a))
         assertTrue(m.shows(a).let { (text, warn) -> warn || !text.contains("קאן") })
+    }
+
+    /** A third line, after one that says the word and ends just inside it, takes the word and masks it, as before. */
+    @Test fun aLineAfterOneThatEndsInsideTheWord() {
+        for (end in listOf(4510L, 4520L, 4550L, 4600L)) {
+            val m = model()
+            m.toggleBleepWord(1)
+            val a = m.addCue(3500, 10_000)
+            m.editCueTexts(a, "שלום", "")
+            m.setCueEdge(a, false, 4200)
+            val b = m.addCue(4300, 10_000)
+            m.editCueTexts(b, "כהן", "")
+            m.setCueEdge(b, false, end)
+            val c = m.addCue(4600, 10_000)
+            m.editCueTexts(c, "קאן", "")
+            assertEquals("ends $end", listOf(1), m.cue(c)!!.wi)
+            assertEquals("ends $end", "****" to false, m.shows(c))
+        }
+    }
+
+    /** The line that took the word from an off-screen holder deleted: the holder left asks, as before. */
+    @Test fun theOriginalHolderDeleted() {
+        val m = model()
+        m.toggleBleepWord(1)
+        val a = m.addCue(1000, 10_000)
+        m.editCueTexts(a, "קאן", "")
+        val b = m.addCue(3500, 10_000)
+        m.editCueTexts(b, "כהן", "")
+        m.setCueEdge(b, false, 4450)
+        val c = m.addCue(4650, 10_000)
+        m.editCueTexts(c, "גזר", "")
+        m.deleteCue(b)
+        assertTrue(m.shows(a).second)
+    }
+
+    /**
+     * The same edits (add, type, retime, split, join, delete, undo, bleep, cut) give no less here than with the rules as they were: what
+     * those hid or asked about is hidden or asked about ([EditOps]).
+     */
+    @Test fun theSameEditsHideNoLess() {
+        val cases = vectors("held-edits-app.json").getJSONArray("cases")
+        var states = 0
+        var diverged = 0
+        val lost = ArrayList<String>()
+        for (n in 0 until cases.length()) {
+            val o = cases.getJSONObject(n)
+            val w = o.getJSONArray("words")
+            val words = (0 until w.length()).map { val a = w.getJSONArray(it); Triple(a.getString(0), a.getInt(1).toLong(), a.getInt(2).toLong()) }
+            val start = EditOps.Start(words, ints(o.getJSONArray("bleeped")), o.getInt("perLine"), ints(o.getJSONArray("gone")))
+            val p = o.getJSONArray("ops")
+            val ops = (0 until p.length()).map { val a = p.getJSONArray(it); EditOps.Op(a.getString(0), a.getInt(1).toLong(), a.getString(2), a.getInt(3).toLong()) }
+            val g = o.getJSONArray("got")
+            val got = (0 until g.length()).map {
+                val s = g.getJSONArray(it)
+                (0 until s.length()).map { i -> val l = s.getJSONArray(i); EditOps.Line(l.getString(0), l.getString(1), l.getInt(2) == 1) }
+            }
+            val r = EditOps.replay(start, ops, got)
+            states += r.states
+            if (r.diverged) diverged++
+            lost += r.lost.map { "case $n, $it" }
+        }
+        println("held words, the same edits: ${cases.length()} sequences, $states line states, $diverged ended early")
+        assertTrue(lost.take(3).joinToString("\n"), lost.isEmpty())
+        assertTrue("$states line states", states > 3000)
+        assertTrue("$diverged of ${cases.length()} ended early", diverged <= cases.length() / 20)
     }
 
     @Test fun aSecondLineMovedOntoTheWordAsks() {

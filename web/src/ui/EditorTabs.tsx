@@ -476,7 +476,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     const end = Math.min(time + 2, next ? next.start : time + 2)
     if (end - time < 0.3) { setListNote(t('אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.')); return }
     setListNote(null)
-    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: handWords(cues, words, time, end, covered) }].sort((a, b) => a.start - b.start), true)
+    onCues([...cues, { id: newCueId(), start: time, end, text: '', wi: handWords(cues, words, time, end) }].sort((a, b) => a.start - b.start), true)
   }
   const splitAt = (c: Cue) => {
     const parts = splitCue(c, caret.current.get(c.id) ?? Math.floor(c.text.length / 2), words, bleeped, orphans)

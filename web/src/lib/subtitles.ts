@@ -542,11 +542,11 @@ export const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => 
 
 // A retime ("Start here", "End here", a dragged edge) keeps a subtitle's words, so it can hold one that is no longer said while it is on
 // screen. Another subtitle that is on screen while such a word is said must mask it or ask, as for a word that no subtitle holds. The holder
-// keeps the word and is judged as before: all of this only adds masking and warnings.
+// keeps the word and is judged as before, and which words a subtitle holds is not changed: all of this only adds masking and warnings.
 
 /**
  * Whether [w] is said while a subtitle at [start]..[end] is on screen: [CUE_SAID_MIN_MS] of it, from its start to its end, or more is in that
- * time. The one rule for finding such a word ([orphansOf], [wordsSaidUnder]), judging it ([analyseNow]) and taking it ([handWords]).
+ * time. The one rule for which holders are on screen for a word ([orphansOf]) and for judging a word said under a line ([wordsSaidUnder]).
  */
 const saidDuring = (start: number, end: number, w: Word) => { const [a, b] = mendedSpan(w); return Math.min(b, end) - Math.max(a, start) >= CUE_SAID_MIN_MS / 1000 - 0.0001 }
 
@@ -608,11 +608,9 @@ export function unownedIn(cues: Cue[], words: Word[], start: number, end: number
  * The words with no subtitle yet that a new line made by hand at [start, end] holds (the app's `handWords`): those said in its time
  * ([unownedIn]), one still being said when it appears, and, when the next subtitle is what ended the line, those up to that subtitle's first
  * own word (a subtitle appears before its first word, so it cuts the line short of what is said there). A line that ended by its own length
- * takes nothing past its end: that is left for the next line made by hand. It also takes a [bleeped] word said while it is on screen that
- * no holder is on screen for (retimed off it), whatever their texts show; they keep it too. A [bleeped] word with no subtitle of which
- * enough is said in its time ([saidDuring]) is its as well.
+ * takes nothing past its end: that is left for the next line made by hand.
  */
-export function handWords(cues: Cue[], words: Word[], start: number, end: number, bleeped: Set<number> = new Set()): number[] {
+export function handWords(cues: Cue[], words: Word[], start: number, end: number): number[] {
   const own = (c: Cue) => cueWi(c).filter((k) => words[k])
   let next: Cue | undefined, prev: Cue | undefined
   for (const c of cues) {
@@ -630,8 +628,7 @@ export function handWords(cues: Cue[], words: Word[], start: number, end: number
   for (const c of cues) for (const k of cueWi(c)) if (words[k]) owners.set(k, [...(owners.get(k) ?? []), c])
   const free = (w: Word, k: number) => {
     const held = owners.get(k)
-    if (!held) return w.start >= lo - 0.01 || w.end > start + 0.001 || (bleeped.has(k) && saidDuring(start, end, w))
-    if (bleeped.has(k) && saidDuring(start, end, w) && !held.some((c) => saidDuring(c.start, c.end, w))) return true
+    if (!held) return w.start >= lo - 0.01 || w.end > start + 0.001
     if (held.some((c) => c.text.split(/\s+/).some((t) => keyOf(t) === keyOf(w.text)))) return false
     return (w.start < start && (w.start + w.end) / 2 > start) || (w.start >= lo - 0.01 && held.every((c) => c.start > w.start + 0.01))
   }
