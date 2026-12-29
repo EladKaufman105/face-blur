@@ -605,7 +605,7 @@ class EditorController(
 
     fun select(id: Int?) {
         selectedId = id
-        if (id != null) { selectedCueId = null; cutBarMs = null }
+        if (id != null) { selectedCueId = null; selectedSfxId = null; sfxGainPanel = false; cutBarMs = null }
     }
 
     /** Select a blur and, if the playhead isn't on it, jump to its first frame. */
@@ -3116,12 +3116,16 @@ class EditorController(
 
     fun hitTest(x: Float, y: Float): Int? = model.hitTest(frame, x, y, padding, HIT_RADIUS)
 
-    fun tap(x: Float, y: Float) {
+    /**
+     * A tap on the video: the blur under it is selected; on nothing, or on the blur already selected (a close face can fill the
+     * picture), the selection is cleared. [mayClear] false (a press held long): it only ever selects.
+     */
+    fun tap(x: Float, y: Float, mayClear: Boolean = true) {
         if (addMode) {
             addAt(x, y)
         } else {
             val id = hitTest(x, y)
-            if (id == null) deselect() else select(id)
+            if (id != null && id != selectedId) select(id) else if (mayClear) deselect()
         }
     }
 

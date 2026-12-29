@@ -291,6 +291,107 @@ class SearchPlayingTest {
         main { ctrl.togglePreview() }
     }
 
+    /** How many pixels of two pictures of one size differ plainly. */
+    private fun differ(a: Bitmap, b: Bitmap): Int {
+        var n = 0
+        for (y in 0 until a.height) for (x in 0 until a.width) {
+            val p = a.getPixel(x, y)
+            val q = b.getPixel(x, y)
+            if (maxOf(abs(((p shr 16) and 255) - ((q shr 16) and 255)), abs(((p shr 8) and 255) - ((q shr 8) and 255)), abs((p and 255) - (q and 255))) > 24) n++
+        }
+        return n
+    }
+
+    /** The video picture's rectangle on the screen, after every scale above it. */
+    private fun onScreen(v: View): android.graphics.RectF = android.graphics.RectF(0f, 0f, v.width.toFloat(), v.height.toFloat()).also {
+        val m = android.graphics.Matrix()
+        v.transformMatrixToGlobal(m)
+        m.mapRect(it)
+    }
+
+    /**
+     * The picture fills the video's own rectangle (where the outlines and subtitles are drawn), and is still the one of frame [frame]:
+     * [ref] is what the player's surface showed before the box changed size.
+     */
+    private fun checkPicture(ctrl: EditorController, frame: Int, ref: Bitmap, most: Int, what: String) {
+        val now = picture(360, 640)
+        main {
+            val root = rule.activity.window.decorView
+            val view = playerView(root) ?: error("no player view")
+            val host = view.parent as View
+            val surface = texture(root) ?: error("no video surface")
+            val r = onScreen(surface)
+            val box = onScreen(host)
+            val tol = 2f + box.width() * 0.01f
+            if (abs(r.left - box.left) > tol || abs(r.top - box.top) > tol || abs(r.right - box.right) > tol || abs(r.bottom - box.bottom) > tol) {
+                fail("$what: the picture is drawn at $r, the video's rectangle is $box")
+            }
+            if (ctrl.frame != frame) fail("$what: the editor moved to frame ${ctrl.frame} from $frame")
+        }
+        val n = differ(ref, now)
+        if (n > most) fail("$what: the paused picture changed ($n pixels differ, at most $most): another frame, or drawn out of place")
+    }
+
+    @Test
+    fun aPausedPictureStaysTheSameFrameAndInPlaceAsItsBoxChangesSize() {
+        // A tall clip: its box on a phone is as tall as the room, so every change of the room changes it (a wide one keeps the screen's width).
+        val ctrl = open(sample("stress_cuts.mp4"))
+        main { ctrl.findFaces() }
+        waitFor(300_000, "search") { ctrl.findFacesProgress == null && !ctrl.awaitingBlurredFrame }
+        main { ctrl.pauser(); if (ctrl.model.tracks.isEmpty()) fail("no faces came in: ${ctrl.notice}") }
+        fun show(f: Int): Bitmap {
+            main { ctrl.seek(f) }
+            settle(1_500)
+            waitForPicture(ctrl, "no picture at frame $f")
+            return picture(360, 640)
+        }
+        // A frame that its neighbour plainly differs from, so that another frame is told apart.
+        val last = main { ctrl.frameCount - 2 }
+        var frame = 0
+        var apart = 0
+        for (f in listOf(10, 30, 45, 100, 130).filter { it < last }) {
+            val d = differ(show(f), show(f + 1))
+            if (d > apart) { apart = d; frame = f }
+        }
+        if (apart < 200) fail("no two neighbouring frames of the sample differ enough ($apart pixels)")
+        val most = apart / 4
+        val ref = show(frame)
+        fun height(): Int = main { (playerView(rule.activity.window.decorView)!!.parent as View).height }
+        fun surfaceSize(): String = main { texture(rule.activity.window.decorView)!!.let { "${it.width}x${it.height}" } }
+        val surface = surfaceSize()
+        val first = height()
+        var resized = false
+        val blur = main { ctrl.model.tracks.first().id }
+        val steps = listOf<Pair<String, () -> Unit>>(
+            "a blur selected (the bar comes)" to { ctrl.select(blur) },
+            "the selection cleared (the bar goes)" to { ctrl.deselect() },
+            "the faces panel open" to { ctrl.blurPanel = true },
+            "the panel closed" to { ctrl.blurPanel = false },
+        )
+        for ((what, step) in steps) {
+            main(step)
+            // On every step of the glide, not only where it ends.
+            repeat(12) {
+                rule.mainClock.advanceTimeBy(40)
+                Thread.sleep(40)
+                checkPicture(ctrl, frame, ref, most, "$what, on the way ($it)")
+            }
+            settle(1_000)
+            checkPicture(ctrl, frame, ref, most, what)
+            if (height() != first) resized = true
+            // The surface is never told of the box: that is what keeps the player from drawing another frame.
+            if (surfaceSize() != surface) fail("$what: the video's surface changed size, $surface to ${surfaceSize()}")
+        }
+        if (!resized) fail("the video's box never changed size: nothing was checked")
+        // Full screen and back: the view may be given a new surface, which must get this frame again.
+        for (full in listOf(true, false)) {
+            main { ctrl.fullPreview = full }
+            settle(2_500)
+            waitForPicture(ctrl, "no picture, full screen $full")
+            checkPicture(ctrl, frame, ref, most, if (full) "full screen" else "back from full screen")
+        }
+    }
+
     @Test
     fun theVideoPlaysAsItWasLabelledUntilTheSearchEndsThenBlurred() {
         // (The frames judged at the end are this clip's: a man walking up to the camera, sharp and nearly in place.)
