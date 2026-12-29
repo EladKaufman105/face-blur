@@ -13,6 +13,7 @@ const load = (file) => {
 const lib = (name) => load(path.join(__dirname, '../src/lib', name))
 const { speechOnset, speechEnd, cueAppears, cueLeaves, wordsToCues, bleepSpan, maskCue, maskWarning, orphansOf, handWords } = lib('subtitles.ts')
 const { quietBelow } = lib('silence.ts')
+const { holdTimes } = lib('holdframes.ts')
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
 const near = (name, got, want) => { if (!(Math.abs(got - want) < 1e-9)) fail(`${name}: ${got} (wanted ${want})`) }
 const same = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: ${JSON.stringify(got)} (wanted ${JSON.stringify(want)})`) }
@@ -41,6 +42,15 @@ near('never before 0', cueAppears(40), 0)
 near('after the one before', cueAppears(1000, 950, 300), 1050)
 near('words 30 ms apart', cueAppears(1000, 950, 30), 990)
 near('words at the same start', cueAppears(1000, 950, 0), 990)
+
+// ---- a frozen stretch (one long frame) is drawn again while a subtitle is on it (the same cases as the app's HoldFramesTest)
+{
+  const cue = [{ start: 1.2, end: 1.6 }]
+  same('an ordinary frame', holdTimes(1, 1 / 25, cue), [1])
+  same('no subtitle in it', holdTimes(3, 2, cue), [3])
+  const at = holdTimes(1, 1, cue)
+  if (at.length !== 30 || at[0] !== 1 || !at.every((x, i) => i === 0 || Math.abs(x - at[i - 1] - 1 / 30) < 1e-9)) fail('steps of a long frame: ' + at)
+}
 
 // ---- a sentence cut for its length leaves no word alone (the same cases as the app's SubLanguagesTest)
 {

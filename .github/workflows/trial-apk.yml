@@ -97,6 +97,8 @@ jobs:
             ffmpeg -nostdin -loglevel error -y -i "$RUNNER_TEMP/fleurs/$lang-src.wav" -ac 1 -ar 16000 -c:a pcm_s16le -f wav "$D/$lang.wav"
             mv "$D/$lang.wav" "$D/$lang.wav.bin"
           done
+          # Three seconds at 25 a second, with no frame between 1 s and 2 s (a frozen stretch).
+          ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc=size=640x360:rate=25:duration=3 -vf "select='not(between(t,1.02,1.98))'" -fps_mode vfr -c:v libx264 -bf 0 -pix_fmt yuv420p "$D/hold.mp4"
           for f in "$D"/*; do case "$f" in *.bin) ;; *) mv "$f" "$f.bin" ;; esac; done
           ls -la "$D"
       - name: Build
@@ -126,6 +128,6 @@ jobs:
             adb install -r -g app/build/outputs/apk/debug/app-debug.apk
             adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb logcat -c
-            adb shell am instrument -w -e class com.elad.faceblur.SpeechEnginesTest com.elad.faceblur.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+            adb shell am instrument -w -e class com.elad.faceblur.SpeechEnginesTest,com.elad.faceblur.HoldEffectTest com.elad.faceblur.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
             adb logcat -d -v time -s SPEECHTEST:I ONIT:I AndroidRuntime:E DEBUG:F
-            grep -qE "^OK \(3 tests\)" instrument.txt
+            grep -qE "^OK \(4 tests\)" instrument.txt

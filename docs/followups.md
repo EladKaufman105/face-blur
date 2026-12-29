@@ -859,5 +859,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## The small speech models' phone trial (PR #202): not fixed in the PR
 
-- In a video with a frozen stretch (one frame lasting over a second, seen at 2.5-4.0 s and 10.1-11.5 s of a trial clip) the exported subtitles can't change until the next frame, so one can appear or leave up to 1.5 s late. [app; web not checked] - when a subtitle changes inside a long frame, write the frame again at that time.
 - Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.

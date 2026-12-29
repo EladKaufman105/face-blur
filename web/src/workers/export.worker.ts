@@ -3,6 +3,7 @@
 import { ALL_FORMATS, AudioSample, AudioSampleSource, BlobSource, BufferTarget, Conversion, Input, Mp3OutputFormat, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample, canEncodeAudio, canEncodeVideo, getFirstEncodableAudioCodec, type VideoCodec } from 'mediabunny'
 import { registerMp3Encoder } from '@mediabunny/mp3-encoder'
 import { DEFAULT_EXPORT, outputSize, videoBitrate, type ExportOptions, chooseCodec, outputFps } from '../lib/exportopts'
+import { holdTimes } from '../lib/holdframes'
 import { maskAt, maskIndex, type Background, type PeopleMasks } from '../lib/background'
 import { ASPECT_RATIO, cropFraction, viewRect, type Steady } from '../lib/camera'
 
@@ -221,10 +222,10 @@ async function run(req: ExportRequest) {
     const now = performance.now()
     if (force || now - statsAt >= 250) { statsAt = now; post({ type: 'stats', snap: { atMs: now, frames, blurFrames, blurMs } }) }
   }
-  /** One frame through the blur, the picture tools and the subtitles. */
-  const one = async (sample: VideoSample) => {
+  /** One frame through the blur, the picture tools and the subtitles, as it is at [ts] for [d] (the frame's own time, or a part of it). */
+  const one = async (sample: VideoSample, ts = sample.timestamp, d = sample.duration) => {
         if (layer) {
-          const cue = cueAt(cues, sample.timestamp)
+          const cue = cueAt(cues, ts)
           if (cue !== shownCue || (cue && animated)) {
             shownCue = cue
             const ctx = layer.getContext('2d')!
@@ -233,7 +234,7 @@ async function run(req: ExportRequest) {
             if (cue) {
               const blocks = cue.text.split('\n')
               const times = subStyle.show === 'tr' ? [] : [cue.shown ? cue.shown.words : cueWordTimes(blocks[0], cue.wi, words, cue.start, cue.end)]
-              drawCue(ctx, blocks, cue.start, cue.end, sample.timestamp, { ...subStyle, color: speakerColor(subStyle.color, cue.speaker, subStyle.speakerColors) }, w, h, times, cue.shown?.sayEnd)
+              drawCue(ctx, blocks, cue.start, cue.end, ts, { ...subStyle, color: speakerColor(subStyle.color, cue.speaker, subStyle.speakerColors) }, w, h, times, cue.shown?.sayEnd)
             }
             if (!camera) renderer.setOverlay(layer)
           }
@@ -282,7 +283,6 @@ async function run(req: ExportRequest) {
             .catch(() => {})
         }
         if (cuts.empty) return result
-        const ts = sample.timestamp, d = sample.duration
         return new VideoSample(result, { timestamp: cuts.out(ts), duration: cuts.kept(ts, ts + d) || d })
   }
   const conversion = await Conversion.init({
@@ -302,6 +302,22 @@ async function run(req: ExportRequest) {
       ...(o.fps > 0 && o.fps < srcFps - 0.5 ? { frameRate: o.fps } : {}),
       process: async (sample) => {
         frames++
+        // A frozen stretch of the source is one long frame: drawn again while subtitles are on it, so they change on time.
+        const at = holdTimes(sample.timestamp, sample.duration, cues)
+        if (at.length > 1) {
+          const t = performance.now()
+          const made: VideoSample[] = []
+          for (let k = 0; k < at.length; k++) {
+            if (!cuts.empty && cuts.isCut(at[k])) continue
+            const d = (at[k + 1] ?? sample.timestamp + sample.duration) - at[k]
+            const r = await one(sample, at[k], d)
+            made.push(r instanceof VideoSample ? r : new VideoSample(r, { timestamp: at[k], duration: d }))
+          }
+          blurFrames++
+          blurMs += performance.now() - t
+          tick()
+          return made.length ? made : null
+        }
         // A cut frame is dropped (it is counted, but spent no time in the blur).
         if (!cuts.empty && cuts.isCut(sample.timestamp)) { tick(); return null }
         const t = performance.now()
