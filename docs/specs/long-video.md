@@ -148,14 +148,25 @@ Rules: **nothing that lowers the quality**; nothing that crashes an older phone 
 |---|---|---|---|---|
 | **Standard** (default, today) | ivrit.ai large-v3-turbo q5_0 | stock large-v3-turbo q5_0 | 574 MB / about 574 MB (stock listed at 547 MiB) | already in the app |
 | **Accurate** | ivrit.ai large-v3-turbo **q8_0**, quantized in CI from the ivrit.ai f16 file with the same quantizer | stock large-v3-turbo **q8_0** (listed at 834 MiB in whisper.cpp's table; Apache-2.0 / MIT as the source) | about 835-875 MB (exact size after the build) | closer to the unquantized model than q5_0, so equal or better accuracy; more RAM and storage; offer only where they allow it |
-| **Fast** | **none for now** | stock **small** multilingual q5_1 (about 190 MB, MIT; the file is in `ggerganov/whisper.cpp`) | about 190 MB | see below |
+| **Fast** | ivrit.ai **zipformer2-66m** int8 (sherpa-onnx) | **tinyasr** for Arabic and Persian; stock **small** multilingual q5_1 for Automatic, English and the rest | 72 MB; 33 / 38 MB; 190 MB | see "Small models" below |
 
-Why there is no Fast tier for Hebrew: ivrit.ai publishes ggml builds of the turbo, large-v3 and v2-d4 models only (no small or medium; unverified, from the organization's model list). Stock small is not usable in Hebrew: one third-party model card (Ozen-v1) reports word error rates of 29.9% / 39.6% / 37.4% for whisper-small against 5.5% / 6.1% / 8.1% for the ivrit.ai turbo on three Hebrew sets (unverified, the author's own harness). That would break the rule "no loss of quality". Candidates for a Hebrew Fast tier, none usable yet:
+Earlier there was no Fast tier for Hebrew (the whisper-based candidates below did not pass).  ivrit.ai publishes ggml builds of the turbo, large-v3 and v2-d4 models only (no small or medium; unverified, from the organization's model list). Stock small is not usable in Hebrew: one third-party model card (Ozen-v1) reports word error rates of 29.9% / 39.6% / 37.4% for whisper-small against 5.5% / 6.1% / 8.1% for the ivrit.ai turbo on three Hebrew sets (unverified, the author's own harness). That would break the rule "no loss of quality". Candidates for a Hebrew Fast tier, none usable yet:
 
 - `itayinbar/Ozen-v1`: a 61M model distilled from the ivrit.ai turbo, base `openai/whisper-base`; the card says it closes much of the gap, not all of it. Licence, exact architecture and any ggml file: unverified.
 - `imvladikon/whisper-medium-he`: a third-party Hebrew medium with a `ggml-hebrew.bin`. Licence, quality and provenance: unverified.
 - **Acceptance rule for a Hebrew Fast model**: run it and the Standard model on the ivrit.ai evaluation sets (`ivrit-ai/eval-d1`, `eval-whatsapp`) with whisper.cpp; accept only if its WER is within 2 points absolute of Standard on each, its licence allows redistribution, and its ggml conversion is reproducible in `models.yml` from a pinned revision. Until then the Hebrew screen shows no Fast tier, and says why ("a faster model for Hebrew is not available yet").
 - Not now: Qualcomm AI Hub's precompiled Whisper large-v3-turbo for Snapdragon NPUs (aihub.qualcomm.com): a different runtime and licence, a research task of its own.
+
+### Small models (Fast for Hebrew, Arabic and Persian)
+
+Not Whisper, so not ggml: a second and third engine behind `SpeechEngine` (`A/subs/SpeechEngine.kt`); the chunk loop, journal, progress, cancel and language locking are the same. The journal holds the model's file name, so it never resumes under another engine or model. The acceptance rule above (within 2 points of Standard) is **not** met by these and was not applied: the owner chose speed and size for this tier, to be tried in a test build first.
+
+| Language | Model | Runtime | Files | Licence |
+|---|---|---|---|---|
+| Hebrew | `ivrit-ai/zipformer2-66m-streaming-he` at `ee769a2a13b8`, int8 export | sherpa-onnx 1.13.8 (`ci/fetch-sherpa-onnx.sh`, static ONNX Runtime): online transducer, `zipformer2`, modified beam search, 4 paths, 1.5 s of zeros at the end | encoder, decoder, joiner, tokens (72.3 MB) | CC BY 4.0: credit in the licence screen |
+| Arabic, Persian | tinyasr `ar` / `fa` at `c2e03f26442a` | tinyasr built by `ci/fetch-tinyasr.sh`: the whole-file API, beam 0, one language | `.tzf.gz` and Silero VAD, unpacked while loading (33.2 / 37.8 MB) | Apache-2.0 (VAD: MIT) |
+
+**Word times** (measured against the app's DTW times): zipformer's starts are about 0.20 s late and tinyasr's about 0.18 s early, and after that constant 90% of starts are within 0.10 / 0.14 s. Ends are not usable (over a quarter of words under 60 ms). So (`LooseTimes`): starts are corrected; an end is the next word's start, or earlier where the sound goes quiet; every word is marked untrusted (`TimedWord.loose`, saved in the DTW section as -2), and its bleep covers from 300 ms before its start to 250 ms past the next word's start (with no next word, past the end of the speech), at least 600 ms, and never less than the rule for any other word.
 
 ### The picker
 
@@ -215,6 +226,6 @@ One branch, one PR (the user wants all of it in the next beta), commits in this 
 - A hidden speed test with a copy/share report (section 7); a report from a low-end phone is wanted.
 - Design and visual layout belong to Elad: the new cards (warning, resume, model picker) follow the editor's existing look; ask before inventing a new pattern.
 
-**Open for Elad**: whether to add a Hebrew Fast model (acceptance rule in section 8); who runs `models.yml`; the numbers in section 5 (they are constants and are tuned after the first phone reports).
+**Open for Elad**: whether the small models of section 8 stay after a phone trial; who runs `models.yml`; the numbers in section 5 (they are constants and are tuned after the first phone reports).
 
 **Definition of done**: the unit tests, the flat-memory harness, the desktop whole-against-chunked comparison and the emulator tests of "Tests" pass; `python3 ci/i18n_check.py` is clean; `docs/parity.md` and `docs/followups.md` are updated; the PR template is filled in; the Opus review loop of `CLAUDE.md` has no blocking finding; the PR says what was verified on desktop and what only a phone can verify (Android code is compiled by CI here, speeds are estimates).
