@@ -36,7 +36,8 @@ object LooseTimes {
 
     /** This much quiet ends the speech of a word. */
     private const val QUIET_FRAMES = 10
-    private const val STEP_MS = SilenceFinder.STEP_MS
+    /** One step of the sound's envelope ([PcmFile.envelope]). */
+    private const val STEP_MS = 20
 
     /** [words] with their starts corrected, never before 0, in time order. */
     fun correct(words: List<RawWord>, engine: EngineKind): List<RawWord> {
