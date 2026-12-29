@@ -65,6 +65,13 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <div class="set-list">
               <ModelsRow />
               <RememberedChoicesRow />
+              <a class="settings-row privacy-row" href={lang.value === 'en' ? 'privacy/#en' : 'privacy/'} target="_blank" rel="noopener">
+                <span class="grow">
+                  <strong>{t('מדיניות פרטיות')}</strong>
+                  <span class="small muted">{t('מה נשמר במכשיר ומה נשלח ברשת')}</span>
+                </span>
+                <span class="muted flip" aria-hidden="true">›</span>
+              </a>
               {BETA && <ImportFromRelease onDone={() => dispatchEvent(new Event('onit:projects'))} />}
             </div>
           </section>
@@ -95,7 +102,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           </section>
-          <p class="privacy-line settings-privacy"><LockIcon size={16} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="privacy-line settings-privacy"><LockIcon size={16} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
         </div>
         {licences && (() => { const L = licences; return <L onClose={() => setLicences(null)} /> })()}
       </div>

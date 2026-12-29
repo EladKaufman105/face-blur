@@ -221,7 +221,7 @@ internal fun Header(onSettings: () -> Unit, beta: Boolean = isBetaBuild) {
 }
 
 /** The promise, in words: everything stays on the device. */
-internal val privacyLine: String get() = t("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.")
+internal val privacyLine: String get() = t("הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.")
 
 @Composable
 private fun EmptyTitle() {

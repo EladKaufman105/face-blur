@@ -88,7 +88,7 @@ const EN: Record<string, string> = {
   'זמן הבדיקה אם הפריים הוא חיתוך בין סצנות, בכל פריים.': 'The time to check whether a frame is a cut between scenes, per frame.',
   'זמן מיזוג התוצאות של שני המעברים בכל זיהוי.': 'The time of merging the two passes\' results in each detection.',
   'בזיהוי מורחב, פריים גדול נבדק גם בחלקים בגודלו המקורי כדי למצוא פנים קטנות ורחוקות. כמה אריחים רצו, וכמה זמן זה לוקח בכל זיהוי.': 'In extended detection, a big frame is also checked in pieces at its own size to find small, distant faces. How many tiles ran, and how long that takes in each detection.',
-  'הכל מעובד על המכשיר. שום דבר לא עולה לרשת.': 'Everything runs on your device. Nothing is uploaded.',
+  'הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.': 'Your videos are processed on the device and are not uploaded.',
   'טשטוש פנים בסרטון': 'Blur faces in a video',
   'הפנים מזוהות ומטושטשות אוטומטית. אפשר לבדוק ולתקן לפני השמירה.': 'Faces are found and blurred automatically. Check and fix before saving.',
   'בחר סרטון': 'Choose a video',

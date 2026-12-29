@@ -101,7 +101,7 @@ export function Home({ onPick, onProject, onBatch, onQueue, error, details }: { 
       <div class="home-start">
         <section class={'hero' + (dragging ? ' dragging' : '')}>
           <h2>{t('עורך וידאו פרטי')}</h2>
-          <p>{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p>{t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
           <button class="btn primary pick" onClick={() => input.current?.click()}>
             <AddIcon /> {t('בחר סרטון')}
           </button>

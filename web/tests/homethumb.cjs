@@ -53,7 +53,7 @@ const [, , url, out] = process.argv
       // The empty state carries the privacy line itself (one short title and one line), and the dock has none of its own.
       const lead = await inView(p, '.home-empty-lead')
       if (!lead || !lead.whole || !lead.h) fail('the empty state line is not in view')
-      if (!(await p.textContent('.home-empty-lead')).includes('הכל מעובד על המכשיר')) fail('the empty state line text')
+      if (!(await p.textContent('.home-empty-lead')).includes('מעובדים על המכשיר ולא עולים לרשת')) fail('the empty state line text')
       if (await p.$('.home-start .privacy-line')) fail('the dock still has a privacy line')
       // The header is one row: the logo, the name, the settings (nothing else; the beta note and the import are in Settings).
       const head = await p.$eval('header.top', (e) => ({ h: e.getBoundingClientRect().height, text: e.textContent.trim(), note: !!e.querySelector('.beta-note, .beta-tag') }))
@@ -177,7 +177,7 @@ const [, , url, out] = process.argv
       if (await p.$('.tools')) fail('desktop: the quick tools row is back')
       if (!(await inView(p, '.batch-entry .several'))?.whole) fail('desktop: the batch button is not in view')
       if (!(await p.textContent('.hero')).includes('או גרור סרטון לכאן')) fail('desktop: the drop hint')
-      if (!(await p.textContent('.privacy-note')).includes('הכל מעובד על המכשיר')) fail('desktop: the small privacy line with projects')
+      if (!(await p.textContent('.privacy-note')).includes('מעובדים על המכשיר ולא עולים לרשת')) fail('desktop: the small privacy line with projects')
       if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('desktop: wider than the window')
       await p.screenshot({ path: `${out}/3_desktop.png` })
 

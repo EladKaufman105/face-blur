@@ -220,6 +220,15 @@ async function makeNext(from, to) {
     if (faces < 1) fail('no faces found offline')
     await p.screenshot({ path: `${out}/offline_editor.png` })
 
+    // The privacy policy is its own page, offline too: never the app in its place.
+    const policy = await ctx.newPage()
+    await policy.goto(new URL('privacy/', url).href)
+    const headings = await policy.$$eval('h1', (els) => els.map((e) => e.textContent))
+    if (headings.join('|') !== 'מדיניות פרטיות של ONIT|ONIT privacy policy') fail('offline privacy page: ' + JSON.stringify(headings))
+    if (await policy.$('#app')) fail('offline, the app was served instead of the privacy page')
+    await policy.close()
+    console.log('privacy page offline: ok')
+
     // Subtitles with a model that isn't downloaded: the message, now, no hang.
     await p.click('.tabs [data-g=subs]')
     await p.waitForSelector('.speech-offline', { timeout: 15000 })

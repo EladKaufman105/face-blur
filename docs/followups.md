@@ -726,6 +726,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `ci/verify-rc.sh` counts only lines with "certificate SHA-256 digest:". [CI] — also ask for exactly one "certificate DN:" line. An APK signed with v2 and v3 by our own key may be refused (the release is then rebuilt).
 - `ci/test_version.sh` has no case for a certificate name that holds a fake digest line, nor for a source stamp. [CI] (the script refuses both.)
 
+## Privacy policy (PR #199, review round 1): not fixed in the PR
+
+- A translation downloads its language pack over mobile data even when the user chose Wi-Fi only (`Translator.kt`, `downloadModelIfNeeded` with no conditions); the policy says so. [app] — follow the rule for models, then change the policy (`web/public/privacy/index.html`, with a new date).
+- Settings > Models shows and deletes only the Hebrew translation pack; the Arabic and Persian ones stay until the app's data is cleared; the policy says so. [app] — list or delete them too, then change the policy.
+- The line "Nothing is uploaded" is still in the iOS app; the other two now say that the videos are not uploaded. [ios]
+
 ## The old phone editor
 - The phone layout before the tool sheet can't be reached any more, but its code is still there for the tests that run on it. [app, web] — move those tests to the tool sheet (`EditorScreenTest`, `LabsTest`, `ProjectsVoiceTest`, `SubtitlesTest`; the web's `U0` and default runs in `ci/web-tests.sh`), then delete the layout, `SheetFlag` and `?sheet=0`.
 
