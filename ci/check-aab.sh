@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks the Google Play bundle (.aab) that .github/workflows/play.yml builds. Run from the
 # repository root:   ci/check-aab.sh <aab> <versionName> <versionCode>
+# versionCode ends in 0 for a beta's versionName and in 1 for a release's (ci/play-version.sh).
 # The app id is com.eladkaufman.onit, and so is the prefix of every content provider's authority and
 # declared permission (else it couldn't be installed beside the GitHub app), targetSdk is 36 or newer, the native code
 # is arm64-v8a only with every library aligned for 16 KB pages, it isn't debuggable or test-only,
@@ -71,6 +72,10 @@ TARGET=$(field targetSdk)
 [ "$(field testOnly)" != true ] || bad "the app is android:testOnly"
 # whisper_jni.cpp loads its CPU libraries from the folder they are installed to.
 [ "$(field extractNativeLibs)" = true ] || bad "extractNativeLibs isn't true: the native libraries would not be unpacked"
+# build*10 for a beta, build*10+1 for a release (ci/play-version.sh).
+case "$WANT_NAME" in *-beta.*) LAST=0 ;; *) LAST=1 ;; esac
+[[ "$WANT_CODE" =~ ^[1-9][0-9]+$ ]] && [ $((WANT_CODE % 10)) -eq "$LAST" ] ||
+  bad "versionCode $WANT_CODE doesn't fit $WANT_NAME: it must end in $LAST (ci/play-version.sh)"
 echo "check-aab: $PACKAGE $WANT_NAME ($WANT_CODE), targetSdk $TARGET, not debuggable, not testOnly"
 # Two installed apps can't share a provider authority or declare the same permission.
 OWNED=$( { field authority; field declared; } )

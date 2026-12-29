@@ -21,7 +21,7 @@ case "$4" in
       perms+="<uses-permission android:name=\"android.permission.$p\"/>"
     done
     cat <<XML
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="${F_CODE:-200}" android:versionName="${F_NAME:-1.0.0}" package="${F_PKG:-com.eladkaufman.onit}">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="${F_CODE:-201}" android:versionName="${F_NAME:-1.0.0}" package="${F_PKG:-com.eladkaufman.onit}">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="${F_TARGET:-36}"/>
   $perms
   <uses-permission android:name="${F_PKG:-com.eladkaufman.onit}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>
@@ -63,7 +63,7 @@ expect() {
   local what=$1 want=$2 text=$3 got=0 out
   shift 3
   out=$(env PATH="$TMP/bin:$PATH" BUNDLETOOL=fake.jar F_CERT="$(colons "$(printf 'ab%.0s' {1..32})")" "$@" \
-    bash "$CI/check-aab.sh" "${AAB:-$TMP/ok.aab}" 1.0.0 200 2>&1) || got=1
+    bash "$CI/check-aab.sh" "${AAB:-$TMP/ok.aab}" "${WANT_NAME:-1.0.0}" "${WANT_CODE:-201}" 2>&1) || got=1
   if [ "$got" = "$want" ] && grep -qF -- "$text" <<< "$out"; then echo "ok   $what"
   else echo "FAIL $what: exit $got, wanted $want with \"$text\""; printf '%s\n' "$out" | tail -n 8; FAILS=$((FAILS + 1)); fi
 }
@@ -72,7 +72,7 @@ expect "a good bundle" 0 "passed"
 expect "the GitHub app id" 1 "package com.elad.faceblur" F_PKG=com.elad.faceblur
 expect "an authority of the GitHub app" 1 "would clash" F_AUTH=com.elad.faceblur.mlkitinitprovider
 expect "another versionName" 1 "versionName 1.0.1" F_NAME=1.0.1
-expect "another versionCode" 1 "versionCode 201" F_CODE=201
+expect "another versionCode" 1 "versionCode 211" F_CODE=211
 expect "an old targetSdk" 1 "targetSdk 35" F_TARGET=35
 expect "debuggable" 1 "debuggable" F_DEBUG=true
 expect "testOnly" 1 "testOnly" F_TESTONLY=true
@@ -80,6 +80,9 @@ expect "libraries not unpacked" 1 "extractNativeLibs" F_EXTRACT=false
 expect "a new permission" 1 "permissions differ" F_PERMS="ACCESS_NETWORK_STATE FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC FOREGROUND_SERVICE_MEDIA_PROCESSING INTERNET POST_NOTIFICATIONS WAKE_LOCK CAMERA"
 expect "a missing permission" 1 "permissions differ" F_PERMS="INTERNET"
 expect "language splits" 1 "splits by language" F_NOLANG=false
+WANT_NAME=1.0.0-beta.1 WANT_CODE=200 expect "a beta's code" 0 "passed" F_NAME=1.0.0-beta.1 F_CODE=200
+WANT_NAME=1.0.0-beta.1 WANT_CODE=201 expect "a release's code on a beta" 1 "must end in 0" F_NAME=1.0.0-beta.1
+WANT_CODE=200 expect "a beta's code on a release" 1 "must end in 1" F_CODE=200
 AAB="$TMP/two.aab" expect "a second ABI" 1 "arm64-v8a only"
 expect "4 KB alignment" 1 "not 16 KB" F_ALIGN=0x1000
 expect "64 KB alignment" 0 "passed" F_ALIGN=0x10000

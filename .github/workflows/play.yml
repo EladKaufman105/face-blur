@@ -20,6 +20,8 @@ on:
       - '.github/workflows/play.yml'
       - 'ci/check-aab.sh'
       - 'ci/test_check_aab.sh'
+      - 'ci/play-version.sh'
+      - 'ci/test_play_version.sh'
       - 'app/build.gradle.kts'
       - 'app/src/play/**'
 
@@ -50,8 +52,15 @@ jobs:
           [ "$HAVE_PASSWORD" = true ] || missing="$missing PLAY_UPLOAD_KEYSTORE_PASSWORD"
           [ -z "$missing" ] || { echo "::error::Missing secret(s): $missing. Add them in Settings > Secrets and variables > Actions (docs/google-play.md)."; exit 1; }
 
-      # versionName from the tag; versionCode from the first line of its release, as build.yml
-      # wrote it, so it is the one the GitHub APK of that version has.
+      # By hand: the version script of this branch first, then the tag's code over it.
+      - uses: actions/checkout@v5
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          sparse-checkout: ci
+          path: tool
+          persist-credentials: false
+
+      # The version: ci/play-version.sh, from the tag and the first line of its release.
       - name: Which release
         id: release
         if: github.event_name == 'workflow_dispatch'
@@ -66,16 +75,10 @@ jobs:
               grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
           fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::Not a release or beta tag: write it as v1.4.0 or v1.4.0-beta.2."; exit 1; }
-          NAME=${TAG#v}
           BODY=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq 'select(.draft | not) | .body') || { echo "::error::There is no release $TAG."; exit 1; }
-          FIRST=$(head -n 1 <<< "$BODY" | tr -d '\r')
-          case "$NAME" in
-            *-beta.*) CODE=$(sed -n "s/^Beta ${NAME//./\\.} from develop .*, build \([0-9][0-9]*\)\. .*/\1/p" <<< "$FIRST") ;;
-            *) CODE=$(sed -n "s/^ONIT ${NAME//./\\.}, build \([0-9][0-9]*\) (the Android versionCode)\..*/\1/p" <<< "$FIRST") ;;
-          esac
-          [ -n "$CODE" ] || { echo "::error::Can't read the versionCode from the first line of release $TAG."; exit 1; }
-          echo "::notice::$TAG: versionName $NAME, versionCode $CODE"
-          { echo "ref=refs/tags/$TAG"; echo "name=$NAME"; echo "code=$CODE"; } >> "$GITHUB_OUTPUT"
+          VERSION=$(bash tool/ci/play-version.sh "$TAG" <<< "$BODY")
+          echo "::notice::$TAG: $(tr '\n' ' ' <<< "$VERSION")"
+          { echo "ref=refs/tags/$TAG"; echo "$VERSION"; } >> "$GITHUB_OUTPUT"
 
       # By hand: the tag's code. On a PR: the PR's merge commit (ref empty).
       - uses: actions/checkout@v5
@@ -90,7 +93,9 @@ jobs:
 
       - name: The checks refuse what they should
         if: github.event_name == 'pull_request'
-        run: bash ci/test_check_aab.sh
+        run: |
+          bash ci/test_play_version.sh
+          bash ci/test_check_aab.sh
 
       - uses: actions/setup-java@v5
         with:
@@ -121,6 +126,15 @@ jobs:
           bash ci/fetch-opencv.sh
           chmod +x gradlew
 
+      - name: TEMPORARY where the permissions come from
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          ./gradlew processReleaseMainManifest --no-configuration-cache -q
+          report=app/build/outputs/logs/manifest-merger-release-report.txt
+          grep -A6 -E '^(uses-permission#)?android\.permission\.(READ_PHONE_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)$|^uses-permission#android\.permission\.(READ_PHONE_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$report"
+          grep -E 'targetSdkVersion < |READ_PHONE_STATE|_EXTERNAL_STORAGE' "$report" | sed 's#/home/runner/.gradle/caches/[^ ]*/transformed/#.../#'
+
       - name: The Play build stops without the upload key
         if: github.event_name == 'pull_request'
         shell: bash
@@ -140,7 +154,10 @@ jobs:
           echo "::add-mask::$PASS"
           STOREPASS="$PASS" keytool -genkeypair -keystore "$RUNNER_TEMP/upload.keystore" -storetype PKCS12 -storepass:env STOREPASS \
             -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=throwaway"
-          { echo "PLAY_UPLOAD_KEYSTORE_PASSWORD=$PASS"; echo "VERSION_NAME=0.0.0-pr"; echo "VERSION_CODE=$GITHUB_RUN_NUMBER"; } >> "$GITHUB_ENV"
+          # A made-up beta of this run, through the same version script as by hand.
+          VERSION=$(bash ci/play-version.sh v0.0.0-beta.1 <<< "Beta 0.0.0-beta.1 from develop (pull request), build $GITHUB_RUN_NUMBER. No release.")
+          echo "$VERSION"
+          { echo "PLAY_UPLOAD_KEYSTORE_PASSWORD=$PASS"; sed -n 's/^name=/VERSION_NAME=/p; s/^code=/VERSION_CODE=/p' <<< "$VERSION"; } >> "$GITHUB_ENV"
 
       - name: The upload key (by hand)
         if: github.event_name == 'workflow_dispatch'

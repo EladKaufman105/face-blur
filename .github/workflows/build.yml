@@ -62,6 +62,8 @@ on:
       - '.github/workflows/play.yml'
       - 'ci/check-aab.sh'
       - 'ci/test_check_aab.sh'
+      - 'ci/play-version.sh'
+      - 'ci/test_play_version.sh'
   workflow_dispatch:
     inputs:
       full:
