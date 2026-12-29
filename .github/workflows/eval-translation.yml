@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   discover:
+    if: contains(github.event.head_commit.message, '[discover]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -14,6 +15,7 @@ jobs:
       - run: python3 eval/mt/discover.py
 
   mlkit:
+    if: contains(github.event.head_commit.message, '[mlkit]')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -48,3 +50,14 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash eval/mt/mlkit.sh
+
+  open-models:
+    if: contains(github.event.head_commit.message, '[open]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: bash eval/mt/run_all.sh

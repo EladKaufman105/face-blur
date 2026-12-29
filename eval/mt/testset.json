@@ -1,0 +1,862 @@
+{
+ "lines": [
+  {
+   "id": "he01",
+   "lang": "he",
+   "cat": "everyday",
+   "text": "מה קורה, הכל טוב?",
+   "ref": "What's up, all good?"
+  },
+  {
+   "id": "he02",
+   "lang": "he",
+   "cat": "everyday",
+   "text": "אני כבר בדרך, עוד חמש דקות אני אצלך",
+   "ref": "I'm already on my way, I'll be at your place in five minutes"
+  },
+  {
+   "id": "he03",
+   "lang": "he",
+   "cat": "everyday",
+   "text": "שכחתי את המטען בבית",
+   "ref": "I forgot the charger at home"
+  },
+  {
+   "id": "he04",
+   "lang": "he",
+   "cat": "everyday",
+   "text": "אמא שלי אמרה שהיא לא תגיע הערב",
+   "ref": "My mom said she won't make it tonight"
+  },
+  {
+   "id": "he05",
+   "lang": "he",
+   "cat": "interview",
+   "text": "כשהתחלתי לעבוד שם לא הבנתי כלום",
+   "ref": "When I started working there I didn't understand anything"
+  },
+  {
+   "id": "he06",
+   "lang": "he",
+   "cat": "interview",
+   "text": "אני חושבת שזה הדבר הכי קשה שעשיתי בחיים שלי",
+   "ref": "I think it's the hardest thing I've ever done in my life"
+  },
+  {
+   "id": "he07",
+   "lang": "he",
+   "cat": "interview",
+   "text": "היא אמרה לי: אתה לא חייב להוכיח כלום לאף אחד",
+   "ref": "She told me: you don't have to prove anything to anyone"
+  },
+  {
+   "id": "he08",
+   "lang": "he",
+   "cat": "news",
+   "text": "ראש הממשלה נפגש הבוקר עם שר החוץ של גרמניה",
+   "ref": "The Prime Minister met this morning with the German Foreign Minister"
+  },
+  {
+   "id": "he09",
+   "lang": "he",
+   "cat": "news",
+   "text": "שלושה בני אדם נפצעו קל בתאונה בכביש 6",
+   "ref": "Three people were lightly injured in an accident on Route 6"
+  },
+  {
+   "id": "he10",
+   "lang": "he",
+   "cat": "news",
+   "text": "בנק ישראל השאיר את הריבית ללא שינוי",
+   "ref": "The Bank of Israel left the interest rate unchanged"
+  },
+  {
+   "id": "he11",
+   "lang": "he",
+   "cat": "social",
+   "text": "חבר'ה, אתם לא מאמינים מה קרה לי היום",
+   "ref": "Guys, you won't believe what happened to me today"
+  },
+  {
+   "id": "he12",
+   "lang": "he",
+   "cat": "social",
+   "text": "אל תשכחו לעשות לייק ולעקוב",
+   "ref": "Don't forget to like and follow"
+  },
+  {
+   "id": "he13",
+   "lang": "he",
+   "cat": "social",
+   "text": "זה פשוט שינה לי את החיים, בלי קשקושים",
+   "ref": "This just changed my life, no kidding"
+  },
+  {
+   "id": "he14",
+   "lang": "he",
+   "cat": "instruction",
+   "text": "קודם מחממים את התנור למאה שמונים מעלות",
+   "ref": "First preheat the oven to 180 degrees"
+  },
+  {
+   "id": "he15",
+   "lang": "he",
+   "cat": "instruction",
+   "text": "תלחצי על ההגדרות ואז תבחרי שפה",
+   "ref": "Tap Settings and then choose a language"
+  },
+  {
+   "id": "he16",
+   "lang": "he",
+   "cat": "instruction",
+   "text": "לא לפתוח את המכסה לפני שהלחץ יורד",
+   "ref": "Do not open the lid before the pressure drops"
+  },
+  {
+   "id": "he17",
+   "lang": "he",
+   "cat": "question",
+   "text": "מתי בדיוק אתה חוזר מחיפה?",
+   "ref": "When exactly are you coming back from Haifa?"
+  },
+  {
+   "id": "he18",
+   "lang": "he",
+   "cat": "question",
+   "text": "למה לא אמרת לי שביטלו את הטיסה?",
+   "ref": "Why didn't you tell me they cancelled the flight?"
+  },
+  {
+   "id": "he19",
+   "lang": "he",
+   "cat": "slang",
+   "text": "אחי, אתה חי בסרט",
+   "ref": "Bro, you're delusional"
+  },
+  {
+   "id": "he20",
+   "lang": "he",
+   "cat": "slang",
+   "text": "וואלה, סתם זרמתי איתם",
+   "ref": "Honestly, I just went along with them"
+  },
+  {
+   "id": "he21",
+   "lang": "he",
+   "cat": "slang",
+   "text": "זה היה על הפנים, באמת",
+   "ref": "It was awful, really"
+  },
+  {
+   "id": "he22",
+   "lang": "he",
+   "cat": "idiom",
+   "text": "אל תעשה מזה עניין",
+   "ref": "Don't make a big deal out of it"
+  },
+  {
+   "id": "he23",
+   "lang": "he",
+   "cat": "idiom",
+   "text": "נפל לי האסימון רק אחרי שבוע",
+   "ref": "It only clicked for me after a week"
+  },
+  {
+   "id": "he24",
+   "lang": "he",
+   "cat": "names",
+   "text": "נועה קירל תופיע בפארק הירקון בתל אביב",
+   "ref": "Noa Kirel will perform at Yarkon Park in Tel Aviv"
+  },
+  {
+   "id": "he25",
+   "lang": "he",
+   "cat": "names",
+   "text": "סבתא שלי גדלה בבגדד ועלתה לבאר שבע",
+   "ref": "My grandmother grew up in Baghdad and immigrated to Beersheba"
+  },
+  {
+   "id": "he26",
+   "lang": "he",
+   "cat": "numbers",
+   "text": "זה עלה לנו אלפיים ארבע מאות שקל",
+   "ref": "It cost us 2,400 shekels"
+  },
+  {
+   "id": "he27",
+   "lang": "he",
+   "cat": "numbers",
+   "text": "ההרשמה נסגרת ב-15 בינואר 2027",
+   "ref": "Registration closes on January 15, 2027"
+  },
+  {
+   "id": "he28",
+   "lang": "he",
+   "cat": "numbers",
+   "text": "יותר מ-30 אחוז מהתלמידים לא הגיעו",
+   "ref": "More than 30 percent of the students didn't show up"
+  },
+  {
+   "id": "he29",
+   "lang": "he",
+   "cat": "unfinished",
+   "text": "אז מה שרציתי להגיד זה ש",
+   "ref": "So what I wanted to say is that"
+  },
+  {
+   "id": "he30",
+   "lang": "he",
+   "cat": "unfinished",
+   "text": "אם הייתי יודע מראש, אולי",
+   "ref": "If I had known in advance, maybe"
+  },
+  {
+   "id": "he31",
+   "lang": "he",
+   "cat": "asr",
+   "text": "אז בעצם אנחנו הגענו לשם בבוקר ולא היה אף אחד",
+   "ref": "so basically we got there in the morning and there was nobody there"
+  },
+  {
+   "id": "he32",
+   "lang": "he",
+   "cat": "asr",
+   "text": "אני לא יודעת איך להסביר את זה זה פשוט מרגיש אחרת",
+   "ref": "i don't know how to explain it it just feels different"
+  },
+  {
+   "id": "he33",
+   "lang": "he",
+   "cat": "asr",
+   "text": "כן לא בטח שאני בא מה השאלה",
+   "ref": "yeah no of course i'm coming what kind of question is that"
+  },
+  {
+   "id": "he34",
+   "lang": "he",
+   "cat": "short",
+   "text": "בואו נתחיל",
+   "ref": "Let's start"
+  },
+  {
+   "id": "he35",
+   "lang": "he",
+   "cat": "short",
+   "text": "ממש לא",
+   "ref": "Absolutely not"
+  },
+  {
+   "id": "he36",
+   "lang": "he",
+   "cat": "short",
+   "text": "תודה רבה",
+   "ref": "Thank you very much"
+  },
+  {
+   "id": "he37",
+   "lang": "he",
+   "cat": "short",
+   "text": "יאללה ביי",
+   "ref": "Okay, bye"
+  },
+  {
+   "id": "he38",
+   "lang": "he",
+   "cat": "long",
+   "text": "אחרי שסיימתי את הצבא טסתי לדרום אמריקה לחצי שנה, ושם הבנתי שאני רוצה ללמוד צילום ולא משפטים כמו שההורים שלי רצו",
+   "ref": "After I finished the army I flew to South America for six months, and there I realised that I wanted to study photography and not law like my parents wanted"
+  },
+  {
+   "id": "he39",
+   "lang": "he",
+   "cat": "long",
+   "text": "לפי הדיווחים, כוחות הכיבוי הצליחו להשתלט על השריפה בהרי ירושלים רק לפנות בוקר, אחרי שמאות תושבים פונו מבתיהם כצעד מניעה",
+   "ref": "According to reports, firefighters managed to bring the fire in the Jerusalem hills under control only toward dawn, after hundreds of residents were evacuated from their homes as a precaution"
+  },
+  {
+   "id": "he40",
+   "lang": "he",
+   "cat": "long",
+   "text": "מי שרוצה להצטרף לסיור ביום חמישי צריך לשלוח לי הודעה עד מחר בערב, כי יש רק עשרים מקומות ואי אפשר להוסיף אחר כך",
+   "ref": "Anyone who wants to join the tour on Thursday needs to send me a message by tomorrow evening, because there are only twenty places and it's impossible to add more later"
+  },
+  {
+   "id": "en01",
+   "lang": "en",
+   "cat": "everyday",
+   "text": "Hey, how's it going?",
+   "ref": "היי, מה נשמע?"
+  },
+  {
+   "id": "en02",
+   "lang": "en",
+   "cat": "everyday",
+   "text": "I'll grab a coffee on the way",
+   "ref": "אני אקח קפה בדרך"
+  },
+  {
+   "id": "en03",
+   "lang": "en",
+   "cat": "everyday",
+   "text": "Can you pick up the kids at four?",
+   "ref": "אתה יכול לאסוף את הילדים בארבע?"
+  },
+  {
+   "id": "en04",
+   "lang": "en",
+   "cat": "everyday",
+   "text": "She doesn't eat meat anymore",
+   "ref": "היא כבר לא אוכלת בשר"
+  },
+  {
+   "id": "en05",
+   "lang": "en",
+   "cat": "interview",
+   "text": "My dad was the one who taught me how to cook",
+   "ref": "אבא שלי הוא זה שלימד אותי לבשל"
+  },
+  {
+   "id": "en06",
+   "lang": "en",
+   "cat": "interview",
+   "text": "Honestly, I never thought we'd make it this far",
+   "ref": "בכנות, אף פעם לא חשבתי שנגיע כל כך רחוק"
+  },
+  {
+   "id": "en07",
+   "lang": "en",
+   "cat": "interview",
+   "text": "As a nurse, you learn to stay calm",
+   "ref": "כאחות, את לומדת להישאר רגועה"
+  },
+  {
+   "id": "en08",
+   "lang": "en",
+   "cat": "news",
+   "text": "The president said he will not sign the bill",
+   "ref": "הנשיא אמר שהוא לא יחתום על הצעת החוק"
+  },
+  {
+   "id": "en09",
+   "lang": "en",
+   "cat": "news",
+   "text": "Oil prices fell by 4% on Monday",
+   "ref": "מחירי הנפט ירדו ב-4% ביום שני"
+  },
+  {
+   "id": "en10",
+   "lang": "en",
+   "cat": "news",
+   "text": "Police have not yet identified the suspect",
+   "ref": "המשטרה עדיין לא זיהתה את החשוד"
+  },
+  {
+   "id": "en11",
+   "lang": "en",
+   "cat": "social",
+   "text": "What's up guys, welcome back to my channel!",
+   "ref": "מה קורה חבר'ה, ברוכים השבים לערוץ שלי!"
+  },
+  {
+   "id": "en12",
+   "lang": "en",
+   "cat": "social",
+   "text": "Link in bio, go check it out",
+   "ref": "הקישור בביו, לכו לבדוק"
+  },
+  {
+   "id": "en13",
+   "lang": "en",
+   "cat": "social",
+   "text": "This hack is a total game changer",
+   "ref": "הטריק הזה פשוט משנה את כללי המשחק"
+  },
+  {
+   "id": "en14",
+   "lang": "en",
+   "cat": "instruction",
+   "text": "Whisk the eggs until they're fluffy",
+   "ref": "טורפים את הביצים עד שהן אווריריות"
+  },
+  {
+   "id": "en15",
+   "lang": "en",
+   "cat": "instruction",
+   "text": "Turn off the power before you open the panel",
+   "ref": "כבו את החשמל לפני שאתם פותחים את הלוח"
+  },
+  {
+   "id": "en16",
+   "lang": "en",
+   "cat": "instruction",
+   "text": "Don't skip the warm-up",
+   "ref": "אל תדלגו על החימום"
+  },
+  {
+   "id": "en17",
+   "lang": "en",
+   "cat": "question",
+   "text": "Have you ever been to Japan?",
+   "ref": "היית פעם ביפן?"
+  },
+  {
+   "id": "en18",
+   "lang": "en",
+   "cat": "question",
+   "text": "Who's going to pay for all of this?",
+   "ref": "מי הולך לשלם על כל זה?"
+  },
+  {
+   "id": "en19",
+   "lang": "en",
+   "cat": "slang",
+   "text": "No cap, that show is fire",
+   "ref": "בלי שקר, הסדרה הזאת אש"
+  },
+  {
+   "id": "en20",
+   "lang": "en",
+   "cat": "slang",
+   "text": "I'm dead, I can't even",
+   "ref": "אני מתה, אני לא יכולה"
+  },
+  {
+   "id": "en21",
+   "lang": "en",
+   "cat": "slang",
+   "text": "He totally ghosted me",
+   "ref": "הוא פשוט נעלם לי"
+  },
+  {
+   "id": "en22",
+   "lang": "en",
+   "cat": "idiom",
+   "text": "Break a leg tonight!",
+   "ref": "בהצלחה הערב!"
+  },
+  {
+   "id": "en23",
+   "lang": "en",
+   "cat": "idiom",
+   "text": "It's not rocket science",
+   "ref": "זה לא מדע טילים"
+  },
+  {
+   "id": "en24",
+   "lang": "en",
+   "cat": "idiom",
+   "text": "I've been feeling under the weather all week",
+   "ref": "כל השבוע אני לא מרגיש טוב"
+  },
+  {
+   "id": "en25",
+   "lang": "en",
+   "cat": "names",
+   "text": "Taylor Swift just announced a new tour",
+   "ref": "טיילור סוויפט הרגע הכריזה על סיבוב הופעות חדש"
+  },
+  {
+   "id": "en26",
+   "lang": "en",
+   "cat": "names",
+   "text": "We drove from Edinburgh to the Isle of Skye",
+   "ref": "נסענו מאדינבורו לאי סקיי"
+  },
+  {
+   "id": "en27",
+   "lang": "en",
+   "cat": "numbers",
+   "text": "The house sold for 1.2 million dollars",
+   "ref": "הבית נמכר ב-1.2 מיליון דולר"
+  },
+  {
+   "id": "en28",
+   "lang": "en",
+   "cat": "numbers",
+   "text": "The meeting is on March 3rd at half past nine",
+   "ref": "הפגישה ב-3 במרץ בתשע וחצי"
+  },
+  {
+   "id": "en29",
+   "lang": "en",
+   "cat": "numbers",
+   "text": "Over fifteen thousand people signed up",
+   "ref": "יותר מחמישה עשר אלף איש נרשמו"
+  },
+  {
+   "id": "en30",
+   "lang": "en",
+   "cat": "unfinished",
+   "text": "And the thing is, if you don't",
+   "ref": "והעניין הוא, שאם לא"
+  },
+  {
+   "id": "en31",
+   "lang": "en",
+   "cat": "unfinished",
+   "text": "I was going to call you but then",
+   "ref": "התכוונתי להתקשר אליך אבל אז"
+  },
+  {
+   "id": "en32",
+   "lang": "en",
+   "cat": "asr",
+   "text": "so we were like literally waiting there for three hours",
+   "ref": "אז ממש חיכינו שם שלוש שעות"
+  },
+  {
+   "id": "en33",
+   "lang": "en",
+   "cat": "asr",
+   "text": "i mean it's not that i don't like it it's just not for me",
+   "ref": "כלומר זה לא שאני לא אוהב את זה זה פשוט לא בשבילי"
+  },
+  {
+   "id": "en34",
+   "lang": "en",
+   "cat": "asr",
+   "text": "okay so first thing you wanna do is open the app",
+   "ref": "אוקיי אז הדבר הראשון שצריך לעשות זה לפתוח את האפליקציה"
+  },
+  {
+   "id": "en35",
+   "lang": "en",
+   "cat": "short",
+   "text": "No way!",
+   "ref": "אין מצב!"
+  },
+  {
+   "id": "en36",
+   "lang": "en",
+   "cat": "short",
+   "text": "Hold on",
+   "ref": "רגע"
+  },
+  {
+   "id": "en37",
+   "lang": "en",
+   "cat": "short",
+   "text": "You're welcome",
+   "ref": "בבקשה"
+  },
+  {
+   "id": "en38",
+   "lang": "en",
+   "cat": "long",
+   "text": "When I moved to New York I had two suitcases, three hundred dollars in my pocket and absolutely no idea where I was going to sleep that night",
+   "ref": "כשעברתי לניו יורק היו לי שתי מזוודות, שלוש מאות דולר בכיס ולא היה לי שום מושג איפה אישן באותו לילה"
+  },
+  {
+   "id": "en39",
+   "lang": "en",
+   "cat": "long",
+   "text": "Scientists at the university say the new treatment could help millions of patients, but they warn that it still needs several years of testing before it becomes available",
+   "ref": "מדענים באוניברסיטה אומרים שהטיפול החדש יכול לעזור למיליוני חולים, אבל מזהירים שהוא עדיין צריך כמה שנים של ניסויים לפני שיהיה זמין"
+  },
+  {
+   "id": "en40",
+   "lang": "en",
+   "cat": "long",
+   "text": "If you want to get better at editing, stop watching tutorials all day and start cutting your own footage, even if the first ten videos turn out terrible",
+   "ref": "אם אתם רוצים להשתפר בעריכה, תפסיקו לראות מדריכים כל היום ותתחילו לחתוך חומרים שלכם, גם אם עשרת הסרטונים הראשונים ייצאו נורא"
+  },
+  {
+   "id": "ar01",
+   "lang": "ar",
+   "cat": "everyday",
+   "text": "شو أخبارك؟ كله تمام؟",
+   "ref": "What's your news? All good?"
+  },
+  {
+   "id": "ar02",
+   "lang": "ar",
+   "cat": "everyday",
+   "text": "أنا في الطريق، خمس دقايق وبكون عندك",
+   "ref": "I'm on the way, five minutes and I'll be with you"
+  },
+  {
+   "id": "ar03",
+   "lang": "ar",
+   "cat": "everyday",
+   "text": "أمي قالت إنها مش جاية الليلة",
+   "ref": "My mom said she isn't coming tonight"
+  },
+  {
+   "id": "ar04",
+   "lang": "ar",
+   "cat": "interview",
+   "text": "لما بدأت أشتغل هناك ما كنت فاهم إشي",
+   "ref": "When I started working there I didn't understand a thing"
+  },
+  {
+   "id": "ar05",
+   "lang": "ar",
+   "cat": "news",
+   "text": "استقبل الرئيس المصري وزير الخارجية الفرنسي في القاهرة",
+   "ref": "The Egyptian president received the French foreign minister in Cairo"
+  },
+  {
+   "id": "ar06",
+   "lang": "ar",
+   "cat": "news",
+   "text": "أعلنت وزارة الصحة إصابة ثلاثة أشخاص في الحادث",
+   "ref": "The Health Ministry announced three people were injured in the incident"
+  },
+  {
+   "id": "ar07",
+   "lang": "ar",
+   "cat": "news",
+   "text": "ارتفعت أسعار الوقود بنسبة 12 بالمئة منذ بداية العام",
+   "ref": "Fuel prices rose by 12 percent since the start of the year"
+  },
+  {
+   "id": "ar08",
+   "lang": "ar",
+   "cat": "social",
+   "text": "يا جماعة، مش رح تصدقوا شو صار معي اليوم",
+   "ref": "Guys, you won't believe what happened to me today"
+  },
+  {
+   "id": "ar09",
+   "lang": "ar",
+   "cat": "social",
+   "text": "لا تنسوا الاشتراك في القناة",
+   "ref": "Don't forget to subscribe to the channel"
+  },
+  {
+   "id": "ar10",
+   "lang": "ar",
+   "cat": "instruction",
+   "text": "سخّن الفرن على درجة 180 قبل ما تبدأ",
+   "ref": "Heat the oven to 180 degrees before you start"
+  },
+  {
+   "id": "ar11",
+   "lang": "ar",
+   "cat": "question",
+   "text": "ليش ما حكيتلي إنه الرحلة انلغت؟",
+   "ref": "Why didn't you tell me the flight was cancelled?"
+  },
+  {
+   "id": "ar12",
+   "lang": "ar",
+   "cat": "question",
+   "text": "وين رايحين بكرا الصبح؟",
+   "ref": "Where are we going tomorrow morning?"
+  },
+  {
+   "id": "ar13",
+   "lang": "ar",
+   "cat": "slang",
+   "text": "والله إشي بجنن",
+   "ref": "Honestly, it's amazing"
+  },
+  {
+   "id": "ar14",
+   "lang": "ar",
+   "cat": "idiom",
+   "text": "ما تعمل من الحبة قبة",
+   "ref": "Don't make a mountain out of a molehill"
+  },
+  {
+   "id": "ar15",
+   "lang": "ar",
+   "cat": "numbers",
+   "text": "الموعد يوم 15 كانون الثاني الساعة تسعة ونص",
+   "ref": "The appointment is on January 15 at half past nine"
+  },
+  {
+   "id": "ar16",
+   "lang": "ar",
+   "cat": "unfinished",
+   "text": "يعني اللي بدي أحكيه إنه",
+   "ref": "I mean what I want to say is that"
+  },
+  {
+   "id": "ar17",
+   "lang": "ar",
+   "cat": "asr",
+   "text": "احنا وصلنا الصبح وما كان في حدا هناك",
+   "ref": "we arrived in the morning and nobody was there"
+  },
+  {
+   "id": "ar18",
+   "lang": "ar",
+   "cat": "short",
+   "text": "يلا نبدأ",
+   "ref": "Come on, let's start"
+  },
+  {
+   "id": "ar19",
+   "lang": "ar",
+   "cat": "short",
+   "text": "مستحيل",
+   "ref": "Impossible / No way"
+  },
+  {
+   "id": "ar20",
+   "lang": "ar",
+   "cat": "long",
+   "text": "بحسب مصادر محلية، تمكنت فرق الدفاع المدني من إخماد الحريق بعد ساعات طويلة، دون تسجيل أي إصابات بين السكان الذين تم إجلاؤهم من منازلهم",
+   "ref": "According to local sources, civil defence teams managed to put out the fire after many hours, with no injuries among the residents who were evacuated from their homes"
+  },
+  {
+   "id": "fa01",
+   "lang": "fa",
+   "cat": "everyday",
+   "text": "سلام، خوبی؟ چه خبر؟",
+   "ref": "Hi, are you well? What's new?"
+  },
+  {
+   "id": "fa02",
+   "lang": "fa",
+   "cat": "everyday",
+   "text": "من تو راهم، پنج دقیقه دیگه می‌رسم",
+   "ref": "I'm on my way, I'll arrive in five minutes"
+  },
+  {
+   "id": "fa03",
+   "lang": "fa",
+   "cat": "everyday",
+   "text": "مامانم گفت امشب نمیاد",
+   "ref": "My mom said she isn't coming tonight"
+  },
+  {
+   "id": "fa04",
+   "lang": "fa",
+   "cat": "interview",
+   "text": "وقتی اونجا کار رو شروع کردم هیچی نمی‌فهمیدم",
+   "ref": "When I started the job there I didn't understand anything"
+  },
+  {
+   "id": "fa05",
+   "lang": "fa",
+   "cat": "news",
+   "text": "رئیس‌جمهور امروز با وزیر خارجه روسیه در تهران دیدار کرد",
+   "ref": "The president met today with the Russian foreign minister in Tehran"
+  },
+  {
+   "id": "fa06",
+   "lang": "fa",
+   "cat": "news",
+   "text": "در این حادثه سه نفر زخمی شدند",
+   "ref": "Three people were injured in this incident"
+  },
+  {
+   "id": "fa07",
+   "lang": "fa",
+   "cat": "news",
+   "text": "نرخ تورم به بیش از ۴۰ درصد رسیده است",
+   "ref": "The inflation rate has reached more than 40 percent"
+  },
+  {
+   "id": "fa08",
+   "lang": "fa",
+   "cat": "social",
+   "text": "بچه‌ها باورتون نمی‌شه امروز چی شد",
+   "ref": "Guys, you won't believe what happened today"
+  },
+  {
+   "id": "fa09",
+   "lang": "fa",
+   "cat": "social",
+   "text": "لایک و فالو یادتون نره",
+   "ref": "Don't forget to like and follow"
+  },
+  {
+   "id": "fa10",
+   "lang": "fa",
+   "cat": "instruction",
+   "text": "اول فر رو روی ۱۸۰ درجه گرم کنید",
+   "ref": "First preheat the oven to 180 degrees"
+  },
+  {
+   "id": "fa11",
+   "lang": "fa",
+   "cat": "question",
+   "text": "چرا بهم نگفتی پرواز لغو شده؟",
+   "ref": "Why didn't you tell me the flight was cancelled?"
+  },
+  {
+   "id": "fa12",
+   "lang": "fa",
+   "cat": "question",
+   "text": "فردا صبح کجا می‌ریم؟",
+   "ref": "Where are we going tomorrow morning?"
+  },
+  {
+   "id": "fa13",
+   "lang": "fa",
+   "cat": "slang",
+   "text": "دمت گرم، خیلی حال داد",
+   "ref": "Thanks, you're the best, that was so much fun"
+  },
+  {
+   "id": "fa14",
+   "lang": "fa",
+   "cat": "idiom",
+   "text": "از کاه کوه نساز",
+   "ref": "Don't make a mountain out of a molehill"
+  },
+  {
+   "id": "fa15",
+   "lang": "fa",
+   "cat": "numbers",
+   "text": "قیمتش دو میلیون و پانصد هزار تومنه",
+   "ref": "Its price is two and a half million tomans"
+  },
+  {
+   "id": "fa16",
+   "lang": "fa",
+   "cat": "unfinished",
+   "text": "یعنی چیزی که می‌خوام بگم اینه که",
+   "ref": "I mean what I want to say is that"
+  },
+  {
+   "id": "fa17",
+   "lang": "fa",
+   "cat": "asr",
+   "text": "ما صبح رسیدیم اونجا و هیچکس نبود",
+   "ref": "we got there in the morning and nobody was there"
+  },
+  {
+   "id": "fa18",
+   "lang": "fa",
+   "cat": "short",
+   "text": "بزن بریم",
+   "ref": "Let's go"
+  },
+  {
+   "id": "fa19",
+   "lang": "fa",
+   "cat": "short",
+   "text": "اصلاً",
+   "ref": "Not at all"
+  },
+  {
+   "id": "fa20",
+   "lang": "fa",
+   "cat": "long",
+   "text": "به گفته منابع محلی، نیروهای امدادی پس از چند ساعت تلاش موفق شدند آتش را مهار کنند و هیچ‌یک از ساکنانی که خانه‌هایشان تخلیه شده بود آسیب ندیدند",
+   "ref": "According to local sources, rescue forces managed to contain the fire after several hours of effort, and none of the residents whose homes had been evacuated were harmed"
+  }
+ ],
+ "targets": {
+  "he": [
+   "en",
+   "ar",
+   "fa"
+  ],
+  "en": [
+   "he"
+  ],
+  "ar": [
+   "he",
+   "en"
+  ],
+  "fa": [
+   "he",
+   "en"
+  ]
+ }
+}
