@@ -43,7 +43,9 @@ NATIVE=$(printf '%s\n' "$BADGING" | sed -n "s/^native-code: //p")
 [ "$NATIVE" = "'arm64-v8a'" ] || bad "native code $NATIVE, wanted 'arm64-v8a' only"
 
 CERTS=$("$APKSIGNER" verify --print-certs "$APK") || bad "apksigner: the signature doesn't verify"
-DIGESTS=$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')
-[ "$DIGESTS" = "$CERT_SHA256" ] || bad "signer certificate(s) ${DIGESTS//$'\n'/ }, wanted only $CERT_SHA256"
+# Up to build-tools 36: "Signer #1 certificate SHA-256 digest: ...", 37: "V2 Signer: certificate SHA-256 digest: ...".
+# Every such line counts, whatever is before it: a second one of any kind is refused.
+DIGESTS=$(printf '%s\n' "$CERTS" | sed -n 's/^.*certificate SHA-256 digest: *//p')
+[ "$DIGESTS" = "$CERT_SHA256" ] || bad "signer certificate(s) ${DIGESTS//$'\n'/ }, wanted only $CERT_SHA256. $APKSIGNER printed:"$'\n'"$CERTS"
 
 echo "verify-rc: $APK is $PACKAGE $WANT_NAME ($WANT_CODE), arm64-v8a, release key, sha256 $SHA"

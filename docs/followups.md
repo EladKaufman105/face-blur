@@ -720,8 +720,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Not as the app: the batch's status chips and button styles, the first-launch sheet lists only speech models, Home's small-card warning rules and delete fade, licences open in place. [ios]
 - Sharing from Photos needs a share extension (target `ONITShare`, app group, signing of the extension in the unsigned ipa): planned, not built. [ios]
 
-## Release: the candidate check
-- `ci/verify-rc.sh` finds no certificate in the output of the runner's apksigner (build-tools 37.0.0), so 1.2.0's candidate was refused ("signer certificate(s) , wanted only ...") and the release took the full path: rebuilt from the same sources, tested and signed with the same key. Every release will until this is fixed. [CI] (release 1.2.0, #182) — print apksigner's lines in the failure to see their new form, read both forms, keep "one signer, the pinned certificate", and add both to `ci/test_version.sh`.
+## Release: the candidate check (PR #196, review round 1): not fixed in the PR
+
+- `pr.yml`'s check of the latest release's APK blocks every CI change while that release doesn't match: after a signing key change (the old release has the old key), or a release with no APK or an edited first line. [CI] — write the way out in the step, or only warn when it is not the signer line that can't be read. Its errors are also unclear when the version code or the digest is missing.
+- `ci/verify-rc.sh` counts only lines with "certificate SHA-256 digest:". [CI] — also ask for exactly one "certificate DN:" line. An APK signed with v2 and v3 by our own key may be refused (the release is then rebuilt).
+- `ci/test_version.sh` has no case for a certificate name that holds a fake digest line, nor for a source stamp. [CI] (the script refuses both.)
 
 ## The old phone editor
 - The phone layout before the tool sheet can't be reached any more, but its code is still there for the tests that run on it. [app, web] — move those tests to the tool sheet (`EditorScreenTest`, `LabsTest`, `ProjectsVoiceTest`, `SubtitlesTest`; the web's `U0` and default runs in `ci/web-tests.sh`), then delete the layout, `SheetFlag` and `?sheet=0`.

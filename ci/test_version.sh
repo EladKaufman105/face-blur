@@ -352,7 +352,9 @@ EOF
 cat > "$TMP/bin/apksigner" << 'EOF'
 #!/usr/bin/env bash
 [ "${F_SIGN_FAIL:-}" = 1 ] && { echo "DOES NOT VERIFY"; exit 1; }
-for d in ${F_CERTS:?}; do echo "Signer #1 certificate DN: CN=FaceBlur, O=Elad"; echo "Signer #1 certificate SHA-256 digest: $d"; done
+S=${F_SIGNER-Signer #1}
+for d in ${F_CERTS?}; do echo "$S certificate DN: CN=FaceBlur, O=Elad"; echo "$S certificate SHA-256 digest: $d"; echo "$S certificate SHA-1 digest: ef03"; done
+[ -z "${F_MORE:-}" ] || echo "$F_MORE certificate SHA-256 digest: 0000"
 EOF
 chmod +x "$TMP/bin/aapt2" "$TMP/bin/apksigner"
 export AAPT2="$TMP/bin/aapt2" APKSIGNER="$TMP/bin/apksigner"
@@ -370,6 +372,12 @@ verify_expect "another versionCode" 1 F_CODE=199
 verify_expect "an x86_64 build" 1 "F_NATIVE='arm64-v8a' 'x86_64'"
 verify_expect "another signer" 1 F_CERTS=0000000000000000000000000000000000000000000000000000000000000000
 verify_expect "two signers" 1 "F_CERTS=$CERT $CERT"
+# (build-tools 37 prints the signer another way.)
+verify_expect "the RC, a new apksigner" 0 "F_SIGNER=V2 Signer:"
+verify_expect "another signer, a new apksigner" 1 "F_SIGNER=V2 Signer:" F_CERTS=0000000000000000000000000000000000000000000000000000000000000000
+verify_expect "two signers, a new apksigner" 1 "F_SIGNER=V2 Signer:" "F_CERTS=$CERT $CERT"
+verify_expect "a second signer of another kind" 1 "F_SIGNER=V2 Signer:" "F_MORE=V3 Signer:"
+verify_expect "no signer printed" 1 F_CERTS=
 verify_expect "a bad signature" 1 F_SIGN_FAIL=1
 printf 'other' > "$TMP/rc.apk"
 verify_expect "other bytes" 1
