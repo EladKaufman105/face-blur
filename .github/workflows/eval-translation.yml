@@ -61,3 +61,47 @@ jobs:
         with:
           python-version: '3.10'
       - run: bash eval/mt/run_all.sh
+
+  engine-arm64:
+    if: contains(github.event.head_commit.message, '[engine]')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash eval/mt/fetch_engine.sh
+      - name: Build (native arm64)
+        run: |
+          cmake -S engine/inference -B build -DCMAKE_BUILD_TYPE=Release -DCOMPILE_CPU=on -DUSE_MKL=off \
+            -DBUILD_ARCH=armv8-a -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          time cmake --build build -j4 --target mt-bench
+          cp "$(find build -name mt-bench -type f)" . && strip -o mt-bench.stripped mt-bench && ls -l mt-bench mt-bench.stripped
+      - name: Time per line on ARM
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)"
+          python3 eval/mt/fetch_firefox.py
+          python3 eval/mt/bench_arm.py
+
+  engine-android:
+    if: contains(github.event.head_commit.message, '[engine]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash eval/mt/fetch_engine.sh
+      - name: Cross-compile for Android arm64
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.3.13750724"
+          cmake -S engine/inference -B build -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_BUILD_TYPE=Release -DCOMPILE_CPU=on -DUSE_MKL=off -DBUILD_ARCH=armv8-a \
+            -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384
+          time cmake --build build -j4 --target mt-bench
+          B="$(find build -name mt-bench -type f)"
+          TOOLS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$TOOLS/llvm-strip" -o mt-bench.stripped "$B"
+          ls -l "$B" mt-bench.stripped
+          gzip -9c mt-bench.stripped | wc -c
+          file mt-bench.stripped
+          "$TOOLS/llvm-readelf" -l mt-bench.stripped | grep -A1 LOAD
+          "$TOOLS/llvm-readelf" -d mt-bench.stripped | grep NEEDED
