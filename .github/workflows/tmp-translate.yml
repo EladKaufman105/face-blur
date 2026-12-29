@@ -1,0 +1,49 @@
+# TEMPORARY, removed before the PR is merged: runs on pushes to this branch only.
+name: tmp translate
+on:
+  push:
+    branches: [feature/offline-translation]
+permissions:
+  contents: read
+jobs:
+  host:
+    if: contains(github.event.head_commit.message, '[host]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Registry, files, headers
+        run: |
+          cat > /tmp/h.py <<'PY'
+          import gzip, hashlib, json, urllib.request, os
+          def open_(url, method="GET", headers={}):
+              return urllib.request.urlopen(urllib.request.Request(url, method=method, headers={"User-Agent": "onit-ci", **headers}), timeout=300)
+          reg = json.load(open_("https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json"))
+          print("GEN", reg["generated"])
+          for pair in ["he-en", "en-he", "ar-en", "en-ar", "fa-en", "en-fa"]:
+              print("PAIR", pair, "count", len(reg["models"][pair]), [(m["architecture"], m["releaseStatus"]) for m in reg["models"][pair]])
+              m = [m for m in reg["models"][pair] if m["releaseStatus"] == "Release"][0]
+              print("META", pair, json.dumps({k: v for k, v in m.items() if k not in ("files", "modelStatistics")}))
+              for kind, f in m["files"].items():
+                  url = reg["baseUrl"] + "/" + f["path"]
+                  r = open_(url)
+                  raw = r.read()
+                  data = gzip.decompress(raw)
+                  h = {k.lower(): v for k, v in r.headers.items()}
+                  assert f.get("uncompressedHash", hashlib.sha256(data).hexdigest()) == hashlib.sha256(data).hexdigest()
+                  print("FILE", json.dumps({"pair": pair, "kind": kind, "url": url, "gzSize": len(raw), "gzSha256": hashlib.sha256(raw).hexdigest(),
+                        "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "registryHash": f.get("uncompressedHash"),
+                        "headers": {k: h.get(k) for k in ("cache-control", "content-type", "content-encoding", "last-modified", "etag", "x-goog-generation", "x-goog-metageneration", "x-goog-hash", "x-goog-storage-class", "accept-ranges", "content-length", "x-goog-stored-content-encoding", "expires")}}))
+                  if kind == "model":
+                      g = h.get("x-goog-generation")
+                      r2 = open_(url + "?generation=" + g, headers={"Range": "bytes=100-199"})
+                      print("RANGE", pair, r2.status, r2.headers.get("Content-Range"), r2.read() == raw[100:200])
+          for u in ["https://storage.googleapis.com/storage/v1/b/moz-fx-translations-data--303e-prod-translations-data?fields=versioning,retentionPolicy,lifecycle",
+                    "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/?versioning",
+                    "https://storage.googleapis.com/storage/v1/b/moz-fx-translations-data--303e-prod-translations-data/o?versions=true&maxResults=50&prefix=models/he-en/&fields=items(name,generation,timeCreated,timeDeleted,updated)"]:
+              try:
+                  r = open_(u)
+                  print("BUCKET", u, r.status, r.read()[:4000].decode())
+              except Exception as e:
+                  print("BUCKET", u, e)
+          PY
+          python3 /tmp/h.py
