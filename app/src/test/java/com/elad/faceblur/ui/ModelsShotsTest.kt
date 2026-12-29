@@ -64,10 +64,10 @@ class ModelsShotsTest {
                 }
             }
             File("build/shots").mkdirs()
-            rule.onRoot().captureRoboImage("build/shots/models-he-360-top.png")
+            rule.onRoot().captureRoboImage("build/shots/00-0-models-he-360-top.png")
             rule.onNodeWithText(t("תרגום פרסית ↔ אנגלית")).performScrollTo()
             rule.waitForIdle()
-            rule.onRoot().captureRoboImage("build/shots/models-he-360-translation.png")
+            rule.onRoot().captureRoboImage("build/shots/00-0-models-he-360-translation.png")
         } finally {
             store.delete(PackId.TRANSLATE_HE)
         }
