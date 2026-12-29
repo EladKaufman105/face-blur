@@ -1,0 +1,220 @@
+name: Google Play bundle
+
+# The Android App Bundle (.aab) for Google Play, signed with the upload key (never the public key
+# in the repository that signs the GitHub APKs). How to use it: docs/google-play.md.
+#   by hand       builds a release's (or a beta's) tag with the secrets PLAY_UPLOAD_KEYSTORE_BASE64
+#                 and PLAY_UPLOAD_KEYSTORE_PASSWORD (key alias "upload"), checks it
+#                 (ci/check-aab.sh) and keeps it as an artifact. Nothing is uploaded to Play.
+#   pull request  the same build and checks of the PR's code with a throwaway key made in the
+#                 runner: no secrets, no artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (v1.4.0) or beta tag (v1.4.0-beta.2, for closed testing). Empty: the newest release.'
+        type: string
+        default: ''
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/play.yml'
+      - 'ci/check-aab.sh'
+      - 'ci/test_check_aab.sh'
+      - 'app/build.gradle.kts'
+      - 'app/src/play/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  BUNDLETOOL_VERSION: 1.18.1
+  BUNDLETOOL_SHA256: 675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: The upload key's secrets are there
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          HAVE_KEYSTORE: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 != '' }}
+          HAVE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD != '' }}
+        run: |
+          missing=""
+          [ "$HAVE_KEYSTORE" = true ] || missing="PLAY_UPLOAD_KEYSTORE_BASE64"
+          [ "$HAVE_PASSWORD" = true ] || missing="$missing PLAY_UPLOAD_KEYSTORE_PASSWORD"
+          [ -z "$missing" ] || { echo "::error::Missing secret(s): $missing. Add them in Settings > Secrets and variables > Actions (docs/google-play.md)."; exit 1; }
+
+      # versionName from the tag; versionCode from the first line of its release, as build.yml
+      # wrote it, so it is the one the GitHub APK of that version has.
+      - name: Which release
+        id: release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG" ]; then
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.prerelease or .draft) | not) | .tag_name' |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::Not a release or beta tag: write it as v1.4.0 or v1.4.0-beta.2."; exit 1; }
+          NAME=${TAG#v}
+          BODY=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq 'select(.draft | not) | .body') || { echo "::error::There is no release $TAG."; exit 1; }
+          FIRST=$(head -n 1 <<< "$BODY" | tr -d '\r')
+          case "$NAME" in
+            *-beta.*) CODE=$(sed -n "s/^Beta ${NAME//./\\.} from develop .*, build \([0-9][0-9]*\)\. .*/\1/p" <<< "$FIRST") ;;
+            *) CODE=$(sed -n "s/^ONIT ${NAME//./\\.}, build \([0-9][0-9]*\) (the Android versionCode)\..*/\1/p" <<< "$FIRST") ;;
+          esac
+          [ -n "$CODE" ] || { echo "::error::Can't read the versionCode from the first line of release $TAG."; exit 1; }
+          echo "::notice::$TAG: versionName $NAME, versionCode $CODE"
+          { echo "ref=refs/tags/$TAG"; echo "name=$NAME"; echo "code=$CODE"; } >> "$GITHUB_OUTPUT"
+
+      # By hand: the tag's code. On a PR: the PR's merge commit (ref empty).
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+
+      - name: This version can build the Play bundle
+        shell: bash
+        run: |
+          [ -f ci/check-aab.sh ] && grep -q '^val playApplicationId = ' app/build.gradle.kts ||
+            { echo "::error::This tag is older than the Google Play build. Choose a newer release or beta."; exit 1; }
+
+      - name: The checks refuse what they should
+        if: github.event_name == 'pull_request'
+        run: bash ci/test_check_aab.sh
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Reads develop's caches, saves none. No configuration cache: it would keep the key's password.
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+
+      - name: ccache
+        id: ccache
+        run: bash ci/ccache.sh setup
+      - name: Restore the ccache
+        if: steps.ccache.outputs.ok == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.ccache
+          key: ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          restore-keys: |
+            ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-release-arm64-
+
+      - name: Fetch sources
+        run: |
+          bash ci/fetch-whisper.sh
+          bash ci/fetch-opencv.sh
+          chmod +x gradlew
+
+      - name: The Play build stops without the upload key
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if ./gradlew help -Pplay=true -PversionName=0.0.0 -PversionCode=1 > "$RUNNER_TEMP/nokey.log" 2>&1; then
+            echo "::error::-Pplay=true built without an upload key"; exit 1
+          fi
+          grep -F 'the upload key is missing, set the environment variable PLAY_UPLOAD_KEYSTORE.' "$RUNNER_TEMP/nokey.log" ||
+            { cat "$RUNNER_TEMP/nokey.log"; echo "::error::it failed, but not for the missing key"; exit 1; }
+
+      - name: A throwaway key (pull request)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PASS=$(openssl rand -hex 24)
+          echo "::add-mask::$PASS"
+          STOREPASS="$PASS" keytool -genkeypair -keystore "$RUNNER_TEMP/upload.keystore" -storetype PKCS12 -storepass:env STOREPASS \
+            -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=throwaway"
+          { echo "PLAY_UPLOAD_KEYSTORE_PASSWORD=$PASS"; echo "VERSION_NAME=0.0.0-pr"; echo "VERSION_CODE=$GITHUB_RUN_NUMBER"; } >> "$GITHUB_ENV"
+
+      - name: The upload key (by hand)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          NAME: ${{ steps.release.outputs.name }}
+          CODE: ${{ steps.release.outputs.code }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/upload.keystore" ||
+            { echo "::error::PLAY_UPLOAD_KEYSTORE_BASE64 isn't base64: paste the whole text again (docs/google-play.md)."; exit 1; }
+          { echo "VERSION_NAME=$NAME"; echo "VERSION_CODE=$CODE"; } >> "$GITHUB_ENV"
+
+      # The password from the secret by hand, the throwaway one (in the environment) on a PR.
+      - name: Build the bundle
+        shell: bash
+        env:
+          SECRET_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          [ -z "$SECRET_PASSWORD" ] || export PLAY_UPLOAD_KEYSTORE_PASSWORD="$SECRET_PASSWORD"
+          PLAY_UPLOAD_KEYSTORE="$RUNNER_TEMP/upload.keystore" ./gradlew bundleRelease -Pplay=true \
+            "-PversionName=$VERSION_NAME" "-PversionCode=$VERSION_CODE" --no-daemon --no-configuration-cache --stacktrace
+          mkdir -p out
+          cp app/build/outputs/bundle/release/app-release.aab "out/ONIT-$VERSION_NAME-play.aab"
+
+      - name: Delete the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.keystore"
+
+      - name: bundletool
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          echo "BUNDLETOOL=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+
+      - name: Check the bundle
+        run: bash ci/check-aab.sh "out/ONIT-$VERSION_NAME-play.aab" "$VERSION_NAME" "$VERSION_CODE"
+
+      # The same checks on the real bundle with one wrong expectation: they read it, not just pass it.
+      - name: The check refuses the wrong versionCode
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if bash ci/check-aab.sh "out/ONIT-$VERSION_NAME-play.aab" "$VERSION_NAME" "$((VERSION_CODE + 1))" > "$RUNNER_TEMP/wrong.log" 2>&1; then
+            echo "::error::check-aab passed a wrong versionCode"; exit 1
+          fi
+          grep -F "versionCode $VERSION_CODE, wanted $((VERSION_CODE + 1))" "$RUNNER_TEMP/wrong.log"
+
+      # What Play would hand a phone: the libraries in a universal APK, and the download's size.
+      - name: The APKs made from the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="out/ONIT-$VERSION_NAME-play.aab"
+          java -jar "$BUNDLETOOL" build-apks --bundle="$AAB" --output="$RUNNER_TEMP/universal.apks" --mode=universal
+          unzip -q -o "$RUNNER_TEMP/universal.apks" universal.apk -d "$RUNNER_TEMP"
+          bash ci/check-native-libs.sh "$RUNNER_TEMP/universal.apk"
+          java -jar "$BUNDLETOOL" build-apks --bundle="$AAB" --output="$RUNNER_TEMP/splits.apks"
+          echo "Download size in bytes (smallest and largest phone):"
+          java -jar "$BUNDLETOOL" get-size total --apks="$RUNNER_TEMP/splits.apks"
+          echo "Bundle: $(stat -c %s "$AAB") bytes"
+
+      - name: Keep the bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ONIT-${{ env.VERSION_NAME }}-play.aab
+          path: out/*.aab
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error

@@ -1,0 +1,172 @@
+# העלאת ONIT ל-Google Play
+
+המדריך הזה מסביר איך מכינים את הקובץ ש-Google Play צריך, ומה עונים בטפסים של Play Console. את הכול אפשר לעשות מהדפדפן בטלפון.
+
+## בקיצור
+
+- ל-Google Play מעלים קובץ **AAB** (לא APK).
+- את הקובץ חותמים ב**מפתח העלאה** חדש וסודי. המפתח הישן של ה-APK ב-GitHub גלוי לכולם, ולכן אסור להשתמש בו ב-Play.
+- הגרסאות ב-GitHub ממשיכות לעבוד כמו קודם.
+- המזהה של האפליקציה ב-Play הוא `com.eladkaufman.onit`, והוא **קבוע לתמיד**. [Google: שם החבילה קבוע](https://support.google.com/googleplay/android-developer/answer/113469)
+- האפליקציה מ-Play **מותקנת לצד** האפליקציה מ-GitHub (`com.elad.faceblur`) ולצד ONIT Beta. אלה אפליקציות נפרדות, וכל אחת מתעדכנת רק מהמקור שלה.
+- **פרויקטים, תבניות, הגדרות ומודלים לא עוברים ביניהן לבד**, ואין באפליקציה ייצוא או ייבוא של פרויקטים. בגרסת Play צריך להוריד את המודלים שוב. סרטונים שנשמרו לגלריה (`Movies/ONIT`) וקובצי כתוביות (`Download/ONIT`) נשארים בטלפון, ואפשר לפתוח אותם גם בגרסת Play. **לפני שמסירים את הגרסה הישנה** כדאי לייצא כל פרויקט שחשוב: ההסרה מוחקת את הפרויקטים.
+- כשגרסת Play וגרסת GitHub מותקנות יחד, שתיהן נקראות ONIT, וגם בתפריט השיתוף יופיעו שתיים.
+
+## לפני הכול: ליצור את האפליקציה ב-Play Console
+
+כבר יש לך חשבון מפתח מאומת, אז מתחילים כאן:
+
+1. היכנס ל-https://play.google.com/console
+2. לחץ **Create app**.
+3. מלא: שם `ONIT`, שפת ברירת מחדל, **App** (לא Game), חינם או בתשלום, ואשר את ההצהרות.
+4. אם מבקשים שם חבילה (package name), כתוב בדיוק `com.eladkaufman.onit`. Play רושם את השם לחשבון שלך. [Android: רישום שם החבילה](https://developer.android.com/developer-verification/guides/google-play-console)
+
+## שלב 1: לשמור את מפתח ההעלאה
+
+תקבל שלושה דברים:
+
+1. קובץ המפתח (`upload.keystore`).
+2. קובץ טקסט עם אותו מפתח כטקסט (`upload-keystore-base64.txt`).
+3. סיסמה.
+
+שמור את שלושתם במקום פרטי (למשל במנהל סיסמאות). אל תעלה אותם ל-GitHub כקבצים, ואל תשלח אותם לאף אחד.
+
+אם המפתח אבד או דלף, אפשר לבקש ב-Play Console להחליף מפתח העלאה. [Google: Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)
+
+## שלב 2: להוסיף את שני הסודות ב-GitHub
+
+1. בדפדפן בטלפון, היכנס ל-github.com והתחבר.
+2. פתח את https://github.com/EladKaufman105/face-blur/settings/secrets/actions
+   (אם התפריט לא מופיע, בחר בדפדפן "אתר למחשב").
+3. לחץ **New repository secret**.
+4. בשדה Name כתוב: `PLAY_UPLOAD_KEYSTORE_BASE64`
+   בשדה Secret הדבק את **כל** הטקסט מהקובץ `upload-keystore-base64.txt`. לחץ **Add secret**.
+5. לחץ שוב **New repository secret**.
+6. בשדה Name כתוב: `PLAY_UPLOAD_KEYSTORE_PASSWORD`
+   בשדה Secret הדבק את הסיסמה. לחץ **Add secret**.
+
+אחרי השמירה GitHub לא מציג שוב את הערכים. זה תקין.
+
+## שלב 3: להכין את הקובץ
+
+1. פתח את https://github.com/EladKaufman105/face-blur/actions/workflows/play.yml
+2. לחץ **Run workflow**. השאר את Branch על `develop`.
+3. בשדה **tag**:
+   - ריק = הגרסה היציבה האחרונה.
+   - לבדיקה סגורה אפשר לכתוב תג של בטא, למשל `v1.4.0-beta.2`.
+4. לחץ את הכפתור הירוק **Run workflow** וחכה שיסתיים (וי ירוק).
+
+אם זה נכשל, פתח את ההרצה וקרא את השורה האדומה:
+
+- "Missing secret(s)": חסר אחד הסודות משלב 2.
+- "This tag is older than the Google Play build": הגרסה שבחרת נבנתה לפני שהוספנו את התמיכה ב-Play. בחר בטא או גרסה חדשה יותר.
+
+## שלב 4: להוריד את הקובץ
+
+1. בתחתית דף ההרצה, תחת **Artifacts**, לחץ על `ONIT-<גרסה>-play.aab`.
+2. מה שיורד הוא קובץ **ZIP**. פתח אותו באפליקציית הקבצים וחלץ. בפנים נמצא קובץ ה-`.aab`.
+3. את קובץ ה-`.aab` מעלים ב-Play Console לגרסה חדשה (Create new release).
+
+הקובץ נשמר ב-GitHub 30 יום. אפשר תמיד להריץ שוב.
+
+### שים לב: מספר גרסה (versionCode)
+
+Play לא מקבל פעמיים את אותו מספר versionCode. [Android: מספרי גרסה](https://developer.android.com/studio/publish/versioning)
+
+לגרסה יציבה שנוצרה מבטא **בלי בנייה מחדש** יש **אותו מספר** כמו לבטא. לכן אם כבר העלית את הבטא, אי אפשר להעלות אחריה את היציבה. במקום זה, ב-Play Console מקדמים (Promote release) את אותה גרסה מהבדיקה הסגורה לייצור. אם רוצים קובץ חדש, צריך לחכות לבטא הבאה.
+
+## לפני הפרסום: בדיקה סגורה
+
+לחשבון מפתח **אישי** שנפתח אחרי 13 בנובמבר 2023 חייבים בדיקה סגורה עם לפחות **12 בודקים** שנשארים רשומים **14 יום ברצף**, ורק אז אפשר לבקש גישה לייצור. [Google: דרישות בדיקה](https://support.google.com/googleplay/android-developer/answer/14151465)
+
+## טפסי Play Console
+
+רוב הטפסים נמצאים תחת **Monitor and improve > Policy and programs > App content**. [Google: הכנת האפליקציה לבדיקה](https://support.google.com/googleplay/android-developer/answer/9859455)
+
+### שירותי חזית (Foreground service)
+
+לכל סוג צריך לכתוב מה הפיצ'ר עושה, מה קורה למשתמש אם המערכת דוחה או עוצרת אותו, ולצרף קישור לסרטון שמראה איך מפעילים אותו. [Google: דרישות שירות חזית](https://support.google.com/googleplay/android-developer/answer/13392821), [Android: סוגי שירותים](https://developer.android.com/develop/background-work/services/fgs/service-types)
+
+| מה באפליקציה | סוג השירות |
+|---|---|
+| עיבוד כמה סרטונים | `mediaProcessing` באנדרואיד 15 ומעלה. `dataSync` באנדרואיד 10 עד 14 (וגם כגיבוי ב-15 ומעלה, אם המערכת מסרבת) |
+| יצירת כתוביות | כמו עיבוד כמה סרטונים |
+| הורדת מודלים | `dataSync` בכל הגרסאות |
+
+באנדרואיד 15 ומעלה, `mediaProcessing` מוגבל בדרך כלל ל-6 שעות בכל 24 שעות.
+
+**mediaProcessing** (בחר את המקרה Media transcoding). טקסט מוצע:
+
+> The user picks videos and starts processing (face blur, subtitles, export to new video files). It runs with a progress notification and a Cancel button so it can finish with the screen off. If it is deferred or interrupted, the user's videos are not produced; videos already saved are kept.
+
+סרטון הדגמה (הקלטת מסך באנדרואיד 15 ומעלה):
+
+1. במסך הבית לחץ **כמה סרטונים** ובחר שני סרטונים.
+2. לחץ **התחל עיבוד**.
+3. צא למסך הבית של הטלפון ופתח את ההתראות: רואים התקדמות וכפתור **בטל הכל**.
+4. חזור לאפליקציה והראה שהסרטונים נשמרו.
+5. באותו סרטון (או בסרטון נוסף): פתח סרטון בעורך, לחץ **צור כתוביות**, צא מהאפליקציה והראה את ההתראה "יוצר כתוביות" עם כפתור **עצור**.
+
+**dataSync** (שני שימושים). טקסט מוצע:
+
+> 1) Network transfer (download): after the user taps Download, the app downloads an on-device model file, with a progress notification and a Cancel button. If it is interrupted, the feature that needs the model can't be used until the download resumes.
+> 2) Local processing: on Android 14 and lower, which have no media processing type, the same user-started video processing and subtitle creation run as data sync. If interrupted, the user's output is not produced.
+
+סרטון הדגמה:
+
+1. הגדרות > **מודלים**, לחץ להורדת מודל (גדול, כדי שיהיה זמן), צא מהאפליקציה והראה את ההתראה "מוריד מודלים" עם **ביטול**.
+2. רצוי גם, במכשיר עם אנדרואיד 14 או ישן יותר: אותן פעולות כמו בסרטון של mediaProcessing.
+
+את הסרטונים מעלים למשל ל-YouTube כ"לא רשום" ומדביקים את הקישור.
+
+### הרשאות
+
+| הרשאה | למה |
+|---|---|
+| `INTERNET` | להורדת המודלים וחבילת התרגום |
+| `ACCESS_NETWORK_STATE` | לדעת אם הרשת היא Wi-Fi או סלולרית |
+| `FOREGROUND_SERVICE`, `..._DATA_SYNC`, `..._MEDIA_PROCESSING` | להמשיך עבודה עם המסך כבוי |
+| `POST_NOTIFICATIONS` | התראות התקדמות |
+| `WAKE_LOCK` | שהמעבד לא יירדם באמצע עבודה |
+
+יש גם הרשאה פנימית (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) שספריה של Android מוסיפה. אין גישה לגלריה (המשתמש בוחר קבצים בבורר של המערכת), אין מצלמה, מיקרופון, מיקום או אנשי קשר.
+
+### מדיניות פרטיות
+
+Play דורש קישור למדיניות פרטיות **גם בדף החנות וגם בתוך האפליקציה**. [Google](https://support.google.com/googleplay/android-developer/answer/9859455)
+
+TODO: עדיין אין באפליקציה קישור כזה. צריך לכתוב מדיניות, לפרסם אותה בכתובת ציבורית ולהוסיף קישור במסך ההגדרות לפני ההגשה.
+
+### מודעות (Ads)
+
+**No**. אין באפליקציה מודעות.
+
+### גישה לאפליקציה (App access / Sign-in details)
+
+כל האפליקציה פתוחה בלי התחברות, בלי חשבון ובלי תשלום. כדאי להוסיף הערה לבודק:
+
+> No login. On first use, the app asks to download on-device models (tap Download, Wi-Fi recommended). Face blur needs the face model.
+
+### דירוג תוכן (Content rating)
+
+ממלאים את השאלון ובוחרים בקטגוריה של כלי / עריכה (לא משחק ולא רשת חברתית). לפי הקוד:
+
+- אין תוכן אלים, מיני, הימורים, סמים או שפה גסה שמגיע עם האפליקציה.
+- אין תקשורת בין משתמשים ואין פרסום תוכן בתוך האפליקציה.
+- אין שיתוף מיקום.
+- אין רכישות.
+
+קרא כל שאלה וענה לפי מה שכתוב כאן. אם שאלה לא מכוסה, אל תנחש, שאל.
+
+### קהל יעד (Target audience)
+
+ההמלצה: **18 ומעלה** בלבד. כל קבוצת גיל שכוללת ילדים מחייבת לעמוד במדיניות המשפחות של Google. גם 13 עד 17 עשויים להיחשב ילדים במדינות מסוימות. [Google: קהל יעד](https://support.google.com/googleplay/android-developer/answer/9285070)
+
+### איסוף מידע (Data safety)
+
+TODO: ייכתב בנפרד, אחרי בדיקה.
+
+## דברים טכניים
+
+- Play דורש היום לאפליקציות ולעדכונים target API 36 ומעלה, וזה מה שהאפליקציה מגדירה. [Google: target API](https://support.google.com/googleplay/android-developer/answer/11926878)
+- הבנייה בודקת את הקובץ לבד: המזהה `com.eladkaufman.onit`, גרסה, target API, מעבד arm64 בלבד, יישור 16KB, רשימת ההרשאות, ושהחתימה אינה של המפתח הישן.

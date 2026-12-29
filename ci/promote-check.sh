@@ -65,6 +65,9 @@ EXCLUDES=(
   '.github/rulesets/**'
   'ios/**'
   '.github/workflows/ios.yml'
+  '.github/workflows/play.yml'
+  'ci/check-aab.sh'
+  'ci/test_check_aab.sh'
 )
 
 # The paths that change how CI runs or publishes, not what goes into the APK. Unlike EXCLUDES they

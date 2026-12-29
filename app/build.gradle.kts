@@ -8,6 +8,14 @@ plugins {
 
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
+// The Google Play bundle (-Pplay=true, .github/workflows/play.yml, docs/google-play.md). Without
+// it nothing here changes what is built.
+val play = (findProperty("play") as String?) == "true"
+// The app's id on Google Play, permanent from the first upload (ci/check-aab.sh holds it to this
+// value). Its own app beside the GitHub one (com.elad.faceblur). Nothing may depend on the literal
+// id: the manifest and the code take it from the build (${applicationId}, context.packageName).
+val playApplicationId = "com.eladkaufman.onit"
+
 // vivo X300 Pro (Dimensity 9500) is arm64 only: keep just that ABI to slim the APK.
 // CI's emulator test overrides this with -PabiFilters=x86_64.
 val abiList = ((project.findProperty("abiFilters") as String?) ?: "arm64-v8a").split(",")
@@ -65,6 +73,36 @@ android {
             keyAlias = "faceblur"
             keyPassword = "faceblur"
         }
+    }
+
+    // The Play build. The key above is public (it is in this repository), so nothing for Play may
+    // be signed with it: it is replaced by the upload key from the environment, in every build type,
+    // and a missing one stops the build.
+    if (play) {
+        check(!labs) { "-Pplay=true can't be combined with -Plabs=true: the beta isn't published on Play." }
+        val code = (findProperty("versionCode") as String?)?.toIntOrNull()
+        check(code != null && code in 1..2100000000) { "-Pplay=true needs -PversionCode=<number> (1 to 2100000000)." }
+        check(findProperty("versionName") != null) { "-Pplay=true needs -PversionName=<X.Y.Z>." }
+        fun env(name: String): String = System.getenv(name)?.takeIf { it.isNotEmpty() }
+            ?: throw GradleException("-Pplay=true: the upload key is missing, set the environment variable $name. The Play build is never signed with the key in the repository.")
+        val keystore = file(env("PLAY_UPLOAD_KEYSTORE"))
+        check(keystore.isFile) { "-Pplay=true: PLAY_UPLOAD_KEYSTORE names no file." }
+        val password = env("PLAY_UPLOAD_KEYSTORE_PASSWORD")
+        signingConfigs.getByName("release") {
+            storeFile = keystore
+            storePassword = password
+            keyAlias = "upload"
+            keyPassword = password
+        }
+        defaultConfig {
+            applicationId = playApplicationId
+            versionCode = code
+        }
+        // Every language in every install: the app switches Hebrew / English by itself, and Play
+        // would otherwise deliver only the phone's languages.
+        bundle { language { enableSplit = false } }
+        // Takes out permissions that libraries bring in and the app never asks for.
+        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     }
 
     buildTypes {

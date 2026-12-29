@@ -58,6 +58,10 @@ on:
       # The iOS app (its own workflow, ios.yml): nothing of it goes into the APK.
       - 'ios/**'
       - '.github/workflows/ios.yml'
+      # The Google Play bundle (its own workflow, by hand): it builds a released tag.
+      - '.github/workflows/play.yml'
+      - 'ci/check-aab.sh'
+      - 'ci/test_check_aab.sh'
   workflow_dispatch:
     inputs:
       full:
