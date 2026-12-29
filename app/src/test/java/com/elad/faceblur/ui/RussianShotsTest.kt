@@ -96,10 +96,10 @@ class RussianShotsTest {
             sheet.captureRoboImage("build/shots/00-0-russian-subtitle-fonts-$n.png")
         }
         // A font without Cyrillic draws Russian with the one bundled fallback: the same letters in Heebo, Assistant and Rubik at
-        // the same weight, and not the system's.
-        fun width(f: SubFont) = Paint().apply { typeface = renderer.typeface(f, 800); textSize = 100f }.measureText("Щёлочь, объём и ёжик")
+        // the same weight, and not the system's. Letters only: spaces and punctuation are the primary font's own.
+        fun width(f: SubFont) = Paint().apply { typeface = renderer.typeface(f, 800); textSize = 100f }.measureText("ЩёлочьОбъёмЁжик")
         assertEquals(width(SubFont.RUBIK), width(SubFont.HEEBO), 0f)
         assertEquals(width(SubFont.RUBIK), width(SubFont.ASSISTANT), 0f)
-        assertNotEquals(Paint().apply { typeface = Typeface.DEFAULT_BOLD; textSize = 100f }.measureText("Щёлочь, объём и ёжик"), width(SubFont.HEEBO), 0f)
+        assertNotEquals(Paint().apply { typeface = Typeface.DEFAULT_BOLD; textSize = 100f }.measureText("ЩёлочьОбъёмЁжик"), width(SubFont.HEEBO), 0f)
     }
 }
