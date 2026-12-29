@@ -726,6 +726,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `ci/verify-rc.sh` counts only lines with "certificate SHA-256 digest:". [CI] — also ask for exactly one "certificate DN:" line. An APK signed with v2 and v3 by our own key may be refused (the release is then rebuilt).
 - `ci/test_version.sh` has no case for a certificate name that holds a fake digest line, nor for a source stamp. [CI] (the script refuses both.)
 
+## Google Play bundle (PR #197, review round 1): not fixed in the PR
+
+- `play.yml`: a wrong password or alias fails inside Gradle with a long error. [CI] — check the key first with `keytool -list -alias upload` and say which secret is wrong.
+- `play.yml`: an empty tag with no stable release among the newest 100 ends without a message. [CI]
+- `play.yml` handles the upload key and pins actions by major tag. [CI] — pin them by commit.
+- `play.yml` runs from the chosen branch but `ci/check-aab.sh` from the tag. [CI] — keep the script's arguments compatible, or refuse with a clear message.
+
 ## Privacy policy (PR #199, review round 1): not fixed in the PR
 
 - A translation downloads its language pack over mobile data even when the user chose Wi-Fi only (`Translator.kt`, `downloadModelIfNeeded` with no conditions); the policy says so. [app] — follow the rule for models, then change the policy (`web/public/privacy/index.html`, with a new date).
