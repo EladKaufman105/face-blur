@@ -16,7 +16,7 @@
     navFeatures: 'Features', navPrivacy: 'Privacy', navPlatforms: 'Web & Android', navFaq: 'FAQ',
     openWeb: 'Open in the browser', getAndroid: 'Get it for Android', getApk: 'Download the app',
     eyebrow: 'New: ONIT now runs in the browser',
-    heroTitle: 'A complete video editor.<br><span class="g">Nothing goes online.</span>',
+    heroTitle: 'A complete video editor.<br><span class="g">Your video stays with you.</span>',
     heroLead: 'Automatic face blur, styled subtitles, voice changing and background removal. It all runs on your device: no server, no account, and your video is never uploaded anywhere.',
     heroFine: 'Free · No sign-up · Hebrew and English',
     chip1: '2 faces found and blurred', chip2: '0 files uploaded',
