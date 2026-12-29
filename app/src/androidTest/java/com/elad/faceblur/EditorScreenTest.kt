@@ -910,7 +910,7 @@ class EditorScreenTest {
             ?: inst.context.assets.list("samples")?.firstOrNull() ?: return
         val src = File(ctx.cacheDir, "main_$name")
         inst.context.assets.open("samples/$name").use { i -> src.outputStream().use { i.copyTo(it) } }
-        val vm = inst.onMain { MainViewModel(ctx.applicationContext as android.app.Application) }
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as android.app.Application).apply { prefs.updateLang(Lang.HE) } }
         var tablet by mutableStateOf(false)
         rule.setContent {
             val prefs = vm.prefs

@@ -1,25 +1,84 @@
 import { signal } from '@preact/signals'
-import { storageKey } from './lib/channel'
+import { BETA, storageKey } from './lib/channel'
+import { AR, AR_PLURALS } from './lang/ar'
 
-// Hebrew first (the strings are the keys), English on request, as in the Android app.
-export type Lang = 'he' | 'en'
+// The app is written in Hebrew (the strings are the keys); every other language is a table keyed by the Hebrew, as in the
+// Android app (i18n/I18n.kt). A language is one table and one entry in LANGS; nothing else should ask which language it is,
+// unless the question is really about that language (e.g. the Hebrew speech model).
+export type Lang = 'he' | 'en' | 'ar'
 
+export interface Language {
+  /** The language's name in itself, for the picker. */
+  name: string
+  dir: 'rtl' | 'ltr'
+  /** For dates and times (Western digits). */
+  locale: string
+  /** The speech language "Automatic" decodes (lib/speech.ts). */
+  speech: 'hebrew' | 'english' | 'arabic'
+  /** The privacy page in this language. */
+  privacy: string
+  /** The UI strings by their Hebrew text; none for Hebrew itself. */
+  table?: () => Record<string, string>
+  /** Counts whose words change with the number: the forms by the locale's plural category. */
+  forms?: Record<string, Partial<Record<Intl.LDMLPluralRule, string>>>
+}
+
+export const LANGS: Record<Lang, Language> = {
+  he: { name: 'עברית', dir: 'rtl', locale: 'he-IL', speech: 'hebrew', privacy: 'privacy/' },
+  en: { name: 'English', dir: 'ltr', locale: 'en-US', speech: 'english', privacy: 'privacy/#en', table: () => EN },
+  ar: { name: 'العربية', dir: 'rtl', locale: 'ar-u-nu-latn', speech: 'arabic', privacy: 'privacy/#ar', table: () => AR, forms: AR_PLURALS },
+}
+
+const isLang = (v: unknown): v is Lang => typeof v === 'string' && Object.hasOwn(LANGS, v)
+
+/** The first of the browser's languages that the app has, else English ("iw" is Hebrew's old code). */
+export function forDevice(tags: readonly string[]): Lang {
+  for (const tag of tags) {
+    const primary = tag.split(/[-_]/)[0].toLowerCase()
+    const code = primary === 'iw' ? 'he' : primary
+    if (isLang(code)) return code
+  }
+  return 'en'
+}
+
+/** Anything the app saved in an earlier visit: its settings, or the service worker that serves this page. */
+function usedBefore(): boolean {
+  try {
+    const prefix = storageKey('')
+    for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(prefix)) return true
+  } catch {}
+  // The beta lives under the release's address, so the release's worker may control its first visit: only one's own counts.
+  const worker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker?.controller?.scriptURL
+  return !!worker && worker.includes('channel=beta') === BETA
+}
+
+/**
+ * The saved choice. With none (decided once, then saved): a browser that used the app before stays in Hebrew, which was the
+ * only default; a new one takes its own language.
+ */
 function initial(): Lang {
+  // No page (the unit tests in Node): the language the app is written in.
+  if (typeof document === 'undefined') return 'he'
   try {
     const saved = localStorage.getItem(storageKey('lang'))
-    if (saved === 'he' || saved === 'en') return saved
+    if (isLang(saved)) return saved
   } catch {}
-  // Hebrew until the user picks English, as in the Android app (the browser's language is not asked).
-  return 'he'
+  const chosen = usedBefore() ? 'he' : forDevice(navigator.languages?.length ? navigator.languages : [navigator.language ?? ''])
+  // Saved at once: the first visit reloads (lib/isolation.ts), and by then the worker is there.
+  try { localStorage.setItem(storageKey('lang'), chosen) } catch {}
+  return chosen
 }
 
 export const lang = signal<Lang>(initial())
+
+/** The current language's entry. */
+export const language = (): Language => LANGS[lang.value]
 
 export function setLang(l: Lang) {
   lang.value = l
   try { localStorage.setItem(storageKey('lang'), l) } catch {}
   document.documentElement.lang = l
-  document.documentElement.dir = l === 'he' ? 'rtl' : 'ltr'
+  document.documentElement.dir = LANGS[l].dir
 }
 
 const EN: Record<string, string> = {
@@ -900,7 +959,14 @@ export function addEnglish(more: Record<string, string>) {
 }
 
 export function t(he: string, ...args: (string | number)[]): string {
-  let s = lang.value === 'en' ? EN[he] ?? he : he
+  const l = language()
+  let s = he
+  // Another language: its own text, else the English, else the Hebrew; a count takes the language's form for that number.
+  if (l.table) {
+    const n = args[0]
+    const form = typeof n === 'number' && l.forms?.[he]?.[new Intl.PluralRules(l.locale).select(n)]
+    s = form || (l.table()[he] ?? EN[he] ?? he)
+  }
   for (const a of args) s = s.replace(/%[sd]/, String(a))
   return s
 }

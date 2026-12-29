@@ -119,7 +119,7 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
  */
 internal fun privacyUrl(packageName: String, lang: Lang): String {
     val site = "https://eladkaufman.com/face-blur/" + if (packageName.endsWith(".labs")) "beta/" else ""
-    return site + "privacy/" + if (lang == Lang.EN) "#en" else ""
+    return site + "privacy/" + lang.privacyAnchor
 }
 
 /** Opens the privacy policy in the browser; with no browser to open it, says the address instead. */
@@ -169,7 +169,7 @@ internal fun SettingsFrame(title: String, wide: Boolean, onBack: () -> Unit, con
 internal fun SettingsBody(state: SettingsState, actions: SettingsActions) {
     Section(t("כללי")) {
         Caption(t("שפה"))
-        Segments(listOf(Lang.HE to "עברית", Lang.EN to "English"), state.lang) { actions.onLang(it) }
+        Segments(Lang.entries.map { it to it.ownName }, state.lang) { actions.onLang(it) }
         Caption(t("מצב תצוגה"))
         Segments(
             listOf(ThemeMode.DARK to t("כהה"), ThemeMode.LIGHT to t("בהיר"), ThemeMode.SYSTEM to t("לפי המכשיר")),

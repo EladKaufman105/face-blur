@@ -4,8 +4,12 @@ import { clearAllChoices, clearChoice, remembered } from '../lib/choices'
 import { listRemembered } from '../lib/choicestore'
 import { CloseIcon } from './icons'
 
-/** A label in the app's language, from the registry (shared/prefs/choices.json: both languages are there). */
-const label = (x: { he: string; en: string }) => (lang.value === 'en' ? x.en : x.he)
+/** A label in the app's language. The registry (shared/prefs/choices.json) has Hebrew and English: the other languages have these labels in their table, by the Hebrew. */
+const label = (x: { he: string; en: string }) => {
+  if (lang.value === 'en') return x.en
+  const s = t(x.he)
+  return lang.value === 'he' || s !== x.he ? s : x.en
+}
 
 /** Settings > General: one row, "Remembered choices", that opens the list. */
 export function RememberedChoicesRow() {

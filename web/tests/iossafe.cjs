@@ -23,7 +23,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
   const open = async (kind, init, query = '', route = null) => {
-    const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: kind === 'iphone', hasTouch: kind === 'iphone', locale: 'en-US', ...(kind === 'iphone' ? { userAgent: IPHONE } : {}) })
+    const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: kind === 'iphone', hasTouch: kind === 'iphone', locale: 'he-IL', ...(kind === 'iphone' ? { userAgent: IPHONE } : {}) })
     await ctx.addInitScript((k) => {
       const nav = (name, v) => Object.defineProperty(navigator, name, { get: () => v, configurable: true })
       if (k === 'iphone') {
@@ -64,7 +64,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
     const cu = new URL(url0); cu.searchParams.set('backend', 'wasm')
     let base
     {
-      const ctx = await b.newContext({ viewport: { width: 393, height: 852 } })
+      const ctx = await b.newContext({ locale: 'he-IL', viewport: { width: 393, height: 852 } })
       const p = await ctx.newPage()
       const logs = []
       p.on('console', (m) => logs.push(m.text()))
@@ -114,7 +114,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
     }
     // ---- the browser closed the page: the report says where, the kill is remembered, the next run says so and steps down
     if (midCrumb && midNote) {
-      const o = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE, locale: 'en-US' })
+      const o = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE, locale: 'he-IL' })
       await o.addInitScript((a) => {
         const nav = (name, v) => Object.defineProperty(navigator, name, { get: () => v, configurable: true })
         nav('deviceMemory', undefined); nav('maxTouchPoints', 5); nav('hardwareConcurrency', 6)
@@ -150,7 +150,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
     {
       const mk = (age) => JSON.stringify({ sid: 'deadpage', at: Date.now() - age - 5000, upd: Date.now() - age, mode: 'normal', mb: 40, backend: 'wasm', level: 1, phase: 'detect loop', frame: 120, t: 4, side: 960, rate: 15, workers: 1, chk: 0, ver: 3, til: 0, el: 12 })
       for (const [age, kill] of [[60000, true], [2000, false]]) {
-        const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE })
+        const ctx = await b.newContext({ locale: 'he-IL', viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE })
         await ctx.addInitScript((c) => { if (!sessionStorage.getItem('iossafe.seen')) { sessionStorage.setItem('iossafe.seen', '1'); localStorage.setItem('onit.crumb', c) } }, mk(age))
         const p = await ctx.newPage()
         await p.goto(url + sep + 'leakcount=1')
@@ -174,7 +174,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
       await ctx.close()
       const c = JSON.stringify({ sid: 'dead', at: Date.now() - 20000, upd: Date.now() - 1000, mode: 'speech', mb: 2, backend: 'wasm', level: 1, phase: 'speech recognize', frame: 3, n: 7, p: 0.4, workers: 1, el: 19 })
       const n = JSON.stringify({ at: Date.now() - 20000, mode: 'speech', mb: 2 })
-      const o = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE, locale: 'en-US' })
+      const o = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE, locale: 'he-IL' })
       await o.addInitScript((a) => { Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5, configurable: true }); if (!sessionStorage.getItem('iossafe.seen')) { sessionStorage.setItem('iossafe.seen', '1'); sessionStorage.setItem('onit.analysis.speech', a[1]); localStorage.setItem('onit.crumb', a[0]) } }, [c, n])
       const q = await o.newPage()
       await q.goto(url + sep + 'leakcount=1')
@@ -189,7 +189,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
     // ---- a computer (and any device that is not low-memory): a breadcrumb nobody touched is NOT a kill (a quit with no pagehide, or another tab's record), and it is left alone
     {
       const c = JSON.stringify({ sid: 'deadpage', at: Date.now() - 65000, upd: Date.now() - 60000, mode: 'normal', mb: 40, backend: 'webgpu', level: 0, phase: 'detect loop', frame: 120, el: 12 })
-      const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } })
+      const ctx = await b.newContext({ locale: 'he-IL', viewport: { width: 1280, height: 860 } })
       await ctx.addInitScript((x) => { if (!sessionStorage.getItem('iossafe.seen')) { sessionStorage.setItem('iossafe.seen', '1'); localStorage.setItem('onit.crumb', x) } }, c)
       const p = await ctx.newPage()
       await p.goto(url + sep + 'leakcount=1')
