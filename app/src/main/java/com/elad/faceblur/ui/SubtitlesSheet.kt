@@ -190,7 +190,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             }
             // A translation that failed for want of its pack: download it (asked about on mobile data) and go on.
             if (ctrl.translationNeedsPack && models != null && !busy && ctrl.untranslatedCount + ctrl.staleCount > 0) {
-                Box(Modifier.padding(horizontal = Space.L)) { PanelButton(t("הורד ותרגם"), { ctrl.translateSubtitles() }) }
+                Box(Modifier.padding(horizontal = Space.L)) { PanelButton(t("הורד ותרגם"), { ctrl.translateSubtitles() }, Modifier.fillMaxWidth()) }
             }
             // A run the phone stopped: go on from where it got to.
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = Space.L)) { ResumeCard(ctrl, it) } }
