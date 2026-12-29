@@ -302,8 +302,8 @@ class RegistryTest {
             if (e.info.licenceFile.isNotBlank()) assertNotNull("${e.id}: ${e.info.licenceFile} not found", asset(e.info.licenceFile))
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
-        // Models: the registry's, grouped (a translation pack: one entry a direction).
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-he-1", "translate-ar-0", "translate-ar-1", "translate-fa-0", "translate-fa-1"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        // Models: the registry's, grouped (a translation pack: both directions share their terms, so one entry).
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-fa-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.none { it.id == "mlkit" })
         for (name in listOf("Bergamot", "Marian", "SentencePiece", "PCRE2", "Ruy", "cpuinfo")) assertTrue("$name listed", list.any { it.info.title.startsWith(name) })
     }

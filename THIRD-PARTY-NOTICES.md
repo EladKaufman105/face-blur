@@ -78,64 +78,64 @@ ONIT's own licence is not covered here.
 
 ### Pack `translate-he` (subtitle translation between Hebrew and English)
 
-- **Firefox Translations Hebrew to English** (`model.heen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Hebrew-English (both directions)** (`model.heen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Hebrew to English** (`lex.50.50.heen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Hebrew-English (both directions)** (`lex.50.50.heen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Hebrew to English** (`vocab.heen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Hebrew-English (both directions)** (`vocab.heen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Hebrew** (`model.enhe.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Hebrew-English (both directions)** (`model.enhe.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Hebrew** (`lex.50.50.enhe.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Hebrew-English (both directions)** (`lex.50.50.enhe.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Hebrew** (`vocab.enhe.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Hebrew-English (both directions)** (`vocab.enhe.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
 
 ### Pack `translate-ar` (subtitle translation between Arabic and English)
 
-- **Firefox Translations Arabic to English** (`model.aren.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Arabic-English (both directions)** (`model.aren.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Arabic to English** (`lex.50.50.aren.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Arabic-English (both directions)** (`lex.50.50.aren.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Arabic to English** (`vocab.aren.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Arabic-English (both directions)** (`vocab.aren.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Arabic** (`model.enar.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Arabic-English (both directions)** (`model.enar.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Arabic** (`lex.50.50.enar.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Arabic-English (both directions)** (`lex.50.50.enar.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Arabic** (`vocab.enar.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Arabic-English (both directions)** (`vocab.enar.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
 
 ### Pack `translate-fa` (subtitle translation between Persian and English)
 
-- **Firefox Translations Persian to English** (`model.faen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Persian-English (both directions)** (`model.faen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian to English** (`lex.50.50.faen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Persian-English (both directions)** (`lex.50.50.faen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian to English** (`vocab.faen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Persian-English (both directions)** (`vocab.faen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Persian** (`model.enfa.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Persian-English (both directions)** (`model.enfa.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Persian** (`lex.50.50.enfa.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Persian-English (both directions)** (`lex.50.50.enfa.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations English to Persian** (`vocab.enfa.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Persian-English (both directions)** (`vocab.enfa.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
 
