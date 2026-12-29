@@ -726,6 +726,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `ci/verify-rc.sh` counts only lines with "certificate SHA-256 digest:". [CI] — also ask for exactly one "certificate DN:" line. An APK signed with v2 and v3 by our own key may be refused (the release is then rebuilt).
 - `ci/test_version.sh` has no case for a certificate name that holds a fake digest line, nor for a source stamp. [CI] (the script refuses both.)
 
+## Google Play bundle (PR #197, review round 1): not fixed in the PR
+
+- `play.yml`: a wrong password or alias fails inside Gradle with a long error. [CI] — check the key first with `keytool -list -alias upload` and say which secret is wrong.
+- `play.yml`: an empty tag with no stable release among the newest 100 ends without a message. [CI]
+- `play.yml` handles the upload key and pins actions by major tag. [CI] — pin them by commit.
+- `play.yml` runs from the chosen branch but `ci/check-aab.sh` from the tag. [CI] — keep the script's arguments compatible, or refuse with a clear message.
+
 ## The old phone editor
 - The phone layout before the tool sheet can't be reached any more, but its code is still there for the tests that run on it. [app, web] — move those tests to the tool sheet (`EditorScreenTest`, `LabsTest`, `ProjectsVoiceTest`, `SubtitlesTest`; the web's `U0` and default runs in `ci/web-tests.sh`), then delete the layout, `SheetFlag` and `?sheet=0`.
 

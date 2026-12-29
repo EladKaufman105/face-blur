@@ -18,7 +18,7 @@
 
 1. היכנס ל-https://play.google.com/console
 2. לחץ **Create app**.
-3. מלא: שם `ONIT`, שפת ברירת מחדל, **App** (לא Game), חינם או בתשלום, ואשר את ההצהרות.
+3. מלא: שם `ONIT`, שפת ברירת מחדל, **App** (לא Game), **Free**, ואשר את ההצהרות. שים לב: אפליקציה שהוצעה בחינם [לא יכולה להפוך אחר כך לאפליקציה בתשלום](https://support.google.com/googleplay/android-developer/answer/6334373).
 4. אם מבקשים שם חבילה (package name), כתוב בדיוק `com.eladkaufman.onit`. Play רושם את השם לחשבון שלך. [Android: רישום שם החבילה](https://developer.android.com/developer-verification/guides/google-play-console)
 
 ## שלב 1: לשמור את מפתח ההעלאה
@@ -31,7 +31,9 @@
 
 שמור את שלושתם במקום פרטי (למשל במנהל סיסמאות). אל תעלה אותם ל-GitHub כקבצים, ואל תשלח אותם לאף אחד.
 
-אם המפתח אבד או דלף, אפשר לבקש ב-Play Console להחליף מפתח העלאה. [Google: Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)
+זה רק מפתח ההעלאה. את המפתח שחותם על האפליקציה אצל המשתמשים Google יוצרת ושומרת לבד: **השאר את ברירת המחדל, ואל תבחר Change key.**
+
+אם מפתח ההעלאה אבד או דלף, אפשר לבקש ב-Play Console להחליף מפתח העלאה. [Google: Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)
 
 ## שלב 2: להוסיף את שני הסודות ב-GitHub
 
@@ -43,7 +45,7 @@
    בשדה Secret הדבק את **כל** הטקסט מהקובץ `upload-keystore-base64.txt`. לחץ **Add secret**.
 5. לחץ שוב **New repository secret**.
 6. בשדה Name כתוב: `PLAY_UPLOAD_KEYSTORE_PASSWORD`
-   בשדה Secret הדבק את הסיסמה. לחץ **Add secret**.
+   בשדה Secret הדבק את הסיסמה, בלי רווח או שורה ריקה בסוף. לחץ **Add secret**.
 
 אחרי השמירה GitHub לא מציג שוב את הערכים. זה תקין.
 
@@ -52,13 +54,15 @@
 1. פתח את https://github.com/EladKaufman105/face-blur/actions/workflows/play.yml
 2. לחץ **Run workflow**. השאר את Branch על `develop`.
 3. בשדה **tag**:
-   - ריק = הגרסה היציבה האחרונה.
+   - ריק = הגרסה היציבה האחרונה. זה יעבוד רק מגרסה 1.4.0 והלאה.
+   - עד ש-1.4.0 יוצאת, כתוב תג של בטא חדשה.
    - לבדיקה סגורה אפשר לכתוב תג של בטא, למשל `v1.4.0-beta.2`.
 4. לחץ את הכפתור הירוק **Run workflow** וחכה שיסתיים (וי ירוק).
 
 אם זה נכשל, פתח את ההרצה וקרא את השורה האדומה:
 
 - "Missing secret(s)": חסר אחד הסודות משלב 2.
+- שגיאה עם המילים keystore password: הסיסמה לא הודבקה נכון. הוסף שוב את הסוד השני.
 - "This tag is older than the Google Play build": הגרסה שבחרת נבנתה לפני שהוספנו את התמיכה ב-Play. בחר בטא או גרסה חדשה יותר.
 
 ## שלב 4: להוריד את הקובץ
@@ -67,7 +71,7 @@
 2. מה שיורד הוא קובץ **ZIP**. פתח אותו באפליקציית הקבצים וחלץ. בפנים נמצא קובץ ה-`.aab`.
 3. את קובץ ה-`.aab` מעלים ב-Play Console לגרסה חדשה (Create new release).
 
-הקובץ נשמר ב-GitHub 30 יום. אפשר תמיד להריץ שוב.
+הקובץ נשמר ב-GitHub 30 יום. אפשר תמיד להריץ שוב. המאגר ציבורי, ולכן כל מי שמחובר ל-GitHub יכול להוריד אותו. אין בו שום דבר סודי.
 
 ### מספר גרסה (versionCode)
 
@@ -93,11 +97,11 @@ Play לא מקבל פעמיים את אותו מספר versionCode. [Android: מ
 | יצירת כתוביות | כמו עיבוד כמה סרטונים |
 | הורדת מודלים | `dataSync` בכל הגרסאות |
 
-באנדרואיד 15 ומעלה, `mediaProcessing` מוגבל בדרך כלל ל-6 שעות בכל 24 שעות.
+באנדרואיד 15 ומעלה, כל אחד משני הסוגים מוגבל בדרך כלל ל-6 שעות בכל 24 שעות.
 
 **mediaProcessing** (בחר את המקרה Media transcoding). טקסט מוצע:
 
-> The user picks videos and starts processing (face blur, subtitles, export to new video files). It runs with a progress notification and a Cancel button so it can finish with the screen off. If it is deferred or interrupted, the user's videos are not produced; videos already saved are kept.
+> The user picks videos and starts processing (face blur, subtitles, export to new video files). It runs with a progress notification and a Cancel button so it can finish with the screen off. If it is deferred or interrupted, the remaining videos are not produced and subtitle creation stops until the user continues it; videos already saved are kept.
 
 סרטון הדגמה (הקלטת מסך באנדרואיד 15 ומעלה):
 
@@ -110,7 +114,7 @@ Play לא מקבל פעמיים את אותו מספר versionCode. [Android: מ
 **dataSync** (שני שימושים). טקסט מוצע:
 
 > 1) Network transfer (download): after the user taps Download, the app downloads an on-device model file, with a progress notification and a Cancel button. If it is interrupted, the feature that needs the model can't be used until the download resumes.
-> 2) Local processing: on Android 14 and lower, which have no media processing type, the same user-started video processing and subtitle creation run as data sync. If interrupted, the user's output is not produced.
+> 2) Local processing: on Android 14 and lower, which have no media processing type (and as a fallback on newer versions), the same user-started video processing and subtitle creation run as data sync. If interrupted, the user's output is not produced.
 
 סרטון הדגמה:
 
@@ -163,11 +167,21 @@ Play דורש קישור למדיניות פרטיות **גם בדף החנות 
 
 ### קהל יעד (Target audience)
 
-ההמלצה: **18 ומעלה** בלבד. כל קבוצת גיל שכוללת ילדים מחייבת לעמוד במדיניות המשפחות של Google. גם 13 עד 17 עשויים להיחשב ילדים במדינות מסוימות. [Google: קהל יעד](https://support.google.com/googleplay/android-developer/answer/9285070)
+כמו ב-DVLP: **13 ומעלה** (שלוש הקבוצות 13–15, 16–17 ו-18 ומעלה). לא לסמן אף קבוצה מתחת לגיל 13: היא מחייבת לעמוד במדיניות המשפחות של Google, וגם מדיניות הפרטיות שלנו אומרת ש-ONIT לא מיועד לילדים מתחת לגיל 13. במדינות מסוימות גם בני 13 עד 17 נחשבים ילדים. [Google: קהל יעד](https://support.google.com/googleplay/android-developer/answer/9285070)
 
 ### איסוף מידע (Data safety)
 
-TODO: ייכתב בנפרד, אחרי בדיקה.
+עוד לא נכתב. **לא מגישים גם לבדיקה סגורה לפני שהחלק הזה מוכן**: הטופס חובה, והוא כולל גם מה שרכיבים של אחרים אוספים. [Google](https://support.google.com/googleplay/android-developer/answer/10787469)
+
+### הצהרות נוספות
+
+- [תכונות פיננסיות](https://support.google.com/googleplay/android-developer/answer/13849271) (Financial features): אין.
+- [אפליקציות בריאות](https://support.google.com/googleplay/android-developer/answer/14738291) (Health apps): אין.
+- אם מופיעה הצהרה שלא כתובה כאן, אל תנחש, שאל.
+
+### דף החנות
+
+צריך גם אייקון, תמונת נושא, צילומי מסך, תיאור קצר, תיאור מלא וכתובת מייל. הם עוד לא הוכנו.
 
 ## דברים טכניים
 
