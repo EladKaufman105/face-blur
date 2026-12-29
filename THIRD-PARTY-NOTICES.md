@@ -183,6 +183,7 @@ ONIT's own licence is not covered here.
 - **Bergamot translation engine (Mozilla)**: MPL-2.0. The Bergamot project and Mozilla. Source: <https://github.com/mozilla/translations>.
   - The inference engine of Firefox Translations, unmodified but for build files (ci/fetch-bergamot.sh shows every change), at commit 69c16b73f5e9; the source is at the address above. Built into libonit_translate.so.
 - **Marian NMT (Mozilla's fork)**: MIT. Copyright (c) 2016 Marcin Junczys-Dowmunt, the University of Edinburgh, Adam Mickiewicz University. Source: <https://github.com/mozilla/translations>.
+  - Parts contributed by Intel, Copyright (C) 2017-2018 Intel Corporation (MIT).
 - **ssplit-cpp (sentence splitting)**: Apache-2.0. Copyright 2019 University of Edinburgh. Source: <https://github.com/mozilla/translations>.
   - Without its nonbreaking-prefix files (LGPL), which are neither used nor shipped.
 - **PCRE2**: BSD-3-Clause WITH PCRE2-exception. Copyright (c) 1997-2007 University of Cambridge; Copyright (c) 2007-2024 Philip Hazel. Source: <https://github.com/PCRE2Project/pcre2>.
@@ -192,18 +193,30 @@ ONIT's own licence is not covered here.
 - **darts-clone**: BSD-3-Clause. Copyright (c) 2008-2011, Susumu Yata. Source: <https://github.com/s-yata/darts-clone>.
   - Carried by SentencePiece.
 - **esaxx**: MIT. Copyright (c) 2010 Daisuke Okanohara. Source: <https://github.com/hillbig/esaxx>.
-  - Carried by SentencePiece.
+  - Carried by SentencePiece. Its suffix array code is sais-lite, Copyright (c) 2008-2009 Yuta Mori (MIT).
 - **Protocol Buffers (lite)**: BSD-3-Clause. Copyright 2008 Google Inc.. Source: <https://github.com/protocolbuffers/protobuf>.
+  - Carried by SentencePiece.
+- **Abseil (parts)**: Apache-2.0. Copyright The Abseil Authors. Source: <https://github.com/abseil/abseil-cpp>.
   - Carried by SentencePiece.
 - **intgemm**: MIT. Copyright (c) 2017-2019 University of Edinburgh, Nikolay Bogoychev, Mateusz Chudyk, Kenneth Heafield, and Microsoft Corporation. Source: <https://github.com/kpu/intgemm>.
 - **Ruy**: Apache-2.0. Copyright Google LLC. Source: <https://github.com/google/ruy>.
 - **cpuinfo (and clog)**: BSD-2-Clause. Copyright (c) 2019 Google LLC; Copyright (c) 2017-2018 Facebook Inc.; Copyright (C) 2012-2017 Georgia Institute of Technology; Copyright (C) 2010-2012 Marat Dukhan. Source: <https://github.com/pytorch/cpuinfo>.
 - **simd_utils**: BSD-2-Clause. Copyright (c) 2019, JishinMaster. Source: <https://github.com/JishinMaster/simd_utils>.
+- **sse2neon**: MIT. Copyright (c) the sse2neon contributors. Source: <https://github.com/DLTcollab/sse2neon>.
+  - SSE calls on ARM's NEON, used through simd_utils. Its file states the MIT licence and names no single holder.
 - **yaml-cpp**: MIT. Copyright (c) 2008-2015 Jesse Beder. Source: <https://github.com/jbeder/yaml-cpp>.
 - **spdlog**: MIT. Copyright (c) 2016 Gabi Melman. Source: <https://github.com/gabime/spdlog>.
+- **fmt (the formatting library)**: BSD-2-Clause. Copyright (c) 2012 - 2015, Victor Zverovich. Source: <https://github.com/fmtlib/fmt>.
+  - Carried inside spdlog.
+- **Bounded MPMC queue (Dmitry Vyukov)**: BSD-2-Clause. Copyright (c) 2010-2011 Dmitry Vyukov. Source: <https://www.1024cores.net/home/lock-free-algorithms/queues/bounded-mpmc-queue>.
+  - Carried inside spdlog.
 - **pathie-cpp**: BSD-2-Clause. Copyright (c) 2015, 2017 Marvin Gülker. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/marian-fork/src/3rd_party/pathie-cpp>.
 - **Faiss (parts)**: MIT. Copyright (c) Facebook, Inc. and its affiliates. Source: <https://github.com/facebookresearch/faiss>.
 - **CLI11**: BSD-3-Clause. Copyright (c) 2017-2018 University of Cincinnati, developed by Henry Schreiner. Source: <https://github.com/CLIUtils/CLI11>.
+- **ExceptionWithCallStack (from Microsoft CNTK)**: MIT. Copyright (c) Microsoft. All rights reserved.. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/marian-fork/src/3rd_party/ExceptionWithCallStack.h>.
+  - Carried by Marian.
+- **XML/HTML scanner (xh_scanner)**: BSD-3-Clause. (C) Andrew Fedoniouk @ terrainformatica.com. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/src/translator/xh_scanner.h>.
+  - Carried by the Bergamot translator. Its file says "BSD license" without naming the clauses.
 - **umHalf (half-precision floats)**: BSD-3-Clause. Copyright (c) 2006-2008, Chris Maiwald, Alexander Gessler. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/marian-fork/src/3rd_party/half_float>.
 - **cnpy**: MIT. Copyright (c) Carl Rogers, 2011. Source: <https://github.com/rogersce/cnpy>.
 - **phf**: MIT. Copyright (c) 2014-2015 William Ahern. Source: <https://github.com/wahern/phf>.
@@ -213,6 +226,7 @@ ONIT's own licence is not covered here.
   - zlib 1.2.11 as Marian carries it.
 - **ThreadPool**: Zlib. Copyright (c) 2012 Jakob Progsch, Václav Zeman. Source: <https://github.com/progschj/ThreadPool>.
 - **sse_mathfun**: Zlib. Copyright (C) 2007 Julien Pommier. Source: <http://gruntthepeon.free.fr/ssemath/>.
+  - With its NEON port (neon_mathfun), Copyright (C) 2011 Julien Pommier.
 
 ## Fonts
 

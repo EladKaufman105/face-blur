@@ -305,7 +305,7 @@ class RegistryTest {
         // Models: the registry's, grouped (a translation pack: both directions share their terms, so one entry).
         assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-fa-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.none { it.id == "mlkit" })
-        for (name in listOf("Bergamot", "Marian", "SentencePiece", "PCRE2", "Ruy", "cpuinfo")) assertTrue("$name listed", list.any { it.info.title.startsWith(name) })
+        for (name in listOf("Bergamot", "Marian", "SentencePiece", "PCRE2", "Ruy", "cpuinfo", "fmt", "sse2neon", "Abseil")) assertTrue("$name listed", list.any { it.info.title.startsWith(name) })
     }
 
     // ---- the GPU models for more shapes (downloaded one by one) ----
