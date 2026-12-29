@@ -3,7 +3,7 @@
 # mozilla/translations at a pinned commit into app/src/main/cpp/bergamot for the native build
 # (app/src/main/cpp/translate/CMakeLists.txt), and PCRE2 at a pinned SHA-256. git checks every
 # object against the commit's hash, and the commit names each submodule's commit. Then a few lines
-# of the build files are changed (no git calls, no programs built, no JIT): each change must match,
+# of the build files are changed (no git calls or crash handlers, no programs built or JIT): each change must match,
 # or the script stops.
 set -euo pipefail
 REPO=https://github.com/mozilla/translations.git
@@ -57,6 +57,10 @@ a = s.index("set(MARIAN_GIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../.git)")
 b = s.index("# make sure all local dependencies are installed first", a)
 p.write_text(s[:a] + s[b:], encoding="utf-8")
 (root / "marian-fork/src/common/git_revision.h").write_text('#define GIT_REVISION "pinned"\n', encoding="utf-8")
+# No crash handlers of its own: Marian's loggers, made with every BlockingService, would take over the
+# whole process's SIGSEGV, SIGFPE and std::terminate, and throw C++ exceptions out of a signal handler.
+# A native crash anywhere in the app stays Android's to report.
+edit("marian-fork/src/common/logging.cpp", "  setErrorHandlers();\n  return loggers;", "  return loggers;")
 # SentencePiece's library only.
 edit("marian-fork/src/3rd_party/CMakeLists.txt", "  if (NOT USE_WASM_COMPATIBLE_SOURCE)\n  set_target_properties(spm_encode", "  if (NOT SPM_BUILD_LIBRARY_ONLY)\n  set_target_properties(spm_encode")
 edit("marian-fork/src/3rd_party/CMakeLists.txt", "  if (NOT USE_WASM_COMPATIBLE_SOURCE)\n    list(APPEND SENTENCEPIECE_TARGETS spm_decode", "  if (NOT SPM_BUILD_LIBRARY_ONLY)\n    list(APPEND SENTENCEPIECE_TARGETS spm_decode")

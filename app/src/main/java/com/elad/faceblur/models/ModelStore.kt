@@ -379,8 +379,9 @@ class ModelStore private constructor(context: Context) {
             val staged = p.files.filter { stagedFile(it.name).isFile }
             if (staged.isNotEmpty() && staged.all { Hashing.matches(stagedFile(it.name), it) }) finishUpdate(p.id)
         }
-        val keep = HashSet<String>()
+        // Under the lock to the end: a download that starts meanwhile marks its job first, and waits.
         synchronized(lock) {
+            val keep = HashSet<String>()
             // The GPU models for more shapes are downloaded one by one, outside the packs ([GpuModels]).
             val names = registry.packs.flatMap { p -> p.files.map { it.name } } + registry.gpuModels.map { it.file.name } + installed.values.flatMap { it.files.keys }
             for (n in names) {
@@ -391,13 +392,20 @@ class ModelStore private constructor(context: Context) {
                     keep += "$n.new.part"
                 }
             }
+            // A download that is running now: what it is writing stays (the file being unpacked too).
+            for ((id, job) in jobs) {
+                if (job !is Job.Queued && job !is Job.Downloading && job !is Job.Verifying) continue
+                for (f in registry[id].files) {
+                    keep += listOf("${f.name}.part", "${f.name}.unpack", "${f.name}.new", "${f.name}.new.part", "${f.name}.new.unpack")
+                }
+            }
             keep += manifest.name
             keep += "installed.json.tmp"
-        }
-        dir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name !in keep) {
-                Log.i(TAG, "removing ${f.name} from the models folder")
-                f.delete()
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name !in keep) {
+                    Log.i(TAG, "removing ${f.name} from the models folder")
+                    f.delete()
+                }
             }
         }
     }
@@ -451,6 +459,12 @@ class ModelStore private constructor(context: Context) {
 
         @Volatile private var instance: ModelStore? = null
         private val migration = Executors.newSingleThreadExecutor { r -> Thread(r, "model-migrate").apply { priority = Thread.MIN_PRIORITY } }
+
+        /** Tests only: the next [get] makes a new one, for the test's own application. */
+        @androidx.annotation.VisibleForTesting
+        internal fun resetForTest() {
+            instance = null
+        }
 
         /** The store (made once; adopting older files starts in the background then). */
         fun get(context: Context): ModelStore {

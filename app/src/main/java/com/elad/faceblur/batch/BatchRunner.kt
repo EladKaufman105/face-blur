@@ -146,8 +146,10 @@ object BatchRunner {
                 item.begin(ItemStatus.PROCESSING)
                 item.progress = analysisShare
                 onChange()
+                // Asked once when the batch started (MainViewModel.startBatch): no question per video.
+                c.askForTranslationPacks = false
                 val notes = TemplateRunner.applyProcessing(c, s)
-                item.failures = notes.failures
+                item.failures = notes.allFailures
                 item.warnings = notes.warnings
             }
 

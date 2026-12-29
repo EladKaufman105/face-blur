@@ -15,4 +15,7 @@ object TranslateNative {
     external fun translate(handle: Long, text: ByteArray): ByteArray
 
     external fun close(handle: Long)
+
+    /** For tests: SIGSEGV's, SIGFPE's and std::terminate's handlers, and how many signal handlers are the engine library's. */
+    external fun crashHandlers(): LongArray
 }

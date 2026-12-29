@@ -78,7 +78,11 @@ object Translator {
         Executors.newSingleThreadExecutor { r -> Thread(r, "translate") }.asCoroutineDispatcher()
     }
 
-    private object Native : TranslationEngine {
+    /** The engine; tests stand one in (the native library is not on the JVM). */
+    @androidx.annotation.VisibleForTesting
+    internal var engine: TranslationEngine = NativeEngine
+
+    internal object NativeEngine : TranslationEngine {
         override fun open(first: String, second: String?): TranslationEngine.Session {
             val handle = TranslateNative.open(first.toByteArray(), second?.toByteArray())
             return object : TranslationEngine.Session {
@@ -91,22 +95,28 @@ object Translator {
     /**
      * Translates each of [items] (a text with its source and target language), calling [onLine]
      * with each result. A text whose languages aren't translatable, or are the same, is kept as is.
+     * A text the engine gives nothing for is left out: its place in the result is empty, [onLine]
+     * isn't called for it and [onSkipped] is.
      * @param onDownload called before a language pack may need downloading.
+     * @param askForPacks false (a batch, which asked once when it started): a pack that needs the
+     * "Download on mobile data?" question isn't asked about, the translation fails at once.
      */
     suspend fun translate(
         context: Context,
         items: List<SubtitleEngine.Item>,
         onDownload: () -> Unit = {},
         onProgress: (Float) -> Unit = {},
+        askForPacks: Boolean = true,
+        onSkipped: (Int) -> Unit = {},
         onLine: (Int, String) -> Unit = { _, _ -> },
     ): List<String> = oneAtATime.withLock {
         val app = context.applicationContext
         val template = app.assets.open(CONFIG).bufferedReader().use { it.readText() }
-        TranslationRun(Native, DevicePacks(app), template, engineThread).translate(items, onDownload, onProgress, onLine)
+        TranslationRun(engine, DevicePacks(app, askForPacks), template, engineThread).translate(items, onDownload, onProgress, onSkipped, onLine)
     }
 
     /** The packs as the app's own downloader brings them: by the user's mobile-data rule, asking when it says to ask. */
-    private class DevicePacks(private val app: Context) : TranslationPackAccess {
+    private class DevicePacks(private val app: Context, private val ask: Boolean) : TranslationPackAccess {
         private val store = ModelStore.get(app)
 
         override suspend fun <T> use(ids: List<PackId>, onDownload: () -> Unit, block: suspend (Map<String, File>) -> T): T {
@@ -134,12 +144,14 @@ object Translator {
         }
 
         private suspend fun download(ids: List<PackId>) {
-            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app).also { it.request(ids.filter { id -> !store.isUsable(id) }) } }
+            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app).also { it.request(ids.filter { id -> !store.isUsable(id) }, ask) } }
             TranslationWait.await({
-                val asked = downloads.question?.packs.orEmpty()
+                val asked = if (ask) downloads.question?.packs.orEmpty() else emptyList()
+                // Downloads go one at a time: while another pack is ahead, its progress is ours.
+                val ahead = downloads.current?.takeIf { it !in ids }?.let { store.status(it).job }
                 ids.map { id ->
                     val s = store.status(id)
-                    TranslationWait.Pack(s.usable, s.job, id in asked)
+                    TranslationWait.Pack(s.usable, s.job, id in asked, ahead.takeIf { s.job is Job.Queued })
                 }
             })
         }
@@ -148,11 +160,21 @@ object Translator {
 
 /** Waiting for the packs a translation needs, from where their downloads stand. */
 object TranslationWait {
-    data class Pack(val usable: Boolean, val job: Job?, val asked: Boolean)
+    /**
+     * [asked]: the mobile-data question about it is open. [ahead]: while it is queued, where the
+     * download running before it stands.
+     */
+    data class Pack(val usable: Boolean, val job: Job?, val asked: Boolean, val ahead: Job? = null)
 
     /** How long a download may stand still, and how long the mobile-data question may stay unanswered. */
     const val STALL_MS = 5 * 60_000L
     const val ANSWER_MS = 2 * 60_000L
+
+    @androidx.annotation.VisibleForTesting
+    internal var stallMs = STALL_MS
+
+    @androidx.annotation.VisibleForTesting
+    internal var answerMs = ANSWER_MS
 
     /** Null: all there. True: keep waiting. Throws what ends the wait. */
     fun check(packs: List<Pack>): Boolean? {
@@ -160,17 +182,19 @@ object TranslationWait {
         if (missing.isEmpty()) return null
         fun fail(reason: Translator.Reason): Nothing = throw Translator.Failed("translation pack not downloaded: $reason", reason)
         for (p in missing) {
+            // The open question first: what an earlier try left (a failed download) is not this one's answer.
+            if (p.asked) continue
             when (val j = p.job) {
                 is Job.Failed -> fail(Translator.Reason.DOWNLOAD)
                 is Job.Waiting -> fail(if (j.wifi) Translator.Reason.WIFI else Translator.Reason.OFFLINE)
-                null -> if (!p.asked) fail(Translator.Reason.NOT_DOWNLOADED)
+                null -> fail(Translator.Reason.NOT_DOWNLOADED)
                 else -> Unit
             }
         }
         return true
     }
 
-    suspend fun await(state: () -> List<Pack>, stepMs: Long = 250, stallMs: Long = STALL_MS, answerMs: Long = ANSWER_MS) {
+    suspend fun await(state: () -> List<Pack>, stepMs: Long = 250, stallMs: Long = this.stallMs, answerMs: Long = this.answerMs) {
         var last: List<Pack>? = null
         var still = 0L
         while (true) {
@@ -178,7 +202,7 @@ object TranslationWait {
             check(now) ?: return
             still = if (now == last) still + stepMs else 0L
             last = now
-            val asking = now.any { !it.usable && it.job == null }
+            val asking = now.any { !it.usable && it.asked }
             if (still >= if (asking) answerMs else stallMs) {
                 throw Translator.Failed("translation pack download timed out", if (asking) Translator.Reason.NOT_DOWNLOADED else Translator.Reason.DOWNLOAD)
             }
@@ -200,6 +224,7 @@ class TranslationRun(
         items: List<SubtitleEngine.Item>,
         onDownload: () -> Unit,
         onProgress: (Float) -> Unit,
+        onSkipped: (Int) -> Unit = {},
         onLine: (Int, String) -> Unit,
     ): List<String> {
         val out = Array(items.size) { "" }
@@ -231,13 +256,29 @@ class TranslationRun(
                     for (i in lines) {
                         currentCoroutineContext().ensureActive()
                         // One line per call: a cancel takes effect between lines.
-                        put(i, onEngine(lineTimeoutMs) { TranslationText.translate(items[i].text) { line -> session!!.translate(line) } })
+                        val text = try {
+                            onEngine(lineTimeoutMs) { TranslationText.translate(items[i].text) { line -> session!!.translate(line) } }
+                        } catch (e: Translator.Failed) {
+                            // The engine gave nothing for this line, or refused it: it stays untranslated and the
+                            // others go on. A timeout or a lack of memory ends the run.
+                            if (e.cause !is RuntimeException || e.cause is kotlinx.coroutines.CancellationException) throw e
+                            null
+                        }
+                        if (text != null) {
+                            put(i, text)
+                        } else {
+                            onSkipped(i)
+                            onProgress(++done / items.size.toFloat())
+                        }
                     }
                 } finally {
                     // Queued after whatever the engine is doing (a load that timed out or was cancelled
                     // included), so the models are always freed, before the pack is released.
                     withContext(NonCancellable) {
-                        val closing = CoroutineScope(thread).launch { session?.close() }
+                        val closing = CoroutineScope(thread).launch {
+                            // Nothing catches what a launched coroutine throws: it would crash the app.
+                            runCatching { session?.close() }.onFailure { e -> runCatching { android.util.Log.w("ONIT", "translation engine not closed", e) } }
+                        }
                         withTimeoutOrNull(lineTimeoutMs) { closing.join() }
                     }
                 }

@@ -33,7 +33,7 @@ class TranslationTest {
     private val template = "models: [\"{model}\"]\nvocabs: [\"{vocab}\", \"{vocab}\"]\nshortlist: [\"{shortlist}\", 50, 50]"
 
     /** Stands in for the engine: [translate] gets the configs it was opened with and the line. */
-    private class Engine(val translate: (String, String) -> String) : TranslationEngine {
+    private class Engine(val onClose: () -> Unit = {}, val translate: (String, String) -> String) : TranslationEngine {
         val log = ArrayList<String>()
 
         override fun open(first: String, second: String?): TranslationEngine.Session {
@@ -47,6 +47,7 @@ class TranslationTest {
 
                 override fun close() {
                     log += "close $models"
+                    onClose()
                 }
             }
         }
@@ -70,8 +71,15 @@ class TranslationTest {
         }
     }
 
-    private fun run(engine: Engine, packs: Packs, items: List<SubtitleEngine.Item>, lineTimeoutMs: Long = 5_000, onLine: (Int, String) -> Unit = { _, _ -> }) = runBlocking {
-        TranslationRun(engine, packs, template, thread.asCoroutineDispatcher(), lineTimeoutMs = lineTimeoutMs).translate(items, {}, {}, onLine)
+    private fun run(
+        engine: Engine,
+        packs: Packs,
+        items: List<SubtitleEngine.Item>,
+        lineTimeoutMs: Long = 5_000,
+        onSkipped: (Int) -> Unit = {},
+        onLine: (Int, String) -> Unit = { _, _ -> },
+    ) = runBlocking {
+        TranslationRun(engine, packs, template, thread.asCoroutineDispatcher(), lineTimeoutMs = lineTimeoutMs).translate(items, {}, {}, onSkipped, onLine)
     }
 
     private fun item(text: String, from: String, to: String) = SubtitleEngine.Item(text, from, to)
@@ -141,22 +149,49 @@ class TranslationTest {
         assertEquals("So,", p("אז,", "So,"))
     }
 
-    /** A line the engine fails on, or gives nothing for, is an error: the lines before it stand, no made-up text for it. */
+    /** A line the engine fails on, or gives nothing for, is left untranslated: no made-up text for it, and the others go on. */
     @Test
-    fun aFailingLineIsNeverPassedOffAsTranslated() {
+    fun aFailingLineIsSkippedAndNeverPassedOffAsTranslated() {
         for (bad in listOf<() -> String>({ throw RuntimeException("engine") }, { "  " })) {
-            val engine = Engine { _, s -> if (s == "שתיים") bad() else "one" }
+            val engine = Engine { _, s -> if (s == "שתיים") bad() else "<$s>" }
             val packs = Packs()
             val got = ArrayList<Pair<Int, String>>()
-            try {
-                run(engine, packs, listOf(item("אחת", "he", "en"), item("שתיים", "he", "en"), item("שלוש", "he", "en"))) { i, t -> got += i to t }
-                fail("no error")
-            } catch (e: Translator.Failed) {
-                assertEquals(Translator.Reason.ENGINE, e.reason)
-            }
-            assertEquals(listOf(0 to "one"), got)
+            val skipped = ArrayList<Int>()
+            val out = run(engine, packs, listOf(item("אחת", "he", "en"), item("שתיים", "he", "en"), item("שלוש", "he", "en")), onSkipped = { skipped += it }) { i, t -> got += i to t }
+            // Neither blank in a subtitle nor the source as its own translation: the line is not reported at all.
+            assertEquals(listOf(0 to "<אחת>", 2 to "<שלוש>"), got)
+            assertEquals(listOf(1), skipped)
+            assertEquals(listOf("<אחת>", "", "<שלוש>"), out)
             assertEquals("close heen", engine.log.last())
             assertEquals(1, packs.released)
+        }
+    }
+
+    @Test
+    fun runningOutOfMemoryEndsTheRun() {
+        val engine = Engine { _, _ -> throw OutOfMemoryError() }
+        try {
+            run(engine, Packs(), listOf(item("אחת", "he", "en")))
+            fail("no error")
+        } catch (e: Translator.Failed) {
+            assertEquals(Translator.Reason.ENGINE, e.reason)
+        }
+        assertEquals("close heen", engine.log.last())
+    }
+
+    /** Closing the engine must not crash the app: nothing would catch what its coroutine throws. */
+    @Test
+    fun aCloseThatThrowsIsSwallowed() {
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val engine = Engine(onClose = { throw RuntimeException("close") }) { _, _ -> "ok" }
+            assertEquals(listOf("ok"), run(engine, Packs(), listOf(item("אחת", "he", "en"))))
+            thread.submit {}.get(5, TimeUnit.SECONDS)
+            assertEquals(emptyList<Throwable>(), uncaught.toList())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
         }
     }
 
@@ -193,7 +228,7 @@ class TranslationTest {
 
     // ------------------------------------------------------------------ the pack's download
 
-    private fun pack(usable: Boolean = false, job: Job? = null, asked: Boolean = false) = TranslationWait.Pack(usable, job, asked)
+    private fun pack(usable: Boolean = false, job: Job? = null, asked: Boolean = false, ahead: Job? = null) = TranslationWait.Pack(usable, job, asked, ahead)
 
     private fun reason(vararg packs: TranslationWait.Pack): Translator.Reason? = try {
         TranslationWait.check(packs.toList())
@@ -211,6 +246,8 @@ class TranslationTest {
         assertEquals(Translator.Reason.WIFI, reason(pack(job = Job.Waiting(wifi = true))))
         assertEquals(Translator.Reason.OFFLINE, reason(pack(job = Job.Waiting(wifi = false))))
         assertEquals(Translator.Reason.DOWNLOAD, reason(pack(job = Job.Queued), pack(job = Job.Failed(FailReason.NETWORK))))
+        // The question is open: a download that failed earlier is not its answer.
+        assertEquals(true, TranslationWait.check(listOf(pack(job = Job.Failed(FailReason.NETWORK), asked = true))))
         // The mobile-data question was closed: nothing downloads, so nothing to wait for.
         assertEquals(Translator.Reason.NOT_DOWNLOADED, reason(pack()))
     }

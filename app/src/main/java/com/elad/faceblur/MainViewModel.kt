@@ -62,6 +62,7 @@ import com.elad.faceblur.template.fitSpeechModel
 import com.elad.faceblur.batch.BatchOwnFiles
 import com.elad.faceblur.batch.Batch
 import com.elad.faceblur.batch.BatchItem
+import com.elad.faceblur.batch.BatchTranslation
 import com.elad.faceblur.batch.BatchMath
 import com.elad.faceblur.batch.BatchService
 import com.elad.faceblur.batch.BatchState
@@ -459,8 +460,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The packs the batch needs and doesn't have (it doesn't start without them). */
     val batchMissingPacks: List<com.elad.faceblur.models.PackId> get() = batchSettings.packsOnThisPhone().filter { !packReady(it) }
 
-    /** Starts the batch in a foreground service (it goes on with the screen off) and shows its queue. */
+    /** The batch waiting for the answer about its translation pack. */
+    private var batchAsking: kotlinx.coroutines.Job? = null
+
+    /**
+     * Starts the batch. A translating template's pack is asked for first, once, by the mobile-data
+     * rule; whatever the answer, the batch then runs.
+     */
     fun startBatch() {
+        if (batchAsking?.isActive == true || state !is UiState.BatchSetup) return
+        if (blockedByBatch()) return
+        batchAsking = viewModelScope.launch {
+            BatchTranslation.ask(com.elad.faceblur.models.ModelDownloads.get(getApplication()), BatchTranslation.packs(batchSettings))
+            launchBatch()
+        }
+    }
+
+    /** Starts the batch in a foreground service (it goes on with the screen off) and shows its queue. */
+    private fun launchBatch() {
         val setup = state as? UiState.BatchSetup ?: return
         if (blockedByBatch()) return
         // Never a batch with face blur but no face model (it would fail on every video), or without a model it needs.
@@ -678,7 +695,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ctrl.templateJob = me
         try {
             val notes = TemplateRunner.applyProcessing(ctrl, s) { ctrl.templateStep = it }
-            ctrl.notice = first ?: notes.first() ?: t("התבנית הוחלה")
+            ctrl.notice = notes.message(first, t("התבנית הוחלה"))
         } finally {
             if (ctrl.templateJob === me) {
                 ctrl.templateJob = null

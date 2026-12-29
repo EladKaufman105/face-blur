@@ -149,7 +149,8 @@ class ModelDownloads private constructor(context: Context) {
         if (was) hebrewSwitch++
     }
     init { prefs.clearOldWish() }
-    private val downloader = Downloader()
+    @androidx.annotation.VisibleForTesting
+    internal var downloader = Downloader()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val queue = DownloadQueue()
@@ -208,7 +209,8 @@ class ModelDownloads private constructor(context: Context) {
         else -> Net.METERED
     }
 
-    private fun changed(n: Net) {
+    @androidx.annotation.VisibleForTesting
+    internal fun changed(n: Net) {
         if (n == net) return
         net = n
         pump()
@@ -234,10 +236,10 @@ class ModelDownloads private constructor(context: Context) {
     /**
      * A tap on a download button: queues [ids] (those that can be downloaded), or asks first
      * ([question]) when they are too big for mobile data by the user's rule. Nothing starts before
-     * the answer.
+     * the answer. [ask] false: that question isn't put up; nothing is queued then either.
      * @return what happens now ([NetDecision.WAIT_NETWORK]: the screen says it starts when online).
      */
-    fun request(ids: Collection<PackId>): NetDecision {
+    fun request(ids: Collection<PackId>, ask: Boolean = true): NetDecision {
         val want = ids.distinct().filter { id ->
             val s = store.status(id)
             s.installed != Installed.PENDING && s.installed != Installed.READY && !s.busy && !s.waiting
@@ -254,6 +256,9 @@ class ModelDownloads private constructor(context: Context) {
         val bytes = want.sumOf { bytesLeft(it) }
         val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
         if (d == NetDecision.ASK) {
+            // What an earlier try left is over: this one asks again.
+            for (id in want) if (store.status(id).job is Job.Failed) store.setJob(id, null)
+            if (!ask) return d
             // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
             if (question?.packs?.any { isHebrewPack(it) } == true && !want.any { isHebrewPack(it) }) endHebrewWish()
             question = MeteredQuestion(want, bytes)
@@ -490,6 +495,12 @@ class ModelDownloads private constructor(context: Context) {
         fun get(context: Context): ModelDownloads {
             instance?.let { return it }
             return synchronized(this) { instance ?: ModelDownloads(context).also { instance = it } }
+        }
+
+        /** Tests only: the next [get] makes a new one, for the test's own application. */
+        @androidx.annotation.VisibleForTesting
+        internal fun resetForTest() {
+            instance = null
         }
     }
 }

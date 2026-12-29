@@ -20,6 +20,8 @@ on:
       - '.github/workflows/play.yml'
       - 'ci/check-aab.sh'
       - 'ci/test_check_aab.sh'
+      - 'ci/check-telemetry.py'
+      - 'ci/fetch-bergamot.sh'
       - 'ci/play-version.sh'
       - 'ci/test_play_version.sh'
       - 'app/build.gradle.kts'
@@ -90,6 +92,8 @@ jobs:
         run: |
           [ -f ci/check-aab.sh ] && grep -q '^val playApplicationId = ' app/build.gradle.kts ||
             { echo "::error::This tag is older than the Google Play build. Choose a newer release or beta."; exit 1; }
+          [ -f ci/fetch-bergamot.sh ] && [ -f ci/check-telemetry.py ] ||
+            { echo "::error::This tag is older than the on-device translation engine: it still has Google ML Kit, which the Play Data safety form rules out (docs/google-play.md). Choose a newer release or beta."; exit 1; }
 
       - name: The checks refuse what they should
         if: github.event_name == 'pull_request'

@@ -280,6 +280,7 @@ object SubtitleEngine {
      * Fills the missing text of each (spoken-side, English-side) pair, calling [onLine] as each
      * one is done: the translation goes in the slot that is empty. Throws if a translation pack
      * can't be downloaded or translating fails.
+     * @return how many lines the engine gave nothing for (they are left as they were).
      */
     suspend fun translateLines(
         context: Context,
@@ -287,20 +288,25 @@ object SubtitleEngine {
         srcs: List<String>,
         pick: String?,
         onProgress: (Stage, Float) -> Unit,
+        askForPacks: Boolean = true,
         onLine: (Int, String, String) -> Unit,
-    ) {
+    ): Int {
         val todo = items(pairs, srcs, pick).withIndex().filter { it.value != null }
-        if (todo.isEmpty()) return
+        if (todo.isEmpty()) return 0
+        var skipped = 0
         Translator.translate(
             context,
             todo.map { it.value!! },
             onDownload = { onProgress(Stage.PACK, 0f) },
             onProgress = { onProgress(Stage.TRANSLATE, it) },
+            askForPacks = askForPacks,
+            onSkipped = { skipped++ },
         ) { k, out ->
             val i = todo[k].index
             val (he, en) = pairs[i]
             if (he.isBlank()) onLine(i, out, en) else onLine(i, he, out)
         }
+        return skipped
     }
 
     /**

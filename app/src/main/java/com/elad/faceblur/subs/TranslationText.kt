@@ -11,7 +11,7 @@ object TranslationText {
         text.split('\n').joinToString("\n") { source ->
             if (source.none { it.isLetter() }) return@joinToString source
             val out = line(source.trim()).replace('\n', ' ').trim()
-            if (out.isEmpty()) throw Translator.Failed("empty translation", Translator.Reason.ENGINE)
+            check(out.isNotEmpty()) { "empty translation" }
             polish(source, out)
         }
 

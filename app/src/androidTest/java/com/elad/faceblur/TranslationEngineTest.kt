@@ -6,8 +6,10 @@ import com.elad.faceblur.models.ModelSeed
 import com.elad.faceblur.models.ModelStore
 import com.elad.faceblur.models.PackId
 import com.elad.faceblur.subs.SubtitleEngine
+import com.elad.faceblur.subs.TranslateNative
 import com.elad.faceblur.subs.Translator
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,6 +61,17 @@ class TranslationEngineTest {
 
     @Test
     fun persianToHebrewThroughEnglish() = check("fa", "he", "ما پروژه را در سال 2027 افتتاح می‌کنیم", "قیمت 15 درصد افزایش یافت و به 1250 دلار رسید")
+
+    /** The engine leaves the process's crash handling alone: a native crash anywhere stays Android's to report. */
+    @Test
+    fun translatingKeepsTheCrashHandlers() {
+        val before = TranslateNative.crashHandlers()
+        check("he", "en", "בשנת 2027 נפתח את הפרויקט")
+        val after = TranslateNative.crashHandlers()
+        assertArrayEquals(before, after)
+        // Also when an earlier test of this process already translated: neither handler is the engine's own.
+        assertEquals(0L, after[3])
+    }
 
     /** Line breaks and empty lines stay, and the models are freed after each translation (the packs can be deleted). */
     @Test

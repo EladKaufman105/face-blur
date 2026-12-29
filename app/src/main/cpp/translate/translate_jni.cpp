@@ -1,7 +1,9 @@
 // JNI for com.elad.faceblur.subs.TranslateNative (the engine: engine.h). No C++ exception leaves a
 // function here: it becomes a Java RuntimeException. Nothing here logs the texts.
+#include <dlfcn.h>
 #include <jni.h>
 
+#include <csignal>
 #include <exception>
 #include <memory>
 #include <string>
@@ -24,6 +26,26 @@ std::string bytes(JNIEnv *env, jbyteArray a) {
 }
 
 }  // namespace
+
+// For the test that translating leaves the process's crash handling alone: the SIGSEGV and SIGFPE
+// handlers, std::terminate's, and how many of the two signal handlers live in this library.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_elad_faceblur_subs_TranslateNative_crashHandlers(JNIEnv *env, jobject) {
+    jlong out[4] = {0, 0, reinterpret_cast<jlong>(std::get_terminate()), 0};
+    Dl_info own{};
+    dladdr(reinterpret_cast<const void *>(&Java_com_elad_faceblur_subs_TranslateNative_crashHandlers), &own);
+    const int signals[2] = {SIGSEGV, SIGFPE};
+    for (int i = 0; i < 2; i++) {
+        struct sigaction action {};
+        sigaction(signals[i], nullptr, &action);
+        out[i] = reinterpret_cast<jlong>(action.sa_sigaction);
+        Dl_info info{};
+        if (dladdr(reinterpret_cast<const void *>(action.sa_sigaction), &info) && info.dli_fbase == own.dli_fbase) out[3]++;
+    }
+    jlongArray result = env->NewLongArray(4);
+    if (result) env->SetLongArrayRegion(result, 0, 4, out);
+    return result;
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_elad_faceblur_subs_TranslateNative_open(JNIEnv *env, jobject, jbyteArray first, jbyteArray second) {
