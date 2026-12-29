@@ -81,9 +81,10 @@ jobs:
           python3 eval/mt/fetch_firefox.py
           python3 eval/mt/bench_arm.py
           echo MT_B64_BEGIN; gzip -9c arm.json | base64 -w 1000 | sed 's/^/B64:/'; echo MT_B64_END
+          python3 eval/mt/variants.py
 
   engine-android:
-    if: contains(github.event.head_commit.message, '[engine]')
+    if: contains(github.event.head_commit.message, '[android]')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -111,3 +112,21 @@ jobs:
         run: |
           curl -sSfLo mlkit.aar https://dl.google.com/dl/android/maven2/com/google/mlkit/translate/17.0.3/translate-17.0.3.aar
           unzip -lv mlkit.aar | grep -E "arm64|Length"
+
+  engine-x86:
+    if: contains(github.event.head_commit.message, '[engine]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash eval/mt/fetch_engine.sh
+      - name: Build (native x86_64, the same engine sources)
+        run: |
+          cmake -S engine/inference -B build -DCMAKE_BUILD_TYPE=Release -DCOMPILE_CPU=on -DUSE_MKL=off \
+            -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-include fenv.h" -DCMAKE_CXX_FLAGS="-include fenv.h"
+          cmake --build build -j4 --target mt-bench
+          cp "$(find build -name mt-bench -type f)" .
+      - name: Outputs
+        run: |
+          python3 eval/mt/fetch_firefox.py
+          python3 eval/mt/variants.py
