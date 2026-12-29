@@ -464,15 +464,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var batchAsking: kotlinx.coroutines.Job? = null
 
     /**
-     * Starts the batch. A translating template's pack is asked for first, once, by the mobile-data
-     * rule; whatever the answer, the batch then runs.
+     * Starts the batch. A translating template's pack is asked for first, once: the batch then runs,
+     * with it or without translation. Closing the question without an answer doesn't start it.
      */
     fun startBatch() {
         if (batchAsking?.isActive == true || state !is UiState.BatchSetup) return
         if (blockedByBatch()) return
         batchAsking = viewModelScope.launch {
-            BatchTranslation.ask(com.elad.faceblur.models.ModelDownloads.get(getApplication()), BatchTranslation.packs(batchSettings))
-            launchBatch()
+            val answer = BatchTranslation.ask(
+                com.elad.faceblur.models.ModelDownloads.get(getApplication()),
+                BatchTranslation.packs(batchSettings),
+                com.elad.faceblur.models.MeteredQuestion.Without.VIDEOS,
+            )
+            if (answer != BatchTranslation.Answer.CLOSED) launchBatch()
         }
     }
 
@@ -588,8 +592,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * The template sheet's "apply": the look comes into the open video, its face detection (if it blurs) starts in the background
      * beside the editing, and its other steps run. A template without face blur never takes blur away.
+     * One that translates asks for a missing translation pack first ([BatchTranslation.ask]); closing that question applies nothing.
      */
     fun applyTemplate(ctrl: EditorController, id: String) {
+        templateAsking?.cancel()
+        val s = templates.find(id)?.let { templateSteps(ctrl, templates.usable(it, ArrayList())) }
+        // (Without a ready speech model no subtitles are made, so nothing to translate.)
+        val speaks = s != null && ctrl.models?.let { it.isReady(it.runVariant(s.speechModel)) } == true
+        val packs = if (speaks) BatchTranslation.packs(s!!, ctrl.translateTo).filter { !modelStore.isUsable(it) } else emptyList()
+        if (packs.isEmpty()) return startTemplate(ctrl, id)
+        templateAsking = editorScope.launch {
+            val downloads = com.elad.faceblur.models.ModelDownloads.get(getApplication())
+            val answer = BatchTranslation.ask(downloads, packs, com.elad.faceblur.models.MeteredQuestion.Without.VIDEO)
+            if (answer != BatchTranslation.Answer.CLOSED && ctrl === editor) startTemplate(ctrl, id, answer == BatchTranslation.Answer.WITHOUT)
+        }
+    }
+
+    /** @param withoutPack "Continue without translation" was answered: the translating step doesn't ask again. */
+    private fun startTemplate(ctrl: EditorController, id: String, withoutPack: Boolean = false) {
         val found = templates.find(id) ?: return
         val notes = ArrayList<String>()
         val tpl = templates.usable(found, notes)
@@ -606,6 +626,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ctrl.endTemplate()
         templateJob?.cancel()
         ctrl.templateRunning = true
+        ctrl.askForTranslationPacks = !withoutPack
         templateJob = editorScope.launch {
             val me = coroutineContext[Job]
             try {
@@ -631,7 +652,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else (missing ?: notes.firstOrNull())?.let { ctrl.notice = it }
             } finally {
                 // (A template applied over this one keeps it on.)
-                if (templateJob === me || templateJob?.isActive != true) ctrl.templateRunning = false
+                if (templateJob === me || templateJob?.isActive != true) {
+                    ctrl.templateRunning = false
+                    ctrl.askForTranslationPacks = true
+                }
             }
         }
     }
@@ -1180,6 +1204,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A template being applied to the open editor. */
     private var templateJob: Job? = null
 
+    /** A template waiting for the answer about its translation pack. */
+    private var templateAsking: Job? = null
+
     private fun closeSession() {
         exportAudioOnly = false
         autosave?.cancel()
@@ -1190,6 +1217,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor?.forgetTemplate()
         templateJob?.cancel()
         templateJob = null
+        templateAsking?.cancel()
         // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
         editor?.markClosed()
         if (projectId == null) editor?.let { e ->

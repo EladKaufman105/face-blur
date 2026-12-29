@@ -99,8 +99,18 @@ class ModelPrefs(context: Context) {
     }
 }
 
-/** "Download on mobile data?": the packs a tap asked for and their size. */
-data class MeteredQuestion(val packs: List<PackId>, val bytes: Long)
+/**
+ * "Download on mobile data?": the packs a tap asked for and their size.
+ * @param without asked before a batch or a template starts to translate: what goes on without the pack.
+ */
+class MeteredQuestion(val packs: List<PackId>, val bytes: Long, val without: Without? = null) {
+    /** What "without translation" is said of: a batch's videos, or the one a template is applied to. */
+    enum class Without { VIDEOS, VIDEO }
+
+    /** The user's answer ("Download now": true); null while open, and when it closed without one. */
+    var downloadNow: Boolean? = null
+        internal set
+}
 
 /**
  * The downloads of model packs: one at a time, in the order asked, each started only when the
@@ -237,12 +247,16 @@ class ModelDownloads private constructor(context: Context) {
      * A tap on a download button: queues [ids] (those that can be downloaded), or asks first
      * ([question]) when they are too big for mobile data by the user's rule. Nothing starts before
      * the answer. [ask] false: that question isn't put up; nothing is queued then either.
+     * @param translation a translation the user asked for needs [ids]: on mobile data it is asked about also where the rule
+     * would only wait for Wi-Fi ("Wi-Fi only", or an earlier "Wait for Wi-Fi"), so it can always be downloaded now.
+     * @param without see [MeteredQuestion].
      * @return what happens now ([NetDecision.WAIT_NETWORK]: the screen says it starts when online).
      */
-    fun request(ids: Collection<PackId>, ask: Boolean = true): NetDecision {
+    fun request(ids: Collection<PackId>, ask: Boolean = true, translation: Boolean = false, without: MeteredQuestion.Without? = null): NetDecision {
+        val offerMobile = translation && ask && net == Net.METERED
         val want = ids.distinct().filter { id ->
             val s = store.status(id)
-            s.installed != Installed.PENDING && s.installed != Installed.READY && !s.busy && !s.waiting
+            s.installed != Installed.PENDING && s.installed != Installed.READY && !s.busy && (!s.waiting || offerMobile)
         }
         if (want.isEmpty()) return NetDecision.START
         // Terms that need accepting come first, for every pack of the tap in one question. START is
@@ -254,14 +268,15 @@ class ModelDownloads private constructor(context: Context) {
             return NetDecision.START
         }
         val bytes = want.sumOf { bytesLeft(it) }
-        val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
+        var d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
+        if (offerMobile && (d == NetDecision.WAIT_WIFI || want.any { store.status(it).waiting })) d = NetDecision.ASK
         if (d == NetDecision.ASK) {
             // What an earlier try left is over: this one asks again.
             for (id in want) if (store.status(id).job is Job.Failed) store.setJob(id, null)
             if (!ask) return d
             // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
             if (question?.packs?.any { isHebrewPack(it) } == true && !want.any { isHebrewPack(it) }) endHebrewWish()
-            question = MeteredQuestion(want, bytes)
+            question = MeteredQuestion(want, bytes, without)
             return d
         }
         enqueue(want, waitForWifi = false, mobile = false)
@@ -308,6 +323,9 @@ class ModelDownloads private constructor(context: Context) {
     fun answer(downloadNow: Boolean) {
         val q = question ?: return
         question = null
+        q.downloadNow = downloadNow
+        // "Continue without translation" asks for nothing: each video's translation then goes by the rule.
+        if (!downloadNow && q.without != null) return
         enqueue(q.packs, waitForWifi = !downloadNow, mobile = downloadNow)
         // ("Download now" was said to the sizes asked about, not to this one more.)
         identityWithFaces(q.packs, q.bytes)

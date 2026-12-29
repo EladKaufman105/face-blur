@@ -974,6 +974,7 @@ class EditorController(
 
     fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false, background: Boolean = true) {
         translationNote = null
+        translationNeedsPack = false
         val ctx = appContext ?: return
         if (playing) pauser()
         // The limits hold for every start (the sheet, a resume, a template); the storage is checked by the sheet and by the decode itself. The warning is only the sheet's: it asks before it starts.
@@ -1171,7 +1172,11 @@ class EditorController(
     var translationNote: String? = null
         private set
 
-    /** False in a batch: it asked about the translation packs when it started. */
+    /** The last translation failed for want of its pack (waiting for Wi-Fi, or not downloaded): the panel offers to download it. */
+    var translationNeedsPack by mutableStateOf(false)
+        private set
+
+    /** False in a batch, and in a template applied without its pack: both asked about it when they started. */
     var askForTranslationPacks = true
 
     /** What needs translating now (see [EditModel.translationJobs]). */
@@ -1202,7 +1207,10 @@ class EditorController(
     /** Whole sentences translate better than pieces of them: one per group. */
     private suspend fun translateMissing() {
         translationNote = null
+        translationNeedsPack = false
+        // Lines that really got a translation (not one with no letters, kept as it is), and those that came too late.
         var done = 0
+        val dropped = ArrayList<Int>()
         val todo = jobs()
         val ctx = appContext ?: return
         if (todo.isEmpty()) return
@@ -1219,20 +1227,27 @@ class EditorController(
                 askForTranslationPacks,
             ) { i, he, en ->
                 val job = todo[i]
-                done++
+                val out = if (job.pair.first.isBlank()) he else en
+                if (out != job.source) done++
                 main.post {
-                    if (model.fillIfUnchanged(job, if (job.pair.first.isBlank()) he else en, audio.maskWords)) sync()
+                    if (model.fillIfUnchanged(job, out, audio.maskWords)) sync() else dropped += job.group
                 }
             }
-            translationNote = if (skipped > 0) TranslationNotes.skipped(skipped) else null
+            // The posts above, before their drops are counted.
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c -> main.post { c.resumeWith(Result.success(Unit)) } }
+            // (A sentence that was deleted, or got a translation by hand, was not left in the spoken language.)
+            val left = skipped + jobs().count { it.group in dropped }
+            translationNote = if (left > 0) TranslationNotes.skipped(left) else null
             notice = translationNote ?: t("הכתוביות מוכנות: %d. אפשר לערוך כל אחת בהקשה.").format(model.cues.size)
         } catch (e: kotlinx.coroutines.CancellationException) {
-            translationNote = TranslationNotes.stopped()
+            translationNote = TranslationNotes.stopped(partly = done > 0)
             notice = t("התרגום נעצר. אפשר להמשיך מתפריט הכתוביות.")
             throw e
         } catch (e: Exception) {
             notice = translationFailed(e)
-            translationNote = TranslationNotes.failed((e as? Translator.Failed)?.reason, partly = done > 0)
+            val reason = (e as? Translator.Failed)?.reason
+            translationNeedsPack = reason == Translator.Reason.WIFI || reason == Translator.Reason.NOT_DOWNLOADED
+            translationNote = TranslationNotes.failed(reason, partly = done > 0)
             android.util.Log.w("FaceBlur", "translation failed", e)
         }
     }

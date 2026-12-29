@@ -188,6 +188,10 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             ctrl.notice?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = Space.L))
             }
+            // A translation that failed for want of its pack: download it (asked about on mobile data) and go on.
+            if (ctrl.translationNeedsPack && models != null && !busy && ctrl.untranslatedCount + ctrl.staleCount > 0) {
+                Box(Modifier.padding(horizontal = Space.L)) { PanelButton(t("הורד ותרגם"), { ctrl.translateSubtitles() }) }
+            }
             // A run the phone stopped: go on from where it got to.
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = Space.L)) { ResumeCard(ctrl, it) } }
             // Or subtitles from a file: a card of its own before there are subtitles, else a row beside saving them.

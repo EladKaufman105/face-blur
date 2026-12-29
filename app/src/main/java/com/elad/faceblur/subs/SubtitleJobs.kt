@@ -85,6 +85,10 @@ object SubtitleJobs {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Tests stand in the recognition (neither the audio decoder nor Whisper is on the JVM). */
+    @androidx.annotation.VisibleForTesting
+    internal var recognizer: (suspend (Request) -> SubResult)? = null
+
     /** The latest run (running, or finished and not yet picked up by an editor). */
     var current by mutableStateOf<Job?>(null)
         private set
@@ -130,7 +134,7 @@ object SubtitleJobs {
                 held = true
             }
             val journal = journal(app)
-            val r = SubtitleEngine.run(
+            val r = recognizer?.invoke(req) ?: SubtitleEngine.run(
                 app, req.uri, req.modelPath, req.lang, translate = false, speed = req.speed, onSpeed = req.onSpeed,
                 onSound = { job.key = it.file.nameWithoutExtension },
                 journal = journal, resume = req.resume,

@@ -144,7 +144,7 @@ object Translator {
         }
 
         private suspend fun download(ids: List<PackId>) {
-            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app).also { it.request(ids.filter { id -> !store.isUsable(id) }, ask) } }
+            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app).also { it.request(ids.filter { id -> !store.isUsable(id) }, ask, translation = true) } }
             TranslationWait.await({
                 val asked = if (ask) downloads.question?.packs.orEmpty() else emptyList()
                 // Downloads go one at a time: while another pack is ahead, its progress is ours.

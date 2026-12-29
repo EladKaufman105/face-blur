@@ -24,6 +24,11 @@ import com.elad.faceblur.models.PackId
 import com.elad.faceblur.models.TestHttpServer
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.models.Job
+import com.elad.faceblur.models.MeteredQuestion
+import com.elad.faceblur.template.ProcessingNotes
+import com.elad.faceblur.template.TemplateRunner
+import com.elad.faceblur.template.TemplateSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -106,6 +111,7 @@ class TranslationDownloadTest {
         scope.cancel()
         repeat(10) { turn() }
         Translator.engine = Translator.NativeEngine
+        SubtitleJobs.recognizer = null
         TranslationWait.stallMs = TranslationWait.STALL_MS
         TranslationWait.answerMs = TranslationWait.ANSWER_MS
         server.stop(0)
@@ -153,10 +159,10 @@ class TranslationDownloadTest {
     }
 
     /** A controller with one Hebrew subtitle, waiting for its translation. */
-    private fun controller(): EditorController {
+    private fun controller(models: ModelManager? = null): EditorController {
         val analysis = AnalysisResult(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(600), emptyMap(), emptyList(), 1080, 1920, 0, 30f, null)
         val info = VideoInfo(android.net.Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
-        val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0), scope, ctx)
+        val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0), scope, ctx, models, null)
         ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום", "", "he", null)))
         return ctrl
     }
@@ -187,12 +193,66 @@ class TranslationDownloadTest {
         assertTranslated(ctrl)
     }
 
+    /** A translation the user asked for, held by "Wi-Fi only": asked about, and "Wait for Wi-Fi" leaves it waiting. */
     @Test
-    fun wifiOnlyOnMobileData() {
-        downloads(rule = NetworkRule(wifiOnly = true))
+    fun wifiOnlyOnMobileDataAsksAndCanWait() {
+        val d = downloads(rule = NetworkRule(wifiOnly = true))
         val ctrl = controller()
-        translate(ctrl)
+        translate(ctrl) {
+            until("question") { d.question != null }
+            assertNull(d.question!!.without)
+            d.answer(downloadNow = false)
+        }
         assertNotTranslated(ctrl, Translator.Reason.WIFI)
+        assertTrue(ctrl.translationNeedsPack)
+        assertEquals(Job.Waiting(wifi = true), d.store.status(PackId.TRANSLATE_HE).job)
+    }
+
+    @Test
+    fun wifiOnlyOnMobileDataDownloadsNowWhenSaid() {
+        val d = downloads(rule = NetworkRule(wifiOnly = true))
+        val ctrl = controller()
+        translate(ctrl) {
+            until("question") { d.question != null }
+            d.answer(downloadNow = true)
+        }
+        assertTranslated(ctrl)
+        assertTrue(!ctrl.translationNeedsPack)
+        // Once, for this pack: the setting stays.
+        assertEquals(NetworkRule(wifiOnly = true), d.prefs.rule)
+    }
+
+    /** The panel's "Download and translate" (the same call) after "Wait for Wi-Fi": asked again, and it goes on. */
+    private fun waitingThenNow(rule: NetworkRule) {
+        val d = downloads(rule = rule)
+        val ctrl = controller()
+        translate(ctrl) {
+            until("question") { d.question != null }
+            d.answer(downloadNow = false)
+        }
+        assertNotTranslated(ctrl, Translator.Reason.WIFI)
+        translate(ctrl) {
+            until("question again") { d.question != null }
+            d.answer(downloadNow = true)
+        }
+        assertTranslated(ctrl)
+    }
+
+    @Test
+    fun aPackWaitingForWifiCanStillBeDownloadedNow() = waitingThenNow(NetworkRule(wifiOnly = true))
+
+    /** Also with "ask above a size", where a pack that waits was once said to wait. */
+    @Test
+    fun aPackSaidToWaitCanStillBeDownloadedNow() = waitingThenNow(NetworkRule(askOverMb = 0))
+
+    /** A download nobody asked a translation for never uses mobile data against the rule, and asks nothing new. */
+    @Test
+    fun anotherDownloadStillWaitsForWifiWithoutAQuestion() {
+        val d = downloads(rule = NetworkRule(wifiOnly = true))
+        d.request(listOf(PackId.TRANSLATE_HE))
+        turn()
+        assertNull(d.question)
+        assertEquals(Job.Waiting(wifi = true), d.store.status(PackId.TRANSLATE_HE).job)
     }
 
     @Test
@@ -201,6 +261,9 @@ class TranslationDownloadTest {
         val ctrl = controller()
         translate(ctrl)
         assertNotTranslated(ctrl, Translator.Reason.OFFLINE)
+        // Nothing to download over: no question, and no offer in the panel.
+        assertNull(ModelDownloads.get(ctx).question)
+        assertTrue(!ctrl.translationNeedsPack)
     }
 
     @Test
@@ -272,19 +335,65 @@ class TranslationDownloadTest {
         assertTranslated(ctrl)
     }
 
-    /** A batch asks once, before it starts; per video nothing is asked and nothing is waited for. */
+    /** A translation that arrives after its sentence was edited is not used, and the notice says so. */
     @Test
-    fun aBatchAsksOnceAndRunsWhenDeclined() {
+    fun aLateTranslationThatWasDroppedIsSaid() {
         val d = downloads()
-        var asked = false
-        scope.launch {
-            BatchTranslation.ask(d, listOf(PackId.TRANSLATE_HE))
-            asked = true
+        val ctrl = controller()
+        translate(ctrl) {
+            until("question") { d.question != null }
+            ctrl.model.editCueTexts(ctrl.model.cues.single().id, "להתראות", "")
+            d.answer(downloadNow = true)
         }
+        assertEquals("", ctrl.model.cues.single().en)
+        assertEquals(TranslationNotes.skipped(1), ctrl.translationNote)
+        assertEquals(TranslationNotes.skipped(1), ctrl.notice)
+    }
+
+    @Test
+    fun aTranslationStoppedBeforeAnyLineSaysTheyAllStayed() {
+        val d = downloads()
+        val ctrl = controller()
+        translate(ctrl) {
+            until("question") { d.question != null }
+            ctrl.stopSubtitleRun()
+        }
+        assertEquals(TranslationNotes.stopped(partly = false), ctrl.translationNote)
+        assertTrue(TranslationNotes.stopped(partly = false) != TranslationNotes.stopped(partly = true))
+    }
+
+    /** Asks as a batch or a template does before it starts; the answer once [reply] has given it. */
+    private fun batchAsks(d: ModelDownloads, reply: () -> Unit): BatchTranslation.Answer {
+        var answer: BatchTranslation.Answer? = null
+        scope.launch { answer = BatchTranslation.ask(d, listOf(PackId.TRANSLATE_HE), MeteredQuestion.Without.VIDEOS) }
         until("question") { d.question != null }
-        assertTrue(!asked)
-        d.dismissQuestion()
-        until("the batch goes on") { asked }
+        assertEquals(MeteredQuestion.Without.VIDEOS, d.question!!.without)
+        repeat(5) { turn() }
+        assertNull(answer)
+        reply()
+        until("answer") { answer != null }
+        return answer!!
+    }
+
+    /** Closed without an answer: the batch is told not to start, and nothing is queued. */
+    private fun closingDoesNotStart(rule: NetworkRule) {
+        val d = downloads(rule = rule)
+        assertEquals(BatchTranslation.Answer.CLOSED, batchAsks(d) { d.dismissQuestion() })
+        assertNull(d.store.status(PackId.TRANSLATE_HE).job)
+    }
+
+    @Test
+    fun closingTheBatchQuestionDoesNotStartIt() = closingDoesNotStart(NetworkRule(askOverMb = 0))
+
+    @Test
+    fun closingTheBatchQuestionOnWifiOnlyDoesNotStartIt() = closingDoesNotStart(NetworkRule(wifiOnly = true))
+
+    /** "Continue without translation": the videos run untranslated, and none of them asks or waits. */
+    @Test
+    fun aBatchWithoutTranslationAsksOnce() {
+        val d = downloads()
+        assertEquals(BatchTranslation.Answer.WITHOUT, batchAsks(d) { d.answer(downloadNow = false) })
+        assertNull(d.store.status(PackId.TRANSLATE_HE).job)
         repeat(2) {
             val ctrl = controller()
             ctrl.askForTranslationPacks = false
@@ -294,5 +403,39 @@ class TranslationDownloadTest {
             assertTrue(System.currentTimeMillis() - started < 10_000)
             assertNotTranslated(ctrl, Translator.Reason.NOT_DOWNLOADED)
         }
+    }
+
+    @Test
+    fun aBatchDownloadingNowIsTranslated() {
+        val d = downloads(rule = NetworkRule(wifiOnly = true))
+        assertEquals(BatchTranslation.Answer.GO_ON, batchAsks(d) { d.answer(downloadNow = true) })
+        val ctrl = controller()
+        ctrl.askForTranslationPacks = false
+        translate(ctrl)
+        assertTranslated(ctrl)
+    }
+
+    /**
+     * A template's steps as BatchRunner runs them, with the pack missing: nothing is asked per video, and the note that it was
+     * not translated reaches the video's flags. (Only the recognition is stood in.)
+     */
+    @Test
+    fun aProcessedVideoCarriesTheTranslationNoteWithoutAsking() {
+        val d = downloads()
+        val models = ModelManager(ctx)
+        val settings = TemplateSettings(createSubs = true, translate = true, language = "he")
+        val store = ModelStore.get(ctx)
+        val pack = store.registry[models.runVariant(settings.speechModel).pack]
+        store.replacePackForTest(Pack(pack.id, pack.version, pack.compat, pack.recommended, pack.files.map { file(it.name) }))
+        for (f in pack.files) store.file(f.name).apply { parentFile!!.mkdirs() }.writeBytes(f.name.toByteArray())
+        assertTrue(store.markInstalled(pack.id))
+        SubtitleJobs.recognizer = { SubResult(listOf(SubLine(0, 3000, "שלום", "", "he")), "he", false) }
+        val ctrl = controller(models)
+        ctrl.askForTranslationPacks = false
+        var notes: ProcessingNotes? = null
+        scope.launch { notes = TemplateRunner.applyProcessing(ctrl, settings) }
+        until("processed") { notes != null }
+        assertNull(d.question)
+        assertEquals(listOf(TranslationNotes.failed(Translator.Reason.NOT_DOWNLOADED)), notes!!.allFailures)
     }
 }

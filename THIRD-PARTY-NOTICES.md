@@ -181,9 +181,9 @@ ONIT's own licence is not covered here.
 - **Preact**: MIT. Copyright (c) 2015-present Jason Miller. Source: <https://github.com/preactjs/preact>.
 - **Preact Signals**: MIT. Copyright (c) 2022-present Preact Team. Source: <https://github.com/preactjs/signals>.
 - **Bergamot translation engine (Mozilla)**: MPL-2.0. The Bergamot project and Mozilla. Source: <https://github.com/mozilla/translations>.
-  - The inference engine of Firefox Translations, unmodified but for build files (ci/fetch-bergamot.sh shows every change), at commit 69c16b73f5e9; the source is at the address above. Built into libonit_translate.so.
+  - The inference engine of Firefox Translations, unmodified but for build files and one line of Marian's logging.cpp that set up its own crash handlers (ci/fetch-bergamot.sh shows every change), at commit 69c16b73f5e9; the source is at the address above. Built into libonit_translate.so.
 - **Marian NMT (Mozilla's fork)**: MIT. Copyright (c) 2016 Marcin Junczys-Dowmunt, the University of Edinburgh, Adam Mickiewicz University. Source: <https://github.com/mozilla/translations>.
-  - Parts contributed by Intel, Copyright (C) 2017-2018 Intel Corporation (MIT).
+  - Parts contributed by Intel, Copyright (C) 2017-2018 Intel Corporation (MIT). One line of src/common/logging.cpp is removed, so that it installs no crash handlers (ci/fetch-bergamot.sh).
 - **ssplit-cpp (sentence splitting)**: Apache-2.0. Copyright 2019 University of Edinburgh. Source: <https://github.com/mozilla/translations>.
   - Without its nonbreaking-prefix files (LGPL), which are neither used nor shipped.
 - **PCRE2**: BSD-3-Clause WITH PCRE2-exception. Copyright (c) 1997-2007 University of Cambridge; Copyright (c) 2007-2024 Philip Hazel. Source: <https://github.com/PCRE2Project/pcre2>.
