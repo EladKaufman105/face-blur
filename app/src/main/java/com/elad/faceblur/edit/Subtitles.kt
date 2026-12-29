@@ -60,12 +60,29 @@ object Subtitles {
             val ws = c.words?.takeIf { it.size == words(c.srcText).size } ?: continue
             for (i in ws.indices) {
                 val (a, b) = wordSpanMs(c, i)
-                if (!bleepCovers(bleeps, a, b)) continue
+                if (!(if (ws[i].loose) maybeUnder(bleeps, ws[i].startMs) else bleepCovers(bleeps, a, b))) continue
                 out += bleepSpanMsOf(ws[i])
             }
         }
         return out
     }
+
+    /**
+     * Whether an old bleep may be of a word with untrusted times that starts about [start]: a tenth of a second of it is around there.
+     * (The word's end says nothing: over music it takes in the pause after it.) When in doubt yes: a neighbour may get bleeped too, but
+     * a bleeped word does not come back into the text.
+     */
+    private fun maybeUnder(bleeps: TreeMap<Long, Long>, start: Long): Boolean {
+        val a = max(0L, start - LOOSE_BEFORE_MS)
+        val b = start + LOOSE_AFTER_MS
+        var covered = 0L
+        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) covered += max(0L, min(e, b) - max(s, a))
+        return covered >= LOOSE_UNDER_MS
+    }
+
+    private const val LOOSE_BEFORE_MS = 150L
+    private const val LOOSE_AFTER_MS = 400L
+    private const val LOOSE_UNDER_MS = 100L
 
     /** One subtitle from several (texts joined; word times kept if every part has them). */
     fun merge(cs: List<Cue>): Cue {

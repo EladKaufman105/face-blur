@@ -13,7 +13,7 @@ const load = (file) => {
 const lib = (name) => load(path.join(__dirname, '../src/lib', name))
 const { speechOnset, speechEnd, cueAppears, cueLeaves, wordsToCues, bleepSpan, maskCue, maskWarning, orphansOf, handWords } = lib('subtitles.ts')
 const { quietBelow } = lib('silence.ts')
-const { holdTimes } = lib('holdframes.ts')
+const { holdTimes, holdTimesUpTo } = lib('holdframes.ts')
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
 const near = (name, got, want) => { if (!(Math.abs(got - want) < 1e-9)) fail(`${name}: ${got} (wanted ${want})`) }
 const same = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: ${JSON.stringify(got)} (wanted ${JSON.stringify(want)})`) }
@@ -43,13 +43,18 @@ near('after the one before', cueAppears(1000, 950, 300), 1050)
 near('words 30 ms apart', cueAppears(1000, 950, 30), 990)
 near('words at the same start', cueAppears(1000, 950, 0), 990)
 
-// ---- a frozen stretch (one long frame) is drawn again while a subtitle is on it (the same cases as the app's HoldFramesTest)
+// ---- a frozen stretch (one long frame) is drawn again when a subtitle on it changes (the same cases as the app's HoldFramesTest)
 {
   const cue = [{ start: 1.2, end: 1.6 }]
-  same('an ordinary frame', holdTimes(1, 1 / 25, cue), [1])
-  same('no subtitle in it', holdTimes(3, 2, cue), [3])
-  const at = holdTimes(1, 1, cue)
-  if (at.length !== 30 || at[0] !== 1 || !at.every((x, i) => i === 0 || Math.abs(x - at[i - 1] - 1 / 30) < 1e-9)) fail('steps of a long frame: ' + at)
+  same('an ordinary frame', holdTimes(1.19, 0.04, cue, false), [1.19])
+  same('no subtitle in it', holdTimes(3, 2, cue, false), [3])
+  same('the changes', holdTimes(1, 1, cue, false), [1, 1.2, 1.6])
+  same('on all along', holdTimes(1.3, 0.2, cue, false), [1.3])
+  if (holdTimes(1.3, 0.2, cue, true).length < 6) fail('a moving effect moves')
+  if (holdTimes(0, 3600, cue, true).length > 20) fail('an hour of one picture')
+  const long = [{ start: 0, end: 60 }, { start: 60, end: 100 }]
+  const few = holdTimesUpTo(30, 0, 100, long, true)
+  if (few.length > 30 || !few.includes(60)) fail('at most so many in memory, the change among them: ' + few.length)
 }
 
 // ---- a sentence cut for its length leaves no word alone (the same cases as the app's SubLanguagesTest)

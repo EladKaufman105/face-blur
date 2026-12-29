@@ -333,6 +333,12 @@ jobs:
             ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-release-arm64-
 
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
       - name: Build release APK
         shell: bash
         run: |
@@ -421,6 +427,12 @@ jobs:
       # The test clips and models download in the background while the build is set up. OpenCV
       # first: they all fetch into this repository's FETCH_HEAD, one after another. whisper.cpp is
       # a clone of its own.
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
       - name: Fetch sources, and the test media in the background
         shell: bash
         run: |
@@ -591,6 +603,12 @@ jobs:
           restore-keys: |
             ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-debug-arm64-
+
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
 
       - name: Debug build and unit tests
         shell: bash

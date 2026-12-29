@@ -203,4 +203,22 @@ class FastSpeechTest {
         assertEquals(listOf(1), bleeped())
         assertTrue(Subtitles.bleepSpanMsOf(m.words[1].t).let { (a, b) -> m.bleeps.any { it.key <= a && it.value >= b } })
     }
+
+    /** Made again with a small model: a word bleeped before stays bleeped, and out of the text, over music and whatever its new times. */
+    @Test
+    fun aWordBleepedBeforeStaysBleepedWhenMadeAgainFast() {
+        // Said at 1000-1400, the next word at 2100, no quiet between them (music): the small model's word seems to last until then.
+        for (off in listOf(-250L, -100L, 0L, 50L, 100L, 250L)) {
+            val m = model()
+            val text = "אחת שתיים שלוש"
+            m.setSentences(listOf(com.elad.faceblur.edit.NewCue(100, 2700, text, "", "he", listOf(TimedWord(200, 500), TimedWord(1000, 1400).withDtw(900, 1510, true), TimedWord(2100, 2500)))))
+            assertTrue(m.toggleBleepWord(1))
+            val starts = listOf(200L, 1000L + off, 2100L)
+            val spans = LooseTimes.bleepSpans(starts, null, 2700)
+            val again = starts.mapIndexed { i, s -> TimedWord(s, starts.getOrElse(i + 1) { 2700L }).asLoose(spans[i].first, spans[i].second) }
+            m.setSentences(listOf(com.elad.faceblur.edit.NewCue(100, 2700, text, "", "he", again)))
+            assertTrue("off by $off", Subtitles.judgeCoversWord(m.bleeps, m.words[1].t))
+            assertTrue("still bleeped where it was", m.bleeps.any { it.key <= 900 && it.value >= 1510 })
+        }
+    }
 }

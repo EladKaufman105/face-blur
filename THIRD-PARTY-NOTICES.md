@@ -199,7 +199,19 @@ ONIT's own licence is not covered here.
   - Not fully verified: The holder is named from the project, not quoted from a notice; its LICENSE file is the bare licence text.
 - **whisper.cpp**: MIT. Copyright (c) 2023-2026 The ggml authors. Source: <https://github.com/ggml-org/whisper.cpp>.
 - **sherpa-onnx**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/sherpa-onnx>.
-  - sherpa-onnx 1.13.8, its static-link-onnxruntime Android library, unchanged. Runs the small Hebrew speech model.
+  - sherpa-onnx 1.13.8, built from its source without text to speech and speaker diarization (so without espeak-ng). Runs the small Hebrew speech model.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **OpenFst**: Apache-2.0. The OpenFst authors. Source: <https://github.com/csukuangfj/openfst>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **kaldi-native-fbank, kaldi-decoder, kaldifst, simple-sentencepiece**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/kaldi-decoder>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **Eigen**: MPL-2.0. The Eigen authors. Source: <https://gitlab.com/libeigen/eigen>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **JSON for Modern C++**: MIT. Copyright (c) Niels Lohmann. Source: <https://github.com/nlohmann/json>.
+  - Linked into sherpa-onnx's library.
   - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **tinyasr**: Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
   - Built from commit c2e03f26442a. Runs the small Arabic and Persian speech models.

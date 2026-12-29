@@ -3,7 +3,7 @@
 import { ALL_FORMATS, AudioSample, AudioSampleSource, BlobSource, BufferTarget, Conversion, Input, Mp3OutputFormat, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample, canEncodeAudio, canEncodeVideo, getFirstEncodableAudioCodec, type VideoCodec } from 'mediabunny'
 import { registerMp3Encoder } from '@mediabunny/mp3-encoder'
 import { DEFAULT_EXPORT, outputSize, videoBitrate, type ExportOptions, chooseCodec, outputFps } from '../lib/exportopts'
-import { holdTimes } from '../lib/holdframes'
+import { holdTimesUpTo } from '../lib/holdframes'
 import { maskAt, maskIndex, type Background, type PeopleMasks } from '../lib/background'
 import { ASPECT_RATIO, cropFraction, viewRect, type Steady } from '../lib/camera'
 
@@ -285,6 +285,8 @@ async function run(req: ExportRequest) {
         if (cuts.empty) return result
         return new VideoSample(result, { timestamp: cuts.out(ts), duration: cuts.kept(ts, ts + d) || d })
   }
+  // The pictures of one long frame are in memory together until they are encoded: about 250 MB of them at the most.
+  const maxHeld = Math.max(4, Math.floor(250e6 / (w * h * 4)))
   const conversion = await Conversion.init({
     input,
     output,
@@ -302,16 +304,21 @@ async function run(req: ExportRequest) {
       ...(o.fps > 0 && o.fps < srcFps - 0.5 ? { frameRate: o.fps } : {}),
       process: async (sample) => {
         frames++
-        // A frozen stretch of the source is one long frame: drawn again while subtitles are on it, so they change on time.
-        const at = holdTimes(sample.timestamp, sample.duration, cues)
+        // A frozen stretch of the source is one long frame: drawn again when a subtitle on it changes.
+        const at = holdTimesUpTo(maxHeld, sample.timestamp, sample.duration, cues, animated)
         if (at.length > 1) {
           const t = performance.now()
           const made: VideoSample[] = []
-          for (let k = 0; k < at.length; k++) {
-            if (!cuts.empty && cuts.isCut(at[k])) continue
-            const d = (at[k + 1] ?? sample.timestamp + sample.duration) - at[k]
-            const r = await one(sample, at[k], d)
-            made.push(r instanceof VideoSample ? r : new VideoSample(r, { timestamp: at[k], duration: d }))
+          try {
+            for (let k = 0; k < at.length; k++) {
+              if (!cuts.empty && cuts.isCut(at[k])) continue
+              const d = (at[k + 1] ?? sample.timestamp + sample.duration) - at[k]
+              const r = await one(sample, at[k], d)
+              made.push(r instanceof VideoSample ? r : new VideoSample(r, { timestamp: at[k], duration: d }))
+            }
+          } catch (e) {
+            for (const m of made) m.close()
+            throw e
           }
           blurFrames++
           blurMs += performance.now() - t

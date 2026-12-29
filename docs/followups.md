@@ -860,3 +860,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## The small speech models' phone trial (PR #202): not fixed in the PR
 
 - Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.
+- Subtitles made again in "Accurate" after bleeps made in "Fast": the old wide bleeps stay and can take the neighbouring words in. [app] - shrink an old loose bleep to the word that matches it.
+- The last word of the sound: the search for quiet starts 100 ms after its start, so with a start far too early its bleep can end after 600 ms. [app] - start the search later.
+- The free space checked for the Arabic and Persian packs is their packed size; the download and the unpacked files need more. [app]
+- `trial-apk.yml` alone makes a new beta (it is in neither list of `ci/promote-check.sh`), and its push trigger on `feature/fast-speech` is dead after the merge. [CI]

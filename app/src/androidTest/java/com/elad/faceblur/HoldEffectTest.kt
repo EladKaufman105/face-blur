@@ -27,7 +27,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** A real export of a clip with a frozen second: every frame is kept, and the long one is given again (the clip: see SpeechEnginesTest). */
+/** A real export of a clip with a frozen second: every frame is kept, and the long one is given again when the subtitle on it changes (the clip: see SpeechEnginesTest). */
 @RunWith(AndroidJUnit4::class)
 class HoldEffectTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -54,7 +54,7 @@ class HoldEffectTest {
         val src = File(ctx.cacheDir, "hold.mp4")
         instrumentation.context.assets.open("speech/hold.mp4.bin").use { i -> src.outputStream().use { i.copyTo(it) } }
         val times = frames(src)
-        val plan = HoldFrames.plan(times, listOf(1_300_000L to 1_700_000L))
+        val plan = HoldFrames.plan(times, 3_000_000, listOf(1_300_000L to 1_700_000L), animated = false)
         assertEquals("one frozen stretch in the clip", 1, plan.size)
         val out = File(ctx.cacheDir, "hold-out.mp4").apply { delete() }
         val done = CountDownLatch(1)
@@ -75,6 +75,6 @@ class HoldEffectTest {
         val got = frames(out)
         Log.i("SPEECHTEST", "hold: ${times.size} frames in, ${got.size} out, longest ${got.toList().zipWithNext { a, b -> b - a }.max()} us")
         assertEquals(times.size + plan.values.sumOf { it.size }, got.size)
-        assertTrue("no long frame left", got.toList().zipWithNext { a, b -> b - a }.all { it <= 100_000 })
+        for (want in listOf(1_300_000L, 1_700_000L)) assertTrue("a frame when the subtitle changes, at $want", got.any { kotlin.math.abs(it - want) < 2_000 })
     }
 }

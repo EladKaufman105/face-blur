@@ -186,6 +186,12 @@ jobs:
 
       # One Gradle run: the debug APK, the instrumented tests compile (they run after the merge),
       # the JVM unit tests.
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
       - name: Debug build and unit tests
         shell: bash
         run: |

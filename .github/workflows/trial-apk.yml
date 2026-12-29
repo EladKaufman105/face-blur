@@ -29,6 +29,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: true
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
       - name: Build the trial APK
         run: |
           bash ci/fetch-whisper.sh
@@ -101,6 +107,12 @@ jobs:
           ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc=size=640x360:rate=25:duration=3 -vf "select='not(between(t,1.02,1.98))'" -fps_mode vfr -c:v libx264 -bf 0 -pix_fmt yuv420p "$D/hold.mp4"
           for f in "$D"/*; do case "$f" in *.bin) ;; *) mv "$f" "$f.bin" ;; esac; done
           ls -la "$D"
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
       - name: Build
         run: |
           bash ci/fetch-whisper.sh

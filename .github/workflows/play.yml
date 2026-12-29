@@ -22,6 +22,8 @@ on:
       - 'ci/test_check_aab.sh'
       - 'ci/check-telemetry.py'
       - 'ci/fetch-bergamot.sh'
+      - 'ci/fetch-tinyasr.sh'
+      - 'ci/fetch-sherpa-onnx.sh'
       - 'ci/play-version.sh'
       - 'ci/test_play_version.sh'
       - 'app/build.gradle.kts'
@@ -41,7 +43,7 @@ env:
 jobs:
   bundle:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: The upload key's secrets are there
         if: github.event_name == 'workflow_dispatch'
@@ -128,8 +130,9 @@ jobs:
         run: |
           bash ci/fetch-whisper.sh
           bash ci/fetch-bergamot.sh
-          bash ci/fetch-tinyasr.sh
-          bash ci/fetch-sherpa-onnx.sh
+          # (A tag from before the small speech models has neither.)
+          if [ -f ci/fetch-tinyasr.sh ]; then ABIS=arm64-v8a bash ci/fetch-tinyasr.sh; fi
+          if [ -f ci/fetch-sherpa-onnx.sh ]; then ABIS=arm64-v8a bash ci/fetch-sherpa-onnx.sh; fi
           bash ci/fetch-opencv.sh
           chmod +x gradlew
 
