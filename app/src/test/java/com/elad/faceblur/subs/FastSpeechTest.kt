@@ -182,4 +182,25 @@ class FastSpeechTest {
         assertEquals(bleeps, again.bleeps.toMap())
         checkWords(reopened(again))
     }
+
+    /** A wide bleep reaches into its neighbours: they must not look bleeped while part of them is heard. */
+    @Test
+    fun aNeighboursWideBleepDoesNotMakeALooseWordLookBleeped() {
+        val starts = listOf(1000L, 1400L, 1700L, 2100L)
+        val spans = LooseTimes.bleepSpans(starts, null, 2600)
+        val words = starts.mapIndexed { i, s -> TimedWord(s, starts.getOrElse(i + 1) { 2600L }).asLoose(spans[i].first, spans[i].second) }
+        val m = model()
+        m.setSentences(listOf(com.elad.faceblur.edit.NewCue(900, 2700, "אחת שתיים שלוש ארבע", "", "he", words)))
+        fun bleeped() = m.words.indices.filter { Subtitles.judgeCoversWord(m.bleeps, m.words[it].t) }
+        assertTrue(m.toggleBleepWord(0))
+        // Word 1 (1400-1700) is under it up to 1650, most of its time, and is still heard.
+        assertTrue(m.bleeps.any { it.key <= 700 && it.value == 1650L })
+        assertEquals(listOf(0), bleeped())
+        // A tap on it bleeps it whole, and taking the first off leaves it whole.
+        assertTrue(m.toggleBleepWord(1))
+        assertEquals(listOf(0, 1), bleeped())
+        assertFalse(m.toggleBleepWord(0))
+        assertEquals(listOf(1), bleeped())
+        assertTrue(Subtitles.bleepSpanMsOf(m.words[1].t).let { (a, b) -> m.bleeps.any { it.key <= a && it.value >= b } })
+    }
 }

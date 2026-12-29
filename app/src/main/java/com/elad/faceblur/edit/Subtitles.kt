@@ -232,8 +232,12 @@ object Subtitles {
         return judgeCoversWord(bleeps, w)
     }
 
-    /** [judgeCovers] of a word of the recording's list. */
+    /**
+     * [judgeCovers] of a word of the recording's list. A word with untrusted times ([TimedWord.loose]) is bleeped only when all of its
+     * bleep span is: a neighbour's wide bleep reaches into it, and by half of its short time it would look bleeped while it is heard.
+     */
     fun judgeCoversWord(bleeps: TreeMap<Long, Long>, w: TimedWord): Boolean {
+        if (w.loose) return bleepSpanMsOf(w).let { (a, b) -> bleepCovers(bleeps, a, b, 100) }
         if (w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return bleepCovers(bleeps, w.startMs, max(w.endMs, w.startMs + 80))
         return bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, com.elad.faceblur.gen.BleepConst.DTW_JUDGE_PERCENT)
     }
