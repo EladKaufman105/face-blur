@@ -13,9 +13,9 @@ ONIT's own licence is not covered here.
 ### Pack `faces` (face blur, batches and templates with blur)
 
 - **RetinaFace (MobileNetV2)** (`retinaface_mv2.onnx`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
-  - Trained on WIDER FACE. Architecture after biubug6/Pytorch_Retinaface (MIT).
-  - Not fully verified: The weights' terms are taken from the repository's MIT licence; the WIDER FACE dataset's own terms (shuoyang1213.me) could not be reached.
+  - The weights' licence is the repository's MIT. Trained on the WIDER FACE dataset, whose page (shuoyang1213.me/WIDERFACE) states "Creative Common License (cc by-nc-nd)", a non-commercial licence, and says nothing about models trained on it. Architecture after biubug6/Pytorch_Retinaface (MIT).
 - **YuNet (OpenCV Zoo)** (`face_detection_yunet_2023mar.onnx`): MIT. Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet>.
+  - The model's licence is MIT (OpenCV Zoo). Its training code (github.com/ShiqiYu/libfacedetection.train, linked from the OpenCV Zoo page) says it is trained on the WIDER FACE dataset, whose page (shuoyang1213.me/WIDERFACE) states "Creative Common License (cc by-nc-nd)", a non-commercial licence, and says nothing about models trained on it.
 - **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-1280x736.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
   - Converted to TFLite (float16 weights) from the RetinaFace ONNX model above.
 - **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-736x1280.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
@@ -26,10 +26,10 @@ ONIT's own licence is not covered here.
 - **PP-HumanSeg (OpenCV Zoo)** (`human_segmentation_pphumanseg_2023mar.onnx`): Apache-2.0. Copyright (c) 2021 PaddlePaddle Authors. All Rights Reserved. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg>.
 - **LR-ASPP MobileNetV3** (`lraspp_mbv3_512x288_fp16.onnx`): BSD-3-Clause. Copyright (c) Soumith Chintala 2016. Source: <https://github.com/pytorch/vision>.
   - torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.
-  - Not fully verified: The code's licence is torchvision's BSD-3-Clause; whether the pretrained weights (trained on a COCO subset) carry any further terms could not be checked (pytorch.org unreachable).
+  - Not fully verified: The code's licence is torchvision's BSD-3-Clause. torchvision's README says its pre-trained models "may have their own licenses or terms and conditions derived from the dataset used for training" (these weights: a COCO subset), so whether further terms apply to them is open.
 - **LR-ASPP MobileNetV3** (`lraspp_mbv3_288x512_fp16.onnx`): BSD-3-Clause. Copyright (c) Soumith Chintala 2016. Source: <https://github.com/pytorch/vision>.
   - torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.
-  - Not fully verified: The code's licence is torchvision's BSD-3-Clause; whether the pretrained weights (trained on a COCO subset) carry any further terms could not be checked (pytorch.org unreachable).
+  - Not fully verified: The code's licence is torchvision's BSD-3-Clause. torchvision's README says its pre-trained models "may have their own licenses or terms and conditions derived from the dataset used for training" (these weights: a COCO subset), so whether further terms apply to them is open.
 
 ### Pack `speakers` (speaker colors in subtitles)
 
@@ -40,7 +40,7 @@ ONIT's own licence is not covered here.
 ### Pack `identity` (grouping the faces of one person)
 
 - **SFace (OpenCV Zoo)** (`face_recognition_sface_2021dec.onnx`): Apache-2.0. Copyright (C) 2021 Shenzhen Institute of Artificial Intelligence and Robotics for Society. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface>.
-  - MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged.
+  - MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged. The OpenCV Zoo's README says "All files in this directory are licensed under Apache 2.0 License" and names no training dataset.
 
 ### Pack `selfie` (selfie detection mode (one close face))
 
@@ -51,8 +51,7 @@ ONIT's own licence is not covered here.
 ### Pack `speech-he` (Hebrew subtitles (ivrit.ai Whisper))
 
 - **ivrit.ai Whisper large-v3-turbo (Hebrew)** (`ggml-ivrit-large-v3-turbo-q5_0.bin`): Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml>.
-  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml and quantized to q5_0.
-  - Not fully verified: Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read.
+  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml and quantized to q5_0. Apache-2.0 per the model card of ivrit-ai/whisper-large-v3-turbo-ggml and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29).
 
 ### Pack `speech-any` (subtitles in any language (multilingual Whisper))
 
@@ -63,8 +62,7 @@ ONIT's own licence is not covered here.
 ### Pack `speech-he-q8` (Hebrew subtitles, more accurate (ivrit.ai Whisper q8_0))
 
 - **ivrit.ai Whisper large-v3-turbo (Hebrew)** (`ggml-ivrit-large-v3-turbo-q8_0.bin`): Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml>.
-  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1).
-  - Not fully verified: Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read.
+  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1). Apache-2.0 per the model card of ivrit-ai/whisper-large-v3-turbo-ggml and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29).
 
 ### Pack `speech-any-q8` (subtitles in any language, more accurate (multilingual Whisper q8_0))
 
@@ -86,14 +84,13 @@ ONIT's own licence is not covered here.
 ## Other models
 
 - **ML Kit translation (Google)**: Google ML Kit Terms of Service. Google LLC. Source: <https://developers.google.com/ml-kit/terms>.
-  - On-device translation models (Hebrew and English), downloaded and managed by Google's ML Kit under Google's terms, not by ONIT's own downloader.
-  - Not fully verified: developers.google.com could not be reached: the terms' text was not read, and none is bundled. The link is the terms' address.
+  - On-device translation models (Hebrew, English, Arabic and Persian), downloaded and managed by Google's ML Kit under Google's terms, not by ONIT's own downloader. The terms (page last modified 2025-05-14) include the Google APIs Terms of Service; the translation terms (developers.google.com/ml-kit/language/translation/translation-terms) require Google Cloud Translation's attribution. Translations are powered by Google Translate. Google's disclaimer: THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+  - Not fully verified: No licence text is bundled: the terms are Google's web pages, which can change; they were read as summaries, not word for word (2026-12-29).
 - **Whisper, ONNX export with word timings (web)**: MIT. Copyright (c) 2022 OpenAI. Source: <https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped>.
   - The web app's subtitles run onnx-community's exports of OpenAI Whisper (base, small, large-v3-turbo) through Transformers.js; they download from Hugging Face on first use and stay in the browser.
   - Not fully verified: huggingface.co could not be reached: MIT is OpenAI Whisper's licence (verified at github.com/openai/whisper); the export repos' own cards were not read.
 - **ivrit.ai Whisper large-v3-turbo, community ONNX export (web)**: Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/instush/ivrit-whisper-large-v3-turbo-timestamped-onnx>.
-  - A community ONNX export of ivrit.ai's Hebrew fine-tune of Whisper large-v3-turbo (itself MIT, Copyright (c) 2022 OpenAI, at its base), pinned to one commit.
-  - Not fully verified: huggingface.co could not be reached: Apache-2.0 is what the repository already stated; neither the export's card nor ivrit.ai's was read.
+  - A community ONNX export (not an official ivrit.ai release) of ivrit.ai's Hebrew fine-tune of Whisper large-v3-turbo (itself MIT, Copyright (c) 2022 OpenAI, at its base), pinned to one commit. Apache-2.0 per the export's model card and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29).
 
 ## Libraries
 

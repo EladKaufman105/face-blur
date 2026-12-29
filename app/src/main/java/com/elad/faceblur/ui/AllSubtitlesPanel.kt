@@ -390,6 +390,14 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             PanelHeader(t("הטקסט"), Feature.SUBTITLES.tint, { ctrl.listEditor = false })
+            // Above what scrolls: the credit stays in view beside the translations.
+            val translated by remember(ctrl) {
+                derivedStateOf {
+                    ctrl.version
+                    ctrl.hasTranslation
+                }
+            }
+            if (translated) TranslateCredit(Modifier.padding(horizontal = Space.L))
             openWarned?.let { OpenLineWarning(it, Modifier.padding(horizontal = Space.L, vertical = Space.XS)) }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f).testTag(Tags.LINE_LIST),

@@ -179,6 +179,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // The video above shows the translations too.
+                if (ctrl.hasTranslation) TranslateCredit()
             }
 
             // Progress is in the strip under the video; messages stay in view whatever is folded.
@@ -225,7 +227,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     PanelActions(Modifier.padding(horizontal = Space.L)) {
                         ActionItem(
                             AppIcons.Translate,
-                            if (ctrl.hasTranslation) t("השלם תרגום") else t("הוסף תרגום"),
+                            if (ctrl.hasTranslation) t("השלמת תרגום עם Google") else t("תרגום עם Google"),
                             { ctrl.translateSubtitles() },
                             note = if (ctrl.hasTranslation) {
                                 listOfNotNull(
@@ -323,7 +325,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(t("הוסף תרגום"), style = MaterialTheme.typography.titleSmall)
+                                Text(t("תרגום עם Google"), style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
                                     style = MaterialTheme.typography.bodySmall,
@@ -489,6 +491,7 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
                 OutlinedTextField(spoken, { spoken = it }, label = { Text(t("טקסט")) }, modifier = Modifier.fillMaxWidth())
                 if (showTranslation) {
                     OutlinedTextField(translation, { translation = it }, label = { Text(t("תרגום")) }, modifier = Modifier.fillMaxWidth())
+                    TranslateCredit()
                     HiddenTranslationNote(ctrl, c)
                 }
                 // Who says it.

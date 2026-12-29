@@ -231,6 +231,7 @@ object Tags {
     const val LINE_CLOSE = "subs.line.close"
     const val LINE_TEXT = "subs.line.text"
     const val LINE_TRANSLATION = "subs.line.translation"
+    const val TRANSLATE_CREDIT = "subs.translate.credit"
     const val LINE_CUT = "subs.line.cut"
     const val LINE_SPLIT = "subs.line.split"
     const val LINE_MERGE = "subs.line.merge"
