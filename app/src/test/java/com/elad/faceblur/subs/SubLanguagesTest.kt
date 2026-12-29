@@ -3,6 +3,7 @@ package com.elad.faceblur.subs
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.edit.Subtitles
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
