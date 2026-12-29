@@ -207,6 +207,9 @@ ONIT's own licence is not covered here.
 - **kaldi-native-fbank, kaldi-decoder, kaldifst, simple-sentencepiece**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/kaldi-decoder>.
   - Linked into sherpa-onnx's library.
   - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **KISS FFT**: BSD-3-Clause. Copyright (c) 2003-2010 Mark Borgerding. Source: <https://github.com/mborgerding/kissfft>.
+  - Linked into sherpa-onnx's library (through kaldi-native-fbank).
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **Eigen**: MPL-2.0. The Eigen authors. Source: <https://gitlab.com/libeigen/eigen>.
   - Linked into sherpa-onnx's library.
   - Not fully verified: The holder is named from the project, not quoted from a notice.

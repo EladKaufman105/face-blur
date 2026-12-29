@@ -864,3 +864,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The last word of the sound: the search for quiet starts 100 ms after its start, so with a start far too early its bleep can end after 600 ms. [app] - start the search later.
 - The free space checked for the Arabic and Persian packs is their packed size; the download and the unpacked files need more. [app]
 - `trial-apk.yml` alone makes a new beta (it is in neither list of `ci/promote-check.sh`), and its push trigger on `feature/fast-speech` is dead after the merge. [CI]
+- Each time subtitles are made again in "Fast", a wide old bleep can take in one more word on each side. [app] - the same fix as the line above about old loose bleeps.
+- Web: the changes of the subtitles themselves are not capped in one very long frozen frame (minutes long, hundreds of subtitles): its pictures are in memory together. [web] - encode them in batches.

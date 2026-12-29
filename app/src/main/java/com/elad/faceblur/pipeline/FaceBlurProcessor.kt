@@ -434,7 +434,8 @@ class FaceBlurProcessor(private val context: Context) {
         if (export.watermark.enabled(context)) overlays += WatermarkOverlay(context, export.watermark)
         val subsEffect = if (overlays.isEmpty()) emptyList() else listOf<Effect>(OverlayEffect(ImmutableList.copyOf(overlays)))
         // A frozen stretch of the source is one long frame: given again when a subtitle on it changes.
-        val holdPlan = if (burn.isEmpty()) emptyMap() else HoldFrames.plan(analysis.times, info.durationMs * 1000, burn.map { it.startUs to it.endUs }, subStyle.effect != SubEffect.NONE, max(HoldFrames.STEP_US, (1_000_000 / max(1f, export.fps.toFloat().takeIf { it > 0 } ?: 30f)).toLong()))
+        val cutUs = model.removed.map { (a, b) -> a * 1000 to b * 1000 }
+        val holdPlan = if (burn.isEmpty()) emptyMap() else HoldFrames.plan(analysis.times, info.durationMs * 1000, burn.map { it.startUs to it.endUs }, subStyle.effect != SubEffect.NONE, max(HoldFrames.STEP_US, (1_000_000 / max(1f, export.fps.toFloat().takeIf { it > 0 } ?: 30f)).toLong()), cutUs)
         val holdEffect = if (holdPlan.isEmpty()) emptyList() else listOf<Effect>(HoldEffect(holdPlan))
         val share = decodeShare(model, audio, sound)
         val chain = audioChain(model, audio, bleepLevels(info, model, audio, sound, share, onProgress))

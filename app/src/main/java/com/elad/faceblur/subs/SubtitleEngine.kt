@@ -386,7 +386,7 @@ object SubtitleEngine {
         val most = min(3, before.size - 2)
         if (most < 1) return 0
         return (1..most).firstOrNull { n ->
-            before[before.size - n - 1].trimEnd().lastOrNull() in COMMAS && before.takeLast(n).sumOf { it.length + 1 } + lone.length <= MAX_CHARS
+            before[before.size - n - 1].trimEnd().lastOrNull()?.let { it in COMMAS } == true && before.takeLast(n).sumOf { it.length + 1 } + lone.length <= MAX_CHARS
         } ?: 1
     }
 

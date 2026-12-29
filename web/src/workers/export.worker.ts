@@ -305,7 +305,7 @@ async function run(req: ExportRequest) {
       process: async (sample) => {
         frames++
         // A frozen stretch of the source is one long frame: drawn again when a subtitle on it changes.
-        const at = holdTimesUpTo(maxHeld, sample.timestamp, sample.duration, cues, animated)
+        const at = holdTimesUpTo(maxHeld, sample.timestamp, sample.duration, cues, animated, cutList ?? [])
         if (at.length > 1) {
           const t = performance.now()
           const made: VideoSample[] = []

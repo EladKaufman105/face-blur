@@ -5,11 +5,15 @@
  */
 const LONG = 0.1
 const STEP = 1 / 30
+type Stretch = readonly [number, number] | number[]
 /** No step this close to another frame. */
 const NEAR = 0.005
 
-/** The times at which a frame shown from [start] for [duration] is drawn: at its start, and at every change after it. */
-export function holdTimes(start: number, duration: number, cues: { start: number; end: number }[], animated: boolean, step = STEP): number[] {
+/**
+ * The times at which a frame shown from [start] for [duration] is drawn: at its start, and at every change after it. [cuts]: the stretches
+ * taken out later (start, end): what changed inside one shows where it ends. (Times inside a cut are dropped there.)
+ */
+export function holdTimes(start: number, duration: number, cues: { start: number; end: number }[], animated: boolean, step = STEP, cuts: Stretch[] = []): number[] {
   const end = start + duration
   if (!(duration > LONG)) return [start]
   const edges = new Set<number>()
@@ -23,6 +27,7 @@ export function holdTimes(start: number, duration: number, cues: { start: number
       for (let k = 1; from + k * step < to; k++) steps.push(from + k * step)
     }
   }
+  if (edges.size) for (const c of cuts) edges.add(c[1])
   const out = [start]
   // The changes themselves always; a step only where it is not right beside another time.
   for (const t of [...edges, ...steps].sort((a, b) => a - b)) {
@@ -37,12 +42,12 @@ export function holdTimes(start: number, duration: number, cues: { start: number
  * [holdTimes], but at most [most] pictures (they are all in memory until they are encoded): with more, the steps of a moving effect go
  * further apart, down to the changes alone. Those are never left out.
  */
-export function holdTimesUpTo(most: number, start: number, duration: number, cues: { start: number; end: number }[], animated: boolean): number[] {
+export function holdTimesUpTo(most: number, start: number, duration: number, cues: { start: number; end: number }[], animated: boolean, cuts: Stretch[] = []): number[] {
   if (animated) {
     for (let step = STEP; step <= duration; step *= 2) {
-      const at = holdTimes(start, duration, cues, true, step)
+      const at = holdTimes(start, duration, cues, true, step, cuts)
       if (at.length <= most) return at
     }
   }
-  return holdTimes(start, duration, cues, false)
+  return holdTimes(start, duration, cues, false, STEP, cuts)
 }

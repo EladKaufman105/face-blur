@@ -52,6 +52,8 @@ near('words at the same start', cueAppears(1000, 950, 0), 990)
   same('on all along', holdTimes(1.3, 0.2, cue, false), [1.3])
   if (holdTimes(1.3, 0.2, cue, true).length < 6) fail('a moving effect moves')
   if (holdTimes(0, 3600, cue, true).length > 20) fail('an hour of one picture')
+  // A line appears inside a cut and is still on after it: it shows where the cut ends.
+  same('a change inside a cut', holdTimes(10, 20, [{ start: 10, end: 13.9 }, { start: 13.9, end: 16 }], false, 1 / 30, [[12, 14]]), [10, 13.9, 14, 16])
   const long = [{ start: 0, end: 60 }, { start: 60, end: 100 }]
   const few = holdTimesUpTo(30, 0, 100, long, true)
   if (few.length > 30 || !few.includes(60)) fail('at most so many in memory, the change among them: ' + few.length)

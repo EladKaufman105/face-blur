@@ -68,15 +68,19 @@ object Subtitles {
     }
 
     /**
-     * Whether an old bleep may be of a word with untrusted times that starts about [start]: a tenth of a second of it is around there.
-     * (The word's end says nothing: over music it takes in the pause after it.) When in doubt yes: a neighbour may get bleeped too, but
+     * Whether an old bleep may be of a word with untrusted times that starts about [start]: a tenth of a second of it is around there,
+     * or half of a shorter one. (The word's end says nothing: over music it takes in the pause after it.) When in doubt yes: a neighbour may get bleeped too, but
      * a bleeped word does not come back into the text.
      */
     private fun maybeUnder(bleeps: TreeMap<Long, Long>, start: Long): Boolean {
         val a = max(0L, start - LOOSE_BEFORE_MS)
         val b = start + LOOSE_AFTER_MS
         var covered = 0L
-        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) covered += max(0L, min(e, b) - max(s, a))
+        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) {
+            val part = max(0L, min(e, b) - max(s, a))
+            if (part > 0 && part * 2 >= e - s) return true
+            covered += part
+        }
         return covered >= LOOSE_UNDER_MS
     }
 

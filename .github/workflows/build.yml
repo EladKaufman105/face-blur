@@ -424,15 +424,15 @@ jobs:
             app/src/androidTest/assets/models/*.spm
           key: test-models-${{ hashFiles('app/src/main/assets/model-registry.json') }}
 
-      # The test clips and models download in the background while the build is set up. OpenCV
-      # first: they all fetch into this repository's FETCH_HEAD, one after another. whisper.cpp is
-      # a clone of its own.
       # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
       - uses: actions/cache@v5
         with:
           path: app/libs
           key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
 
+      # The test clips and models download in the background while the build is set up. OpenCV
+      # first: they all fetch into this repository's FETCH_HEAD, one after another. whisper.cpp is
+      # a clone of its own.
       - name: Fetch sources, and the test media in the background
         shell: bash
         run: |

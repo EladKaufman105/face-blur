@@ -220,5 +220,17 @@ class FastSpeechTest {
             assertTrue("off by $off", Subtitles.judgeCoversWord(m.bleeps, m.words[1].t))
             assertTrue("still bleeped where it was", m.bleeps.any { it.key <= 900 && it.value >= 1510 })
         }
+        // A very short word of a project with no DTW times: a bleep of 80 ms.
+        for (off in listOf(-250L, 0L, 100L)) {
+            val m = model()
+            val text = "אחת לא שלוש"
+            m.setSentences(listOf(com.elad.faceblur.edit.NewCue(100, 2700, text, "", "he", listOf(TimedWord(200, 500), TimedWord(1000, 1080), TimedWord(2100, 2500)))))
+            assertTrue(m.toggleBleepWord(1))
+            val starts = listOf(200L, 1000L + off, 2100L)
+            val spans = LooseTimes.bleepSpans(starts, null, 2700)
+            val again = starts.mapIndexed { i, s -> TimedWord(s, starts.getOrElse(i + 1) { 2700L }).asLoose(spans[i].first, spans[i].second) }
+            m.setSentences(listOf(com.elad.faceblur.edit.NewCue(100, 2700, text, "", "he", again)))
+            assertTrue("a short bleep, off by $off", Subtitles.judgeCoversWord(m.bleeps, m.words[1].t))
+        }
     }
 }

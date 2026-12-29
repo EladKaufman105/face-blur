@@ -20,8 +20,11 @@ object HoldFrames {
     /** No step this close to another frame. */
     private const val NEAR_US = 5_000L
 
-    /** The times (after [startUs]) at which a frame lasting until [endUs] is given again for the subtitles [cues] (start, end). */
-    fun times(startUs: Long, endUs: Long, cues: List<Pair<Long, Long>>, animated: Boolean, stepUs: Long = STEP_US): LongArray {
+    /**
+     * The times (after [startUs]) at which a frame lasting until [endUs] is given again for the subtitles [cues] (start, end). [cuts]:
+     * the stretches taken out later (start, end): what changed inside one shows where it ends. (Times inside a cut are dropped there.)
+     */
+    fun times(startUs: Long, endUs: Long, cues: List<Pair<Long, Long>>, animated: Boolean, stepUs: Long = STEP_US, cuts: List<Pair<Long, Long>> = emptyList()): LongArray {
         if (endUs - startUs <= LONG_US) return LongArray(0)
         val edges = java.util.TreeSet<Long>()
         val steps = java.util.TreeSet<Long>()
@@ -37,6 +40,7 @@ object HoldFrames {
                 }
             }
         }
+        if (edges.isNotEmpty()) for ((_, b) in cuts) edges += b
         // The changes themselves always; a step only where it is not right beside another time.
         val out = ArrayList<Long>()
         for (t in (edges + steps).sorted()) {
@@ -48,12 +52,20 @@ object HoldFrames {
         return out.toLongArray()
     }
 
-    /** For the video's frame [times] (the last one lasts until [endUs]): each frame that is given again, with when. */
-    fun plan(times: LongArray, endUs: Long, cues: List<Pair<Long, Long>>, animated: Boolean, stepUs: Long = STEP_US): Map<Long, LongArray> {
+    /**
+     * For the video's frame [times] (the last one lasts until [endUs]): each frame that is given again, with when. The file gives its
+     * last frame the length of the one before it, so where the picture may stop (the end, or a cut) a frame given again is also given
+     * twice just before that: the video does not come out longer than it is.
+     */
+    fun plan(times: LongArray, endUs: Long, cues: List<Pair<Long, Long>>, animated: Boolean, stepUs: Long = STEP_US, cuts: List<Pair<Long, Long>> = emptyList()): Map<Long, LongArray> {
         val out = HashMap<Long, LongArray>()
         for (i in times.indices) {
             val next = if (i + 1 < times.size) times[i + 1] else endUs
-            times(times[i], next, cues, animated, stepUs).let { if (it.isNotEmpty()) out[times[i]] = it }
+            val again = times(times[i], next, cues, animated, stepUs, cuts)
+            if (again.isEmpty()) continue
+            val stops = cuts.map { it.first }.filter { it > times[i] && it <= next } + if (i == times.size - 1) listOf(next) else emptyList()
+            val tails = stops.flatMap { listOf(it - 2 * stepUs, it - stepUs) }.filter { it > times[i] }
+            out[times[i]] = (again.toList() + tails).distinct().sorted().toLongArray()
         }
         return out
     }
