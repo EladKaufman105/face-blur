@@ -3,9 +3,9 @@ package com.elad.faceblur.subs
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.edit.Subtitles
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,13 +25,6 @@ class SubLanguagesTest {
     fun speechChoicesAreInTheWebsOrder() {
         assertEquals(listOf("auto", "he", "ar", "en", "fa"), SubLanguages.SPEECH)
         assertEquals(setOf("he", "en", "ar", "fa"), SubLanguages.TRANSLATION.toSet())
-    }
-
-    @Test
-    fun mlKitCodesExistForTheFourLanguagesOnly() {
-        for (l in listOf("he", "en", "ar", "fa")) assertEquals(l, SubLanguages.mlKitTag(l))
-        assertNull(SubLanguages.mlKitTag("auto"))
-        assertNull(SubLanguages.mlKitTag(""))
     }
 
     @Test

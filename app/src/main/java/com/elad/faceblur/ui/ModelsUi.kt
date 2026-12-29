@@ -75,7 +75,6 @@ import com.elad.faceblur.models.NetDecision
 import com.elad.faceblur.models.NetworkRule
 import com.elad.faceblur.models.PackId
 import com.elad.faceblur.models.PackStatus
-import com.elad.faceblur.models.TranslationPacks
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -93,6 +92,9 @@ fun packName(id: PackId): String = when (id) {
     PackId.SPEECH_HE_Q8 -> t("כתוביות בעברית, מדויק יותר")
     PackId.SPEECH_ANY_Q8 -> t("כתוביות בכל שפה, מדויק יותר")
     PackId.SPEECH_ANY_SMALL -> t("כתוביות בכל שפה, מהיר יותר")
+    PackId.TRANSLATE_HE -> t("תרגום עברית ↔ אנגלית")
+    PackId.TRANSLATE_AR -> t("תרגום ערבית ↔ אנגלית")
+    PackId.TRANSLATE_FA -> t("תרגום פרסית ↔ אנגלית")
     PackId.SPEECH_HE_FAST -> t("כתוביות בעברית, מהיר יותר")
     PackId.SPEECH_AR_FAST -> t("כתוביות בערבית, מהיר יותר")
     PackId.SPEECH_FA_FAST -> t("כתוביות בפרסית, מהיר יותר")
@@ -110,6 +112,7 @@ private fun packDesc(id: PackId): String = when (id) {
     PackId.SPEECH_HE_Q8 -> t("Whisper של ivrit.ai בדיוק גבוה יותר: קובץ גדול יותר, מהיר יותר ברוב הטלפונים החדשים")
     PackId.SPEECH_ANY_Q8 -> t("Whisper רב-לשוני בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
     PackId.SPEECH_ANY_SMALL -> t("Whisper קטן רב-לשוני: מהיר וקטן, פחות מדויק")
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> t("מודלי התרגום של Firefox (Mozilla), על המכשיר")
     PackId.SPEECH_HE_FAST -> t("Zipformer של ivrit.ai: מהיר וקטן, פחות מדויק")
     PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST -> t("tinyasr: מהיר וקטן, פחות מדויק")
 }
@@ -125,6 +128,9 @@ private fun packEnables(id: PackId): String = when (id) {
     PackId.SPEECH_ANY -> t("מאפשר: תמלול בשפות נוספות")
     PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8 -> t("מאפשר: תמלול מדויק יותר")
     PackId.SPEECH_ANY_SMALL, PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST -> t("מאפשר: תמלול מהיר יותר")
+    PackId.TRANSLATE_HE -> t("מאפשר: כתוביות בשתי השפות")
+    PackId.TRANSLATE_AR -> t("מאפשר: תרגום מערבית ולערבית (עם עברית: גם החבילה שלה)")
+    PackId.TRANSLATE_FA -> t("מאפשר: תרגום מפרסית ולפרסית (עם עברית: גם החבילה שלה)")
 }
 
 private fun packIcon(id: PackId): ImageVector = when (id) {
@@ -134,6 +140,7 @@ private fun packIcon(id: PackId): ImageVector = when (id) {
     PackId.IDENTITY -> AppIcons.Person
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
     PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST -> AppIcons.Subtitles
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> AppIcons.Translate
 }
 
 private fun needTitle(id: PackId): String = when (id) {
@@ -144,6 +151,7 @@ private fun needTitle(id: PackId): String = when (id) {
     PackId.IDENTITY -> t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
     PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> t("כדי לתרגם צריך את חבילת התרגום")
 }
 
 private fun needBody(id: PackId): String = when (id) {
@@ -154,6 +162,7 @@ private fun needBody(id: PackId): String = when (id) {
     PackId.IDENTITY -> t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
     PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST -> t("הורדה חד-פעמית, גדולה. מומלץ ב-Wi-Fi.")
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> t("הורדה חד-פעמית. התרגום נעשה על המכשיר.")
 }
 
 private fun failText(r: FailReason): String = when (r) {
@@ -175,7 +184,7 @@ internal fun modelSize(bytes: Long, approx: Boolean = false): String {
 }
 
 /** The packs in the order the screens list them. */
-private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL, PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST)
+private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL, PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST, PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA)
 
 @Composable
 internal fun rememberDownloads(): ModelDownloads {
@@ -184,11 +193,11 @@ internal fun rememberDownloads(): ModelDownloads {
 }
 
 /**
- * Asks for packs (and translation's, with [translation]) from a tap, by the user's network rule
- * (it may ask first); tells the user when it waits for a connection.
+ * Asks for packs from a tap, by the user's network rule (it may ask first); tells the user when
+ * it waits for a connection.
  */
-internal fun requestPacks(ctx: android.content.Context, d: ModelDownloads, ids: List<PackId>, translation: Boolean = false) {
-    if (d.request(ids, translation) == NetDecision.WAIT_NETWORK) {
+internal fun requestPacks(ctx: android.content.Context, d: ModelDownloads, ids: List<PackId>) {
+    if (d.request(ids) == NetDecision.WAIT_NETWORK) {
         Toast.makeText(ctx, t("אין חיבור. ההורדה תתחיל כשתהיה רשת."), Toast.LENGTH_LONG).show()
     }
 }
@@ -411,9 +420,6 @@ internal fun NetworkRuleControl(rule: NetworkRule, onChange: (NetworkRule) -> Un
 
 private enum class SheetView { INTRO, CHOOSE, PROGRESS }
 
-/** A line of the sheet's lists: the ML Kit translation pack, or a model pack. */
-private const val TRANSLATE = "translate"
-
 /**
  * The first-launch sheet ("ONIT's models"): download all, or choose packs from a checklist, with
  * the mobile-data rule; then their progress. Closing it in any way marks it seen.
@@ -423,14 +429,12 @@ private const val TRANSLATE = "translate"
 internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
-    LaunchedEffect(Unit) { TranslationPacks.refresh() }
     var view by rememberSaveable { mutableStateOf(SheetView.INTRO) }
     val statuses = d.store.statuses
     val available = ORDER.filter { statuses[it]?.installed != Installed.PENDING }
     fun ready(id: PackId) = statuses[id]?.installed == Installed.READY
-    val translateReady = TranslationPacks.state == TranslationPacks.State.READY
     var chosen by remember {
-        mutableStateOf(available.filter { d.store.registry[it].recommended && !ready(it) }.map { it.key }.toSet() + (if (translateReady) emptySet() else setOf(TRANSLATE)))
+        mutableStateOf(available.filter { d.store.registry[it].recommended && !ready(it) }.map { it.key }.toSet())
     }
     val close = {
         d.prefs.markIntroSeen()
@@ -438,13 +442,12 @@ internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
     }
     fun start(keys: Set<String>) {
         val ids = available.filter { it.key in keys && !ready(it) }
-        // Translation goes with the packs, by the same question and answer (nothing starts before it).
-        requestPacks(ctx, d, ids, translation = TRANSLATE in keys && !translateReady)
+        requestPacks(ctx, d, ids)
         d.prefs.markIntroSeen()
         view = SheetView.PROGRESS
     }
     val missingAll = available.filter { !ready(it) }
-    val missingBytes = missingAll.sumOf { statuses[it]?.pack?.bytes ?: 0L } + (if (translateReady) 0L else TranslationPacks.APPROX_BYTES)
+    val missingBytes = missingAll.sumOf { statuses[it]?.pack?.bytes ?: 0L }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier
@@ -461,7 +464,7 @@ internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
                     FeatureTile(AppIcons.CloudDownload, MaterialTheme.colorScheme.primary, 56.dp)
                     Text(t("המודלים של ONIT"), style = AppType.Title)
                     Text(
-                        t("הכל רץ על הטלפון שלך. כדי שהאפליקציה תישאר קטנה, המודלים יורדים בנפרד, פעם אחת, מ-GitHub, מ-Hugging Face ומ-Google."),
+                        t("הכל רץ על הטלפון שלך. כדי שהאפליקציה תישאר קטנה, המודלים יורדים בנפרד, פעם אחת, מ-GitHub, מ-Hugging Face, מ-Mozilla ומ-Google."),
                         style = AppType.Body,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -469,11 +472,10 @@ internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
                         for (id in available) {
                             MiniRow(packIcon(id), packName(id), ready(id), modelSize(statuses[id]?.pack?.bytes ?: 0L))
                         }
-                        MiniRow(AppIcons.Translate, t("תרגום עברית ↔ אנגלית"), translateReady, modelSize(TranslationPacks.APPROX_BYTES, approx = true))
                     }
                     NetworkRuleControl(d.prefs.rule, d::updateRule)
                     Button(
-                        onClick = { start(available.map { it.key }.toSet() + TRANSLATE) },
+                        onClick = { start(available.map { it.key }.toSet()) },
                         enabled = missingBytes > 0,
                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag(Tags.MODELS_DOWNLOAD_ALL),
                     ) {
@@ -511,14 +513,9 @@ internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
                             checked = on, enabled = !ready(id),
                         ) { chosen = if (id.key in chosen) chosen - id.key else chosen + id.key }
                     }
-                    CheckRow(
-                        AppIcons.Translate, t("תרגום עברית ↔ אנגלית"), t("Google ML Kit, על המכשיר"),
-                        (if (translateReady) t("כבר במכשיר") else modelSize(TranslationPacks.APPROX_BYTES, approx = true)) + " · " + t("מאפשר: כתוביות בשתי השפות"),
-                        recommended = !translateReady, checked = translateReady || TRANSLATE in chosen, enabled = !translateReady,
-                    ) { chosen = if (TRANSLATE in chosen) chosen - TRANSLATE else chosen + TRANSLATE }
                     val selIds = available.filter { it.key in chosen && !ready(it) }
-                    val selCount = selIds.size + (if (TRANSLATE in chosen && !translateReady) 1 else 0)
-                    val selBytes = selIds.sumOf { statuses[it]?.pack?.bytes ?: 0L } + (if (TRANSLATE in chosen && !translateReady) TranslationPacks.APPROX_BYTES else 0L)
+                    val selCount = selIds.size
+                    val selBytes = selIds.sumOf { statuses[it]?.pack?.bytes ?: 0L }
                     NetworkRuleControl(d.prefs.rule, d::updateRule)
                     Button(onClick = { start(chosen) }, enabled = selCount > 0, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                         Icon(AppIcons.Download, null, Modifier.size(18.dp))
@@ -635,16 +632,14 @@ internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
 internal fun ModelsSettingsContent() {
     val ctx = LocalContext.current
     val d = rememberDownloads()
-    LaunchedEffect(Unit) { TranslationPacks.refresh() }
     // Looking at the models here shows the Hebrew model's offer again ("Not now" ended).
     LaunchedEffect(Unit) { d.prefs.snoozeHebrewOfferUntil(0L) }
     val statuses = d.store.statuses
     var deleting by remember { mutableStateOf<PackId?>(null) }
     var licenceOf by remember { mutableStateOf<PackId?>(null) }
-    var deletingTranslation by remember { mutableStateOf(false) }
     val available = ORDER.filter { statuses[it] != null }
-    val used = available.filter { statuses[it]?.usable == true }.sumOf { statuses[it]?.pack?.bytes ?: 0L }
-    val all = available.filter { statuses[it]?.installed != Installed.PENDING }.sumOf { statuses[it]?.pack?.bytes ?: 0L }
+    val used = available.filter { statuses[it]?.usable == true }.sumOf { statuses[it]?.pack?.diskBytes ?: 0L }
+    val all = available.filter { statuses[it]?.installed != Installed.PENDING }.sumOf { statuses[it]?.pack?.diskBytes ?: 0L }
     val missing = available.filter { statuses[it]?.downloadable == true }
     val free = remember(statuses) { runCatching { StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
     Column(Modifier.fillMaxWidth().testTag(Tags.MODELS_SCREEN), verticalArrangement = Arrangement.spacedBy(Space.L)) {
@@ -686,7 +681,6 @@ internal fun ModelsSettingsContent() {
             )
             HorizontalDivider()
         }
-        TranslationRow(d, onDelete = { deletingTranslation = true })
         Text(
             t("כל מודל נבדק (גודל ו-SHA-256) לפני שהוא נשמר, ומודל זיהוי הפנים גם לפני כל שימוש. מודל שנמחק יבקש הורדה מחדש בכלי שלו."),
             style = MaterialTheme.typography.bodySmall,
@@ -702,7 +696,7 @@ internal fun ModelsSettingsContent() {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(t("למחוק את \"%s\"?").format(packName(id))) },
-            text = { Text(t("יתפנו %s. כדי להשתמש בכלי שוב צריך להוריד את המודל מחדש.").format(modelSize(s?.pack?.bytes ?: 0L))) },
+            text = { Text(t("יתפנו %s. כדי להשתמש בכלי שוב צריך להוריד את המודל מחדש.").format(modelSize(s?.pack?.diskBytes ?: 0L))) },
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
@@ -714,17 +708,6 @@ internal fun ModelsSettingsContent() {
                 }) { Text(t("מחק"), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(t("ביטול")) } },
-        )
-    }
-    if (deletingTranslation) {
-        AlertDialog(
-            onDismissRequest = { deletingTranslation = false },
-            title = { Text(t("למחוק את \"%s\"?").format(t("תרגום עברית ↔ אנגלית"))) },
-            text = { Text(t("יתפנו %s. כדי להשתמש בכלי שוב צריך להוריד את המודל מחדש.").format(modelSize(TranslationPacks.APPROX_BYTES, approx = true))) },
-            confirmButton = {
-                TextButton(onClick = { deletingTranslation = false; TranslationPacks.delete() }) { Text(t("מחק"), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { deletingTranslation = false }) { Text(t("ביטול")) } },
         )
     }
 }
@@ -787,46 +770,6 @@ private fun PackRow(s: PackStatus, offline: Boolean, onDownload: () -> Unit, onC
             IconButton(onClick = onLicence, modifier = Modifier.testTag(Tags.modelLicence(id))) {
                 Icon(AppIcons.Info, t("רישיון"), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-    }
-}
-
-/** Translation's pack, kept by ML Kit: listed with the models. */
-@Composable
-private fun TranslationRow(d: ModelDownloads, onDelete: () -> Unit) {
-    val ctx = LocalContext.current
-    val st = TranslationPacks.state
-    Row(verticalAlignment = Alignment.Top) {
-        FeatureTile(AppIcons.Translate, MaterialTheme.colorScheme.primary, 40.dp)
-        Spacer(Modifier.width(Space.M))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-            Text(t("תרגום עברית ↔ אנגלית"), style = MaterialTheme.typography.titleSmall)
-            Text(t("מאפשר: כתוביות בשתי השפות"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(modelSize(TranslationPacks.APPROX_BYTES, approx = true) + " · " + t("מנוהל על ידי ML Kit"), style = AppType.Caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (st == TranslationPacks.State.DOWNLOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
-            when (st) {
-                TranslationPacks.State.READY -> OutlinedButton(onClick = onDelete, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Icon(Icons.Filled.Delete, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.XS))
-                    Text(t("מחק"))
-                }
-                TranslationPacks.State.MISSING, TranslationPacks.State.FAILED, TranslationPacks.State.UNKNOWN ->
-                    FilledTonalButton(onClick = { requestPacks(ctx, d, emptyList(), translation = true) }, enabled = d.net != Net.NONE) {
-                        Icon(AppIcons.Download, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(Space.XS))
-                        Text(t("הורד"))
-                    }
-                else -> Unit
-            }
-        }
-        Spacer(Modifier.width(Space.S))
-        val colors = MaterialTheme.colorScheme
-        when (st) {
-            TranslationPacks.State.READY -> StatusPill(t("במכשיר"), colors.primaryContainer, ready = true)
-            TranslationPacks.State.DOWNLOADING -> StatusPill(t("מוריד…"), colors.secondaryContainer)
-            TranslationPacks.State.WAITING_WIFI -> StatusPill(t("ממתין ל-Wi-Fi"), colors.tertiaryContainer)
-            TranslationPacks.State.FAILED -> StatusPill(t("ההורדה נכשלה"), colors.errorContainer)
-            else -> StatusPill(t("לא הורד"), colors.surfaceContainerHighest)
         }
     }
 }

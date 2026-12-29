@@ -47,16 +47,19 @@ echo "  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x000100 0
 SH
 chmod +x "$TMP"/bin/*
 
-# bundle <name> <abi>...: a zip with one library per ABI.
+# bundle <name> <abi>...: a zip with a dex file, a manifest and one library per ABI.
 bundle() {
   local name=$1 abi
   shift
-  mkdir -p "$TMP/$name/base/lib"
+  mkdir -p "$TMP/$name/base/lib" "$TMP/$name/base/dex" "$TMP/$name/base/manifest"
+  echo "${DEX:-Lcom/eladkaufman/onit;}" > "$TMP/$name/base/dex/classes.dex"
+  echo manifest > "$TMP/$name/base/manifest/AndroidManifest.xml"
   for abi in "$@"; do mkdir -p "$TMP/$name/base/lib/$abi"; echo x > "$TMP/$name/base/lib/$abi/liba.so"; done
   (cd "$TMP/$name" && python3 -I -m zipfile -c "$TMP/$name.aab" base)
 }
 bundle ok arm64-v8a
 bundle two arm64-v8a x86_64
+DEX="Lcom/google/android/datatransport/runtime/TransportRuntime;" bundle telemetry arm64-v8a
 
 # expect <what> <0|1> <text in the output> [VAR=value ...]
 expect() {
@@ -69,8 +72,9 @@ expect() {
 }
 
 expect "a good bundle" 0 "passed"
+AAB="$TMP/telemetry.aab" expect "Google's telemetry" 1 "com.google.android.datatransport"
 expect "the GitHub app id" 1 "package com.elad.faceblur" F_PKG=com.elad.faceblur
-expect "an authority of the GitHub app" 1 "would clash" F_AUTH=com.elad.faceblur.mlkitinitprovider
+expect "an authority of the GitHub app" 1 "would clash" F_AUTH=com.elad.faceblur.androidx-startup
 expect "another versionName" 1 "versionName 1.0.1" F_NAME=1.0.1
 expect "another versionCode" 1 "versionCode 211" F_CODE=211
 expect "an old targetSdk" 1 "targetSdk 35" F_TARGET=35

@@ -51,8 +51,8 @@ class FastSpeechTest {
     @Test
     fun eachEngineByItsFile() {
         assertEquals(EngineKind.ZIPFORMER, SpeechEngine.kindOf(java.io.File("/x/he-zipformer-encoder.int8.onnx")))
-        assertEquals(EngineKind.TINYASR, SpeechEngine.kindOf(java.io.File("/x/tinyasr-ar.tzf.gz")))
-        assertEquals(EngineKind.TINYASR, SpeechEngine.kindOf(java.io.File("/x/tinyasr-fa.tzf.gz")))
+        assertEquals(EngineKind.TINYASR, SpeechEngine.kindOf(java.io.File("/x/tinyasr-ar.tzf")))
+        assertEquals(EngineKind.TINYASR, SpeechEngine.kindOf(java.io.File("/x/tinyasr-fa.tzf")))
         assertEquals(EngineKind.WHISPER, SpeechEngine.kindOf(java.io.File("/x/ggml-small-q5_1.bin")))
         assertEquals(EngineKind.WHISPER, SpeechEngine.kindOf(java.io.File("/x/ggml-tiny.bin")))
         // Each has its own file name, so a journal of one engine or model never resumes under another.

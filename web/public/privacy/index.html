@@ -54,7 +54,7 @@
     <ul>
       <li>הסרטונים, התמונות והקול שלכם מעובדים על המכשיר עצמו. ONIT לא מעלה אותם לשום מקום.</li>
       <li>אין חשבון ואין פרסומות, ואין ל-ONIT שרת שאוסף מידע.</li>
-      <li>ONIT כן מתחבר לאינטרנט, למשל כדי להוריד מודלים. באנדרואיד, ספריית התרגום של Google גם שולחת ל-Google נתונים טכניים.</li>
+      <li>ONIT כן מתחבר לאינטרנט, למשל כדי להוריד מודלים. ONIT לא שולח שום מידע עליכם או על הסרטונים שלכם.</li>
     </ul>
 
     <h2>מה האפליקציה עושה עם הקבצים שלכם</h2>
@@ -87,7 +87,7 @@
       <li>פרויקט: מוחקים מרשימת הפרויקטים. הסרטון המקורי לא נמחק.</li>
       <li>תבניות: בהגדרות. גופנים וצלילים שהוספתם: במקום שבו בוחרים אותם.</li>
       <li>מודלים: בהגדרות, תחת "מודלים". בחירות שנשמרו: בהגדרות.</li>
-      <li>חבילות תרגום: באנדרואיד, חבילת העברית נמחקת גם היא תחת "מודלים", וחבילות של שפות אחרות נמחקות עם "ניקוי נתונים" או הסרת האפליקציה. בדפדפן, הדפדפן עצמו מנהל אותן.</li>
+      <li>חבילות תרגום: באנדרואיד, כל חבילה (עברית, ערבית, פרסית) נמחקת בהגדרות, תחת "מודלים". בדפדפן, הדפדפן עצמו מנהל אותן.</li>
       <li>הכל, כולל לוגו ותמונות רקע: באנדרואיד, "ניקוי נתונים" בהגדרות הטלפון או הסרת האפליקציה. בדפדפן, מחיקת נתוני האתר בהגדרות הדפדפן.</li>
       <li>קבצים שייצאתם נשארים במכשיר עד שתמחקו אותם.</li>
     </ul>
@@ -100,11 +100,11 @@
     <h2>מידע שאנחנו אוספים</h2>
     <p>ONIT עצמו לא שולח למפתח שום מידע, ואין אצל המפתח עותק של הקבצים שלכם. ONIT לא מוכר מידע ולא משתמש בו לפרסום.</p>
     <p>אם התקנתם את ONIT מ-Google Play, ייתכן ש-Google תאסוף נתוני קריסות וביצועים ממכשירים שבעליהם הסכימו לשתף נתוני שימוש ואבחון, ותציג אותם למפתח, למשל פרטי השגיאה, דגם המכשיר, גרסת אנדרואיד והמדינה. המפתח רואה גם מספרים כלליים של הורדות והתקנות.</p>
-    <p>כשמתחברים לאינטרנט, נתונים טכניים מגיעים לחברות אחרות:</p>
+    <p>כשמתחברים לאינטרנט כדי להוריד, השרתים שמהם מורידים רואים נתונים טכניים:</p>
     <h3>באנדרואיד</h3>
     <ul>
       <li>הורדת מודלים מ-GitHub, מ-Hugging Face ומ-Google. חלק יורדים אחרי לחיצה, וחלק לבד כשפעולה צריכה אותם, לפי ההגדרה שלכם לנתונים סלולריים.</li>
-      <li>תרגום כתוביות נעשה עם Google ML Kit. חבילת השפה יורדת מ-Google כשתרגום צריך אותה, גם בנתונים סלולריים, ואת חבילת העברית אפשר להוריד גם מראש, עם המודלים. התרגום עצמו נעשה על המכשיר. לפי Google, הטקסט לא נשלח, אבל הספרייה שולחת ל-Google נתונים כמו פרטים על המכשיר ועל האפליקציה, שפות התרגום שנבחרו, מזהים של ההתקנה ומדדי ביצועים, לאבחון תקלות ולניתוח שימוש. <a href="https://developers.google.com/ml-kit/android-data-disclosure" hreflang="en">פירוט של Google</a> · <a href="https://developers.google.com/ml-kit/terms">התנאים של ML Kit</a></li>
+      <li>תרגום כתוביות נעשה על המכשיר, עם מודלי התרגום הפתוחים של Firefox (מבית Mozilla). הטקסט לא נשלח לשום מקום. חבילת תרגום היא מודל כמו האחרים: היא יורדת מאחסון המודלים של Mozilla, שנמצא ב-Google Cloud (<bdi dir="ltr">storage.googleapis.com</bdi>), לפי ההגדרה שלכם לנתונים סלולריים, כשתרגום צריך אותה או מראש, ונמחקת בהגדרות, תחת "מודלים".</li>
     </ul>
     <h3>בדפדפן</h3>
     <ul>
@@ -112,7 +112,7 @@
       <li>לכתוביות, מודל הדיבור יורד מ-Hugging Face.</li>
       <li>תרגום נעשה במתרגם המובנה של הדפדפן, אם יש כזה. הדפדפן עשוי להוריד לשם כך חבילת שפה מהחברה שמפתחת אותו.</li>
     </ul>
-    <p>כמו בכל הורדה, השרת רואה את כתובת ה-IP שלכם ופרטים טכניים רגילים של הבקשה. ההורדות נעשות בחיבור מוצפן (HTTPS). באנדרואיד, מודלים ש-ONIT מוריד בעצמו נבדקים לפני השימוש.</p>
+    <p>כמו בכל הורדה, השרת רואה את כתובת ה-IP שלכם ופרטים טכניים רגילים של הבקשה. ההורדות נעשות בחיבור מוצפן (HTTPS). באנדרואיד, המודלים שיורדים נבדקים לפני השימוש.</p>
     <h3>דוח תקלה</h3>
     <p>אחרי תקלה נשמר במכשיר דוח עם פרטים טכניים, כמו גרסת האפליקציה, דגם המכשיר ופרטי השגיאה. ONIT לא שולח אותו לבד. באנדרואיד הוא נשלח רק אם לוחצים "שלח" ובוחרים לאן. בדפדפן אפשר להעתיק אותו ולשלוח בעצמכם.</p>
     <h3>פנייה במייל</h3>
@@ -122,7 +122,7 @@
     <p>באנדרואיד ONIT מבקש הרשאות לאינטרנט, לבדיקת סוג החיבור (Wi-Fi או סלולרי), להתראות ולהמשך עבודה ברקע כשהמסך כבוי. הוא לא מבקש גישה לכל הגלריה, למצלמה, למיקרופון, למיקום או לאנשי הקשר.</p>
 
     <h2>קישורים חיצוניים</h2>
-    <p>קישורים מתוך ONIT, למשל להורדת האפליקציה לאנדרואיד מהגרסה שבדפדפן, נפתחים בדפדפן, ועל האתרים האלה חלה המדיניות שלהם. כך גם על ההורדות שתוארו למעלה: <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> · <a href="https://huggingface.co/privacy">Hugging Face</a> · <a href="https://policies.google.com/privacy">Google</a></p>
+    <p>קישורים מתוך ONIT, למשל להורדת האפליקציה לאנדרואיד מהגרסה שבדפדפן, נפתחים בדפדפן, ועל האתרים האלה חלה המדיניות שלהם. כך גם על ההורדות שתוארו למעלה: <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> · <a href="https://huggingface.co/privacy">Hugging Face</a> · <a href="https://policies.google.com/privacy">Google</a> · <a href="https://www.mozilla.org/privacy/">Mozilla</a></p>
 
     <h2>ילדים</h2>
     <p>ONIT לא מיועד לילדים מתחת לגיל 13.</p>
@@ -143,7 +143,7 @@
     <ul>
       <li>Your videos, pictures and sound are processed on your own device. ONIT does not upload them anywhere.</li>
       <li>There is no account and no advertising, and ONIT has no server that collects information.</li>
-      <li>ONIT does use the internet, for example to download models. On Android, Google's translation library also sends technical data to Google.</li>
+      <li>ONIT does use the internet, for example to download models. ONIT does not send any information about you or your videos.</li>
     </ul>
 
     <h2>What the app does with your files</h2>
@@ -176,7 +176,7 @@
       <li>A project: delete it from the projects list. The original video is not deleted.</li>
       <li>Templates: in Settings. Fonts and sounds you added: where you choose them.</li>
       <li>Models: in Settings, under "Models". Remembered choices: in Settings.</li>
-      <li>Translation packs: on Android, the Hebrew pack is also deleted under "Models", and packs for other languages go with "Clear data" or uninstalling the app. In the browser, the browser itself manages them.</li>
+      <li>Translation packs: on Android, each pack (Hebrew, Arabic, Persian) is deleted in Settings, under "Models". In the browser, the browser itself manages them.</li>
       <li>Everything, including logos and background pictures: on Android, "Clear data" in the phone's settings, or uninstall the app. In the browser, delete the site's data in the browser's settings.</li>
       <li>Files you exported stay on your device until you delete them.</li>
     </ul>
@@ -189,11 +189,11 @@
     <h2>Data we collect</h2>
     <p>ONIT itself sends the developer no information, and the developer holds no copy of your files. ONIT does not sell information or use it for advertising.</p>
     <p>If you installed ONIT from Google Play, Google may collect crash and performance data from devices whose owners agreed to share usage and diagnostics data, and show it to the developer, for example the error, the device model, the Android version and the country. The developer also sees overall download and install numbers.</p>
-    <p>When ONIT connects to the internet, technical data reaches other companies:</p>
+    <p>When ONIT connects to the internet to download, the servers it downloads from see technical data:</p>
     <h3>On Android</h3>
     <ul>
       <li>Model downloads from GitHub, Hugging Face and Google. Some start when you tap, and some by themselves when a feature needs them, following your mobile-data setting.</li>
-      <li>Subtitle translation uses Google ML Kit. The language pack is downloaded from Google when a translation needs it, over mobile data too; the Hebrew pack can also be downloaded in advance, with the models. The translation itself runs on the device. According to Google, the text is not sent, but the library sends Google data such as device and app information, the chosen translation languages, per-installation identifiers and performance metrics, for diagnostics and usage analytics. <a href="https://developers.google.com/ml-kit/android-data-disclosure">Google's disclosure</a> · <a href="https://developers.google.com/ml-kit/terms">ML Kit terms</a></li>
+      <li>Subtitle translation runs on the device, with Firefox's open translation models (by Mozilla). The text is not sent anywhere. A translation pack is a model like the others: it downloads from Mozilla's model storage, which is on Google Cloud (storage.googleapis.com), following your mobile-data setting, when a translation needs it or in advance, and it is deleted in Settings, under "Models".</li>
     </ul>
     <h3>In the browser</h3>
     <ul>
@@ -201,7 +201,7 @@
       <li>For subtitles, the speech model is downloaded from Hugging Face.</li>
       <li>Translation uses the browser's built-in translator, where there is one. The browser may download a language pack from its maker for this.</li>
     </ul>
-    <p>As with any download, the server sees your IP address and the usual technical details of the request. Downloads use encrypted connections (HTTPS). On Android, models that ONIT downloads itself are checked before use.</p>
+    <p>As with any download, the server sees your IP address and the usual technical details of the request. Downloads use encrypted connections (HTTPS). On Android, downloaded models are checked before use.</p>
     <h3>Error reports</h3>
     <p>After a failure, a report with technical details, such as the app version, device model and the error, is kept on the device. ONIT never sends it by itself. On Android it is sent only if you tap "Send" and choose where. In the browser you can copy it and send it yourself.</p>
     <h3>Email</h3>
@@ -211,7 +211,7 @@
     <p>On Android, ONIT asks for permissions for the internet, checking the kind of connection (Wi-Fi or mobile data), notifications, and going on working in the background with the screen off. It does not ask for access to your whole gallery, camera, microphone, location or contacts.</p>
 
     <h2>External links</h2>
-    <p>Links from ONIT, for example to get the Android app from the browser version, open in the browser, and those sites follow their own policies. So do the downloads described above: <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> · <a href="https://huggingface.co/privacy">Hugging Face</a> · <a href="https://policies.google.com/privacy">Google</a></p>
+    <p>Links from ONIT, for example to get the Android app from the browser version, open in the browser, and those sites follow their own policies. So do the downloads described above: <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> · <a href="https://huggingface.co/privacy">Hugging Face</a> · <a href="https://policies.google.com/privacy">Google</a> · <a href="https://www.mozilla.org/privacy/">Mozilla</a></p>
 
     <h2>Children</h2>
     <p>ONIT is not directed at children under 13.</p>

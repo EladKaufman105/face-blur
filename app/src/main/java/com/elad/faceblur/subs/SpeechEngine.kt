@@ -40,12 +40,11 @@ interface SpeechEngine {
 
         /**
          * @param speed expected seconds of work per second of sound (whisper reports progress only per 30 s window).
-         * @param scratch where tinyasr's files are unpacked while they load.
          */
-        fun of(model: File, threads: Int, speed: Float, scratch: File): SpeechEngine = when (kindOf(model)) {
+        fun of(model: File, threads: Int, speed: Float): SpeechEngine = when (kindOf(model)) {
             EngineKind.WHISPER -> WhisperEngine(model.path, threads, speed)
             EngineKind.ZIPFORMER -> ZipformerEngine(model, threads)
-            EngineKind.TINYASR -> TinyAsrEngine(model, threads, scratch)
+            EngineKind.TINYASR -> TinyAsrEngine(model, threads)
         }
     }
 }

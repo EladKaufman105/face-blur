@@ -94,7 +94,7 @@ decide "#63: app and shared files" build
 # Each kind of file that goes into the APK or its build, alone, after a pipeline-only change.
 git reset -q --hard HEAD~1
 for f in app/build.gradle.kts shared/detect/detect.json build.gradle.kts settings.gradle.kts gradle.properties gradle/wrapper/gradle-wrapper.properties version.properties \
-  ci/fetch-opencv.sh ci/fetch-whisper.sh ci/fetch-models.sh ci/version.sh ci/i18n_check.py ci/shared_gen.py ci/licences_check.py ci/e2e.sh ci/ccache.sh scripts/build_sfx.py ml/retina_up2.py \
+  ci/fetch-opencv.sh ci/fetch-whisper.sh ci/fetch-bergamot.sh ci/fetch-models.sh ci/version.sh ci/i18n_check.py ci/shared_gen.py ci/licences_check.py ci/e2e.sh ci/ccache.sh scripts/build_sfx.py ml/retina_up2.py \
   THIRD-PARTY-NOTICES.md .gitignore; do
   change "touch $f" "$f"
   decide "app file $f" build

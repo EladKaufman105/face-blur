@@ -2,13 +2,12 @@ package com.elad.faceblur.subs
 
 import org.json.JSONArray
 import java.io.File
-import java.util.zip.GZIPInputStream
 
 /**
- * tinyasr (Apache-2.0), its whole-file pass, one language per model: Arabic or Persian. [model] is the pack's gzipped .tzf;
- * the gzipped Silero VAD (MIT) sits beside it. Both are unpacked into [scratch] while the model loads.
+ * tinyasr (Apache-2.0), its whole-file pass, one language per model: Arabic or Persian. [model] is the pack's .tzf; the Silero
+ * VAD (MIT) sits beside it.
  */
-class TinyAsrEngine(private val model: File, private val threads: Int, private val scratch: File) : SteppedEngine() {
+class TinyAsrEngine(private val model: File, private val threads: Int) : SteppedEngine() {
     override val kind = EngineKind.TINYASR
 
     private val lang = SpeechVariant.ofFile(model.name)?.speech.orEmpty()
@@ -17,23 +16,8 @@ class TinyAsrEngine(private val model: File, private val threads: Int, private v
     override fun load() {
         val vad = File(model.parentFile, vadName(lang))
         if (!model.isFile || !vad.isFile) throw SubtitleEngine.ModelLoadException()
-        val dir = File(scratch, "tinyasr-$lang")
-        try {
-            dir.mkdirs()
-            val asr = unpack(model, File(dir, "model.tzf"))
-            val silero = unpack(vad, File(dir, "vad.onnx"))
-            h = TinyAsrNative.load(asr.path, silero.path, threads)
-        } catch (e: java.io.IOException) {
-            throw SubtitleEngine.ModelLoadException()
-        } finally {
-            dir.deleteRecursively()
-        }
+        h = TinyAsrNative.load(model.path, vad.path, threads)
         if (h == 0L) throw SubtitleEngine.ModelLoadException()
-    }
-
-    private fun unpack(from: File, to: File): File {
-        GZIPInputStream(from.inputStream().buffered(), 1 shl 16).use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-        return to
     }
 
     override suspend fun transcribe(samples: FloatArray, lang: String, onWindowProgress: (Float) -> Unit): WindowResult {
@@ -64,7 +48,7 @@ class TinyAsrEngine(private val model: File, private val threads: Int, private v
     }
 
     companion object {
-        fun vadName(lang: String) = "tinyasr-$lang-silero_vad.onnx.gz"
+        fun vadName(lang: String) = "tinyasr-$lang-silero_vad.onnx"
 
         /** One piece's words, a JSON array of {"text", "start", "end"} in seconds ("join": written onto the word before). */
         internal fun parse(json: String, into: MutableList<RawWord>) {

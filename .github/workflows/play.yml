@@ -20,6 +20,8 @@ on:
       - '.github/workflows/play.yml'
       - 'ci/check-aab.sh'
       - 'ci/test_check_aab.sh'
+      - 'ci/check-telemetry.py'
+      - 'ci/fetch-bergamot.sh'
       - 'ci/play-version.sh'
       - 'ci/test_play_version.sh'
       - 'app/build.gradle.kts'
@@ -90,6 +92,8 @@ jobs:
         run: |
           [ -f ci/check-aab.sh ] && grep -q '^val playApplicationId = ' app/build.gradle.kts ||
             { echo "::error::This tag is older than the Google Play build. Choose a newer release or beta."; exit 1; }
+          [ -f ci/fetch-bergamot.sh ] && [ -f ci/check-telemetry.py ] ||
+            { echo "::error::This tag is older than the on-device translation engine: it still has Google ML Kit, which the Play Data safety form rules out (docs/google-play.md). Choose a newer release or beta."; exit 1; }
 
       - name: The checks refuse what they should
         if: github.event_name == 'pull_request'
@@ -115,14 +119,15 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.ccache
-          key: ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          key: ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
           restore-keys: |
-            ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-release-arm64-
 
       - name: Fetch sources
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
           bash ci/fetch-tinyasr.sh
           bash ci/fetch-sherpa-onnx.sh
           bash ci/fetch-opencv.sh

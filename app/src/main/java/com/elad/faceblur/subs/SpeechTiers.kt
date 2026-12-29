@@ -63,8 +63,8 @@ enum class SpeechVariant(
 
     // The small speech models of the Fast tier, one language each. [fileName] is the pack's main file; the others sit beside it.
     HE_FAST("he-zipformer-encoder.int8.onnx", PackId.SPEECH_HE_FAST, SpeechModel.HEBREW, SpeechTier.FAST, 72_316_960L, 0.1f, EngineKind.ZIPFORMER, "he"),
-    AR_FAST("tinyasr-ar.tzf.gz", PackId.SPEECH_AR_FAST, SpeechModel.MULTILINGUAL, SpeechTier.FAST, 33_225_068L, 0.1f, EngineKind.TINYASR, "ar"),
-    FA_FAST("tinyasr-fa.tzf.gz", PackId.SPEECH_FA_FAST, SpeechModel.MULTILINGUAL, SpeechTier.FAST, 37_752_561L, 0.1f, EngineKind.TINYASR, "fa"),
+    AR_FAST("tinyasr-ar.tzf", PackId.SPEECH_AR_FAST, SpeechModel.MULTILINGUAL, SpeechTier.FAST, 33_225_068L, 0.1f, EngineKind.TINYASR, "ar"),
+    FA_FAST("tinyasr-fa.tzf", PackId.SPEECH_FA_FAST, SpeechModel.MULTILINGUAL, SpeechTier.FAST, 37_752_561L, 0.1f, EngineKind.TINYASR, "fa"),
     ;
 
     /**

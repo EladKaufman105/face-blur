@@ -24,6 +24,7 @@ object TemplateRunner {
     suspend fun applyProcessing(ctrl: EditorController, s: TemplateSettings, onStep: (String?) -> Unit = {}): ProcessingNotes {
         val notes = ArrayList<String>()
         val warnings = ArrayList<String>()
+        var translation: String? = null
 
         // Subtitles first: filler words and silences read their word times.
         if (s.createSubs) {
@@ -48,6 +49,8 @@ object TemplateRunner {
                     if (ctrl.model.cues.isEmpty()) {
                         notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
                     } else {
+                        // Said here: the notice the run left is overwritten by the template's own.
+                        if (s.translate) translation = ctrl.translationNote
                         if (!s.split.isSentence) {
                             ctrl.templateStepRun(stop = ctrl::stopSplit) {
                                 ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
@@ -135,7 +138,7 @@ object TemplateRunner {
             }
             if (ctrl.stabilizer == null) notes += t("הייצוב לא הופעל")
         }
-        return ProcessingNotes(notes, warnings)
+        return ProcessingNotes(notes, warnings, translation)
     }
 
     /**
@@ -162,9 +165,25 @@ object TemplateRunner {
  * What the template's processing reported. A [failures] entry is a step that didn't work out (the
  * video needs a look); a [warnings] entry is only worth knowing (nothing went wrong).
  */
-data class ProcessingNotes(val failures: List<String> = emptyList(), val warnings: List<String> = emptyList()) {
-    val hasFailures: Boolean get() = failures.isNotEmpty()
+data class ProcessingNotes(
+    val failures: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    /** Why the template's translation left subtitles untranslated: a failure too, and always said. */
+    val translation: String? = null,
+) {
+    val hasFailures: Boolean get() = allFailures.isNotEmpty()
+
+    /** The failures a batch item lists. */
+    val allFailures: List<String> get() = failures + listOfNotNull(translation)
 
     /** One line for a notice: a failure first, else a warning. */
     fun first(): String? = failures.firstOrNull() ?: warnings.firstOrNull()
+
+    /** The editor's notice after "apply": [before] or the first note, else [done], and the translation's reason. */
+    fun message(before: String?, done: String): String {
+        val head = before ?: first()
+        if (translation == null) return head ?: done
+        val start = head ?: done
+        return (if (start.endsWith(".")) start else "$start.") + " " + translation
+    }
 }

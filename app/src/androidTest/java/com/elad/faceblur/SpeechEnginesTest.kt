@@ -40,6 +40,7 @@ class SpeechEnginesTest {
         val text = r.lines.joinToString(" ") { if (it.he.isNotBlank()) it.he else it.en }
         val ref = File(dir, "$lang.txt").readText().trim()
         fun norm(s: String) = Subtitles.words(s).map { w -> w.filter { it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+        Log.i("SPEECHTEST", "$lang WORDS " + words.joinToString(" ") { "${it.text}@${it.startMs}-${it.endMs}" })
         val expected = norm(ref)
         val got = norm(text).toSet()
         val found = expected.count { it in got }
