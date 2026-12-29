@@ -199,7 +199,7 @@ case "${1:?shard}" in
     # The status line's "protected" is swiped away (either way, a fling, its X) and stays away until a new detection; a tap, a vertical move and a short swipe do nothing; a warning or a blocked line can never be thrown away.
     t statusdismiss.cjs "$U0" $S/walk.mp4 $R/statusdismiss   # ~120, estimated
     ;;
-  4) # about 1,000 s on CI (2026-12: it hit the 25-minute limit with tasks, iossafe and install.cjs, now in shards 9 and 6; FULL=1: more)
+  4) # about 730 s (2026-12: it hit the 25-minute limit with tasks, iossafe and install.cjs, now in shards 9 and 6; FULL=1: more)
     # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).
     t manifest.cjs dist release   # 1
     # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
@@ -269,7 +269,7 @@ case "${1:?shard}" in
     # A phone is upright only: the manifest has no orientation (an installed phone is locked by the page); a phone held sideways (740x360, coarse pointer) outside the full-screen preview sees the "turn your phone" screen (home and editor), playback paused, nothing unmounted; turned back, the editor is as it was; full screen in landscape shows none; a tablet and a desktop never see it (~40).
     t portrait.cjs "$U" $S/walk.mp4 $R/portrait
     ;;
-  6) # about 513 s (+ reidexport.cjs ~300, iossafe.cjs ~120, install.cjs ~75, estimated)
+  6) # about 665 s
     # The sound's cleanup, MP3 (from the export sheet), a lower size and frame rate.
     t sound.cjs "$U" $S/speech_two.mp4 $S/classroom60.mp4 $R/sound   # 28
     # No faces found: wider detection offered, a blur by hand in the editor.
@@ -342,13 +342,13 @@ case "${1:?shard}" in
     # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
     t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
     ;;
-  9) # about 730 s (with tasks.cjs ~110; 320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
+  9) # about 830 s (with tasks.cjs ~425; 320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps   # ~215 (shard 9 took 317 s of job time)
     # Small, distant faces (15 to 30 px in a 1080 x 1920 frame, made from the test-media clips) in Extended detection on the CPU path: at 100% at least 10 of the 12 are blurred (1 without the tiled fine pass), at 0% at least 8, no box of the run without tiles lost or moved, the tiles in the stats line; the default detection's boxes the same as recorded before the tiles (tests/smallfaces-normal.json).
     t smallfaces.cjs "$U" $S $R/smallfaces   # ~300 (estimated: 12 analyses on the CPU path)
     # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.
-    t tasks.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $S/classroom.mp4 $R/tasks   # ~110, estimated
+    t tasks.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $S/classroom.mp4 $R/tasks   # ~425 (up to 510)
     ;;
   10) # about 580 s (shard 10 took 564 s of job time with all five screens; + reidwifi.cjs ~200 and phonefeedback.cjs ~200, estimated)
     # The phone editor's tool sheet, the alert strip, part 1: a failed voice change (and the reduced-detection notice) at 390x844 and 360x640, in he and en: one line each, between the timeline and the sheet at every snap, a tap opens one, and with the keyboard up the strip, the video's minimum, the 56 px of the sheet and the focused field.

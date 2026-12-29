@@ -739,6 +739,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Settings > Models shows and deletes only the Hebrew translation pack; the Arabic and Persian ones stay until the app's data is cleared; the policy says so. [app] — list or delete them too, then change the policy.
 - The line "Nothing is uploaded" is still in the iOS app; the other two now say that the videos are not uploaded. [ios]
 
+## Web test shards (PR #200, review round 1): not fixed in the PR
+
+- Shard 5 is now the longest: 1,040 to 1,257 s of its 1,500 s limit, so one retry of `calm.cjs` (about 310 s) can pass it. [CI] — move `calm.cjs`, or `maskwarn.cjs` and `fullscreen.cjs`, to shard 7 or 3.
+
 ## The old phone editor
 - The phone layout before the tool sheet can't be reached any more, but its code is still there for the tests that run on it. [app, web] — move those tests to the tool sheet (`EditorScreenTest`, `LabsTest`, `ProjectsVoiceTest`, `SubtitlesTest`; the web's `U0` and default runs in `ci/web-tests.sh`), then delete the layout, `SheetFlag` and `?sheet=0`.
 
