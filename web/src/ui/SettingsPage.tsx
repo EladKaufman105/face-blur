@@ -102,7 +102,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           </section>
-          <p class="privacy-line settings-privacy"><LockIcon size={16} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="privacy-line settings-privacy"><LockIcon size={16} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
         </div>
         {licences && (() => { const L = licences; return <L onClose={() => setLicences(null)} /> })()}
       </div>

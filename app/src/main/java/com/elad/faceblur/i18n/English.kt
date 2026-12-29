@@ -73,7 +73,7 @@ internal val English: Map<String, String> = mapOf(
     "חזרה" to "Back",
     "משהו השתבש" to "Something went wrong",
     "בחר סרטון אחר" to "Choose another video",
-    "הכל מעובד על המכשיר. שום דבר לא עולה לרשת." to "Everything is processed on the device. Nothing is uploaded.",
+    "הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת." to "Your videos are processed on the device and are not uploaded.",
     "הגדרות" to "Settings",
     "בחר סרטון" to "Choose a video",
     "או שתף סרטון מהגלריה ישירות לאפליקציה" to "or share a video from your gallery straight to the app",

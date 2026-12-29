@@ -167,7 +167,7 @@ function Header() {
         <img class="logo dark" src="icons/logo-dark.png" alt="" />
         <div class="grow">
           <h1>ONIT{BETA && <BetaName />}</h1>
-          <p class="tag"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="tag"><LockIcon size={14} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
         </div>
       </div>
       <button class="icon-btn settings-btn" onClick={() => setOpen(true)} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon /></button>
