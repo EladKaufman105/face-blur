@@ -408,7 +408,7 @@ fun EditorScreen(
         Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
             // A phone's timeline is a rounded card; the tablet's runs edge to edge.
             val card = if (bar) Modifier.stageCard().background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier
-            Box(card) {
+            Box(Modifier.clearSelectionOnTap(ctrl).then(card)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
                 }
@@ -600,7 +600,7 @@ fun EditorScreen(
             transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
             timeline = { dens, _ ->
                 val card = MaterialTheme.colorScheme.surfaceContainerHigh
-                Box(Modifier.fillMaxSize().stageCard().background(card)) {
+                Box(Modifier.fillMaxSize().clearSelectionOnTap(ctrl).stageCard().background(card)) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Timeline(
                             ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
@@ -792,7 +792,9 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     // Back closes the menu first (the guides stay on).
     BackHandler(enabled = menu) { ctrl.safeMenu = false }
     Box(
-        modifier.fillMaxWidth().background(Color.Black)
+        modifier.fillMaxWidth().background(Color.Black).testTag(Tags.VIDEO_STAGE)
+            // The black around the video: a tap clears the selection, as on the video's own empty parts.
+            .then(if (full) Modifier else Modifier.clearSelectionOnTap(ctrl, menu) { menu && menuBounds.contains(it) })
             // A touch anywhere else on the stage closes the guides' menu (the guides stay on; the touch still does its own thing).
             .pointerInput(menu) {
                 if (!menu) return@pointerInput
@@ -998,10 +1000,13 @@ private fun VideoWithOverlay(
     VideoFrame(aspect) {
         AndroidView(
             factory = { ctx ->
-                (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
+                val view = (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
+                val screen = ctx.resources.displayMetrics
+                val size = steadyPlayerSize(aspect, screen.widthPixels, screen.heightPixels, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
+                SteadyPlayerHost(view, size.width, size.height)
             },
             // The player is made again when its effects are cut back: the view must show the new one.
-            update = { if (it.player !== player) it.player = player },
+            update = { if (it.view.player !== player) it.view.player = player },
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
@@ -1067,6 +1072,12 @@ private class PlayerSync(
         freshFor = 0
         // A moment for the drawn frame to reach the screen.
         main.postDelayed({ ctrl.blurredFrameShown(serial) }, FRESH_FRAME_MS)
+    }
+
+    override fun onSurfaceSizeChanged(width: Int, height: Int) {
+        // A new surface (the view was moved into full screen or back, the app came back to the front) is given the next frame in
+        // the player's queue, not the one on screen: ask for ours again. (The box changing size never gets here: see [SteadyPlayerHost].)
+        if (started && width != 0 && height != 0) main.post { redraw() }
     }
 
     override fun onRenderedFirstFrame() {
@@ -1434,6 +1445,8 @@ private class SubtitleHit {
 private suspend fun PointerInputScope.videoGestures(ctrl: EditorController, subHit: SubtitleHit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        // The video's taps are its own: the player's box around it ([clearSelectionOnTap]) leaves them alone.
+        down.consume()
         if (ctrl.playing) {
             ctrl.pauser()
             return@awaitEachGesture
@@ -1446,8 +1459,10 @@ private suspend fun PointerInputScope.videoGestures(ctrl: EditorController, subH
         var panAcc = Offset.Zero
         var zoomAcc = 1f
         val slop = viewConfiguration.touchSlop
+        var upAt = down.uptimeMillis
         while (true) {
             val ev = awaitPointerEvent()
+            upAt = ev.changes.maxOf { it.uptimeMillis }
             if (ev.changes.none { it.pressed }) break
             val pan = ev.calculatePan()
             val zoom = ev.calculateZoom()
@@ -1475,13 +1490,14 @@ private suspend fun PointerInputScope.videoGestures(ctrl: EditorController, subH
             val r = subHit.rect
             val id = subHit.cueId
             val pad = 12.dp.toPx()
-            val onText = r != null && id != null && !ctrl.addMode && hit == null &&
+            // (A subtitle over the selected blur is "something else" to tap.)
+            val onText = r != null && id != null && !ctrl.addMode && (hit == null || hit == ctrl.selectedId) &&
                 down.position.x in (r.left - pad)..(r.right + pad) && down.position.y in (r.top - pad)..(r.bottom + pad)
             if (onText && ctrl.model.cue(id!!) != null) {
                 ctrl.selectCue(id)
                 ctrl.cueEditor = true
             } else {
-                ctrl.tap(down.position.x / w, down.position.y / h)
+                ctrl.tap(down.position.x / w, down.position.y / h, mayClear = upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
             }
         }
     }
@@ -1497,7 +1513,7 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
         val to = zoom.target(f)
         scope.launch { animate(from, to, animationSpec = tween(Motion.STATE)) { v, _ -> zoom.pxPerSec.floatValue = v } }
     }
-    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = Space.S)) {
+    Box(Modifier.fillMaxWidth().height(48.dp).clearSelectionOnTap(ctrl).padding(horizontal = Space.S).testTag(Tags.TRANSPORT)) {
         Text(
             // Played / total, left to right as in any player (also in Hebrew), digits of one width.
             buildAnnotatedString {
@@ -1625,8 +1641,8 @@ private class TimelineGeo(
     }
 
     /** Whether [x] is on the handle at a clip's start ([x0], drawn before it) or end ([x1], after it). */
-    private fun onStartHandle(x: Float, x0: Float) = x in (x0 - handleW / 2 - grab / 2)..(x0 - handleW / 2 + grab / 2)
-    private fun onEndHandle(x: Float, x1: Float) = x in (x1 + handleW / 2 - grab / 2)..(x1 + handleW / 2 + grab / 2)
+    private fun onStartHandle(x: Float, x0: Float, reach: Float) = x in (x0 - handleW / 2 - reach / 2)..(x0 - handleW / 2 + reach / 2)
+    private fun onEndHandle(x: Float, x1: Float, reach: Float) = x in (x1 + handleW / 2 - reach / 2)..(x1 + handleW / 2 + reach / 2)
     val nowUs = ctrl.timeOf(ctrl.frame)
 
     fun x(us: Long) = cx + (us - nowUs) / 1e6f * pxPerSec
@@ -1660,14 +1676,14 @@ private class TimelineGeo(
     }
 
     /** (cue id, is start edge) of the selected subtitle's handle under [p]. */
-    fun cueHandleAt(p: Offset): Pair<Int, Boolean>? {
+    fun cueHandleAt(p: Offset, reach: Float = grab): Pair<Int, Boolean>? {
         val c = ctrl.selectedCue ?: return null
         if (subsTop < 0 || p.y !in (subsTop - subsH * 0.4f)..(subsTop + subsH * 1.4f)) return null
         val x0 = cueX0(c)
         val x1 = cueX1(c)
         // On a short clip the two areas overlap: the nearer edge wins.
-        val s = onStartHandle(p.x, x0)
-        val e = onEndHandle(p.x, x1)
+        val s = onStartHandle(p.x, x0, reach)
+        val e = onEndHandle(p.x, x1, reach)
         if (s && e) return c.id to (abs(p.x - x0) <= abs(p.x - x1))
         if (s) return c.id to true
         if (e) return c.id to false
@@ -1675,7 +1691,7 @@ private class TimelineGeo(
     }
 
     /** (track id, is start edge) of the selected clip's handle under [p]. */
-    fun handleAt(p: Offset): Pair<Int, Boolean>? {
+    fun handleAt(p: Offset, reach: Float = grab): Pair<Int, Boolean>? {
         val id = ctrl.selectedId ?: return null
         rows.forEachIndexed { r, row ->
             val t = row.firstOrNull { it.id == id } ?: return@forEachIndexed
@@ -1683,8 +1699,8 @@ private class TimelineGeo(
             if (p.y !in (y - rowH * 0.4f)..(y + rowH * 1.4f)) return null
             val x0 = clipX0(t)
             val x1 = clipX1(t)
-            val s = onStartHandle(p.x, x0)
-            val e = onEndHandle(p.x, x1)
+            val s = onStartHandle(p.x, x0, reach)
+            val e = onEndHandle(p.x, x1, reach)
             if (s && e) return id to (abs(p.x - x0) <= abs(p.x - x1))
             if (s) return id to true
             if (e) return id to false
@@ -2058,6 +2074,9 @@ private suspend fun PointerInputScope.timelineGestures(
     val maxZoom = 900.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        // The timeline's taps are its own: the room around it ([clearSelectionOnTap]) leaves them alone.
+        down.consume()
+        var upAt = down.uptimeMillis
         flingJob[0]?.cancel()
         if (ctrl.playing) ctrl.pauser()
         // Any touch on the timeline closes a cut's bar; a tap on a cut (below) opens it again.
@@ -2077,6 +2096,7 @@ private suspend fun PointerInputScope.timelineGestures(
         val slop = viewConfiguration.touchSlop
         while (true) {
             val ev = awaitPointerEvent()
+            upAt = ev.changes.maxOf { it.uptimeMillis }
             val pressed = ev.changes.filter { it.pressed }
             if (pressed.isEmpty()) break
             val c0 = pressed.first()
@@ -2138,7 +2158,10 @@ private suspend fun PointerInputScope.timelineGestures(
                     sfxHit != null -> ctrl.selectSfx(sfxHit.id)
                     cue != null -> ctrl.focusCue(cue.id)
                     hit != null -> ctrl.focus(hit.id)
-                    down.position.y > g0.rowsTop - 4f -> ctrl.deselect()
+                    // Nothing there (the ruler, the filmstrip, an empty lane, beside the clips): the selection is cleared. A tap on a
+                    // handle of the selected clip is a tap on the clip.
+                    g0.handleAt(down.position, reach = g0.handleW) == null && g0.cueHandleAt(down.position, reach = g0.handleW) == null &&
+                        upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis -> ctrl.deselect()
                 }
             }
             1 -> {

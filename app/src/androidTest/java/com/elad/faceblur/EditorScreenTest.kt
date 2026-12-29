@@ -59,6 +59,8 @@ import com.elad.faceblur.pipeline.ExportOptions
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
@@ -473,6 +475,146 @@ class EditorScreenTest {
         if (note.left < exit.right && note.right > exit.left && note.top < exit.bottom && note.bottom > exit.top) fail("the unsupported note overlaps the exit button ($note vs $exit)")
         rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
         rule.waitForIdle()
+        scope.cancel()
+    }
+
+    /**
+     * A tap on nothing clears the selection, wherever nothing is: the video, the black around it, the timeline and its room. A drag, a
+     * long press, scrubbing and a mode that waits for a tap leave it.
+     */
+    @Test
+    fun aTapOnNothingClearsTheSelection() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        com.elad.faceblur.ui.SheetFlag.on = true
+        val info = probeSample()
+        val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
+        val session = EditSession(info, settings, analysis, 0)
+        val cue = session.model.addCueInGap(0L, 1_500L)
+        val sfx = session.model.addSfx("boom", 0L, 500L)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(session, scope)
+        rule.setContent { EditorTheme { EditorScreen(ctrl, onClose = {}, onExport = {}) } }
+        rule.waitForIdle()
+        Thread.sleep(3000)
+        val track = ctrl.model.tracks.firstOrNull() ?: run { fail("no face on the sample"); return }
+        val blur = track.id
+        val at = track.start
+        fun selected() = rule.runOnIdle { listOfNotNull(ctrl.selectedId, ctrl.selectedCueId, ctrl.selectedSfxId, ctrl.cutBarMs) }
+        fun choose(what: () -> Unit) {
+            rule.runOnIdle { ctrl.deselect(); what() }
+            rule.waitForIdle()
+            if (selected().isEmpty()) fail("nothing was selected")
+        }
+        fun cleared(where: String) {
+            rule.waitForIdle()
+            if (selected().isNotEmpty()) fail("a tap $where left ${selected()} selected")
+        }
+        fun kept(where: String) {
+            rule.waitForIdle()
+            if (rule.runOnIdle { ctrl.selectedId } != blur) fail("$where cleared the selected blur")
+        }
+        /** Taps at [x], [y] of the node's size (0..1). */
+        fun tap(tag: String, x: Float, y: Float) = rule.onNodeWithTag(tag).performTouchInput { click(Offset(x * width, y * height)) }
+        /** Taps the middle of the widest black around the video, inside the player's box. */
+        fun tapBlack() {
+            val s = rule.onNodeWithTag(Tags.VIDEO_STAGE).fetchSemanticsNode().boundsInRoot
+            val v = rule.onNodeWithTag(Tags.VIDEO_FRAME).fetchSemanticsNode().boundsInRoot
+            val side = v.left - s.left
+            val top = v.top - s.top
+            if (maxOf(side, top) < 8f) fail("no black around the video: $v in $s")
+            val p = if (side >= top) Offset(side / 2, s.height / 2) else Offset(s.width / 2, top / 2)
+            rule.onNodeWithTag(Tags.VIDEO_STAGE).performTouchInput { click(p) }
+        }
+        rule.runOnIdle { ctrl.seek(at) }
+        rule.waitForIdle()
+        val shape = rule.runOnIdle { ctrl.model.shapesAt(at, ctrl.padding).first { it.id == blur } }
+        val face = Offset(shape.cx.coerceIn(0.02f, 0.98f), shape.cy.coerceIn(0.02f, 0.98f))
+        val empty = rule.runOnIdle {
+            listOf(Offset(0.04f, 0.04f), Offset(0.96f, 0.04f), Offset(0.04f, 0.5f), Offset(0.96f, 0.5f), Offset(0.04f, 0.7f), Offset(0.96f, 0.7f))
+                .firstOrNull { ctrl.hitTest(it.x, it.y) == null }
+        } ?: run { fail("no empty place on the video"); return }
+
+        // The video: an empty place, and the selected blur itself.
+        choose { ctrl.select(blur) }
+        tap(Tags.VIDEO_FRAME, empty.x, empty.y)
+        cleared("on an empty part of the video")
+        tap(Tags.VIDEO_FRAME, face.x, face.y)
+        rule.waitForIdle()
+        if (rule.runOnIdle { ctrl.selectedId } == null) fail("a tap on a blur did not select it")
+        val hit = rule.runOnIdle { ctrl.selectedId!! }
+        tap(Tags.VIDEO_FRAME, face.x, face.y)
+        cleared("on the selected blur (#$hit)")
+
+        // The black around it, inside the player's box; a mode that waits for a tap keeps its meaning.
+        choose { ctrl.select(blur) }
+        tapBlack()
+        cleared("on the black beside the video")
+        choose { ctrl.select(blur); ctrl.addMode = true }
+        tapBlack()
+        kept("a tap on the black while adding a blur")
+        rule.runOnIdle { if (!ctrl.addMode) fail("the tap ended the adding of a blur"); ctrl.addMode = false }
+
+        // Not taps: a long press and a drag.
+        choose { ctrl.select(blur) }
+        rule.onNodeWithTag(Tags.VIDEO_FRAME).performTouchInput { longClick(Offset(empty.x * width, empty.y * height)) }
+        kept("a long press on the video")
+        rule.onNodeWithTag(Tags.VIDEO_FRAME).performTouchInput { swipe(Offset(face.x * width, face.y * height), Offset(face.x * width + 60f, face.y * height + 60f), 300) }
+        kept("dragging the blur")
+
+        // The timeline: the ruler, the filmstrip and the lanes, left of the clips (at the start) and right of them (at the end).
+        for ((frame, x) in listOf(0 to 0.03f, ctrl.frameCount - 1 to 0.97f)) {
+            rule.runOnIdle { ctrl.seek(frame) }
+            for (y in listOf(0.04f, 0.2f, 0.5f, 0.75f, 0.97f)) {
+                choose { ctrl.select(blur) }
+                tap("sheet.timeline", x, y)
+                cleared("on the timeline at $x, $y")
+            }
+        }
+        rule.runOnIdle { ctrl.seek(0) }
+        // The ruler over the clips is empty too.
+        choose { ctrl.select(blur) }
+        tap("sheet.timeline", 0.6f, 0.04f)
+        cleared("on the ruler")
+        // Every kind of selection goes the same way.
+        choose { ctrl.selectCue(cue) }
+        tap("sheet.timeline", 0.03f, 0.5f)
+        cleared("on the timeline with a subtitle selected")
+        choose { ctrl.selectCue(cue) }
+        tapBlack()
+        cleared("on the black with a subtitle selected")
+        choose { ctrl.selectSfx(sfx) }
+        tap(Tags.VIDEO_FRAME, empty.x, empty.y)
+        cleared("on the video with a sound selected")
+        rule.runOnIdle { ctrl.seek(ctrl.frameCount / 4); ctrl.startCutHere(); ctrl.seek(ctrl.frameCount / 2); ctrl.endCutHere() }
+        val cut = rule.runOnIdle { ctrl.model.removed.firstKey() }
+        choose { ctrl.showCutBar(cut) }
+        tapBlack()
+        cleared("on the black with a cut's bar open")
+        rule.runOnIdle { ctrl.clearCuts(); ctrl.seek(0) }
+
+        // The row of the time and the play button, on the time.
+        choose { ctrl.select(blur) }
+        rule.onNodeWithTag(Tags.TRANSPORT).performTouchInput { click(Offset(20.dp.toPx(), height / 2f)) }
+        cleared("beside the play button")
+
+        // Scrubbing moves through the video and keeps the selection.
+        choose { ctrl.select(blur) }
+        val from = rule.runOnIdle { ctrl.frame }
+        rule.onNodeWithTag("sheet.timeline").performTouchInput { swipe(Offset(width * 0.8f, height * 0.2f), Offset(width * 0.3f, height * 0.2f), 600) }
+        kept("scrubbing the timeline")
+        if (rule.runOnIdle { ctrl.frame } == from) fail("the timeline did not scrub")
+
+        // With the properties open, the tap closes them as the X does.
+        rule.runOnIdle { ctrl.seek(at) }
+        choose { ctrl.select(blur) }
+        rule.onNodeWithText(com.elad.faceblur.i18n.t("מאפיינים")).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.PROPS_SIZE).assertExists()
+        tapBlack()
+        cleared("on the black with the properties open")
+        rule.onNodeWithTag(Tags.PROPS_SIZE).assertDoesNotExist()
         scope.cancel()
     }
 

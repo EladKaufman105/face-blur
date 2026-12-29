@@ -262,6 +262,8 @@ case "${1:?shard}" in
     t sheetrows.cjs "$U" $S/classroom.mp4 $R/sheetrows   # ~60: the full timeline with several lanes of faces and subtitles shows whole lanes
     # The cut stretch's restore bar appears only after a tap on the cut (never from the playhead passing over it, so the video never changes size), phone sheet and desktop (~40).
     t cutbar.cjs "$U" $S/stress_cuts.mp4 $R/cutbar
+    # A tap on nothing clears the selection (the video, the black around it, the timeline, the time's row); a drag, a long press and scrubbing keep it; phone sheet and desktop (~35).
+    t tapclear.cjs "$U" $S/stress_cuts.mp4 $R/tapclear
     # The overlays (blur outlines, safe zone, subtitles) are the video's rectangle on every animation frame while the stage changes size (~35).
     t overlayfit.cjs "$U" $S/stress_cuts.mp4 $R/overlayfit
     # The full-screen preview: fills the screen, no editing chrome, controls that hide, back at the same time; with the Fullscreen API and without (~60).
