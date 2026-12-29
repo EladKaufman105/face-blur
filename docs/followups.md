@@ -189,8 +189,11 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## App-only
 
 - No test drives `MainViewModel`: that closing the translation pack question starts neither a batch nor a template, a template's burn choice, and the saved subtitle choice read back on reopen. [app] (from #203, round 1) — a test that sets the batch setup state.
-
 - A batch in "auto" language (and a template applied in the editor) asks only for the Hebrew translation pack: on mobile data, where the rule does not let it through, an Arabic or Persian video is exported untranslated and flagged (the question is never asked mid-batch: it would stall it). [app] (from #201, round 2) — find the videos' languages before the start, or let the start question offer the other packs.
+- One-word subtitles in two languages lay out every word of both on each draw. [app] (from #204, round 1) — lay out only words wider than the line, or cache the heights per cue, style and size.
+- In one-word mode with two languages, a word that wraps over most of the frame (a 50-letter link at the largest size) keeps the other language's line off the frame for the whole subtitle. [app] (from #204, round 1) — cap the kept height so both places fit.
+- With subtitles split to one word and a translation of fewer words, a spoken word without a translated one is drawn a little lower or higher than its neighbours. [app] (from #204) — keep the translation's place empty there.
+- A one-word subtitle wider than the frame wraps on Android and runs past the sides on the web. [web] (from #204, round 1) — wrap it on the web too.
 - The home's projects section measures every visible row's date on each recomposition, also on each step of a running batch. [app] (from #162, round 2) — `remember` it by rows, width, density and language.
 - The home screen's contrast test compares the inherited text colour only with the page: not with the cards (`surfaceContainer`), and not the title's or the gear's drawn colour. [app] (from #160, round 1) — add the card pair and read the drawn colours.
 - An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
@@ -204,6 +207,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- `TwoLanguageWordsTest`'s picture strip asserts nothing and sorts after the 240 pictures the CI log prints. [app] (from #204, round 1) — give it an earlier name or drop it.
 - `CLAUDE.md`'s Android build command lacks `bash ci/fetch-bergamot.sh`: the native build stops without it. [app] (from PR #201) — add it to the command.
 - The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
 - The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
