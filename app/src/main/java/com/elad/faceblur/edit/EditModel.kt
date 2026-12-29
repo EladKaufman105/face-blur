@@ -1078,7 +1078,15 @@ class EditModel(
      * A sentence to translate: (spoken-side text, English-side text) of which one is empty, its spoken
      * language, and the masked text it is made from. [overwrites]: it replaces a translation that is there.
      */
-    class TranslationJob(val group: Int, val pair: Pair<String, String>, val src: String, val source: String?, val overwrites: Boolean = false)
+    class TranslationJob(
+        val group: Int,
+        val pair: Pair<String, String>,
+        val src: String,
+        val source: String?,
+        val overwrites: Boolean = false,
+        /** The translation the sentence had when the job was made (empty, or a hidden one). */
+        val other: String = "",
+    )
 
     /**
      * What needs translating: the sentences with a spoken text and no translation, and those whose
@@ -1099,8 +1107,22 @@ class EditModel(
             val stale = otherText.isNotBlank() && cs.any { !translationShown(it, maskWords) }
             if (spokenText.isBlank() || (otherText.isNotBlank() && !stale)) return@mapNotNull null
             val masked = maskedSentence(first, maskWords)
-            TranslationJob(g, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank())
+            TranslationJob(g, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank(), other = otherText)
         }
+    }
+
+    /**
+     * A translation arriving for [job]: it goes in only if the sentence is still what it was made
+     * from and no translation was typed meanwhile (a pack's download can take minutes). True if it did.
+     */
+    fun fillIfUnchanged(job: TranslationJob, translated: String, maskWords: Boolean): Boolean {
+        val cs = cues.filter { it.group == job.group }.sortedBy { it.startMs }
+        if (cs.isEmpty()) return false
+        val english = job.pair.first.isBlank()
+        val other = cs.joinToString(" ") { (if (english) it.he else it.en).trim() }.trim()
+        if (other != job.other || maskedSentence(cs.first(), maskWords) != job.source) return false
+        fillGroup(job.group, translated, intoEnglish = !english, source = job.source)
+        return true
     }
 
     /** Starts one undo step for a batch of translations arriving (they replace hidden ones, which are then restorable). */

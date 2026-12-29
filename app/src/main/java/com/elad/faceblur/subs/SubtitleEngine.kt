@@ -39,7 +39,7 @@ class SubResult(val lines: List<SubLine>, val speechLang: String, val translated
 
 /**
  * Speech -> subtitles, all on the device: decode the audio, transcribe with Whisper, then
- * translate between Hebrew, English, Arabic and Persian with ML Kit.
+ * translate between Hebrew, English, Arabic and Persian ([Translator]).
  */
 object SubtitleEngine {
     /** AUDIO: decoding; SPEECH: recognition; PACK: downloading the translation pack; TRANSLATE. */
@@ -192,7 +192,7 @@ object SubtitleEngine {
         if (!translate || lines.isEmpty()) return@withContext SubResult(lines, detected, false)
         val out = lines.toMutableList()
         val ok = try {
-            translateLines(lines.map { it.he to it.en }, lines.map { it.src }, null, onProgress) { i, he, en -> out[i] = SubLine(lines[i].startMs, lines[i].endMs, he, en, lines[i].src, lines[i].words) }
+            translateLines(context, lines.map { it.he to it.en }, lines.map { it.src }, null, onProgress) { i, he, en -> out[i] = SubLine(lines[i].startMs, lines[i].endMs, he, en, lines[i].src, lines[i].words) }
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -280,25 +280,33 @@ object SubtitleEngine {
      * Fills the missing text of each (spoken-side, English-side) pair, calling [onLine] as each
      * one is done: the translation goes in the slot that is empty. Throws if a translation pack
      * can't be downloaded or translating fails.
+     * @return how many lines the engine gave nothing for (they are left as they were).
      */
     suspend fun translateLines(
+        context: Context,
         pairs: List<Pair<String, String>>,
         srcs: List<String>,
         pick: String?,
         onProgress: (Stage, Float) -> Unit,
+        askForPacks: Boolean = true,
         onLine: (Int, String, String) -> Unit,
-    ) {
+    ): Int {
         val todo = items(pairs, srcs, pick).withIndex().filter { it.value != null }
-        if (todo.isEmpty()) return
+        if (todo.isEmpty()) return 0
+        var skipped = 0
         Translator.translate(
+            context,
             todo.map { it.value!! },
             onDownload = { onProgress(Stage.PACK, 0f) },
             onProgress = { onProgress(Stage.TRANSLATE, it) },
+            askForPacks = askForPacks,
+            onSkipped = { skipped++ },
         ) { k, out ->
             val i = todo[k].index
             val (he, en) = pairs[i]
             if (he.isBlank()) onLine(i, out, en) else onLine(i, he, out)
         }
+        return skipped
     }
 
     /**

@@ -188,9 +188,6 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert-gpu:1.4.0")
     implementation("com.google.ai.edge.litert:litert-gpu-api:1.4.0")
 
-    // Subtitle translation Hebrew <-> English, on the device.
-    implementation("com.google.mlkit:translate:17.0.3")
-
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

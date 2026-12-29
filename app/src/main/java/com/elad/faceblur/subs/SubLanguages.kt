@@ -33,9 +33,6 @@ object SubLanguages {
     /** Whether [lang] is one of the translation languages. */
     fun translatable(lang: String) = lang in TRANSLATION
 
-    /** The ML Kit language tag for [lang] (the same codes as ours), null if it has none. */
-    fun mlKitTag(lang: String): String? = lang.takeIf { translatable(it) }
-
     /**
      * What a subtitle is translated into: [pick] (a translation language other than [from]) or,
      * when there is none, English for Hebrew, Arabic and Persian and Hebrew for English.

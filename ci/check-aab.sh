@@ -6,7 +6,8 @@
 # declared permission (else it couldn't be installed beside the GitHub app), targetSdk is 36 or newer, the native code
 # is arm64-v8a only with every library aligned for 16 KB pages, it isn't debuggable or test-only,
 # every language stays in every install, the permissions are exactly the list below, and it is
-# signed by one certificate that is not the public one in the repository (ci/verify-rc.sh).
+# signed by one certificate that is not the public one in the repository (ci/verify-rc.sh), and no
+# Google telemetry library is in it (ci/check-telemetry.py).
 # Needs $BUNDLETOOL (the bundletool jar), java, keytool, jarsigner, readelf, unzip, python3.
 set -euo pipefail
 
@@ -101,6 +102,8 @@ dims = json.load(open(sys.argv[1])).get('optimizations', {}).get('splitsConfig',
 sys.exit(0 if any(d.get('value') == 'LANGUAGE' and d.get('negate') is True for d in dims) else 1)
 PY
 echo "check-aab: no language splits"
+
+python3 -I "$CI/check-telemetry.py" "$AAB" || bad "a Google telemetry library is in the bundle"
 
 # Native libraries: <module>/lib/<abi>/*.so.
 unzip -Z1 "$AAB" > "$tmp/entries" || bad "$AAB isn't a zip"

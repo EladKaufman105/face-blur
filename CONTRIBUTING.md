@@ -35,7 +35,7 @@ No change may make the web app's chunks bigger or analysis slower without saying
 
 ## Build locally
 
-- Android: `bash ci/fetch-whisper.sh && bash ci/fetch-opencv.sh && ./gradlew assembleDebug`
+- Android: `bash ci/fetch-whisper.sh && bash ci/fetch-bergamot.sh && bash ci/fetch-opencv.sh && ./gradlew assembleDebug`
 - Web: `cd web && npm ci && npm run build`. Needs python3 with `onnx`, `numpy` and `onnxconverter-common`.
 - The NDK version is pinned in `app/build.gradle.kts` (the default of GitHub's ubuntu-24.04 runner image).
 - Models are not in the APK: the app downloads them on demand from `app/src/main/assets/model-registry.json`. The ONNX models the web app shares are in `models/`. A model update takes two PRs: one changing the file, then one bumping its pinned URL, size, sha256 and the pack's `version` in the registry. The multilingual Whisper is still `unpinned` (size check only) until `models.yml` mirrors it.

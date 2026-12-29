@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only to download the models (each once) and the translation packs, and what ML Kit sends Google (see the privacy policy); the
+    <!-- Only to download the models (each once, the translation packs among them); the
          network's kind (Wi-Fi or mobile data) for the user's download rule. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
