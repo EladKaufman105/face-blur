@@ -186,6 +186,12 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
+- Closing the "Download on mobile data?" question without an answer starts the batch anyway, and its videos are exported untranslated (each one says so). [app] (from #201, round 2) — treat a close without an answer as "don't start", or say in the dialog that the batch runs without translation.
+- A batch in "auto" language asks only for the Hebrew translation pack, so on mobile data an Arabic video whose pack is over the limit is exported untranslated and flagged. [app] (from #201, round 2) — ask for the packs of all four languages at once, or ask per language when it is found.
+- "Some subtitles stayed in the spoken language" is also said when all of them did (a stopped translation; a line without letters counts as translated). [app] (from #201, round 2) — count only lines that were really translated and pass `partly` to `stopped()` in `EditorController.translateMissing`.
+- A late translation dropped because the sentence was edited or bleeped meanwhile isn't mentioned in the "Subtitles are ready" notice (the panel's untranslated count shows it). [app] (from #201, round 2) — count the drops with the skipped lines.
+- Running out of memory in the native translation engine is treated as a bad line, so the run goes on slowly line by line. [app] (from #201, round 2) — map `std::bad_alloc` to `OutOfMemoryError` in `translate_jni.cpp`.
+- The licence note says Bergamot is unmodified but for build files, but `ci/fetch-bergamot.sh` also removes one line of Marian's `logging.cpp`. [app] (from #201, round 2) — say so in the "bergamot" and Marian entries of `components.json` and in the script's header.
 - The home's projects section measures every visible row's date on each recomposition, also on each step of a running batch. [app] (from #162, round 2) — `remember` it by rows, width, density and language.
 - The home screen's contrast test compares the inherited text colour only with the page: not with the cards (`surfaceContainer`), and not the title's or the gear's drawn colour. [app] (from #160, round 1) — add the card pair and read the drawn colours.
 - An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
@@ -199,6 +205,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- No test fails if `BatchRunner` stops turning off the per-video pack question or `TemplateRunner` stops carrying the translation note. [app] (from #201, round 2) — one batch or `applyProcessing` test with a missing pack.
 - `CLAUDE.md`'s Android build command lacks `bash ci/fetch-bergamot.sh`: the native build stops without it. [app] (from PR #201) — add it to the command.
 - The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
 - The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
