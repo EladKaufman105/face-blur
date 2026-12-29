@@ -7,6 +7,8 @@ import com.elad.faceblur.edit.EditorPanel
  * language and when a label is reworded.
  */
 object Tags {
+    const val VIDEO_STAGE = "editor.stage"
+    const val TRANSPORT = "editor.transport"
     const val STATUS_STRIP = "editor.status"
     const val STATUS_FIX = "editor.statusFix"
     const val STATUS_CLOSE = "editor.statusClose"
