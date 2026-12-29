@@ -34,6 +34,10 @@ get() { # url file sha256
 work=$(mktemp -d)
 get "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$VERSION/sherpa-onnx-static-link-onnxruntime-$VERSION.aar" "$work/up.aar" "$AAR_SHA256"
 unzip -q "$work/up.aar" -d "$work/aar" -x 'jni/*'
+# The marks of espeak-ng, tried on the release's own library, which has it.
+GPL='espeak-ng|phontab|mbrola|ESPEAK_DATA_PATH|/tmp/espeak'
+unzip -p "$work/up.aar" jni/arm64-v8a/libsherpa-onnx-jni.so > "$work/up.so"
+grep -qaE "$GPL" "$work/up.so" || { echo "fetch-sherpa-onnx: the check for espeak-ng finds nothing where it should" >&2; exit 1; }
 git -C "$work" init -q src
 git -C "$work/src" fetch -q --depth 1 https://github.com/k2-fsa/sherpa-onnx "$COMMIT"
 git -C "$work/src" checkout -q FETCH_HEAD
@@ -54,8 +58,8 @@ for abi in $ABIS; do
     { tail -n 60 "$log" >&2; exit 1; }
   so="$work/src/${BUILD[$abi]}-static/install/lib/libsherpa-onnx-jni.so"
   [ -f "$so" ]
-  # None of the GPL library may be in it.
-  if grep -qaiE 'espeak|phontab|mbrola' "$so"; then echo "fetch-sherpa-onnx: espeak-ng is in the $abi library" >&2; exit 1; fi
+  # None of the GPL library may be in it ("espeak" alone is also in "OfflineSpeaker...").
+  if grep -qaE "$GPL" "$so"; then echo "fetch-sherpa-onnx: espeak-ng is in the $abi library" >&2; exit 1; fi
   mkdir -p "$work/aar/jni/$abi"
   cp "$so" "$work/aar/jni/$abi/"
   echo "sherpa-onnx $VERSION $abi: $(stat -c %s "$so") bytes, no text to speech"
