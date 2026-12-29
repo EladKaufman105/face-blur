@@ -735,8 +735,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Privacy policy (PR #199, review round 1): not fixed in the PR
 
-- A translation downloads its language pack over mobile data even when the user chose Wi-Fi only (`Translator.kt`, `downloadModelIfNeeded` with no conditions); the policy says so. [app] — follow the rule for models, then change the policy (`web/public/privacy/index.html`, with a new date).
-- Settings > Models shows and deletes only the Hebrew translation pack; the Arabic and Persian ones stay until the app's data is cleared; the policy says so. [app] — list or delete them too, then change the policy.
 - The line "Nothing is uploaded" is still in the iOS app; the other two now say that the videos are not uploaded. [ios]
 
 ## The old phone editor

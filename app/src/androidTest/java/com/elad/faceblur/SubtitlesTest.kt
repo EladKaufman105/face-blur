@@ -54,7 +54,7 @@ import kotlin.math.sqrt
 
 /**
  * Subtitles on a clip with English speech (CI puts whisper's "tiny" model in the test assets):
- * audio decoding, transcription, translation (if the language pack can be downloaded), the
+ * audio decoding, transcription, translation (the real engine and Hebrew pack), the
  * editor's subtitle lane and sheet, and an export with burned-in subtitles and .srt files. Then
  * subtitles without face detection, in the same editor window (a compose rule sets its content once).
  */
@@ -62,7 +62,7 @@ import kotlin.math.sqrt
 class SubtitlesTest {
     /** The model packs, from the test assets (ci/fetch-models.sh), installed as the app installs a download. */
     @org.junit.Before
-    fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
+    fun seedModels() = com.elad.faceblur.models.ModelSeed.install(com.elad.faceblur.models.ModelSeed.ALL + com.elad.faceblur.models.PackId.TRANSLATE_HE)
 
 
     /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
@@ -107,6 +107,7 @@ class SubtitlesTest {
         val r = runBlocking { SubtitleEngine.run(ctx, uri, model.absolutePath, "en", translate = true) { _, _ -> } }
         note("transcribe: ${System.currentTimeMillis() - t0}ms lang=${r.speechLang} translated=${r.translated} lines=${r.lines.size}")
         for (l in r.lines) note("  ${l.startMs}-${l.endMs} en='${l.en}' he='${l.he}'")
+        if (!r.translated || r.lines.any { it.en.isNotBlank() && it.he.isBlank() }) fail("not translated")
         val english = r.lines.joinToString(" ") { it.en }.lowercase()
         if (!english.contains("country")) fail("transcript: $english")
         if (r.lines.first().startMs > 2500 || r.lines.last().endMs < 7000) fail("timing off")
