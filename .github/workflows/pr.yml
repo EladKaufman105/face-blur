@@ -123,7 +123,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json"
+          # (Not releases/latest, which can be a models-N release.)
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select((.prerelease or .draft | not) and (.tag_name | test("^v[0-9.]+$")))][0]' > "$RUNNER_TEMP/latest.json"
           NAME=$(jq -r '.tag_name | ltrimstr("v")' "$RUNNER_TEMP/latest.json")
           CODE=$(jq -r '.body' "$RUNNER_TEMP/latest.json" | sed -n '1s/.*, build \([0-9]*\) (the Android versionCode).*/\1/p')
           SHA=$(jq -r --arg n "ONIT-$NAME.apk" '.assets[] | select(.name == $n) | .digest | ltrimstr("sha256:")' "$RUNNER_TEMP/latest.json")
