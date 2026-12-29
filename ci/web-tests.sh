@@ -199,7 +199,7 @@ case "${1:?shard}" in
     # The status line's "protected" is swiped away (either way, a fling, its X) and stays away until a new detection; a tap, a vertical move and a short swipe do nothing; a warning or a blocked line can never be thrown away.
     t statusdismiss.cjs "$U0" $S/walk.mp4 $R/statusdismiss   # ~120, estimated
     ;;
-  4) # about 640 s (+ iossafe.cjs ~120, estimated; FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
+  4) # about 730 s (2026-12: it hit the 25-minute limit with tasks, iossafe and install.cjs, now in shards 9 and 6; FULL=1: more)
     # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).
     t manifest.cjs dist release   # 1
     # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
@@ -208,8 +208,6 @@ case "${1:?shard}" in
     t bluroff.cjs "$U" $S/walk.mp4 $R/bluroff   # ~90, estimated
     # The start of detection: the strip counts the engine's steps (no 0% that does not move); a speech download does not hold detection back (not low-memory), and on a low-memory device the strip says it waits for the speech.
     t engstart.cjs "$U" $S/walk.mp4 $S/speech_en.mp4   # ~25
-    # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.
-    t tasks.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $S/classroom.mp4 $R/tasks   # ~110, estimated
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
     # The editor first: a picked video opens the editor, blur is one optional tool found in the background, the strip under the video, the template sheet, a calm export without blur and the download on the done screen.
@@ -230,10 +228,6 @@ case "${1:?shard}" in
     t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
     # The low-memory profile (an iPhone's Safari and an iPad's desktop site by user agent; a 4 GB phone): one detector and no second set of workers, one analysis worker alive, frames and bitmaps closed (counted in the worker), the blur not fewer, a kill steps the next run down (smaller pass, said on the video) and a good run forgets it, subtitles never the Hebrew or large model on an iPhone.
     t lowmem.cjs "$U" $S/walk.mp4 $R/lowmem $S/speech_en.mp4   # ~120
-    # An iPhone's safe mode (WebGPU present in the mock, no ?backend in the address): detection on the CPU path and never the GPU, nothing lowered, the same blur as a computer's CPU run, no worker left when it ends, a breadcrumb kept (and none after a good run), the crash report saying where a closed page was (also the subtitles'), the kill remembered for three good runs, the lighter-mode note before the next run, level 2 marked partial.
-    t iossafe.cjs "$U" $S/walk.mp4 $R/iossafe $S/speech_en.mp4   # ~120
-    # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
-    t install.cjs "$U" $R/install   # ~75
     ;;
   5) # about 640 s (reidbrowser.cjs took about 650 s of the job's 1040 s while it also grouped by hand, exported twice and ran the Wi-Fi and Cancel cases; those are now reidexport.cjs in shard 6 and reidwifi.cjs in shard 10)
     # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the faces coming in already grouped with no tap (the model fetched by the detection, no button) and the blurs exactly the same as with the grouping off (coverage never shrinks); with the grouping turned off nothing is fetched or grouped and the button asks and groups by hand, a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
@@ -275,7 +269,7 @@ case "${1:?shard}" in
     # A phone is upright only: the manifest has no orientation (an installed phone is locked by the page); a phone held sideways (740x360, coarse pointer) outside the full-screen preview sees the "turn your phone" screen (home and editor), playback paused, nothing unmounted; turned back, the editor is as it was; full screen in landscape shows none; a tablet and a desktop never see it (~40).
     t portrait.cjs "$U" $S/walk.mp4 $R/portrait
     ;;
-  6) # about 513 s (+ reidexport.cjs ~300, estimated)
+  6) # about 665 s
     # The sound's cleanup, MP3 (from the export sheet), a lower size and frame rate.
     t sound.cjs "$U" $S/speech_two.mp4 $S/classroom60.mp4 $R/sound   # 28
     # No faces found: wider detection offered, a blur by hand in the editor.
@@ -306,6 +300,10 @@ case "${1:?shard}" in
     t tpltranslate.cjs "$U" $S/speech_two.mp4 $R/tpltranslate   # 22
     # Every face still blurred when the faces are grouped by the detection: stress_cuts exported with the grouping off and on (never asked: on), the two videos the same (encoder noise only) and blurred against the clip, the faces grouped with no tap.
     t reidexport.cjs "$U" $R/reidexport $S/stress_cuts.mp4   # ~300, estimated
+    # An iPhone's safe mode (WebGPU present in the mock, no ?backend in the address): detection on the CPU path and never the GPU, nothing lowered, the same blur as a computer's CPU run, no worker left when it ends, a breadcrumb kept (and none after a good run), the crash report saying where a closed page was (also the subtitles'), the kill remembered for three good runs, the lighter-mode note before the next run, level 2 marked partial.
+    t iossafe.cjs "$U" $S/walk.mp4 $R/iossafe $S/speech_en.mp4   # ~120
+    # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
+    t install.cjs "$U" $R/install   # ~75
     ;;
   7) # about 705 s (229 + the alert strip, part 2, ~170 + lineedit.cjs twice ~120 + bleepset.cjs twice ~80 + bleepfold.cjs twice ~60, estimated; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
@@ -344,11 +342,13 @@ case "${1:?shard}" in
     # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
     t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
     ;;
-  9) # about 620 s (320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
+  9) # about 830 s (with tasks.cjs ~425; 320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps   # ~215 (shard 9 took 317 s of job time)
     # Small, distant faces (15 to 30 px in a 1080 x 1920 frame, made from the test-media clips) in Extended detection on the CPU path: at 100% at least 10 of the 12 are blurred (1 without the tiled fine pass), at 0% at least 8, no box of the run without tiles lost or moved, the tiles in the stats line; the default detection's boxes the same as recorded before the tiles (tests/smallfaces-normal.json).
     t smallfaces.cjs "$U" $S $R/smallfaces   # ~300 (estimated: 12 analyses on the CPU path)
+    # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.
+    t tasks.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $S/classroom.mp4 $R/tasks   # ~425 (up to 510)
     ;;
   10) # about 580 s (shard 10 took 564 s of job time with all five screens; + reidwifi.cjs ~200 and phonefeedback.cjs ~200, estimated)
     # The phone editor's tool sheet, the alert strip, part 1: a failed voice change (and the reduced-detection notice) at 390x844 and 360x640, in he and en: one line each, between the timeline and the sheet at every snap, a tap opens one, and with the keyboard up the strip, the video's minimum, the 56 px of the sheet and the focused field.
