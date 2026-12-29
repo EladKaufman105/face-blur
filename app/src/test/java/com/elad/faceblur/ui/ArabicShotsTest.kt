@@ -151,6 +151,13 @@ class ArabicShotsTest {
         }
     }
 
+    /** The phone editor's tab bar, with a count beside a tab. */
+    @Test fun tabBar() = shot("ar-10-tab-bar-360") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            SheetGroupRow(ToolGroup.SUBTITLES, setOf(ToolGroup.SUBTITLES, ToolGroup.SOUND), counts = mapOf(ToolGroup.SOUND to 2)) {}
+        }
+    }
+
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test fun homeTablet() = shot("ar-08-home-1280x800") { Home(true) }
 
