@@ -878,3 +878,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Each time subtitles are made again in "Fast", a wide old bleep can take in one more word on each side. [app] - the same fix as the line above about old loose bleeps.
 - Web: the changes of the subtitles themselves are not capped in one very long frozen frame (minutes long, hundreds of subtitles): its pictures are in memory together. [web] - encode them in batches.
 - `web/tests/playdet.cjs` fails now and then with "no draw with the faces the search found", on develop too: the test's clip has no face in its first 1.5 s, and when the search ends as the video loops to its start, no frame with a face is drawn in the 0.7 s it looks at. [tests] - wait until the video is past 1.5 s before looking.
+- A cut that ends less than 33 ms before the end of a frozen last frame, after another frozen frame with no subtitle change: the exported video can come out up to about 2 s longer. [app] (`HoldFrames.plan`) - leave out a rest shorter than a step after the last cut.
+- A frozen frame that starts inside a cut and has no subtitle on it is dropped whole, so the picture before the cut (with its subtitle) stays until the next frame. [app, web; before this PR too] - give a frame that outlasts the cut again at the cut's end, with or without subtitles.
+- The two repeats before a stop can land right beside an ordinary step of a moving style (`HoldFrames.plan`). [app] - drop steps within 5 ms of them.
+- `HoldEffectTest` has no cut, no frozen end and no moving style on a device. [tests]
