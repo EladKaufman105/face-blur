@@ -1162,7 +1162,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             run(t('מתרגם… %d%', 0))
             try {
               const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal)).map((c) => [c.id, c]))
-              setCues((now) => now.map((c) => { const x = tr.get(c.id); return x && x.text === c.text && !c.tr ? { ...c, tr: x.tr, trm: x.trm } : c }))
+              setCues((now) => now.map((c) => { const x = tr.get(c.id); return x && x.text === c.text && !c.tr ? { ...c, tr: x.tr, trs: x.trs } : c }))
             } catch (e) {
               if (ctl.signal.aborted) return
               notes.push(translateNote(e))
@@ -2019,8 +2019,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!selCue) return
     const next = with_ === 'prev' ? undefined : sortedCues[cueAtIdx + 1]
     const prev = with_ === 'next' ? undefined : sortedCues[cueAtIdx - 1]
-    if (next) setCuesH(cues.filter((c) => c.id !== next.id).map((c) => (c.id === selCue.id ? mergeCues(selCue, next, bleeped.size > 0) : c)), true)
-    else if (prev) { setCuesH(cues.filter((c) => c.id !== selCue.id).map((c) => (c.id === prev.id ? mergeCues(prev, selCue, bleeped.size > 0) : c)), true); setSelectedCue(prev.id) }
+    if (next) setCuesH(cues.filter((c) => c.id !== next.id).map((c) => (c.id === selCue.id ? mergeCues(selCue, next) : c)), true)
+    else if (prev) { setCuesH(cues.filter((c) => c.id !== selCue.id).map((c) => (c.id === prev.id ? mergeCues(prev, selCue) : c)), true); setSelectedCue(prev.id) }
   }
   function deleteCue() {
     if (!selCue) return
@@ -2293,7 +2293,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     onMergeNext: () => mergeSelCue('next'),
     onDelete: deleteCue,
     onText: (text: string) => patchCue({ text }),
-    onTranslation: (tr: string) => patchCue(typedTr(selCue, tr, masked(selCue))),
+    onTranslation: (tr: string) => patchCue(typedTr(tr)),
     onSpeaker: (sp: number) => patchCue({ speaker: sp }),
     onClose: () => setSelectedCue(null),
   } : null

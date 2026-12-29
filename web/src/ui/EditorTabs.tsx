@@ -215,7 +215,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
       const out = await translateAll(sent, from, to, (stage, p) => setRun({ stage, p }))
       if (!alive.current) return
       const byId = new Map(ordered.map((c, k) => [c.id, [out[k], sent[k]] as [string, string]]))
-      onCues(latest.current.map((c) => { const r = byId.get(c.id); return r ? { ...c, tr: r[0], trm: r[1] } : c }), true)
+      onCues(latest.current.map((c) => { const r = byId.get(c.id); return r ? { ...c, tr: r[0], trs: r[1] } : c }), true)
       if (shown.current === 'src') onShow('both')
     } catch (e) {
       onAttention?.()
@@ -258,7 +258,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
             ))}
           </div>
           <PanelActions>
-            <ActionItem danger icon={<DeleteIcon size={22} />} label={t('מחק את התרגום')} onClick={() => { onCues(cues.map(({ tr, trm, ...c }) => c), true); onShow('src') }} />
+            <ActionItem danger icon={<DeleteIcon size={22} />} label={t('מחק את התרגום')} onClick={() => { onCues(cues.map(({ tr, trs, trm, ...c }) => c), true); onShow('src') }} />
           </PanelActions>
         </>
       )}
@@ -489,7 +489,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     const k = sorted.findIndex((x) => x.id === c.id)
     const n = sorted[k + 1]
     if (!n) return
-    onCues(cues.filter((x) => x.id !== n.id).map((x) => (x.id === c.id ? mergeCues(x, n, bleeped.size > 0) : x)), true)
+    onCues(cues.filter((x) => x.id !== n.id).map((x) => (x.id === c.id ? mergeCues(x, n) : x)), true)
   }
   // How the subtitles are cut (as the app's): by spoken words or by characters, up to whole sentences.
   const [byChars, setByChars] = useState(false)
@@ -849,7 +849,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                 // Open line: a short one-line warning, stuck to the top of what scrolls, so no keyboard, tab bar or scroll ever hides it.
                 ? <p class={'small cue-mask-warn open-warn' + (warnFull ? ' full' : '')} role="alert" tabIndex={0} aria-label={t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')} title={t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')} onClick={() => setWarnFull(!warnFull)}>{warnFull ? t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('מילה מצופצפת עלולה להיראות. תקן את הטקסט או צפצף שוב.')}</p>
                 : <p class="small cue-mask-warn" role="alert" style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>)
-              const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>
+              const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{canTranslate() ? t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.') : t('התרגום לא מוצג, כי בסרטון יש מילה מצופצפת.')}</p>
               if (!isOpen) {
                 return (
                   <div key={c.id} data-cue={c.id} class={'clip closed' + (now ? ' now' : '')}>
@@ -895,7 +895,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                     onKeyUp={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
                   />
                   {c.tr !== undefined && (
-                    <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, typedTr(c, (e.currentTarget as HTMLTextAreaElement).value, maskOn ? maskCue(c, words, bleeped, orphans) : c.text)) }} />
+                    <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, typedTr((e.currentTarget as HTMLTextAreaElement).value)) }} />
                   )}
                 </div>
                 {trP}

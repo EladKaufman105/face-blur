@@ -28,24 +28,47 @@ const toks = (s) => s.match(/\S+/g) ?? []
   const [c] = wordsToCues(words)
   // The word deleted from the text: an old translation that says it (no trm) may show only with nothing bleeped.
   const old = { ...c, text: 'hello world', tr: 'shalom arur olam' }
-  eq('old translation, no bleep', trVisible(old, 'hello world'), true)
+  eq('old translation, no bleep', trVisible(old, 'hello world', false), true)
   eq('old translation, word deleted', [trVisible(old, 'hello world', true), shownText(old, 'hello world', 'both', true, true)], [false, 'hello world'])
   eq('old translation, words as said', shownText(old, 'hello world', 'tr', false, true), 'shalom arur olam')
   // One the translator made says its source: hidden after the deletion, with or without the rule.
-  eq('made translation, word deleted', trVisible({ ...old, trm: 'hello damn world' }, 'hello world', true), false)
-  // Typed from nothing: under a text with nothing masked it shows, over a masked word it doesn't.
-  const clean = { ...c, text: 'hello world', tr: '' }
-  const typed = { ...clean, ...typedTr(clean, 's', 'hello world') }
-  eq('typed', trVisible({ ...typed, ...typedTr(typed, 'shalom', 'hello world') }, 'hello world', true), true)
-  eq('typed over a masked word', trVisible({ ...c, tr: '', ...typedTr({ ...c, tr: '' }, 'arur', 'hello **** world') }, 'hello **** world', true), false)
-  // Editing an old one does not vouch for it, and neither does joining it with the next.
-  eq('old one edited', trVisible({ ...old, ...typedTr(old, 'shalom arur olam!', 'hello world') }, 'hello world', true), false)
+  eq('made translation, word deleted', trVisible({ ...old, trs: 'hello damn world' }, 'hello world', true), false)
   const next = { id: 99, start: 3, end: 4, text: 'bye', wi: [] }
-  eq('old one merged', trVisible(mergeCues(old, next, true), 'hello world bye', true), false)
-  eq('old one merged, no bleep', trVisible(mergeCues(old, next), 'hello world bye'), true)
-  eq('typed one merged', trVisible(mergeCues(typed, next, true), 'hello world bye', true), true)
-  // Typed by hand, then the text fixed: with nothing bleeped it shows as before.
-  eq('typed, text fixed', [trVisible({ ...typed, text: 'hello big world' }, 'hello big world'), trVisible({ ...typed, text: 'hello big world' }, 'hello big world', true)], [true, false])
+  eq('old one merged', trVisible(mergeCues(old, next), 'hello world bye', true), false)
+  eq('old one merged, no bleep', trVisible(mergeCues(old, next), 'hello world bye', false), true)
+}
+// ---- what was typed by hand never shows once the video has a bleep, whenever it was typed
+{
+  const type = (c, tr) => ({ ...c, ...typedTr(tr) })
+  const words = W([['hello', 1.0], ['damn', 3.0], ['world', 3.4]])
+  const b = new Set([1])
+  const A = { id: 1, start: 1, end: 2, text: 'hello', wi: [0] }, B = { id: 2, start: 3, end: 4, text: 'damn world', wi: [1, 2] }
+  const made = (c, tr, masked = c.text) => ({ ...c, tr, trs: masked })
+  const shows = (c) => shownText(c, maskCue(c, words, b), 'both', true, true).includes('\n')
+  // (a) the word moved by hand into the other subtitle's translation, then bleeped
+  const a = type(made(A, 'shalom'), 'shalom arur')
+  eq('(a) moved into a machine translation', [shows(a), shows(type(made(B, 'arur olam'), 'olam'))], [false, false])
+  eq('(a) with no bleep it shows', shownText(a, 'hello', 'both', true, false), 'hello\nshalom arur')
+  // (b) the **** of a translation replaced by hand
+  const bm = made(B, '**** olam', '**** world')
+  eq('(b) as translated', shows(bm), true)
+  eq('(b) **** replaced', shows(type(bm, 'arur olam')), false)
+  // (c) typed from nothing, before the bleep
+  eq('(c) typed from nothing', shows(type(type({ ...A, tr: '' }, 's'), 'shalom arur')), false)
+  // Merged while nothing was bleeped, then bleeped: an unknown or stale source is not made good.
+  const all = W([['hello', 1.0], ['damn', 1.4], ['world', 1.8], ['bye', 3.0]])
+  const bye = made({ id: 2, start: 3, end: 4, text: 'bye', wi: [3] }, 'lehit')
+  const cut = { id: 1, start: 1, end: 2, text: 'hello world', wi: [0, 1, 2] }
+  for (const [name, one] of [['typed', type({ ...cut, tr: '' }, 'shalom arur olam')], ['stale', made(cut, 'shalom arur olam', 'hello damn world')]]) {
+    const m = mergeCues(one, bye)
+    eq('merged ' + name + ', then bleeped', shownText(m, maskCue(m, all, new Set([1])), 'both', true, true), 'hello world bye')
+  }
+  // A project saved before [trs]: a hand edit kept the old source, so it is not believed once something is bleeped.
+  const saved = { ...A, tr: 'shalom arur', trm: 'hello' }
+  eq('saved before, hand edit over the source', [shows(saved), shownText(saved, 'hello', 'both', true, false)], [false, 'hello\nshalom arur'])
+  eq('saved before, text changed since', trVisible(saved, 'hello you', false), false)
+  const two = mergeCues(made(A, 'shalom'), made(B, '**** olam', '**** world'))
+  eq('two of the translator merged', [two.trs, shows(two)], ['hello **** world', true])
 }
 // ---- the words of a subtitle are made with it
 {
@@ -134,13 +157,13 @@ const toks = (s) => s.match(/\S+/g) ?? []
 {
   const c = { id: 1, start: 0, end: 2, text: 'a bad c', wi: [0, 1, 2], tr: 'א רע ג' }
   const m = 'a **** c'
-  eq('tr of the raw text, hidden', shownText(c, m, 'both'), m)
-  eq('tr of the masked text, shown', shownText({ ...c, tr: 'א **** ג', trm: m }, m, 'both'), m + '\nא **** ג')
-  eq('tr with no bleeps', shownText(c, 'a bad c', 'both'), 'a bad c\nא רע ג')
-  eq('tr after the text changed', trVisible({ ...c, tr: 'x', trm: m }, 'a ****  c'), false)
-  const j = mergeCues({ ...c, tr: 'א **** ג', trm: m }, { id: 2, start: 2, end: 3, text: 'd', wi: [3], tr: 'ד' })
-  eq('merge joins the translations with their sources', [j.tr, j.trm], ['א **** ג ד', 'a **** c d'])
-  eq('masking off shows it', shownText(c, 'a bad c', 'tr', false), 'א רע ג')
+  eq('tr of the raw text, hidden', shownText(c, m, 'both', true, true), m)
+  eq('tr of the masked text, shown', shownText({ ...c, tr: 'א **** ג', trs: m }, m, 'both', true, true), m + '\nא **** ג')
+  eq('tr with no bleeps', shownText(c, 'a bad c', 'both', true, false), 'a bad c\nא רע ג')
+  eq('tr after the text changed', trVisible({ ...c, tr: 'x', trs: m }, 'a ****  c', true), false)
+  const j = mergeCues({ ...c, tr: 'א **** ג', trs: m }, { id: 2, start: 2, end: 3, text: 'd', wi: [3], tr: 'ד', trs: 'd' })
+  eq('merge joins the translations with their sources', [j.tr, j.trs], ['א **** ג ד', 'a **** c d'])
+  eq('masking off shows it', shownText(c, 'a bad c', 'tr', false, true), 'א רע ג')
 }
 // ---- a bleeped word respelled and moved: said so, not masked by a guess
 {
@@ -231,7 +254,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
   const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
   const pick = (a) => a[Math.floor(rnd() * a.length)]
   const vocab = ['bad', 'ass', 'a', 'the', 'cat', 'Damn', 'damn,', 'ok', 'כלב', 'והכלב', 'הכלב', 'שלום', 'לא', 'ולא', 'x', 'classic', '🤬']
-  const ops = { hand: 0, respell: 0, split: 0, splitT: 0, merge: 0, retime: 0, bleep: 0, del: 0, edit: 0, tr: 0, undo: 0, refused: 0, warned: 0 }
+  const ops = { hand: 0, respell: 0, split: 0, splitT: 0, merge: 0, retime: 0, bleep: 0, del: 0, edit: 0, tr: 0, typed: 0, trShown: 0, undo: 0, refused: 0, warned: 0 }
   let leaks = 0
   const edits = [
     (t) => t.replace(/\S+/, (w) => w + 's'), (t) => 'so ' + t, (t) => t + ' extra', (t) => t.replace(/\S+/, 'fine'),
@@ -240,6 +263,17 @@ const toks = (s) => s.match(/\S+/g) ?? []
   ]
   const check = (cues, words, b, log, round) => {
     for (const x of cues) {
+      // the translation, whatever cue it is under: with a bleep anywhere, only the translator's words for what shows now
+      if (b.size && x.tr) {
+        const m = maskCue(x, words, b, orphansOf(cues, b, words))
+        if (shownText(x, m, 'tr', true, true) !== m) {
+          const of = toks(m)
+          let at = 0
+          const from = !x.tr.includes('«H»') && toks(x.tr.replace(/«T»/g, '')).every((t) => (at = of.indexOf(t, at) + 1) > 0)
+          if (!from) { leaks++; if (leaks <= 3) console.log('LEAK translation', { round, cue: x, masked: m, b: [...b], log }) }
+          else ops.trShown++
+        }
+      }
       const wi = cueWi(x)
       const mine = wi.filter((k) => b.has(k))
       const orph0 = orphansOf(cues, b, words).filter((k) => words[k].start >= x.start - 0.01 && words[k].start < x.end + 0.01)
@@ -261,10 +295,6 @@ const toks = (s) => s.match(/\S+/g) ?? []
         const al = alignCue(tk, wi, words)
         wi.forEach((k, q) => { if (b.has(k) && al.word[q] >= 0 && !mt[al.word[q]].includes('****')) bad.push(`aligned ${q}`) })
       }
-      // the translation: shown only when it was made from this masked text, or nothing is masked
-      const shown = shownText(x, m, 'both')
-      if (x.tr && shown.includes(x.tr) && m !== (x.trm ?? x.text)) bad.push('translation')
-      if (x.tr && x.trm === undefined && m !== x.text && shown.includes('\n')) bad.push('translation of the raw text')
       if (bad.length) { leaks++; if (leaks <= 3) console.log('LEAK', bad, { round, cue: x, masked: m, warn, words: words.map((w) => w.text.trim()), b: [...b], log }) }
       if (warn) ops.warned++
     }
@@ -338,11 +368,16 @@ const toks = (s) => s.match(/\S+/g) ?? []
       } else if (r < 0.9) {
         const text = pick(edits)(c.text)
         log.push(['edit', c.id, text]); push(); ops.edit++; cues = cues.map((x) => (x.id === c.id ? { ...x, text, _re: undefined } : x))
+      } else if (r < 0.92) {
+        // the translation typed by hand: over the translator's, a word moved in or **** filled, or from nothing
+        const w = pick(words).text.trim()
+        const tr = c.tr && rnd() < 0.7 ? (c.tr.includes('****') ? c.tr.replace('****', '«H»' + w) : c.tr + ' «H»' + w) : '«H»' + w
+        log.push(['type', c.id, tr]); push(); ops.typed++; cues = cues.map((x) => (x.id === c.id ? { ...x, ...typedTr(tr) } : x))
       } else if (r < 0.95) {
         // translated from the masked text (as the tab does), or an old translation of the raw text
         const fromMasked = rnd() < 0.6, src = fromMasked ? maskCue(c, words, b, orphansOf(cues, b, words)) : c.text
         log.push(['tr', c.id, fromMasked]); push(); ops.tr++
-        cues = cues.map((x) => (x.id === c.id ? (fromMasked ? { ...x, tr: '«T» ' + src, trm: src } : { ...x, tr: '«T» ' + src, trm: undefined }) : x))
+        cues = cues.map((x) => (x.id === c.id ? (fromMasked ? { ...x, tr: '«T» ' + src, trs: src } : { ...x, tr: '«T» ' + src, trs: undefined }) : x))
       } else if (stack.length) {
         log.push(['undo']); ops.undo++; ;[cues, b] = stack.pop()
       }
@@ -351,7 +386,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
   }
   console.log('sequences:', JSON.stringify(ops), 'leaks', leaks)
   if (leaks) fail(leaks + ' leaks')
-  if (ops.split + ops.splitT < rounds || ops.merge < rounds / 4 || ops.edit < rounds / 4 || ops.hand < 100 || ops.respell < 100 || ops.warned < 10) fail('the random test did too little: ' + JSON.stringify(ops))
+  if (ops.split + ops.splitT < rounds || ops.merge < rounds / 4 || ops.edit < rounds / 4 || ops.hand < 100 || ops.respell < 100 || ops.warned < 10 || ops.typed < rounds / 10 || ops.trShown < rounds / 20) fail('the random test did too little: ' + JSON.stringify(ops))
 }
 // ---- a short bleeped last word in continuous speech, with the sound: a subtitle appears before the word before it is over. Nothing the old cue
 // times (from the first word to the last, held to the next) masked in a line made by hand or edited over it may be readable.

@@ -86,7 +86,7 @@ export function prepareTranslation(s: { createSubs: boolean; translate: boolean;
  * name; null: from the text's letters) to [autoTarget]. Each is translated from the text it shows
  * (no word is bleeped yet). Throws as [translateAll]; [translateNote] says why in a line.
  */
-export async function translateCues<C extends { text: string; tr?: string; trm?: string }>(cues: C[], spoken: string | null, onProgress: (stage: 'download' | 'translate', p: number) => void, signal?: AbortSignal): Promise<C[]> {
+export async function translateCues<C extends { text: string; tr?: string; trs?: string }>(cues: C[], spoken: string | null, onProgress: (stage: 'download' | 'translate', p: number) => void, signal?: AbortSignal): Promise<C[]> {
   const from = (spoken && SPOKEN_CODE[spoken]) || guessLang(cues.map((c) => c.text).join(' '))
   // With no screen to cancel from, a translator that never answers (seen in a headless browser) must not hold the video.
   const T = (globalThis as any).Translator
@@ -98,7 +98,7 @@ export async function translateCues<C extends { text: string; tr?: string; trm?:
   ]), signal).finally(() => clearTimeout(timer))
   if (known === 'timeout') throw new Error('timeout')
   const out = await translateAll(cues.map((c) => c.text), from, autoTarget(from), onProgress, signal)
-  return cues.map((c, k) => ({ ...c, tr: out[k], trm: c.text }))
+  return cues.map((c, k) => ({ ...c, tr: out[k], trs: c.text }))
 }
 
 /** Why a template's translation was not made, as a note on the video. */

@@ -43,7 +43,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 
-- **Privacy.** iOS still has the web's old rule for translations: one with no source (`trm`), typed by hand, is taken to be made from the text of now, so after its bleeped word is deleted from the text it can show that word (`trVisible` in `ios/ONIT/Features/Subs/SubsDerived.swift`, merge in `SubsAlign.swift`). The web and the app no longer do. [ios] (from #203, round 1) — port `trVisible`, `typedTr` and `mergeCues` of `web/src/lib/subtitles.ts` and regenerate the fixtures.
+- **Privacy.** iOS still has the web's old rules for translations: with a bleeped word, one the translator did not make from the text of now (typed or edited by hand, or with no source) can show, and merging subtitles gives an unknown or stale one a source (`trVisible` in `ios/ONIT/Features/Subs/SubsDerived.swift`, merge in `SubsAlign.swift`). The web and the app no longer do. [ios] (from #203, rounds 1 and 2) — port `trVisible` and the merge from `web/src/lib/subtitles.ts` (hand edits drop the source) and regenerate the fixtures.
 
 - Liquid Glass is off (`UIDesignRequiresCompatibility: true` in `ios/project.yml`) although the app is built with the iOS 26 SDK: the new look was never checked. [ios] — check the screens without the key and remove it (a later SDK ignores it).
 - Background processing (iOS 26) was never run on a device: the Live Activity, the software renderer's and the encoder's behaviour in the background, whisper.cpp on the CPU (speed, progress often enough not to be ended as stuck), memory. [ios] — test on an iPhone with iOS 26.
@@ -188,6 +188,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
+- In a video with a bleep, a translation line corrected by hand is hidden, with no way to vouch for it and no count before export. [app] (from #203, round 2) — an explicit "I checked it, show it" per line, and a count on the export sheet.
+- After "Continue without translation" in a batch or template, a translation pack queued earlier for Wi-Fi stays queued (`ModelDownloads.kt:342`). [app] (from #203, round 2) — decide whether the answer should drop it.
+- `ModelDownloads.answer()` clears the question before it enqueues, so a waiter can see neither for a moment. [app] (from #203, round 2) — enqueue first, then clear.
+- Closing the editor in mid-translation leaves the subtitle choice "as spoken" when the project is opened again. [app] (from #203, round 2) — save the wanted choice when the translation is asked for.
 - No test drives `MainViewModel`: that closing the translation pack question starts neither a batch nor a template, a template's burn choice, and the saved subtitle choice read back on reopen. [app] (from #203, round 1) — a test that sets the batch setup state.
 - A batch in "auto" language (and a template applied in the editor) asks only for the Hebrew translation pack: on mobile data, where the rule does not let it through, an Arabic or Persian video is exported untranslated and flagged (the question is never asked mid-batch: it would stall it). [app] (from #201, round 2) — find the videos' languages before the start, or let the start question offer the other packs.
 - One-word subtitles in two languages lay out every word of both on each draw. [app] (from #204, round 1) — lay out only words wider than the line, or cache the heights per cue, style and size.

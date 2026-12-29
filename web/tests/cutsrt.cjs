@@ -19,7 +19,7 @@ const words = [['a', 0], ['b', 1], ['c', 2], ['d', 3]].map(([t, s]) => ({ text: 
 const cue = { id: 1, start: 0, end: 3.9, text: 'a b c d', wi: [0, 1, 2, 3] }
 const cm = new CutMap([[1, 2]])
 // What the video and the .srt file show (the editor's order: cut words out of the raw cue first, then what shows; the cut times last).
-const burn = (cues, show, cuts = cm) => dropCutWords(cues, cuts, words).map((c) => ({ ...c, text: shownText(c, c.text, show, true) }))
+const burn = (cues, show, cuts = cm) => dropCutWords(cues, cuts, words).map((c) => ({ ...c, text: shownText(c, c.text, show, true, false) }))
 const withTr = { ...cue, tr: 'x y z', trm: 'a b c d' }
 
 // Words cut: the subtitle loses them, in the video and in the file, with each way of showing a translation.
@@ -141,7 +141,7 @@ eq('line break kept in the middle', dropCutWords([br], new CutMap([[3, 3.9]]), w
   for (const cuts of [[], [[5, 6]]]) for (const trm of [undefined, 'דני אמר שלום']) {
     const c = { id: 38, start: 0, end: 1.2, text: 'דני אמר שלום', wi: [0, 1, 2], tr: 'Danny said hello', ...(trm ? { trm } : {}) }
     const orph = orphansOf([c], tb, tw), masked = (x) => maskCue(x, tw, tb, orph)
-    const out = dropCutWords([c], new CutMap(cuts), tw, masked).map((x) => shownText(x, x.text, 'both', true))
+    const out = dropCutWords([c], new CutMap(cuts), tw, masked).map((x) => shownText(x, x.text, 'both', true, true))
     if (out[0].includes('Danny')) fail('translation leaked: ' + JSON.stringify(out) + ' trm=' + trm)
   }
 }
