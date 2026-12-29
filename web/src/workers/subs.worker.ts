@@ -334,7 +334,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
           streamer,
           // Always set: it keeps the library from re-running the window in a loop when the model
           // makes no progress (the cause of a hot phone stuck at 0%), and caps a runaway output.
-          // The whole budget (a 3-token prompt, at most 448): Hebrew, Arabic and Persian need many
+          // The whole budget (a 3-token prompt, at most 448): Hebrew, Arabic and Russian need many
           // tokens a second in fast speech, and a smaller cap cuts the end of the window off.
           max_new_tokens: MAX_NEW,
         })

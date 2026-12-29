@@ -31,8 +31,18 @@ class AlignVectorsTest {
 
     @Test
     fun everyVectorMasksAndWarnsAsTheWebDoes() {
-        val cases = vectors().getJSONArray("cases")
-        assertTrue(cases.length() >= 30)
+        checkMasks("align", atLeast = 30)
+    }
+
+    /** Russian, in its own file (iOS reads align.json): ё and stress marks are written or not, in any case. */
+    @Test
+    fun russianVectorsMaskAndWarnAsTheWebDoes() {
+        checkMasks("align_ru", atLeast = 14)
+    }
+
+    private fun checkMasks(name: String, atLeast: Int) {
+        val cases = vectors(name).getJSONArray("cases")
+        assertTrue(cases.length() >= atLeast)
         val bad = ArrayList<String>()
         for (n in 0 until cases.length()) {
             val c = cases.getJSONObject(n)

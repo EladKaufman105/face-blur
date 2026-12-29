@@ -1,5 +1,6 @@
 Allo Hebrew (fonts/allo_hebrew.ttf): Allo by Josh Puckett with a Hebrew set drawn from Allo's
-own construction rules: the variable TTF of the Allo Hebrew 1.006 package, unchanged.
+own construction rules: the variable TTF of the Allo Hebrew 1.006 package, version 1.100 here, with
+the Cyrillic letters of Allo (allo-font 1.2.5) added by scripts/add_allo_cyrillic.py.
 Copyright 2026 Josh Puckett (https://joshpuckett.me). Portions Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

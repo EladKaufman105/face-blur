@@ -2339,8 +2339,7 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                         }
                     }
                     cue != null -> {
-                        val englishSpoken = cue.src == "en" || (cue.src == "" && cue.he.isBlank() && cue.en.isNotBlank())
-                        CueField(cue.srcText, t("טקסט"), rtl = !englishSpoken, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
+                        CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
                         if (ctrl.hasTranslation) {
                             CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
                             HiddenTranslationNote(ctrl, cue)

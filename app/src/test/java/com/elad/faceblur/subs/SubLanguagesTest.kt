@@ -13,7 +13,9 @@ class SubLanguagesTest {
     @Test
     fun speechCodeForcesAKnownLanguageAndOtherwiseDetects() {
         assertEquals("ar", SubLanguages.speechCode("ar"))
-        assertEquals("fa", SubLanguages.speechCode("fa"))
+        assertEquals("ru", SubLanguages.speechCode("ru"))
+        // Persian isn't offered any more: an old choice is automatic.
+        assertEquals("auto", SubLanguages.speechCode("fa"))
         assertEquals("he", SubLanguages.speechCode("he"))
         assertEquals("en", SubLanguages.speechCode("en"))
         assertEquals("auto", SubLanguages.speechCode("auto"))
@@ -23,8 +25,8 @@ class SubLanguagesTest {
 
     @Test
     fun speechChoicesAreInTheWebsOrder() {
-        assertEquals(listOf("auto", "he", "ar", "en", "fa"), SubLanguages.SPEECH)
-        assertEquals(setOf("he", "en", "ar", "fa"), SubLanguages.TRANSLATION.toSet())
+        assertEquals(listOf("auto", "he", "ar", "en", "ru"), SubLanguages.SPEECH)
+        assertEquals(setOf("he", "en", "ar", "ru"), SubLanguages.TRANSLATION.toSet())
     }
 
     @Test
@@ -34,7 +36,10 @@ class SubLanguagesTest {
         assertEquals("en", SubLanguages.target("fa", null))
         assertEquals("he", SubLanguages.target("en", null))
         assertEquals("ar", SubLanguages.target("he", "ar"))
-        assertEquals("fa", SubLanguages.target("en", "fa"))
+        assertEquals("ru", SubLanguages.target("en", "ru"))
+        assertEquals("en", SubLanguages.target("ru", null))
+        assertEquals("he", SubLanguages.target("ru", "he"))
+        assertEquals("he", SubLanguages.target("en", "fa"))
         assertEquals("he", SubLanguages.target("ar", "he"))
         // A pick equal to the source falls back to the automatic target; a bad pick is ignored.
         assertEquals("en", SubLanguages.target("ar", "ar"))
@@ -51,6 +56,10 @@ class SubLanguagesTest {
         assertEquals("fa", SubLanguages.scriptLang("گربه"))
         assertEquals("en", SubLanguages.scriptLang("Hello"))
         assertEquals("", SubLanguages.scriptLang("123 ..."))
+        assertEquals("ru", SubLanguages.scriptLang("Привет, мир"))
+        assertEquals("ru", SubLanguages.scriptLang("Ёлка"))
+        assertEquals("ru", SubLanguages.scriptLang("Это мой iPhone"))
+        assertEquals("en", SubLanguages.scriptLang("Hello world Привет"))
         // The script with most of the letters wins.
         assertEquals("ar", SubLanguages.scriptLang("مرحبا بك iPhone"))
         assertEquals("en", SubLanguages.scriptLang("Hello world مرحبا"))
@@ -62,6 +71,9 @@ class SubLanguagesTest {
         assertTrue(SubLanguages.isRtlText("\"שלום\""))
         assertFalse(SubLanguages.isRtlText("Hello مرحبا"))
         assertFalse(SubLanguages.isRtlText("123"))
+        assertFalse(SubLanguages.isRtlText("«Привет» שלום"))
+        assertTrue(SubLanguages.isRtlText("שלום Привет"))
+        assertFalse(SubLanguages.isRtl("ru"))
         assertTrue(SubLanguages.isRtl("ar") && SubLanguages.isRtl("fa") && SubLanguages.isRtl("he"))
         assertFalse(SubLanguages.isRtl("en"))
     }
@@ -104,6 +116,46 @@ class ArabicSubtitlesTest {
         assertEquals("ar", SubtitleEngine.lineLanguage("مرحبا", ""))
         assertEquals("", SubtitleEngine.lineLanguage("iPhone", "ar"))
         assertEquals("", SubtitleEngine.lineLanguage("...", "ar"))
+    }
+
+    @Test
+    fun lineLanguageKeepsRussianAndNotOtherCyrillicLanguages() {
+        assertEquals("ru", SubtitleEngine.lineLanguage("Привет мир", "ru"))
+        assertEquals("ru", SubtitleEngine.lineLanguage("Привет мир", "auto"))
+        // Cyrillic letters in another language (Ukrainian, Bulgarian...): not translated as Russian.
+        assertEquals("", SubtitleEngine.lineLanguage("Привіт світ", "uk"))
+        assertEquals("", SubtitleEngine.lineLanguage("Здравей свят", "bg"))
+        assertEquals("", SubtitleEngine.lineLanguage("iPhone", "ru"))
+    }
+
+    @Test
+    fun russianSpeechIsTheHeSlotAndRunsLeftToRight() {
+        val c = Cue(1, 0, 2000, "Привет мир", "Hello world", 1, "ru")
+        assertEquals("Привет мир", c.srcText)
+        assertEquals("Hello world", c.otherText)
+        assertTrue(c.spokenLtr)
+        assertFalse(Cue(2, 0, 2000, "سلام", "שלום", 2, "fa").spokenLtr)
+        assertEquals("**** мир", Subtitles.mask("Алёна мир", setOf(0)))
+    }
+
+    @Test
+    fun russianSrtIsSpokenInRussianAndNamedByIt() {
+        val cues = Srt.toNewCues(Srt.parse("1\n00:00:01,000 --> 00:00:02,000\nПривет мир\n"))
+        assertEquals("ru", cues[0].src)
+        assertEquals("Привет мир", cues[0].he)
+        assertEquals("", cues[0].en)
+        val pair = listOf(Cue(1, 0, 1000, "Привет", "Hello", 1, "ru"))
+        assertEquals(listOf("ru", "en"), Srt.files(pair).map { it.tag })
+    }
+
+    /** What an older version made in Persian is kept, but never translated, and "fa" as a pick is no pick. */
+    @Test
+    fun persianIsNeverTranslated() {
+        val pairs = listOf("سلام چطوری" to "", "سلام" to "", "مرحبا" to "")
+        val items = SubtitleEngine.items(pairs, listOf("", "fa", "ar"), "fa")
+        assertNull(items[0])
+        assertNull(items[1])
+        assertEquals("en", items[2]!!.to)
     }
 
     @Test
@@ -171,27 +223,27 @@ class ArabicSubtitlesTest {
         val pairs = listOf(
             "مرحبا" to "",
             "" to "Hello",
-            "سلام" to "",
+            "Привет" to "",
             "שלום" to "",
             "done" to "גמור",
             "" to "",
         )
-        val srcs = listOf("ar", "en", "fa", "", "he", "")
+        val srcs = listOf("ar", "en", "ru", "", "he", "")
         val items = SubtitleEngine.items(pairs, srcs, null)
         assertEquals("ar", items[0]!!.from); assertEquals("en", items[0]!!.to); assertEquals("مرحبا", items[0]!!.text)
         assertEquals("en", items[1]!!.from); assertEquals("he", items[1]!!.to); assertEquals("Hello", items[1]!!.text)
-        assertEquals("fa", items[2]!!.from); assertEquals("en", items[2]!!.to)
+        assertEquals("ru", items[2]!!.from); assertEquals("en", items[2]!!.to)
         // No language on the line: read from the letters.
         assertEquals("he", items[3]!!.from)
         assertNull(items[4])
         assertNull(items[5])
         // Every direction between the four languages.
-        val pick = SubtitleEngine.items(pairs, srcs, "fa")
-        assertEquals("fa", pick[0]!!.to)
-        assertEquals("fa", pick[1]!!.to)
+        val pick = SubtitleEngine.items(pairs, srcs, "ru")
+        assertEquals("ru", pick[0]!!.to)
+        assertEquals("ru", pick[1]!!.to)
         // A pick equal to the source: the automatic target.
         assertEquals("en", pick[2]!!.to)
-        assertEquals("fa", pick[3]!!.to)
+        assertEquals("ru", pick[3]!!.to)
     }
 
     @Test

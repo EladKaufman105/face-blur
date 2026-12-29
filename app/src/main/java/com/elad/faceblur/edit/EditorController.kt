@@ -322,7 +322,7 @@ class EditorController(
     var translateOnCreate by mutableStateOf(prefs?.subsTranslate ?: false)
         private set
 
-    /** What subtitles are translated into: "he", "en", "ar" or "fa"; null: English (Hebrew for English speech). This session only. */
+    /** What subtitles are translated into: "he", "en", "ar" or "ru"; null: English (Hebrew for English speech). This session only. */
     var translateTo by mutableStateOf<String?>(null)
         private set
     private var pendingTextSnapshot = false
@@ -856,7 +856,7 @@ class EditorController(
     /**
      * Transcribes the video with [m], once it is downloaded (the panel shows the model's download
      * card until then). [lang]: the spoken language the person picked for the multilingual model
-     * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
+     * ("he", "ar", "en", "ru"; null or "auto": detect it); the Hebrew model is always Hebrew.
      */
     fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return

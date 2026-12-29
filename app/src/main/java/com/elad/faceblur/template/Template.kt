@@ -10,6 +10,7 @@ import com.elad.faceblur.pipeline.ExportCodec
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
 import com.elad.faceblur.pipeline.Watermark
+import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SpeechModel
 import com.elad.faceblur.subs.SubtitleStyle
 import org.json.JSONObject
@@ -47,7 +48,7 @@ data class SubsPart(
     /** Create them automatically. */
     val create: Boolean? = null,
     val model: SpeechModel? = null,
-    /** "he", "ar", "en", "fa" or "auto" (the model's own by default). */
+    /** "he", "ar", "en", "ru" or "auto" (the model's own by default). */
     val language: String? = null,
     val translate: Boolean? = null,
     val style: SubtitleStyle? = null,
@@ -194,7 +195,8 @@ data class Template(
                     SubsPart(
                         create = s.boolOrNull("create"),
                         model = s.enumOrNull<SpeechModel>("model"),
-                        language = if (s.has("language")) s.optString("language") else null,
+                        // Persian isn't offered any more: a template saved with it detects the language.
+                        language = if (s.has("language")) s.optString("language").let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.AUTO else it } else null,
                         translate = s.boolOrNull("translate"),
                         style = if (s.has("style")) SubtitleStyle.fromJson(s.optString("style")) else null,
                         splitWords = s.intOrNull("splitWords"),

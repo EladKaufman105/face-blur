@@ -94,7 +94,7 @@ fun packName(id: PackId): String = when (id) {
     PackId.SPEECH_ANY_SMALL -> t("כתוביות בכל שפה, מהיר יותר")
     PackId.TRANSLATE_HE -> t("תרגום עברית ↔ אנגלית")
     PackId.TRANSLATE_AR -> t("תרגום ערבית ↔ אנגלית")
-    PackId.TRANSLATE_FA -> t("תרגום פרסית ↔ אנגלית")
+    PackId.TRANSLATE_RU -> t("תרגום רוסית ↔ אנגלית")
 }
 
 /** What the pack is (the model in it). */
@@ -109,7 +109,7 @@ private fun packDesc(id: PackId): String = when (id) {
     PackId.SPEECH_HE_Q8 -> t("Whisper של ivrit.ai בדיוק גבוה יותר: קובץ גדול יותר, מהיר יותר ברוב הטלפונים החדשים")
     PackId.SPEECH_ANY_Q8 -> t("Whisper רב-לשוני בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
     PackId.SPEECH_ANY_SMALL -> t("Whisper קטן רב-לשוני: מהיר וקטן, פחות מדויק")
-    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> t("מודלי התרגום של Firefox (Mozilla), על המכשיר")
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("מודלי התרגום של Firefox (Mozilla), על המכשיר")
 }
 
 /** What the pack makes possible. */
@@ -125,7 +125,7 @@ private fun packEnables(id: PackId): String = when (id) {
     PackId.SPEECH_ANY_SMALL -> t("מאפשר: תמלול מהיר יותר")
     PackId.TRANSLATE_HE -> t("מאפשר: כתוביות בשתי השפות")
     PackId.TRANSLATE_AR -> t("מאפשר: תרגום מערבית ולערבית (עם עברית: גם החבילה שלה)")
-    PackId.TRANSLATE_FA -> t("מאפשר: תרגום מפרסית ולפרסית (עם עברית: גם החבילה שלה)")
+    PackId.TRANSLATE_RU -> t("מאפשר: תרגום מרוסית ולרוסית (עם עברית: גם החבילה שלה)")
 }
 
 private fun packIcon(id: PackId): ImageVector = when (id) {
@@ -134,7 +134,7 @@ private fun packIcon(id: PackId): ImageVector = when (id) {
     PackId.SPEAKERS -> AppIcons.Voice
     PackId.IDENTITY -> AppIcons.Person
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> AppIcons.Subtitles
-    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> AppIcons.Translate
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> AppIcons.Translate
 }
 
 private fun needTitle(id: PackId): String = when (id) {
@@ -144,7 +144,7 @@ private fun needTitle(id: PackId): String = when (id) {
     PackId.SPEAKERS -> t("כדי למצוא דוברים צריך את מודל הקולות")
     PackId.IDENTITY -> t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
-    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> t("כדי לתרגם צריך את חבילת התרגום")
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("כדי לתרגם צריך את חבילת התרגום")
 }
 
 private fun needBody(id: PackId): String = when (id) {
@@ -154,7 +154,7 @@ private fun needBody(id: PackId): String = when (id) {
     PackId.SPEAKERS -> t("הורדה חד-פעמית. כל דובר יקבל צבע משלו.")
     PackId.IDENTITY -> t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> t("הורדה חד-פעמית, גדולה. מומלץ ב-Wi-Fi.")
-    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA -> t("הורדה חד-פעמית. התרגום נעשה על המכשיר.")
+    PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("הורדה חד-פעמית. התרגום נעשה על המכשיר.")
 }
 
 private fun failText(r: FailReason): String = when (r) {
@@ -176,7 +176,7 @@ internal fun modelSize(bytes: Long, approx: Boolean = false): String {
 }
 
 /** The packs in the order the screens list them. */
-private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL, PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA)
+private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL, PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU)
 
 @Composable
 internal fun rememberDownloads(): ModelDownloads {

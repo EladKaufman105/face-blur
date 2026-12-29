@@ -494,7 +494,8 @@ function limitFor(phase: keyof typeof LIMITS | 'recognize', plan: SpeechPlan): n
   return (forced > 0 ? forced : phase === 'recognize' ? recognizeLimit(plan) : LIMITS[phase]) * 1000
 }
 
-const readLang = (): string | null => { try { return localStorage.getItem(storageKey('subs.lang')) } catch { return null } }
+// (Persian isn't offered any more: a choice of it kept from before is "Automatic".)
+const readLang = (): string | null => { try { const v = localStorage.getItem(storageKey('subs.lang')); return v === 'persian' ? null : v } catch { return null } }
 /** The speech language the person chose last (null: automatic); kept per channel. Hebrew has its own model, so the plan follows it. */
 export const langChoice = signal<string | null>(readLang())
 export function setLangChoice(code: string | null) {
@@ -516,7 +517,7 @@ export function spokenLanguage(language: string | null): string {
 
 /** The automatic choice's chip: the language it resolves to (the app's) is in its name, so it is plain which language is decoded. */
 export function autoLabel(t: (s: string) => string): string {
-  const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', persian: 'פרסית' }
+  const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', russian: 'רוסית' }
   return `${t('אוטומטי')} (${t(names[appLanguage()] ?? 'אנגלית')})`
 }
 

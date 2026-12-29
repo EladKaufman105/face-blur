@@ -184,7 +184,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
             {cat('subs', subs && (
               <>
                 <SwitchRow cls="tpl-create" title={t('ליצור כתוביות אוטומטית')} text={t('זיהוי הדיבור במכשיר, לכל סרטון')} on={!!subs.create} onChange={(on) => patch('subs', { create: on })} />
-                {subs.create && <SwitchRow cls="tpl-translate" title={t('הוסף תרגום')} text={t('אוטומטי: לאנגלית, ודיבור באנגלית לעברית.') + ' ' + (canTranslate() ? t('עברית, אנגלית, ערבית ופרסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).'))} on={!!subs.translate} onChange={(on) => patch('subs', { translate: on, burn: !on && (subs.burn === 'TRANSLATED' || subs.burn === 'BOTH') ? 'ORIGINAL' : subs.burn })} />}
+                {subs.create && <SwitchRow cls="tpl-translate" title={t('הוסף תרגום')} text={t('אוטומטי: לאנגלית, ודיבור באנגלית לעברית.') + ' ' + (canTranslate() ? t('עברית, אנגלית, ערבית ורוסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).'))} on={!!subs.translate} onChange={(on) => patch('subs', { translate: on, burn: !on && (subs.burn === 'TRANSLATED' || subs.burn === 'BOTH') ? 'ORIGINAL' : subs.burn })} />}
                 <h4 class="caption">{t('שפת הדיבור')}</h4>
                 <div class="chips">
                   {chip(subs.language === undefined, t('השפה שבחרתי'), () => setDraft((d) => ({ ...d, subs: { ...d.subs, language: undefined } })))}

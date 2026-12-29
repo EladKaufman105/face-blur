@@ -31,7 +31,7 @@ class LineEditTest {
 
     private val line = LineData(5, 1000, "שלום לכולם", "Hello all", cutN = 1, beepN = 1, gone = false, warn = false, translationHidden = false, speaker = 0)
     private val open = OpenLineData(
-        line, "שלום לכולם", "Hello all", showTranslation = true, english = false,
+        line, "שלום לכולם", "Hello all", showTranslation = true, ltr = false,
         words = listOf(WordData(0, "שלום", cut = false, beeped = false), WordData(1, "לכולם", cut = true, beeped = true)), allCut = false,
     )
     private val done = ArrayList<String>()

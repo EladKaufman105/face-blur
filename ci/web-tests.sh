@@ -99,6 +99,8 @@ case "${1:?shard}" in
     node tests/stripscroll.cjs   # 1
     # Masking an edited subtitle: the shared vectors (shared/vectors/subs/align.json), which the app's AlignVectorsTest runs too (pure, no browser).
     node tests/alignvec.cjs   # 1
+    # Russian subtitles' pure parts: the script, ё and stress marks in masked words, fillers; Persian from an older version is never translated (pure, no browser).
+    node tests/russian.cjs   # 1
     # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
     node tests/keyboard.cjs   # 1
     # The subtitle guards (a loop of a word or a phrase cut, a stuck window and the stock lines made up for silence dropped, normal sentences untouched) and the sound's resampler (a windowed sinc: tones in the band keep their level, tones above 8 kHz vanish, chunks equal the whole) (pure, no browser).

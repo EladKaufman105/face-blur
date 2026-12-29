@@ -63,7 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
-/** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Persian). */
+/** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Russian). */
 internal fun speechLanguageOptions(): List<Pair<String, String>> = SubLanguages.SPEECH.map { it to languageName(it) }
 
 /** A language by its code, in the app's language ("auto": detect it). */
@@ -71,7 +71,7 @@ internal fun languageName(code: String): String = when (code) {
     SubLanguages.HEBREW -> t("עברית")
     SubLanguages.ENGLISH -> t("אנגלית")
     SubLanguages.ARABIC -> t("ערבית")
-    SubLanguages.PERSIAN -> t("פרסית")
+    SubLanguages.RUSSIAN -> t("רוסית")
     else -> t("זיהוי אוטומטי")
 }
 
@@ -232,7 +232,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                     t("%d כתוביות עוד בלי תרגום").format(missing).takeIf { missing > 0 },
                                     t("%d לתרגום מחדש (מוסתרות בגלל מילים מוסתרות)").format(again).takeIf { again > 0 },
                                 ).joinToString(" · ")
-                            } else t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
+                            } else t("עברית, אנגלית, ערבית ורוסית, במכשיר"),
                             enabled = !busy,
                             tint = tint,
                         )
@@ -266,7 +266,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                     if (models.isReady(v)) t("במכשיר") else modelSize(models.bytes(v)),
                                     when (m) {
                                         SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
-                                        SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")
+                                        SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ורוסית. פחות מדויק בעברית.")
                                     },
                                 )
                             }
@@ -325,7 +325,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             Column(Modifier.weight(1f)) {
                                 Text(t("הוסף תרגום"), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
+                                    t("עברית, אנגלית, ערבית ורוסית, במכשיר"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

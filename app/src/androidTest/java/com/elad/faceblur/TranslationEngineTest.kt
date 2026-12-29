@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TranslationEngineTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-    private val packs = listOf(PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA)
+    private val packs = listOf(PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU)
 
     @Before
     fun seed() = ModelSeed.install(packs)
@@ -37,12 +37,19 @@ class TranslationEngineTest {
         return out
     }
 
-    private fun numbers(s: String) = Regex("\\d+(?:[.,]\\d+)*").findAll(s).map { it.value.replace(",", "") }.toSet()
+    /** A number's thousands may be grouped with a comma or, in Russian, a space ("1 250"). */
+    private fun numbers(s: String) = Regex("\\d+(?:[.,]\\d+)*")
+        .findAll(s.replace(Regex("(?<=\\d)[ \u00A0\u202F](?=\\d{3}(?!\\d))"), "")).map { it.value.replace(",", "") }.toSet()
 
     private fun check(from: String, to: String, vararg texts: String) {
         val out = translate(from, to, *texts)
         assertEquals(texts.size, out.size)
-        val script: (Char) -> Boolean = if (to == "he") { c -> c in 'א'..'ת' } else { c -> c in 'a'..'z' || c in 'A'..'Z' }
+        val script: (Char) -> Boolean = when (to) {
+            "he" -> { c -> c in 'א'..'ת' }
+            "ar" -> { c -> c in '\u0621'..'\u064A' }
+            "ru" -> { c -> c in '\u0400'..'\u04FF' }
+            else -> { c -> c in 'a'..'z' || c in 'A'..'Z' }
+        }
         for ((source, result) in texts.zip(out)) {
             assertTrue("$source -> $result: not in $to", result.any(script))
             assertTrue("$source -> $result: numbers lost", numbers(result).containsAll(numbers(source)))
@@ -60,7 +67,22 @@ class TranslationEngineTest {
     fun arabicToHebrewThroughEnglish() = check("ar", "he", "سنفتتح المشروع في عام 2027", "ارتفع السعر بنسبة 15% إلى 1250 دولاراً")
 
     @Test
-    fun persianToHebrewThroughEnglish() = check("fa", "he", "ما پروژه را در سال 2027 افتتاح می‌کنیم", "قیمت 15 درصد افزایش یافت و به 1250 دلار رسید")
+    fun russianToEnglish() = check("ru", "en", "Мы откроем проект в 2027 году", "Цена выросла на 15% и теперь составляет 1250 долларов.", "Привет всем, добро пожаловать на наш канал")
+
+    @Test
+    fun englishToRussian() = check("en", "ru", "We will open the project in 2027.", "The price rose 15% to $1,250.", "Hello everyone, welcome to our channel")
+
+    @Test
+    fun russianToHebrewThroughEnglish() = check("ru", "he", "Мы откроем проект в 2027 году", "Цена выросла на 15% и достигла 1250 долларов", "Сегодня мы покажем вам наш новый дом")
+
+    @Test
+    fun hebrewToRussianThroughEnglish() = check("he", "ru", "בשנת 2027 נפתח את הפרויקט", "המחיר עלה ב-15% והגיע ל-1250 דולר", "שלום לכולם, ברוכים הבאים לערוץ שלנו")
+
+    @Test
+    fun arabicToRussianThroughEnglish() = check("ar", "ru", "سنفتتح المشروع في عام 2027", "ارتفع السعر بنسبة 15% إلى 1250 دولاراً", "مرحباً بكم جميعاً في قناتنا")
+
+    @Test
+    fun russianToArabicThroughEnglish() = check("ru", "ar", "Мы откроем проект в 2027 году", "Цена выросла на 15% и достигла 1250 долларов", "Привет всем, добро пожаловать на наш канал")
 
     /** The engine leaves the process's crash handling alone: a native crash anywhere stays Android's to report. */
     @Test

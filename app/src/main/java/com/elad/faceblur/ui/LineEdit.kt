@@ -95,8 +95,8 @@ internal data class OpenLineData(
     val spoken: String,
     val translation: String,
     val showTranslation: Boolean,
-    /** The spoken text is English: it and its words run left to right. */
-    val english: Boolean,
+    /** The spoken text is English or Russian: it and its words run left to right. */
+    val ltr: Boolean,
     val words: List<WordData>,
     /** The line's whole stretch is cut ("Bring back the whole line"). */
     val allCut: Boolean,
@@ -284,7 +284,7 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
                     filled = if (data.allCut) colors.error to colors.onError else null,
                 ) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
             }
-            LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.english, actions.onTextFocus, { caret = it }) { actions.onText(it, data.translation) }
+            LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.ltr, actions.onTextFocus, { caret = it }) { actions.onText(it, data.translation) }
             if (data.showTranslation) {
                 LineField(id, data.translation, t("תרגום"), Tags.LINE_TRANSLATION, rtl = null, actions.onTextFocus, {}) { actions.onText(data.spoken, it) }
             }
@@ -410,7 +410,7 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
                 }
             }
         }
-        CompositionLocalProvider(LocalLayoutDirection provides if (data.english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (data.ltr) LayoutDirection.Ltr else LayoutDirection.Rtl) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (w in data.words) {
                     WordChip(w, chosen == w.k && !quick) {

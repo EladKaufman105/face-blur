@@ -26,7 +26,7 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type W = { text: string; from: number; to: number }
 const wordsOf = (text: string): W[] => [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], from: m.index!, to: m.index! + m[0].length }))
 const rtlText = (s: string) => {
-  const m = s.match(/[A-Za-zÀ-ɏ֐-ࣿ]/)
+  const m = s.match(/[A-Za-zÀ-ɏ\u0400-\u052f֐-ࣿ]/)
   return !!m && /[֐-ࣿ]/.test(m[0])
 }
 
