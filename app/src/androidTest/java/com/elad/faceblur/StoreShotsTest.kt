@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.edit.NewCue
 import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.models.ModelSeed
@@ -40,7 +41,7 @@ class StoreShotsTest {
     private var lang = Lang.HE
 
     @Before fun seed() {
-        ModelSeed.install(ModelSeed.ALL + PackId.IDENTITY + PackId.TRANSLATE_HE)
+        ModelSeed.install(ModelSeed.ALL + PackId.IDENTITY)
     }
 
     private fun note(s: String) = File(out, "log.txt").appendText(s + "\n")
@@ -168,10 +169,17 @@ class StoreShotsTest {
         note("exported $clip")
     }
 
+    /** What the app itself recognised and translated in these clips in an earlier run (the models take most of an hour here). */
+    private fun cues(l: Lang) = if (l == Lang.HE) listOf(
+        NewCue(210, 3100, "היום אנחנו מדברים עם דני.", "Today we talk to Danny.", "he", null),
+        NewCue(3170, 4680, "בואו נתחיל!", "Let's get started!", "he", null),
+    ) else listOf(
+        NewCue(980, 3010, "היום אנחנו מדברים עם דני.", "Today, we're talking with Danny.", "en", null),
+        NewCue(3010, 4480, "בואו נתחיל!", "Let's get started!", "en", null),
+    )
+
     @Test fun shots() {
         rule.mainClock.autoAdvance = false
-        lang = Lang.HE
-        export("1")
         for (l in listOf(Lang.HE, Lang.EN)) {
             lang = l
             step("faces") {
@@ -179,11 +187,35 @@ class StoreShotsTest {
                 faces(c)
                 seekMs(c, 500)
                 tap(Tags.group("FACES"))
-                closeStrip()
-                shot("03-choose-faces", c)
                 main { c.toggleBlurOff(c.model.tracks.sortedBy { it.id }[1].id) }
                 closeStrip()
                 shot("03b-choose-faces", c)
+            }
+            step("speaking") {
+                val c = open(if (l == Lang.HE) "3" else "2")
+                faces(c)
+                main { c.model.setSentences(cues(l)); c.refresher() }
+                tap(Tags.group("SUBTITLES"))
+                runCatching { tap("tab.list") }
+                main { vm.changeExport(vm.exportOptions.copy(subs = SubLang.BOTH)) }
+                seekMs(c, 1900)
+                closeStrip()
+                shot("05-two-languages", c)
+                runCatching { tap("tab.style") }
+                seekMs(c, 1900)
+                shot("07-style", c)
+            }
+            step("walk") {
+                val c = open("4")
+                faces(c)
+                seekMs(c, 7250)
+                closeStrip()
+                shot("02-editor", c)
+                tap(Tags.FULL_OPEN)
+                pump(3000)
+                seekMs(c, 7250)
+                shot("01-player", c)
+                runCatching { tap(Tags.FULL_EXIT) }
             }
         }
     }
