@@ -14,6 +14,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$ROOT/app/src/main/cpp/bergamot"
 STAMP="$COMMIT $(sha256sum "$ROOT/ci/fetch-bergamot.sh" | cut -d' ' -f1)"
 if [ -f "$DIR/.fetched" ] && [ "$(cat "$DIR/.fetched")" = "$STAMP" ]; then exit 0; fi
+# No background housekeeping: it can still be writing into .git when that is removed below.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 rm -rf "$DIR"
 git init -q "$DIR"
 git -C "$DIR" remote add origin "$REPO"
