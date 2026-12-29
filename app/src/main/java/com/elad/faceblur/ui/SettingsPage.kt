@@ -1,5 +1,9 @@
 package com.elad.faceblur.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +71,7 @@ internal class SettingsActions(
     val onModels: () -> Unit = {},
     val onRemembered: () -> Unit = {},
     val onTemplates: () -> Unit = {},
+    val onPrivacy: () -> Unit = {},
     val onLicences: () -> Unit = {},
     val onVersionTap: () -> Unit = {},
 )
@@ -95,6 +100,7 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
                     onModels = { models = true },
                     onRemembered = { remembered = true },
                     onTemplates = onTemplates,
+                    onPrivacy = { openPrivacyPolicy(context, prefs.lang) },
                     onLicences = { licences = true },
                     // The speed test is for developers: seven taps on the version.
                     onVersionTap = { if (++taps >= 7) { taps = 0; speedTest = true } },
@@ -105,6 +111,22 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
     if (remembered) RememberedChoicesSheet(prefs, onDismiss = { remembered = false })
     if (licences) OpenSourceLicencesSheet { licences = false }
     if (speedTest) SpeedTestSheet { speedTest = false }
+}
+
+/**
+ * The privacy policy's public page (web/public/privacy). The beta (app id ending in .labs) opens the beta site's: the release site
+ * gets the page only with the next release. English jumps to the page's English part.
+ */
+internal fun privacyUrl(packageName: String, lang: Lang): String {
+    val site = "https://eladkaufman.com/face-blur/" + if (packageName.endsWith(".labs")) "beta/" else ""
+    return site + "privacy/" + if (lang == Lang.EN) "#en" else ""
+}
+
+/** Opens the privacy policy in the browser; with no browser to open it, says the address instead. */
+internal fun openPrivacyPolicy(context: Context, lang: Lang) {
+    val url = privacyUrl(context.packageName, lang)
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        .onFailure { Toast.makeText(context, t("לא נמצא דפדפן. הכתובת: %s").format(url), Toast.LENGTH_LONG).show() }
 }
 
 /** A full page on a phone, a panel in the middle of a tablet: a bar with back and the title, then [content] scrolling. */
@@ -159,6 +181,8 @@ internal fun SettingsBody(state: SettingsState, actions: SettingsActions) {
             SettingsRow(t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), Tags.MODELS_SETTINGS, actions.onModels)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsRow(t("בחירות שנשמרו"), state.remembered, Tags.REMEMBERED_ROW, actions.onRemembered)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsRow(t("מדיניות פרטיות"), t("מה נשמר במכשיר ומה נשלח ברשת. נפתח בדפדפן"), Tags.PRIVACY_ROW, actions.onPrivacy)
         }
     }
     Section(t("תבניות")) {

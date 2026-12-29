@@ -132,6 +132,8 @@ case "${1:?shard}" in
     t keys.cjs "$U" $S/walk.mp4 $R/keys.png   # 6
     # Open-source licences (the Settings row): the models, libraries and fonts the web app is made of, each with its notice and full text, served by the site itself (no request leaves it).
     t licences.cjs "$U" $R/licences   # 3
+    # The privacy policy: Settings' row opens privacy/ (Hebrew and English, the contact), no script, 390 px light and dark, never replaced by the app under the service worker.
+    t privacypolicy.cjs "$U" $R/privacypolicy   # ~8, estimated
     # The export's privacy gates and defaults as the app has them: the no-blur warning, the export blocked while the people background has no masks, quality like the source, the HDR note and the faces' count on the done screen.
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
     # The "thumb" home (the main action whole in the lower part of the first screen at 360x640, 390x844 and 1440x900, the quick tools by group color, the privacy line, no promise of automatic blur, recent projects with their status as an icon and a word, the alert for an unfinished detection, the batch reachable) and the flat Settings (sections, Models as the one sub-page, back and Escape close one level, a full page on a phone).
