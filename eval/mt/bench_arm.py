@@ -1,7 +1,7 @@
 import json, subprocess
 data = json.load(open("eval/mt/testset.json"))
 res = []
-for s, t in [("he", "en"), ("en", "he"), ("ar", "he"), ("fa", "en"), ("ar", "en")]:
+for s, t in [("he", "en"), ("en", "he"), ("ar", "he"), ("ar", "en"), ("fa", "he"), ("fa", "en"), ("he", "ar"), ("he", "fa")]:
     lines = [l["text"] for l in data["lines"] if l["lang"] == s]
     hops = [(s, t)] if "en" in (s, t) else [(s, "en"), ("en", t)]
     p = subprocess.run(["./mt-bench"] + [f"models/ff/{a}-{b}/config.yml" for a, b in hops], input="\n".join(lines * 3) + "\n",

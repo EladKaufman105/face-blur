@@ -80,6 +80,7 @@ jobs:
           lscpu | grep -E "Model name|^CPU\(s\)"
           python3 eval/mt/fetch_firefox.py
           python3 eval/mt/bench_arm.py
+          echo MT_B64_BEGIN; gzip -9c arm.json | base64 -w 1000 | sed 's/^/B64:/'; echo MT_B64_END
 
   engine-android:
     if: contains(github.event.head_commit.message, '[engine]')
