@@ -55,6 +55,8 @@ case "${1:?shard}" in
     node tests/splitmask.cjs   # 2
     # Subtitles appear just before the speech and leave just before it ends (shared/vectors/subs/cues.json, the app's CueHoldTest), and the bleep spans never read a cue's times (pure, no browser).
     node tests/cuehold.cjs   # 1
+    # Two languages at once, word by word: neither moves, rescales or restarts the other (the app's TwoLanguageWordsTest; pure, no browser).
+    node tests/wordsboth.cjs   # 1
     # When subtitles show (the shift of all of them, "no gaps": shared/vectors/subs/timing.json, the app's CueShowTest): in order, inside the video, none lost, and what is bleeped or masked never changes (pure, no browser).
     node tests/subtiming.cjs   # 1
     # Face detection's pure parts: YuNet's decoding, the fusion with RetinaFace (the app's rules), the pace (1280 / 960 / 640 px, the full rate down to 8 a second), which frames get a detection and what that really covered (any frame rate, timestamps, VFR, cuts; never weaker in frames than before), the low-confidence flag, the old fast detection's 5 a second (what Fast goes back to without YuNet), the sensitivity (0 the default exactly; a higher one never covers less) (pure, no browser).

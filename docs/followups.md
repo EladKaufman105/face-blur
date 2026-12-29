@@ -186,6 +186,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
+- One-word subtitles in two languages lay out every word of both on each draw. [app] (from #204, round 1) — lay out only words wider than the line, or cache the heights per cue, style and size.
+- In one-word mode with two languages, a word that wraps over most of the frame (a 50-letter link at the largest size) keeps the other language's line off the frame for the whole subtitle. [app] (from #204, round 1) — cap the kept height so both places fit.
+- With subtitles split to one word and a translation of fewer words, a spoken word without a translated one is drawn a little lower or higher than its neighbours. [app] (from #204) — keep the translation's place empty there.
+- A one-word subtitle wider than the frame wraps on Android and runs past the sides on the web. [web] (from #204, round 1) — wrap it on the web too.
 - Closing the "Download on mobile data?" question without an answer starts the batch anyway, and its videos are exported untranslated (each one says so). [app] (from #201, round 2) — treat a close without an answer as "don't start", or say in the dialog that the batch runs without translation.
 - A batch in "auto" language asks only for the Hebrew translation pack, so on mobile data an Arabic video whose pack is over the limit is exported untranslated and flagged. [app] (from #201, round 2) — ask for the packs of all four languages at once, or ask per language when it is found.
 - "Some subtitles stayed in the spoken language" is also said when all of them did (a stopped translation; a line without letters counts as translated). [app] (from #201, round 2) — count only lines that were really translated and pass `partly` to `stopped()` in `EditorController.translateMissing`.
@@ -205,6 +209,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- `TwoLanguageWordsTest`'s picture strip asserts nothing and sorts after the 240 pictures the CI log prints. [app] (from #204, round 1) — give it an earlier name or drop it.
 - No test fails if `BatchRunner` stops turning off the per-video pack question or `TemplateRunner` stops carrying the translation note. [app] (from #201, round 2) — one batch or `applyProcessing` test with a missing pack.
 - `CLAUDE.md`'s Android build command lacks `bash ci/fetch-bergamot.sh`: the native build stops without it. [app] (from PR #201) — add it to the command.
 - The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
