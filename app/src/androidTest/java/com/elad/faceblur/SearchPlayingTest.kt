@@ -334,7 +334,8 @@ class SearchPlayingTest {
 
     @Test
     fun aPausedPictureStaysTheSameFrameAndInPlaceAsItsBoxChangesSize() {
-        val ctrl = open(sample("walk.mp4"))
+        // A tall clip: its box on a phone is as tall as the room, so every change of the room changes it (a wide one keeps the screen's width).
+        val ctrl = open(sample("stress_cuts.mp4"))
         main { ctrl.findFaces() }
         waitFor(300_000, "search") { ctrl.findFacesProgress == null && !ctrl.awaitingBlurredFrame }
         main { ctrl.pauser(); if (ctrl.model.tracks.isEmpty()) fail("no faces came in: ${ctrl.notice}") }
