@@ -1,0 +1,1682 @@
+[
+{
+"id": "he01",
+"dir": "he>en",
+"source": "מה קורה, הכל טוב?",
+"shiftAll": "What's going on, everything's good?",
+"alphaAll": "What's up, all good?"
+},
+{
+"id": "he01",
+"dir": "he>ar",
+"source": "מה קורה, הכל טוב?",
+"shiftAll": null,
+"alphaAll": "ما الأمر، كل شيء جيد؟"
+},
+{
+"id": "he01",
+"dir": "he>fa",
+"source": "מה קורה, הכל טוב?",
+"shiftAll": null,
+"alphaAll": "چه خبر، همه چی خوبه؟"
+},
+{
+"id": "he02",
+"dir": "he>en",
+"source": "אני כבר בדרך, עוד חמש דקות אני אצלך",
+"shiftAll": "I'm already on my way, in five minutes I'm at your place",
+"alphaAll": "I'm already on my way, in five minutes I'm at your place"
+},
+{
+"id": "he02",
+"dir": "he>ar",
+"source": "אני כבר בדרך, עוד חמש דקות אני אצלך",
+"shiftAll": null,
+"alphaAll": "أنا بالفعل في طريقي، في خمس دقائق أنا في منزلك"
+},
+{
+"id": "he02",
+"dir": "he>fa",
+"source": "אני כבר בדרך, עוד חמש דקות אני אצלך",
+"shiftAll": null,
+"alphaAll": "من همین الانشم تو راهم، تا پنج دقیقه دیگه میرم خونه تو"
+},
+{
+"id": "he03",
+"dir": "he>en",
+"source": "שכחתי את המטען בבית",
+"shiftAll": "I forgot the luggage in the house",
+"alphaAll": "I forgot the luggage in the house"
+},
+{
+"id": "he03",
+"dir": "he>ar",
+"source": "שכחתי את המטען בבית",
+"shiftAll": null,
+"alphaAll": "نسيت الأمتعة في المنزل"
+},
+{
+"id": "he03",
+"dir": "he>fa",
+"source": "שכחתי את המטען בבית",
+"shiftAll": null,
+"alphaAll": "چمدان های داخل خانه را فراموش کردم"
+},
+{
+"id": "he04",
+"dir": "he>en",
+"source": "אמא שלי אמרה שהיא לא תגיע הערב",
+"shiftAll": "My mom said she's not coming tonight",
+"alphaAll": "My mom said she's not coming tonight"
+},
+{
+"id": "he04",
+"dir": "he>ar",
+"source": "אמא שלי אמרה שהיא לא תגיע הערב",
+"shiftAll": null,
+"alphaAll": "أمي قالت أنها لن تأتي الليلة"
+},
+{
+"id": "he04",
+"dir": "he>fa",
+"source": "אמא שלי אמרה שהיא לא תגיע הערב",
+"shiftAll": null,
+"alphaAll": "مامانم گفت که امشب نمیاد"
+},
+{
+"id": "he05",
+"dir": "he>en",
+"source": "כשהתחלתי לעבוד שם לא הבנתי כלום",
+"shiftAll": "When I started working there I didn't understand anything",
+"alphaAll": "When I started working there I didn't understand anything"
+},
+{
+"id": "he05",
+"dir": "he>ar",
+"source": "כשהתחלתי לעבוד שם לא הבנתי כלום",
+"shiftAll": null,
+"alphaAll": "عندما بدأت العمل هناك لم أفهم أي شيء"
+},
+{
+"id": "he05",
+"dir": "he>fa",
+"source": "כשהתחלתי לעבוד שם לא הבנתי כלום",
+"shiftAll": null,
+"alphaAll": "وقتی شروع به کار در آنجا کردم، هیچ چیز را نمی فهمیدم"
+},
+{
+"id": "he06",
+"dir": "he>en",
+"source": "אני חושבת שזה הדבר הכי קשה שעשיתי בחיים שלי",
+"shiftAll": "I think it's the hardest thing I've ever done in my life",
+"alphaAll": "I think it's the hardest thing I've ever done in my life"
+},
+{
+"id": "he06",
+"dir": "he>ar",
+"source": "אני חושבת שזה הדבר הכי קשה שעשיתי בחיים שלי",
+"shiftAll": null,
+"alphaAll": "أعتقد أنه أصعب شيء فعلته في حياتي"
+},
+{
+"id": "he06",
+"dir": "he>fa",
+"source": "אני חושבת שזה הדבר הכי קשה שעשיתי בחיים שלי",
+"shiftAll": null,
+"alphaAll": "فکر کنم این سخت ترین کاریه که تا حالا تو زندگیم کردم"
+},
+{
+"id": "he07",
+"dir": "he>en",
+"source": "היא אמרה לי: אתה לא חייב להוכיח כלום לאף אחד",
+"shiftAll": "She said to me, \"You don't have to prove anything to anyone.\"",
+"alphaAll": "She said to me, \"You don't have to prove anything to anyone.\""
+},
+{
+"id": "he07",
+"dir": "he>ar",
+"source": "היא אמרה לי: אתה לא חייב להוכיח כלום לאף אחד",
+"shiftAll": null,
+"alphaAll": "قالت لي: \"ليس عليك إثبات أي شيء لأي شخص\"."
+},
+{
+"id": "he07",
+"dir": "he>fa",
+"source": "היא אמרה לי: אתה לא חייב להוכיח כלום לאף אחד",
+"shiftAll": null,
+"alphaAll": "او به من گفت: \"شما مجبور نیستید چیزی را به کسی ثابت کنید.\""
+},
+{
+"id": "he08",
+"dir": "he>en",
+"source": "ראש הממשלה נפגש הבוקר עם שר החוץ של גרמניה",
+"shiftAll": "Prime Minister Meets with German Foreign Minister this morning",
+"alphaAll": "The Prime Minister Met with German Foreign Minister"
+},
+{
+"id": "he08",
+"dir": "he>ar",
+"source": "ראש הממשלה נפגש הבוקר עם שר החוץ של גרמניה",
+"shiftAll": null,
+"alphaAll": "رئيس الوزراء يتم بالاتيا مع وزير الخارجية الألماني"
+},
+{
+"id": "he08",
+"dir": "he>fa",
+"source": "ראש הממשלה נפגש הבוקר עם שר החוץ של גרמניה",
+"shiftAll": null,
+"alphaAll": "نخست وزیر با وزیر امور خارجه آلمان ملاقات کرد"
+},
+{
+"id": "he09",
+"dir": "he>en",
+"source": "שלושה בני אדם נפצעו קל בתאונה בכביש 6",
+"shiftAll": "Three people were lightly injured in accident on Route 6",
+"alphaAll": "Three people were lightly injured in accident on Route 6"
+},
+{
+"id": "he09",
+"dir": "he>ar",
+"source": "שלושה בני אדם נפצעו קל בתאונה בכביש 6",
+"shiftAll": null,
+"alphaAll": "وأصيب ثلاثة أشخاص بجروح طفيفة في حادث على الطريق 6"
+},
+{
+"id": "he09",
+"dir": "he>fa",
+"source": "שלושה בני אדם נפצעו קל בתאונה בכביש 6",
+"shiftAll": null,
+"alphaAll": "سه نفر در حادثه در مسیر 6 به آرامی مجروح شدند"
+},
+{
+"id": "he10",
+"dir": "he>en",
+"source": "בנק ישראל השאיר את הריבית ללא שינוי",
+"shiftAll": "The Bank of Israel has left interest rates unchanged",
+"alphaAll": "The Bank of Israel has left interest rates unchanged"
+},
+{
+"id": "he10",
+"dir": "he>ar",
+"source": "בנק ישראל השאיר את הריבית ללא שינוי",
+"shiftAll": null,
+"alphaAll": "بنك إسرائيل يترك أسعار الفائدة دون تغيير"
+},
+{
+"id": "he10",
+"dir": "he>fa",
+"source": "בנק ישראל השאיר את הריבית ללא שינוי",
+"shiftAll": null,
+"alphaAll": "بانک اسرائیل نرخ بهره را بدون تغییر گذاشته است"
+},
+{
+"id": "he11",
+"dir": "he>en",
+"source": "חבר'ה, אתם לא מאמינים מה קרה לי היום",
+"shiftAll": "Guys, you can't believe what happened to me today.",
+"alphaAll": "Guys, you can't believe what happened to me today."
+},
+{
+"id": "he11",
+"dir": "he>ar",
+"source": "חבר'ה, אתם לא מאמינים מה קרה לי היום",
+"shiftAll": null,
+"alphaAll": "يا رفاق، لا تصدقون ما حدث لي اليوم"
+},
+{
+"id": "he11",
+"dir": "he>fa",
+"source": "חבר'ה, אתם לא מאמינים מה קרה לי היום",
+"shiftAll": null,
+"alphaAll": "بچه ها، نمی تونی باور کنین که امروز چه اتفاقی برام افتاد"
+},
+{
+"id": "he12",
+"dir": "he>en",
+"source": "אל תשכחו לעשות לייק ולעקוב",
+"shiftAll": "Don't forget to like and follow",
+"alphaAll": "Don't forget to like and follow"
+},
+{
+"id": "he12",
+"dir": "he>ar",
+"source": "אל תשכחו לעשות לייק ולעקוב",
+"shiftAll": null,
+"alphaAll": "لا تنسى أن تحب وتتبع"
+},
+{
+"id": "he12",
+"dir": "he>fa",
+"source": "אל תשכחו לעשות לייק ולעקוב",
+"shiftAll": null,
+"alphaAll": "فراموش نکنید که دوست داشته باشید و دنبال کنید"
+},
+{
+"id": "he13",
+"dir": "he>en",
+"source": "זה פשוט שינה לי את החיים, בלי קשקושים",
+"shiftAll": "It just changed my life, no bullshit",
+"alphaAll": "It just changed my life, no bullshit"
+},
+{
+"id": "he13",
+"dir": "he>ar",
+"source": "זה פשוט שינה לי את החיים, בלי קשקושים",
+"shiftAll": null,
+"alphaAll": "لقد غيرت حياتي للتو، لا هراء"
+},
+{
+"id": "he13",
+"dir": "he>fa",
+"source": "זה פשוט שינה לי את החיים, בלי קשקושים",
+"shiftAll": null,
+"alphaAll": "فقط زندگیم رو تغییر داد، نه مزخرفی"
+},
+{
+"id": "he14",
+"dir": "he>en",
+"source": "קודם מחממים את התנור למאה שמונים מעלות",
+"shiftAll": "Preheat the oven to a hundred and eighty degrees",
+"alphaAll": "First, heat the oven to one hundred and eighty degrees"
+},
+{
+"id": "he14",
+"dir": "he>ar",
+"source": "קודם מחממים את התנור למאה שמונים מעלות",
+"shiftAll": null,
+"alphaAll": "أولاً ، سخني الفرن إلى مائة وثمانين درجة"
+},
+{
+"id": "he14",
+"dir": "he>fa",
+"source": "קודם מחממים את התנור למאה שמונים מעלות",
+"shiftAll": null,
+"alphaAll": "اول فر را تا صد و هشتاد درجه گرم کنید"
+},
+{
+"id": "he15",
+"dir": "he>en",
+"source": "תלחצי על ההגדרות ואז תבחרי שפה",
+"shiftAll": "Click Settings and then select a language",
+"alphaAll": "Click Settings and then select a language"
+},
+{
+"id": "he15",
+"dir": "he>ar",
+"source": "תלחצי על ההגדרות ואז תבחרי שפה",
+"shiftAll": null,
+"alphaAll": "انقر فوق الإعدادات ثم حدد لغة"
+},
+{
+"id": "he15",
+"dir": "he>fa",
+"source": "תלחצי על ההגדרות ואז תבחרי שפה",
+"shiftAll": null,
+"alphaAll": "روی تنظیمات کلیک کنید و سپس یک زبان را انتخاب کنید"
+},
+{
+"id": "he16",
+"dir": "he>en",
+"source": "לא לפתוח את המכסה לפני שהלחץ יורד",
+"shiftAll": "Do not open the lid before the pressure drops",
+"alphaAll": "Do not open the lid before the pressure drops"
+},
+{
+"id": "he16",
+"dir": "he>ar",
+"source": "לא לפתוח את המכסה לפני שהלחץ יורד",
+"shiftAll": null,
+"alphaAll": "لا تفتح الغطاء قبل أن ينخفض الضغط"
+},
+{
+"id": "he16",
+"dir": "he>fa",
+"source": "לא לפתוח את המכסה לפני שהלחץ יורד",
+"shiftAll": null,
+"alphaAll": "قبل از اینکه فشار کاهش یابد، درپوش را باز نکنید"
+},
+{
+"id": "he17",
+"dir": "he>en",
+"source": "מתי בדיוק אתה חוזר מחיפה?",
+"shiftAll": "When exactly are you coming back from Haifa?",
+"alphaAll": "When exactly are you coming back from Haifa?"
+},
+{
+"id": "he17",
+"dir": "he>ar",
+"source": "מתי בדיוק אתה חוזר מחיפה?",
+"shiftAll": null,
+"alphaAll": "متى ستعودين من حيفا؟"
+},
+{
+"id": "he17",
+"dir": "he>fa",
+"source": "מתי בדיוק אתה חוזר מחיפה?",
+"shiftAll": null,
+"alphaAll": "دقیقا کی از حیفا برمی گشتی؟"
+},
+{
+"id": "he18",
+"dir": "he>en",
+"source": "למה לא אמרת לי שביטלו את הטיסה?",
+"shiftAll": "Why didn't you tell me they canceled the flight?",
+"alphaAll": "Why didn't you tell me they canceled the flight?"
+},
+{
+"id": "he18",
+"dir": "he>ar",
+"source": "למה לא אמרת לי שביטלו את הטיסה?",
+"shiftAll": null,
+"alphaAll": "لماذا لم تخبرني أنهم ألغوا الرحلة؟"
+},
+{
+"id": "he18",
+"dir": "he>fa",
+"source": "למה לא אמרת לי שביטלו את הטיסה?",
+"shiftAll": null,
+"alphaAll": "چرا بهم نگفتی که پرواز رو کنسل کردن؟"
+},
+{
+"id": "he19",
+"dir": "he>en",
+"source": "אחי, אתה חי בסרט",
+"shiftAll": "Dude, you're living in a movie",
+"alphaAll": "Dude, you're living in a movie"
+},
+{
+"id": "he19",
+"dir": "he>ar",
+"source": "אחי, אתה חי בסרט",
+"shiftAll": null,
+"alphaAll": "يا صاح، أنت تعيش في فيلم"
+},
+{
+"id": "he19",
+"dir": "he>fa",
+"source": "אחי, אתה חי בסרט",
+"shiftAll": null,
+"alphaAll": "رفیق، تو تو توی یه فیلم زندگی می کنی"
+},
+{
+"id": "he20",
+"dir": "he>en",
+"source": "וואלה, סתם זרמתי איתם",
+"shiftAll": "Wow, I just went with them",
+"alphaAll": "Wow, I just went with them"
+},
+{
+"id": "he20",
+"dir": "he>ar",
+"source": "וואלה, סתם זרמתי איתם",
+"shiftAll": null,
+"alphaAll": "نجاح باهر، ذهبت للتو معهم"
+},
+{
+"id": "he20",
+"dir": "he>fa",
+"source": "וואלה, סתם זרמתי איתם",
+"shiftAll": null,
+"alphaAll": "واو، من فقط باهاشون رفتم"
+},
+{
+"id": "he21",
+"dir": "he>en",
+"source": "זה היה על הפנים, באמת",
+"shiftAll": "It was on the face, really",
+"alphaAll": "It was on the face, really"
+},
+{
+"id": "he21",
+"dir": "he>ar",
+"source": "זה היה על הפנים, באמת",
+"shiftAll": null,
+"alphaAll": "كان على الوجه، حقا"
+},
+{
+"id": "he21",
+"dir": "he>fa",
+"source": "זה היה על הפנים, באמת",
+"shiftAll": null,
+"alphaAll": "روی صورت بود، واقعا"
+},
+{
+"id": "he22",
+"dir": "he>en",
+"source": "אל תעשה מזה עניין",
+"shiftAll": "Don't make a big deal out of it",
+"alphaAll": "Don't make a deal out of it"
+},
+{
+"id": "he22",
+"dir": "he>ar",
+"source": "אל תעשה מזה עניין",
+"shiftAll": null,
+"alphaAll": "لا تجعل صفقة للخروج منه"
+},
+{
+"id": "he22",
+"dir": "he>fa",
+"source": "אל תעשה מזה עניין",
+"shiftAll": null,
+"alphaAll": "از آن معامله نکنید"
+},
+{
+"id": "he23",
+"dir": "he>en",
+"source": "נפל לי האסימון רק אחרי שבוע",
+"shiftAll": "I only dropped the token after a week",
+"alphaAll": "I only dropped the token after a week"
+},
+{
+"id": "he23",
+"dir": "he>ar",
+"source": "נפל לי האסימון רק אחרי שבוע",
+"shiftAll": null,
+"alphaAll": "لقد أسقطت الرمز فقط بعد أسبوع"
+},
+{
+"id": "he23",
+"dir": "he>fa",
+"source": "נפל לי האסימון רק אחרי שבוע",
+"shiftAll": null,
+"alphaAll": "من فقط بعد از یک هفته توکن رو انداختم"
+},
+{
+"id": "he24",
+"dir": "he>en",
+"source": "נועה קירל תופיע בפארק הירקון בתל אביב",
+"shiftAll": "Noa Kirrell will perform in the Yarkon Park in Tel Aviv",
+"alphaAll": "Noa Kirel will perform in the Yarkon Park in Tel Aviv"
+},
+{
+"id": "he24",
+"dir": "he>ar",
+"source": "נועה קירל תופיע בפארק הירקון בתל אביב",
+"shiftAll": null,
+"alphaAll": "نوا كيريل ستؤدي في حديقة ياركون في تل أبيب"
+},
+{
+"id": "he24",
+"dir": "he>fa",
+"source": "נועה קירל תופיע בפארק הירקון בתל אביב",
+"shiftAll": null,
+"alphaAll": "نوا کرل در پارک یارکون در تل آویو اجرا خواهد داشت"
+},
+{
+"id": "he25",
+"dir": "he>en",
+"source": "סבתא שלי גדלה בבגדד ועלתה לבאר שבע",
+"shiftAll": "My grandmother grew up in Baghdad and went up to Be'er Sheva",
+"alphaAll": "My grandmother grew up in Baghdad and went up to Be'er Sheva"
+},
+{
+"id": "he25",
+"dir": "he>ar",
+"source": "סבתא שלי גדלה בבגדד ועלתה לבאר שבע",
+"shiftAll": null,
+"alphaAll": "نشأت جدتي في بغداد وصعدت إلى بيعر شيفا"
+},
+{
+"id": "he25",
+"dir": "he>fa",
+"source": "סבתא שלי גדלה בבגדד ועלתה לבאר שבע",
+"shiftAll": null,
+"alphaAll": "مادربزرگم در بغداد بزرگ شد و به بیر شوا رفت"
+},
+{
+"id": "he26",
+"dir": "he>en",
+"source": "זה עלה לנו אלפיים ארבע מאות שקל",
+"shiftAll": "It cost us two thousand four hundred shekels",
+"alphaAll": "It cost us two thousand four hundred shekels"
+},
+{
+"id": "he26",
+"dir": "he>ar",
+"source": "זה עלה לנו אלפיים ארבע מאות שקל",
+"shiftAll": null,
+"alphaAll": "كلفنا ألفين وأربعمائة شيكل"
+},
+{
+"id": "he26",
+"dir": "he>fa",
+"source": "זה עלה לנו אלפיים ארבע מאות שקל",
+"shiftAll": null,
+"alphaAll": "برای ما دو هزار و چهارصد مثقال هزینه داشت"
+},
+{
+"id": "he27",
+"dir": "he>en",
+"source": "ההרשמה נסגרת ב-15 בינואר 2027",
+"shiftAll": "Registration closes on January 15, 2027",
+"alphaAll": "Registration closes on January 15, 2727"
+},
+{
+"id": "he27",
+"dir": "he>ar",
+"source": "ההרשמה נסגרת ב-15 בינואר 2027",
+"shiftAll": null,
+"alphaAll": "يغلق التسجيل في 15 يناير 2727"
+},
+{
+"id": "he27",
+"dir": "he>fa",
+"source": "ההרשמה נסגרת ב-15 בינואר 2027",
+"shiftAll": null,
+"alphaAll": "پایان ثبت نام در تاریخ 15 ژانویه 2727"
+},
+{
+"id": "he28",
+"dir": "he>en",
+"source": "יותר מ-30 אחוז מהתלמידים לא הגיעו",
+"shiftAll": "More than 30 percent of students did not show up",
+"alphaAll": "More than 30 percent of students did not show up"
+},
+{
+"id": "he28",
+"dir": "he>ar",
+"source": "יותר מ-30 אחוז מהתלמידים לא הגיעו",
+"shiftAll": null,
+"alphaAll": "أكثر من 30 في المئة من الطلاب لم يظهروا"
+},
+{
+"id": "he28",
+"dir": "he>fa",
+"source": "יותר מ-30 אחוז מהתלמידים לא הגיעו",
+"shiftAll": null,
+"alphaAll": "بیش از 30 درصد دانش آموزان خود را نشان ندادند"
+},
+{
+"id": "he29",
+"dir": "he>en",
+"source": "אז מה שרציתי להגיד זה ש",
+"shiftAll": "So what I wanted to say is that",
+"alphaAll": "So what I wanted to say is that"
+},
+{
+"id": "he29",
+"dir": "he>ar",
+"source": "אז מה שרציתי להגיד זה ש",
+"shiftAll": null,
+"alphaAll": "لذا ما أردت قوله هو ذلك"
+},
+{
+"id": "he29",
+"dir": "he>fa",
+"source": "אז מה שרציתי להגיד זה ש",
+"shiftAll": null,
+"alphaAll": "پس چیزی که می خواستم بگم این بود که"
+},
+{
+"id": "he30",
+"dir": "he>en",
+"source": "אם הייתי יודע מראש, אולי",
+"shiftAll": "If I knew in advance, maybe",
+"alphaAll": "If I knew in advance, maybe"
+},
+{
+"id": "he30",
+"dir": "he>ar",
+"source": "אם הייתי יודע מראש, אולי",
+"shiftAll": null,
+"alphaAll": "إذا كنت أعرف مسبقا، ربما"
+},
+{
+"id": "he30",
+"dir": "he>fa",
+"source": "אם הייתי יודע מראש, אולי",
+"shiftAll": null,
+"alphaAll": "اگه از قبل میدونستم شاید"
+},
+{
+"id": "he31",
+"dir": "he>en",
+"source": "אז בעצם אנחנו הגענו לשם בבוקר ולא היה אף אחד",
+"shiftAll": "So we actually got there in the morning and there was no one",
+"alphaAll": "So we actually got there in the morning and there was no one"
+},
+{
+"id": "he31",
+"dir": "he>ar",
+"source": "אז בעצם אנחנו הגענו לשם בבוקר ולא היה אף אחד",
+"shiftAll": null,
+"alphaAll": "لذلك وصلنا إلى هناك في الصباح ولم يكن هناك أحد"
+},
+{
+"id": "he31",
+"dir": "he>fa",
+"source": "אז בעצם אנחנו הגענו לשם בבוקר ולא היה אף אחד",
+"shiftAll": null,
+"alphaAll": "پس ما در واقع صبح به آنجا رسیدیم و هیچ کس نبود"
+},
+{
+"id": "he32",
+"dir": "he>en",
+"source": "אני לא יודעת איך להסביר את זה זה פשוט מרגיש אחרת",
+"shiftAll": "I don't know how to explain it. It just feels different.",
+"alphaAll": "I don't know how to explain it. It just feels different."
+},
+{
+"id": "he32",
+"dir": "he>ar",
+"source": "אני לא יודעת איך להסביר את זה זה פשוט מרגיש אחרת",
+"shiftAll": null,
+"alphaAll": "لا أعرف كيف أشرح ذلك إنه شعور مختلف"
+},
+{
+"id": "he32",
+"dir": "he>fa",
+"source": "אני לא יודעת איך להסביר את זה זה פשוט מרגיש אחרת",
+"shiftAll": null,
+"alphaAll": "نمی دونم چطور توضیحش بدم، فقط حس متفاوتی داره"
+},
+{
+"id": "he33",
+"dir": "he>en",
+"source": "כן לא בטח שאני בא מה השאלה",
+"shiftAll": "Yeah not sure I'm coming what the question is.",
+"alphaAll": "Yeah not sure I'm coming what the question is."
+},
+{
+"id": "he33",
+"dir": "he>ar",
+"source": "כן לא בטח שאני בא מה השאלה",
+"shiftAll": null,
+"alphaAll": "نعم لست متأكدا من أنني قادم ما هو السؤال."
+},
+{
+"id": "he33",
+"dir": "he>fa",
+"source": "כן לא בטח שאני בא מה השאלה",
+"shiftAll": null,
+"alphaAll": "آره مطمئن نیستم که دارم میام سوالش چیه"
+},
+{
+"id": "he34",
+"dir": "he>en",
+"source": "בואו נתחיל",
+"shiftAll": "Let's get started",
+"alphaAll": "Let's start"
+},
+{
+"id": "he34",
+"dir": "he>ar",
+"source": "בואו נתחיל",
+"shiftAll": null,
+"alphaAll": "لنبدأ"
+},
+{
+"id": "he34",
+"dir": "he>fa",
+"source": "בואו נתחיל",
+"shiftAll": null,
+"alphaAll": "بیا شروع کنیم"
+},
+{
+"id": "he35",
+"dir": "he>en",
+"source": "ממש לא",
+"shiftAll": "Absolutely not",
+"alphaAll": "Absolutely not"
+},
+{
+"id": "he35",
+"dir": "he>ar",
+"source": "ממש לא",
+"shiftAll": null,
+"alphaAll": "بالتأكيد لا"
+},
+{
+"id": "he35",
+"dir": "he>fa",
+"source": "ממש לא",
+"shiftAll": null,
+"alphaAll": "مطلقاً نه"
+},
+{
+"id": "he36",
+"dir": "he>en",
+"source": "תודה רבה",
+"shiftAll": "Thank you very much",
+"alphaAll": "Thank you very much"
+},
+{
+"id": "he36",
+"dir": "he>ar",
+"source": "תודה רבה",
+"shiftAll": null,
+"alphaAll": "شكرا جزيلا"
+},
+{
+"id": "he36",
+"dir": "he>fa",
+"source": "תודה רבה",
+"shiftAll": null,
+"alphaAll": "خیلی ممنون"
+},
+{
+"id": "he37",
+"dir": "he>en",
+"source": "יאללה ביי",
+"shiftAll": "Come on by",
+"alphaAll": "Come on by"
+},
+{
+"id": "he37",
+"dir": "he>ar",
+"source": "יאללה ביי",
+"shiftAll": null,
+"alphaAll": "تعال من قبل"
+},
+{
+"id": "he37",
+"dir": "he>fa",
+"source": "יאללה ביי",
+"shiftAll": null,
+"alphaAll": "بیا کنار"
+},
+{
+"id": "he38",
+"dir": "he>en",
+"source": "אחרי שסיימתי את הצבא טסתי לדרום אמריקה לחצי שנה, ושם הבנתי שאני רוצה ללמוד צילום ולא משפטים כמו שההורים שלי רצו",
+"shiftAll": "After I finished the army, I flew to South America for six months, and that's where I realized I wanted to study photography rather than law as my parents wanted.",
+"alphaAll": "After I finished the army, I flew to South America for six months, and there I realized that I wanted to study photography rather than law as my parents wanted"
+},
+{
+"id": "he38",
+"dir": "he>ar",
+"source": "אחרי שסיימתי את הצבא טסתי לדרום אמריקה לחצי שנה, ושם הבנתי שאני רוצה ללמוד צילום ולא משפטים כמו שההורים שלי רצו",
+"shiftAll": null,
+"alphaAll": "بعد أن أنهيت الجيش، سافرت إلى أمريكا الجنوبية لمدة ستة أشهر، وهناك أدركت أنني أريد دراسة التصوير الفوتوغرافي بدلاً من القانون كما أراد والداي"
+},
+{
+"id": "he38",
+"dir": "he>fa",
+"source": "אחרי שסיימתי את הצבא טסתי לדרום אמריקה לחצי שנה, ושם הבנתי שאני רוצה ללמוד צילום ולא משפטים כמו שההורים שלי רצו",
+"shiftAll": null,
+"alphaAll": "پس از اینکه ارتش را به پایان رساندم، به مدت شش ماه به آمریکای جنوبی پرواز کردم و در آنجا متوجه شدم که می خواهم عکاسی را به جای قانون مطالعه کنم، همانطور که والدینم می خواستند."
+},
+{
+"id": "he39",
+"dir": "he>en",
+"source": "לפי הדיווחים, כוחות הכיבוי הצליחו להשתלט על השריפה בהרי ירושלים רק לפנות בוקר, אחרי שמאות תושבים פונו מבתיהם כצעד מניעה",
+"shiftAll": "According to reports, the firefighting forces were able to take control of the fire in the Jerusalem Hills only early in the morning, after hundreds of residents were evacuated from their homes as a preventive measure.",
+"alphaAll": "According to reports, the firefighters were able to take over the fire in the Jerusalem Hills only early in the morning, after hundreds of residents were evacuated from their homes as a preventive measure."
+},
+{
+"id": "he39",
+"dir": "he>ar",
+"source": "לפי הדיווחים, כוחות הכיבוי הצליחו להשתלט על השריפה בהרי ירושלים רק לפנות בוקר, אחרי שמאות תושבים פונו מבתיהם כצעד מניעה",
+"shiftAll": null,
+"alphaAll": "وبحسب تقارير، لم يتمكن رجال الإطفاء من السيطرة على الحريق في تلال القدس إلا في الصباح الباكر، بعد إجلاء مئات السكان من منازلهم كإجراء وقائي."
+},
+{
+"id": "he39",
+"dir": "he>fa",
+"source": "לפי הדיווחים, כוחות הכיבוי הצליחו להשתלט על השריפה בהרי ירושלים רק לפנות בוקר, אחרי שמאות תושבים פונו מבתיהם כצעד מניעה",
+"shiftAll": null,
+"alphaAll": "بر اساس گزارش ها، آتش نشانان تنها صبح زود توانستند آتش سوزی را در تپه های اورشلیم به دست بگیرند، پس از آن که صدها نفر از ساکنان به عنوان یک اقدام پیشگیرانه از خانه های خود تخلیه شدند."
+},
+{
+"id": "he40",
+"dir": "he>en",
+"source": "מי שרוצה להצטרף לסיור ביום חמישי צריך לשלוח לי הודעה עד מחר בערב, כי יש רק עשרים מקומות ואי אפשר להוסיף אחר כך",
+"shiftAll": "Those who want to join the tour on Thursday should send me a message by tomorrow evening, because there are only twenty places and it is impossible to add later",
+"alphaAll": "Those who want to join the tour on Thursday should send me a message by tomorrow evening, because there are only twenty places and it is impossible to add later"
+},
+{
+"id": "he40",
+"dir": "he>ar",
+"source": "מי שרוצה להצטרף לסיור ביום חמישי צריך לשלוח לי הודעה עד מחר בערב, כי יש רק עשרים מקומות ואי אפשר להוסיף אחר כך",
+"shiftAll": null,
+"alphaAll": "يجب على أولئك الذين يرغبون في الانضمام إلى الجولة يوم الخميس أن يرسلوا لي رسالة بحلول مساء الغد ، لأنه لا يوجد سوى عشرين مكانًا ومن المستحيل إضافتها لاحقًا"
+},
+{
+"id": "he40",
+"dir": "he>fa",
+"source": "מי שרוצה להצטרף לסיור ביום חמישי צריך לשלוח לי הודעה עד מחר בערב, כי יש רק עשרים מקומות ואי אפשר להוסיף אחר כך",
+"shiftAll": null,
+"alphaAll": "کسانی که می خواهند در روز پنج شنبه به تور بپیوندند باید تا فردا عصر به من پیام دهند، زیرا فقط بیست مکان وجود دارد و اضافه کردن بعدا غیرممکن است"
+},
+{
+"id": "en01",
+"dir": "en>he",
+"source": "Hey, how's it going?",
+"shiftAll": "היי, מה קורה?",
+"alphaAll": "היי, איך הולך?"
+},
+{
+"id": "en02",
+"dir": "en>he",
+"source": "I'll grab a coffee on the way",
+"shiftAll": "אני אביא קפה בדרך.",
+"alphaAll": "אני אביא קפה בדרך."
+},
+{
+"id": "en03",
+"dir": "en>he",
+"source": "Can you pick up the kids at four?",
+"shiftAll": "אתה יכול לאסוף את הילדים בארבעה?",
+"alphaAll": "אתה יכול לאסוף את הילדים בארבעה?"
+},
+{
+"id": "en04",
+"dir": "en>he",
+"source": "She doesn't eat meat anymore",
+"shiftAll": "היא כבר לא אוכלת בשר.",
+"alphaAll": "היא כבר לא אוכלת בשר."
+},
+{
+"id": "en05",
+"dir": "en>he",
+"source": "My dad was the one who taught me how to cook",
+"shiftAll": "אבא שלי היה זה שלימד אותי לבשל.",
+"alphaAll": "אבא שלי היה זה שלימד אותי לבשל."
+},
+{
+"id": "en06",
+"dir": "en>he",
+"source": "Honestly, I never thought we'd make it this far",
+"shiftAll": "בכנות, מעולם לא חשבתי שנרהוי את זה עד כה.",
+"alphaAll": "בכנות, מעולם לא חשבתי שנרהוג את זה עד כה."
+},
+{
+"id": "en07",
+"dir": "en>he",
+"source": "As a nurse, you learn to stay calm",
+"shiftAll": "כאחות, אתה לומד להישאר רגוע",
+"alphaAll": "כאחות, את לומדת להישאר רגועה."
+},
+{
+"id": "en08",
+"dir": "en>he",
+"source": "The president said he will not sign the bill",
+"shiftAll": "הנשיא אמר שהוא לא יחתום על הצעת החוק.",
+"alphaAll": "הנשיא אמר שהוא לא יחתום על הצעת החוק."
+},
+{
+"id": "en09",
+"dir": "en>he",
+"source": "Oil prices fell by 4% on Monday",
+"shiftAll": "מחירי הנפט ירדו ב-4% ביום שני",
+"alphaAll": "מחירי הנפט ירדו ב-4% ביום שני"
+},
+{
+"id": "en10",
+"dir": "en>he",
+"source": "Police have not yet identified the suspect",
+"shiftAll": "המשטרה עדיין לא זיהתה את החשוד.",
+"alphaAll": "המשטרה עדיין לא זיהתה את החשוד."
+},
+{
+"id": "en11",
+"dir": "en>he",
+"source": "What's up guys, welcome back to my channel!",
+"shiftAll": "מה קורה, חבר'ה, ברוכים הבאים לערוץ שלי!",
+"alphaAll": "מה קורה, חבר'ה, ברוכים הבאים לערוץ שלי!"
+},
+{
+"id": "en12",
+"dir": "en>he",
+"source": "Link in bio, go check it out",
+"shiftAll": "קישור ב- bio, לך תבדוק את זה",
+"alphaAll": "קישור ב- bio, לך תבדוק את זה"
+},
+{
+"id": "en13",
+"dir": "en>he",
+"source": "This hack is a total game changer",
+"shiftAll": "גרזן זה הוא מחליף משחק מלא",
+"alphaAll": "גרזן זה הוא מחליף משחק מלא"
+},
+{
+"id": "en14",
+"dir": "en>he",
+"source": "Whisk the eggs until they're fluffy",
+"shiftAll": "מקציפים את הביצים עד שהן רכות.",
+"alphaAll": "תכה את הביצים עד שהן רכות."
+},
+{
+"id": "en15",
+"dir": "en>he",
+"source": "Turn off the power before you open the panel",
+"shiftAll": "כבה את החשמל לפני שאתה פותח את הלוח",
+"alphaAll": "כבה את החשמל לפני פתיחת הפאנל"
+},
+{
+"id": "en16",
+"dir": "en>he",
+"source": "Don't skip the warm-up",
+"shiftAll": "אל תוותרו על החימום.",
+"alphaAll": "אל תוותרו על החימום."
+},
+{
+"id": "en17",
+"dir": "en>he",
+"source": "Have you ever been to Japan?",
+"shiftAll": "היית פעם ביפן?",
+"alphaAll": "היית פעם ביפן?"
+},
+{
+"id": "en18",
+"dir": "en>he",
+"source": "Who's going to pay for all of this?",
+"shiftAll": "מי ישלם על כל זה?",
+"alphaAll": "מי ישלם על כל זה?"
+},
+{
+"id": "en19",
+"dir": "en>he",
+"source": "No cap, that show is fire",
+"shiftAll": "אין כובע, המופע הזה הוא אש.",
+"alphaAll": "בלי כובע, המופע הזה הוא אש."
+},
+{
+"id": "en20",
+"dir": "en>he",
+"source": "I'm dead, I can't even",
+"shiftAll": "אני מת, אני אפילו לא יכול.",
+"alphaAll": "אני מת, אני אפילו לא יכול."
+},
+{
+"id": "en21",
+"dir": "en>he",
+"source": "He totally ghosted me",
+"shiftAll": "הוא לגמרי נעלם לי.",
+"alphaAll": "הוא לגמרי נעלם לי."
+},
+{
+"id": "en22",
+"dir": "en>he",
+"source": "Break a leg tonight!",
+"shiftAll": "לשבור רגל הלילה!",
+"alphaAll": "לשבור רגל הלילה!"
+},
+{
+"id": "en23",
+"dir": "en>he",
+"source": "It's not rocket science",
+"shiftAll": "זה לא מדע טילים.",
+"alphaAll": "זה לא מדע טילים."
+},
+{
+"id": "en24",
+"dir": "en>he",
+"source": "I've been feeling under the weather all week",
+"shiftAll": "אני מרגיש תחת מזג האוויר כל השבוע.",
+"alphaAll": "אני מרגיש תחת מזג האוויר כל השבוע."
+},
+{
+"id": "en25",
+"dir": "en>he",
+"source": "Taylor Swift just announced a new tour",
+"shiftAll": "טיילור סוויפט הודיעה על סיבוב הופעות חדש",
+"alphaAll": "טיילור סוויפט הודיעה על סיבוב הופעות חדש"
+},
+{
+"id": "en26",
+"dir": "en>he",
+"source": "We drove from Edinburgh to the Isle of Skye",
+"shiftAll": "נסענו מאדינבורו לאי סקיי",
+"alphaAll": "נסענו מאדינבורו לאי סקיי"
+},
+{
+"id": "en27",
+"dir": "en>he",
+"source": "The house sold for 1.2 million dollars",
+"shiftAll": "הבית נמכר ב-1.2 מיליון דולר.",
+"alphaAll": "הבית נמכר ב-1.2 מיליון דולר."
+},
+{
+"id": "en28",
+"dir": "en>he",
+"source": "The meeting is on March 3rd at half past nine",
+"shiftAll": "הפגישה היא בשלישי במרץ בחצי אחרי תשע.",
+"alphaAll": "הפגישה היא בשלישי במרץ בחצי אחרי תשע."
+},
+{
+"id": "en29",
+"dir": "en>he",
+"source": "Over fifteen thousand people signed up",
+"shiftAll": "מעל חמישה עשר אלף איש נרשמו",
+"alphaAll": "מעל חמישה עשר אלף אנשים נרשמו"
+},
+{
+"id": "en30",
+"dir": "en>he",
+"source": "And the thing is, if you don't",
+"shiftAll": "והעניין הוא, אם אתה לא",
+"alphaAll": "והעניין הוא, אם אתה לא"
+},
+{
+"id": "en31",
+"dir": "en>he",
+"source": "I was going to call you but then",
+"shiftAll": "התכוונתי להתקשר אליך, אבל אז",
+"alphaAll": "התכוונתי להתקשר אליך, אבל אז"
+},
+{
+"id": "en32",
+"dir": "en>he",
+"source": "so we were like literally waiting there for three hours",
+"shiftAll": "אז היינו כמו פשוטו כמשמעו לחכות שם שלוש שעות",
+"alphaAll": "אז היינו כמו פשוטו כמשמעו לחכות שם שלוש שעות"
+},
+{
+"id": "en33",
+"dir": "en>he",
+"source": "i mean it's not that i don't like it it's just not for me",
+"shiftAll": "אני מתכוון שזה לא שאני לא אוהב את זה זה זה פשוט לא בשבילי",
+"alphaAll": "אני מתכוון שזה לא שאני לא אוהב את זה זה זה פשוט לא בשבילי"
+},
+{
+"id": "en34",
+"dir": "en>he",
+"source": "okay so first thing you wanna do is open the app",
+"shiftAll": "בסדר, אז הדבר הראשון שאתה רוצה לעשות זה לפתוח את האפליקציה",
+"alphaAll": "בסדר, אז הדבר הראשון שאתה רוצה לעשות זה לפתוח את האפליקציה"
+},
+{
+"id": "en35",
+"dir": "en>he",
+"source": "No way!",
+"shiftAll": "אין מצב!",
+"alphaAll": "אין מצב!"
+},
+{
+"id": "en36",
+"dir": "en>he",
+"source": "Hold on",
+"shiftAll": "תחזיקו מעמד",
+"alphaAll": "תחזיקו מעמד."
+},
+{
+"id": "en37",
+"dir": "en>he",
+"source": "You're welcome",
+"shiftAll": "אתה מוזמן.",
+"alphaAll": "אתה מוזמן."
+},
+{
+"id": "en38",
+"dir": "en>he",
+"source": "When I moved to New York I had two suitcases, three hundred dollars in my pocket and absolutely no idea where I was going to sleep that night",
+"shiftAll": "כשעברתי לניו יורק היו לי שתי מזוודות, שלוש מאות דולר בכיס שלי ואין לי מושג איפה אני הולך לישון באותו לילה.",
+"alphaAll": "כשעברתי לניו יורק היו לי שתי מזוודות, שלוש מאות דולר בכיס שלי, ושום דבר לא ידעתי איפה אני הולך לישון באותו לילה."
+},
+{
+"id": "en39",
+"dir": "en>he",
+"source": "Scientists at the university say the new treatment could help millions of patients, but they warn that it still needs several years of testing before it becomes available",
+"shiftAll": "מדענים באוניברסיטה אומרים כי הטיפול החדש יכול לעזור למיליוני חולים, אך הם מזהירים כי הוא עדיין זקוק למספר שנים של בדיקות לפני שהוא הופך לזמין",
+"alphaAll": "מדענים באוניברסיטה אומרים כי הטיפול החדש יכול לעזור למיליוני חולים, אך הם מזהירים כי הוא עדיין זקוק למספר שנים של בדיקות לפני שהוא הופך לזמין."
+},
+{
+"id": "en40",
+"dir": "en>he",
+"source": "If you want to get better at editing, stop watching tutorials all day and start cutting your own footage, even if the first ten videos turn out terrible",
+"shiftAll": "אם אתה רוצה להשתפר בעריכה, להפסיק לצפות במדריכים כל היום ולהתחיל לחתוך את הצילומים שלך, גם אם עשרת הסרטונים הראשונים יוצאים נורא",
+"alphaAll": "אם אתה רוצה להשתפר בעריכה, להפסיק לצפות במדריכים כל היום ולהתחיל לחתוך את הצילומים שלך, גם אם עשרת הסרטונים הראשונים יוצאים נורא"
+},
+{
+"id": "ar01",
+"dir": "ar>he",
+"source": "شو أخبارك؟ كله تمام؟",
+"shiftAll": null,
+"alphaAll": "מה קורה, בסדר?"
+},
+{
+"id": "ar01",
+"dir": "ar>en",
+"source": "شو أخبارك؟ كله تمام؟",
+"shiftAll": "What's up, all right?",
+"alphaAll": "What's up, all right?"
+},
+{
+"id": "ar02",
+"dir": "ar>he",
+"source": "أنا في الطريق، خمس دقايق وبكون عندك",
+"shiftAll": null,
+"alphaAll": "אני בדרך, חמש דקות ואתה כאן."
+},
+{
+"id": "ar02",
+"dir": "ar>en",
+"source": "أنا في الطريق، خمس دقايق وبكون عندك",
+"shiftAll": "I'm on my way, five minutes and you're here.",
+"alphaAll": "I'm on my way, five minutes and you're here."
+},
+{
+"id": "ar03",
+"dir": "ar>he",
+"source": "أمي قالت إنها مش جاية الليلة",
+"shiftAll": null,
+"alphaAll": "אמא אמרה שהיא לא באה הערב."
+},
+{
+"id": "ar03",
+"dir": "ar>en",
+"source": "أمي قالت إنها مش جاية الليلة",
+"shiftAll": "My mom said she's not coming tonight.",
+"alphaAll": "Mom said she's not coming tonight."
+},
+{
+"id": "ar04",
+"dir": "ar>he",
+"source": "لما بدأت أشتغل هناك ما كنت فاهم إشي",
+"shiftAll": null,
+"alphaAll": "כשהתחלתי לעבוד שם, לא הבנתי."
+},
+{
+"id": "ar04",
+"dir": "ar>en",
+"source": "لما بدأت أشتغل هناك ما كنت فاهم إشي",
+"shiftAll": "When I started working there, I didn't understand.",
+"alphaAll": "When I started working there, I didn't understand."
+},
+{
+"id": "ar05",
+"dir": "ar>he",
+"source": "استقبل الرئيس المصري وزير الخارجية الفرنسي في القاهرة",
+"shiftAll": null,
+"alphaAll": "נשיא מצרים קיבל את שר החוץ הצרפתי בקהיר"
+},
+{
+"id": "ar05",
+"dir": "ar>en",
+"source": "استقبل الرئيس المصري وزير الخارجية الفرنسي في القاهرة",
+"shiftAll": "The Egyptian President received the French Foreign Minister in Cairo",
+"alphaAll": "The Egyptian President received the French Foreign Minister in Cairo"
+},
+{
+"id": "ar06",
+"dir": "ar>he",
+"source": "أعلنت وزارة الصحة إصابة ثلاثة أشخاص في الحادث",
+"shiftAll": null,
+"alphaAll": "משרד הבריאות הודיע כי שלושה בני אדם נפצעו בתאונה"
+},
+{
+"id": "ar06",
+"dir": "ar>en",
+"source": "أعلنت وزارة الصحة إصابة ثلاثة أشخاص في الحادث",
+"shiftAll": "The Ministry of Health announced that three people were injured in the accident",
+"alphaAll": "The Ministry of Health announced that three people were injured in the accident"
+},
+{
+"id": "ar07",
+"dir": "ar>he",
+"source": "ارتفعت أسعار الوقود بنسبة 12 بالمئة منذ بداية العام",
+"shiftAll": null,
+"alphaAll": "מחירי הדלק עלו ב-12% מאז תחילת השנה."
+},
+{
+"id": "ar07",
+"dir": "ar>en",
+"source": "ارتفعت أسعار الوقود بنسبة 12 بالمئة منذ بداية العام",
+"shiftAll": "Fuel prices have risen 12 percent since the start of the year",
+"alphaAll": "Fuel prices have risen by 12 percent since the start of the year"
+},
+{
+"id": "ar08",
+"dir": "ar>he",
+"source": "يا جماعة، مش رح تصدقوا شو صار معي اليوم",
+"shiftAll": null,
+"alphaAll": "חבר'ה, אתם לא תאמינו שו נהיה איתי היום."
+},
+{
+"id": "ar08",
+"dir": "ar>en",
+"source": "يا جماعة، مش رح تصدقوا شو صار معي اليوم",
+"shiftAll": "Guys, you're not going to believe Shaw became with me today.",
+"alphaAll": "Guys, you're not going to believe Shaw became with me today."
+},
+{
+"id": "ar09",
+"dir": "ar>he",
+"source": "لا تنسوا الاشتراك في القناة",
+"shiftAll": null,
+"alphaAll": "אל תשכח להירשם לערוץ."
+},
+{
+"id": "ar09",
+"dir": "ar>en",
+"source": "لا تنسوا الاشتراك في القناة",
+"shiftAll": "Don't forget to subscribe to the channel.",
+"alphaAll": "Don't forget to subscribe to the channel."
+},
+{
+"id": "ar10",
+"dir": "ar>he",
+"source": "سخّن الفرن على درجة 180 قبل ما تبدأ",
+"shiftAll": null,
+"alphaAll": "מחממים תנור ל 180 מעלות לפני שמתחילים."
+},
+{
+"id": "ar10",
+"dir": "ar>en",
+"source": "سخّن الفرن على درجة 180 قبل ما تبدأ",
+"shiftAll": "Preheat the oven to 180 degrees before you start.",
+"alphaAll": "Preheat the oven to 180 degrees before you start."
+},
+{
+"id": "ar11",
+"dir": "ar>he",
+"source": "ليش ما حكيتلي إنه الرحلة انلغت؟",
+"shiftAll": null,
+"alphaAll": "למה אתה לא סורג אותך, זה הטיסה שבוטלה?"
+},
+{
+"id": "ar11",
+"dir": "ar>en",
+"source": "ليش ما حكيتلي إنه الرحلة انلغت؟",
+"shiftAll": "Why did you not knit you, it's the flight that was evoked?",
+"alphaAll": "Why do you not knit you, it's the flight that was canceled?"
+},
+{
+"id": "ar12",
+"dir": "ar>he",
+"source": "وين رايحين بكرا الصبح؟",
+"shiftAll": null,
+"alphaAll": "לאן אתה הולך לשעות הבוקר המוקדמות?"
+},
+{
+"id": "ar12",
+"dir": "ar>en",
+"source": "وين رايحين بكرا الصبح؟",
+"shiftAll": "Where are you going to the early morning?",
+"alphaAll": "Where are you going to the early morning?"
+},
+{
+"id": "ar13",
+"dir": "ar>he",
+"source": "والله إشي بجنن",
+"shiftAll": null,
+"alphaAll": "אלוהים משוגע."
+},
+{
+"id": "ar13",
+"dir": "ar>en",
+"source": "والله إشي بجنن",
+"shiftAll": "God is mad.",
+"alphaAll": "God is mad."
+},
+{
+"id": "ar14",
+"dir": "ar>he",
+"source": "ما تعمل من الحبة قبة",
+"shiftAll": null,
+"alphaAll": "מה שאתה עושה מהגלולה הוא כיפה."
+},
+{
+"id": "ar14",
+"dir": "ar>en",
+"source": "ما تعمل من الحبة قبة",
+"shiftAll": "What do you do from the pill is a dome",
+"alphaAll": "What you do from the pill is a dome."
+},
+{
+"id": "ar15",
+"dir": "ar>he",
+"source": "الموعد يوم 15 كانون الثاني الساعة تسعة ونص",
+"shiftAll": null,
+"alphaAll": "תאריך ב-15 בינואר בשעה תשע וחצי."
+},
+{
+"id": "ar15",
+"dir": "ar>en",
+"source": "الموعد يوم 15 كانون الثاني الساعة تسعة ونص",
+"shiftAll": "Date on January 15 at nine and a half o'clock.",
+"alphaAll": "Date on January 15 at nine and a half o'clock."
+},
+{
+"id": "ar16",
+"dir": "ar>he",
+"source": "يعني اللي بدي أحكيه إنه",
+"shiftAll": null,
+"alphaAll": "אני מתכוון, מה שאני עומד לספר הוא זה"
+},
+{
+"id": "ar16",
+"dir": "ar>en",
+"source": "يعني اللي بدي أحكيه إنه",
+"shiftAll": "I mean, what I'm about to tell is",
+"alphaAll": "I mean, what I'm about to tell is that"
+},
+{
+"id": "ar17",
+"dir": "ar>he",
+"source": "احنا وصلنا الصبح وما كان في حدا هناك",
+"shiftAll": null,
+"alphaAll": "אנחנו כאן בבוקר, ולא היה שם כלום."
+},
+{
+"id": "ar17",
+"dir": "ar>en",
+"source": "احنا وصلنا الصبح وما كان في حدا هناك",
+"shiftAll": "We're here in the morning, and there was nothing there.",
+"alphaAll": "We're here in the morning, and there was nothing there."
+},
+{
+"id": "ar18",
+"dir": "ar>he",
+"source": "يلا نبدأ",
+"shiftAll": null,
+"alphaAll": "בואו נתחיל"
+},
+{
+"id": "ar18",
+"dir": "ar>en",
+"source": "يلا نبدأ",
+"shiftAll": "Let's not start",
+"alphaAll": "Let's start"
+},
+{
+"id": "ar19",
+"dir": "ar>he",
+"source": "مستحيل",
+"shiftAll": null,
+"alphaAll": "אין דרך."
+},
+{
+"id": "ar19",
+"dir": "ar>en",
+"source": "مستحيل",
+"shiftAll": "Impossible",
+"alphaAll": "No way"
+},
+{
+"id": "ar20",
+"dir": "ar>he",
+"source": "بحسب مصادر محلية، تمكنت فرق الدفاع المدني من إخماد الحريق بعد ساعات طويلة، دون تسجيل أي إصابات بين السكان الذين تم إجلاؤهم من منازلهم",
+"shiftAll": null,
+"alphaAll": "על פי מקורות מקומיים, צוותי ההגנה האזרחית הצליחו לכוב את האש לאחר שעות רבות, מבלי לרשום פציעות כלשהן בקרב התושבים שפונו מבתיהם."
+},
+{
+"id": "ar20",
+"dir": "ar>en",
+"source": "بحسب مصادر محلية، تمكنت فرق الدفاع المدني من إخماد الحريق بعد ساعات طويلة، دون تسجيل أي إصابات بين السكان الذين تم إجلاؤهم من منازلهم",
+"shiftAll": "According to local sources, the civil defense teams were able to put out the fire after many hours, without registering any injuries among the evacuated residents from their homes",
+"alphaAll": "According to local sources, the civil defense teams were able to put out the fire after many hours, without registering any injuries among the evacuated residents from their homes"
+},
+{
+"id": "fa01",
+"dir": "fa>he",
+"source": "سلام، خوبی؟ چه خبر؟",
+"shiftAll": null,
+"alphaAll": "היי, את בסדר?"
+},
+{
+"id": "fa01",
+"dir": "fa>en",
+"source": "سلام، خوبی؟ چه خبر؟",
+"shiftAll": "Hey, you okay?",
+"alphaAll": "Hey, you okay?"
+},
+{
+"id": "fa02",
+"dir": "fa>he",
+"source": "من تو راهم، پنج دقیقه دیگه می‌رسم",
+"shiftAll": null,
+"alphaAll": "אני בדרך, אהיה בעוד חמש דקות."
+},
+{
+"id": "fa02",
+"dir": "fa>en",
+"source": "من تو راهم، پنج دقیقه دیگه می‌رسم",
+"shiftAll": "I'm on my way. I'll be in five minutes.",
+"alphaAll": "I'm on my way. I'll be in five minutes."
+},
+{
+"id": "fa03",
+"dir": "fa>he",
+"source": "مامانم گفت امشب نمیاد",
+"shiftAll": null,
+"alphaAll": "אמא שלי אמרה שהיא לא באה הלילה."
+},
+{
+"id": "fa03",
+"dir": "fa>en",
+"source": "مامانم گفت امشب نمیاد",
+"shiftAll": "My mom said she's not coming tonight",
+"alphaAll": "My mom said she's not coming tonight"
+},
+{
+"id": "fa04",
+"dir": "fa>he",
+"source": "وقتی اونجا کار رو شروع کردم هیچی نمی‌فهمیدم",
+"shiftAll": null,
+"alphaAll": "לא ידעתי כלום כשהתחלתי לעבוד שם."
+},
+{
+"id": "fa04",
+"dir": "fa>en",
+"source": "وقتی اونجا کار رو شروع کردم هیچی نمی‌فهمیدم",
+"shiftAll": "I didn't know anything when I started working there.",
+"alphaAll": "I didn't know anything when I started working there."
+},
+{
+"id": "fa05",
+"dir": "fa>he",
+"source": "رئیس‌جمهور امروز با وزیر خارجه روسیه در تهران دیدار کرد",
+"shiftAll": null,
+"alphaAll": "הנשיא נפגש היום עם שר החוץ הרוסי בטהראן"
+},
+{
+"id": "fa05",
+"dir": "fa>en",
+"source": "رئیس‌جمهور امروز با وزیر خارجه روسیه در تهران دیدار کرد",
+"shiftAll": "President Meets Russian Foreign Minister in Tehran Today",
+"alphaAll": "President Meets Russian Foreign Minister in Tehran Today"
+},
+{
+"id": "fa06",
+"dir": "fa>he",
+"source": "در این حادثه سه نفر زخمی شدند",
+"shiftAll": null,
+"alphaAll": "שלושה בני אדם נפצעו בתקרית."
+},
+{
+"id": "fa06",
+"dir": "fa>en",
+"source": "در این حادثه سه نفر زخمی شدند",
+"shiftAll": "Three people were injured in the incident.",
+"alphaAll": "Three people were injured in the incident."
+},
+{
+"id": "fa07",
+"dir": "fa>he",
+"source": "نرخ تورم به بیش از ۴۰ درصد رسیده است",
+"shiftAll": null,
+"alphaAll": "האינפלציה הגיעה ליותר מ-40%."
+},
+{
+"id": "fa07",
+"dir": "fa>en",
+"source": "نرخ تورم به بیش از ۴۰ درصد رسیده است",
+"shiftAll": "The inflation rate has reached more than 40 percent.",
+"alphaAll": "The inflation rate has reached more than 40 percent."
+},
+{
+"id": "fa08",
+"dir": "fa>he",
+"source": "بچه‌ها باورتون نمی‌شه امروز چی شد",
+"shiftAll": null,
+"alphaAll": "חבר'ה, אתם לא מאמינים למה שקרה היום."
+},
+{
+"id": "fa08",
+"dir": "fa>en",
+"source": "بچه‌ها باورتون نمی‌شه امروز چی شد",
+"shiftAll": "Guys, you can't believe what happened today.",
+"alphaAll": "Guys, you can't believe what happened today."
+},
+{
+"id": "fa09",
+"dir": "fa>he",
+"source": "لایک و فالو یادتون نره",
+"shiftAll": null,
+"alphaAll": "אל תשכח לאהוב וללכת בעקבותיו."
+},
+{
+"id": "fa09",
+"dir": "fa>en",
+"source": "لایک و فالو یادتون نره",
+"shiftAll": "Don't forget to like and follow",
+"alphaAll": "Don't forget to like and follow"
+},
+{
+"id": "fa10",
+"dir": "fa>he",
+"source": "اول فر رو روی ۱۸۰ درجه گرم کنید",
+"shiftAll": null,
+"alphaAll": "ראשית, מחממים את התנור ל 180 מעלות."
+},
+{
+"id": "fa10",
+"dir": "fa>en",
+"source": "اول فر رو روی ۱۸۰ درجه گرم کنید",
+"shiftAll": "First, heat the oven to 180 degrees.",
+"alphaAll": "First, heat the oven to 180 degrees."
+},
+{
+"id": "fa11",
+"dir": "fa>he",
+"source": "چرا بهم نگفتی پرواز لغو شده؟",
+"shiftAll": null,
+"alphaAll": "למה לא סיפרת לי שהטיסה בוטלה?"
+},
+{
+"id": "fa11",
+"dir": "fa>en",
+"source": "چرا بهم نگفتی پرواز لغو شده؟",
+"shiftAll": "Why didn't you tell me the flight was canceled?",
+"alphaAll": "Why didn't you tell me the flight was canceled?"
+},
+{
+"id": "fa12",
+"dir": "fa>he",
+"source": "فردا صبح کجا می‌ریم؟",
+"shiftAll": null,
+"alphaAll": "לאן אנחנו הולכים מחר בבוקר?"
+},
+{
+"id": "fa12",
+"dir": "fa>en",
+"source": "فردا صبح کجا می‌ریم؟",
+"shiftAll": "Where are we going tomorrow morning?",
+"alphaAll": "Where are we going tomorrow morning?"
+},
+{
+"id": "fa13",
+"dir": "fa>he",
+"source": "دمت گرم، خیلی حال داد",
+"shiftAll": null,
+"alphaAll": "תודה, זה כל כך הרבה."
+},
+{
+"id": "fa13",
+"dir": "fa>en",
+"source": "دمت گرم، خیلی حال داد",
+"shiftAll": "Thank you. It's so much.",
+"alphaAll": "Thank you. It's so much."
+},
+{
+"id": "fa14",
+"dir": "fa>he",
+"source": "از کاه کوه نساز",
+"shiftAll": null,
+"alphaAll": "אל תהור הר של קש."
+},
+{
+"id": "fa14",
+"dir": "fa>en",
+"source": "از کاه کوه نساز",
+"shiftAll": "Don not make a mountain of straw",
+"alphaAll": "Don not make a mountain of straw"
+},
+{
+"id": "fa15",
+"dir": "fa>he",
+"source": "قیمتش دو میلیون و پانصد هزار تومنه",
+"shiftAll": null,
+"alphaAll": "זה שני מיליון וחמש מאות אלף תומנים."
+},
+{
+"id": "fa15",
+"dir": "fa>en",
+"source": "قیمتش دو میلیون و پانصد هزار تومنه",
+"shiftAll": "It's two million and five hundred thousand tomans.",
+"alphaAll": "It's two million and five hundred thousand tomans."
+},
+{
+"id": "fa16",
+"dir": "fa>he",
+"source": "یعنی چیزی که می‌خوام بگم اینه که",
+"shiftAll": null,
+"alphaAll": "אני מתכוון, מה שאני עומד לומר הוא"
+},
+{
+"id": "fa16",
+"dir": "fa>en",
+"source": "یعنی چیزی که می‌خوام بگم اینه که",
+"shiftAll": "I mean, what I'm about to say is",
+"alphaAll": "I mean, what I'm about to say is"
+},
+{
+"id": "fa17",
+"dir": "fa>he",
+"source": "ما صبح رسیدیم اونجا و هیچکس نبود",
+"shiftAll": null,
+"alphaAll": "הגענו לשם בבוקר, ולא היה אף אחד."
+},
+{
+"id": "fa17",
+"dir": "fa>en",
+"source": "ما صبح رسیدیم اونجا و هیچکس نبود",
+"shiftAll": "We got there in the morning, and there was no one.",
+"alphaAll": "We got there in the morning, and there was no one."
+},
+{
+"id": "fa18",
+"dir": "fa>he",
+"source": "بزن بریم",
+"shiftAll": null,
+"alphaAll": "בואו נלך."
+},
+{
+"id": "fa18",
+"dir": "fa>en",
+"source": "بزن بریم",
+"shiftAll": "Let's go",
+"alphaAll": "Let's go"
+},
+{
+"id": "fa19",
+"dir": "fa>he",
+"source": "اصلاً",
+"shiftAll": null,
+"alphaAll": "זה לא."
+},
+{
+"id": "fa19",
+"dir": "fa>en",
+"source": "اصلاً",
+"shiftAll": "It're not",
+"alphaAll": "It're not"
+},
+{
+"id": "fa20",
+"dir": "fa>he",
+"source": "به گفته منابع محلی، نیروهای امدادی پس از چند ساعت تلاش موفق شدند آتش را مهار کنند و هیچ‌یک از ساکنانی که خانه‌هایشان تخلیه شده بود آسیب ندیدند",
+"shiftAll": null,
+"alphaAll": "על פי מקורות מקומיים, לאחר מספר שעות של מאמץ, הצליחו כוחות ההצלה להכיל את השריפה, ואף אחד מהתושבים שבתיהם פונו לא נפגע."
+},
+{
+"id": "fa20",
+"dir": "fa>en",
+"source": "به گفته منابع محلی، نیروهای امدادی پس از چند ساعت تلاش موفق شدند آتش را مهار کنند و هیچ‌یک از ساکنانی که خانه‌هایشان تخلیه شده بود آسیب ندیدند",
+"shiftAll": "According to local sources, after several hours of effort, the rescue forces managed to contain the fire, and none of the residents whose homes had been evacuated were injured.",
+"alphaAll": "According to local sources, after several hours of effort, the rescue forces managed to contain the fire, and none of the residents whose homes had been evacuated were injured."
+}
+]

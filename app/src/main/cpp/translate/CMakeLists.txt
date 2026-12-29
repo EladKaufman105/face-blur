@@ -27,7 +27,7 @@ else()
     set(USE_RUY_SGEMM ON CACHE BOOL "" FORCE)
     add_compile_definitions(USE_RUY_SGEMM=1)
     # faiss uses SSE types without including their header (without MKL nothing else does).
-    add_compile_options("SHELL:-include xmmintrin.h")
+    add_compile_options("SHELL:-include immintrin.h")
 endif()
 set(COMPILE_CPU ON CACHE BOOL "" FORCE)
 set(USE_MKL OFF CACHE BOOL "" FORCE)
