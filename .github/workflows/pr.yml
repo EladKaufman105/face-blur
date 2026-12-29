@@ -114,6 +114,22 @@ jobs:
           bash ci/test_version.sh
           bash ci/test_pipeline_only.sh
 
+      # The tests above use fake SDK tools. This reads the latest release's APK with the runner's own, as a release does
+      # (a new apksigner that prints the signer another way once made every release a rebuild).
+      - name: Check the latest release's APK with the real SDK tools
+        if: steps.f.outputs.workflows == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json"
+          NAME=$(jq -r '.tag_name | ltrimstr("v")' "$RUNNER_TEMP/latest.json")
+          CODE=$(jq -r '.body' "$RUNNER_TEMP/latest.json" | sed -n '1s/.*, build \([0-9]*\) (the Android versionCode).*/\1/p')
+          SHA=$(jq -r --arg n "ONIT-$NAME.apk" '.assets[] | select(.name == $n) | .digest | ltrimstr("sha256:")' "$RUNNER_TEMP/latest.json")
+          gh release download "v$NAME" --repo "$GITHUB_REPOSITORY" --pattern "ONIT-$NAME.apk" --dir "$RUNNER_TEMP"
+          bash ci/verify-rc.sh "$RUNNER_TEMP/ONIT-$NAME.apk" "$NAME" "$CODE" "$SHA"
+
       # Into main: done already on develop? Any doubt (an error, no match) runs the work.
       - name: Already built and tested on develop
         id: done

@@ -44,6 +44,6 @@ NATIVE=$(printf '%s\n' "$BADGING" | sed -n "s/^native-code: //p")
 
 CERTS=$("$APKSIGNER" verify --print-certs "$APK") || bad "apksigner: the signature doesn't verify"
 DIGESTS=$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')
-[ "$DIGESTS" = "$CERT_SHA256" ] || bad "signer certificate(s) ${DIGESTS//$'\n'/ }, wanted only $CERT_SHA256"
+[ "$DIGESTS" = "$CERT_SHA256" ] || bad "signer certificate(s) ${DIGESTS//$'\n'/ }, wanted only $CERT_SHA256. $APKSIGNER printed:"$'\n'"$CERTS"
 
 echo "verify-rc: $APK is $PACKAGE $WANT_NAME ($WANT_CODE), arm64-v8a, release key, sha256 $SHA"
