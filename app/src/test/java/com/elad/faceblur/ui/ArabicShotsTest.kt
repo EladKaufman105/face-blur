@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -14,6 +16,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
@@ -153,7 +156,8 @@ class ArabicShotsTest {
 
     /** The phone editor's tab bar, with a count beside a tab. */
     @Test fun tabBar() = shot("ar-10-tab-bar-360") {
-        Surface(color = MaterialTheme.colorScheme.background) {
+        // The row fills what it is given: the height the sheet gives it.
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             SheetGroupRow(ToolGroup.SUBTITLES, setOf(ToolGroup.SUBTITLES, ToolGroup.SOUND), counts = mapOf(ToolGroup.SOUND to 2)) {}
         }
     }
