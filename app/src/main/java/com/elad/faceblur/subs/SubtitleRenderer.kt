@@ -227,7 +227,8 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             else -> Unit
         }
 
-        // Lay out each block (one word of each in one-word mode).
+        // Lay out each block (one word of each in one-word mode). Each language runs on its own: nothing of one block moves,
+        // resizes or restarts another.
         class Block(
             val layout: StaticLayout,
             val paint: TextPaint,
@@ -237,7 +238,20 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             val size: Float,
             val looks: List<WordLook>,
             val visibleEnd: Int,
+            /** One-word mode: false while the block's first word is still to come (its place is kept, nothing is drawn). */
+            val said: Boolean,
+            /** One-word mode: the pop of this block's word, around the middle of its place. */
+            val pop: Float,
+            /** The height kept for the block. */
+            val height: Int,
         )
+        fun layoutOf(text: String, tp: TextPaint) = StaticLayout.Builder.obtain(text, 0, text.length, tp, maxW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setLineSpacing(0f, 1.02f)
+            .build()
+        // With two languages in one-word mode each block keeps one place, as tall as its tallest word (a long one wraps).
+        val keepPlaces = oneWord && blocks.count { it.isNotBlank() } > 1
         val laid = ArrayList<Block>()
         blocks.forEachIndexed { bi, full ->
             if (full.isBlank()) return@forEachIndexed
@@ -247,11 +261,13 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             val size = if (laid.isEmpty()) base else base * 0.86f
             val text: String
             val wordRanges: List<IntRange>
+            var wordPop = 1f
             if (oneWord) {
-                if (active < 0) return@forEachIndexed
-                text = full.substring(ws[active].first, ws[active].last + 1)
+                if (ws.isEmpty()) return@forEachIndexed
+                val word = ws[max(active, 0)]
+                text = full.substring(word.first, word.last + 1)
                 wordRanges = listOf(text.indices)
-                scale = min(scale, pop((tUs - tm.start(active)) / 1000f / WORD_POP_MS))
+                if (active >= 0) wordPop = min(1f, pop((tUs - tm.start(active)) / 1000f / WORD_POP_MS))
             } else {
                 text = full
                 wordRanges = ws
@@ -260,11 +276,8 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
                 typeface = tf
                 textSize = size
             }
-            val layout = StaticLayout.Builder.obtain(text, 0, text.length, tp, maxW)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setIncludePad(false)
-                .setLineSpacing(0f, 1.02f)
-                .build()
+            val layout = layoutOf(text, tp)
+            val height = if (keepPlaces) ws.maxOf { layoutOf(full.substring(it.first, it.last + 1), tp).height } else layout.height
             // Per word: hidden until said, popping / fading in, the one being said standing out.
             val looks = wordRanges.indices.map { i ->
                 val look = WordLook()
@@ -310,15 +323,15 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
                 effect == SubEffect.TYPING -> typedLetters(text, startUs, sayEndUs, tUs)
                 else -> text.length
             }
-            laid += Block(layout, tp, text, wordRanges, if (oneWord) 0 else active, size, looks, visibleEnd)
+            laid += Block(layout, tp, text, wordRanges, if (oneWord) 0 else active, size, looks, visibleEnd, !oneWord || active >= 0, wordPop, height)
         }
-        if (laid.isEmpty()) return null
+        if (laid.none { it.said }) return null
         val gap = base * 0.3f
-        val totalH = laid.sumOf { it.layout.height } + gap * (laid.size - 1)
+        val totalH = laid.sumOf { it.height } + gap * (laid.size - 1)
         val margin = h * 0.04f
         var top = (h * style.position - totalH / 2f).coerceIn(margin, max(margin, h - margin - totalH))
         val cy = top + totalH / 2f
-        val widest = laid.maxOf { b -> (0 until b.layout.lineCount).maxOfOrNull { b.layout.getLineWidth(it) } ?: 0f }
+        val widest = laid.filter { it.said }.maxOf { b -> (0 until b.layout.lineCount).maxOfOrNull { b.layout.getLineWidth(it) } ?: 0f }
         val bounds = RectF((w - widest) / 2f, top, (w + widest) / 2f, top + totalH)
 
         canvas.save()
@@ -331,8 +344,13 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             val layout = b.layout
             val size = b.size
             val visibleEnd = b.visibleEnd
+            if (!b.said) {
+                top += b.height + gap
+                continue
+            }
             canvas.save()
-            canvas.translate((w - maxW) / 2f, top)
+            if (b.pop != 1f) canvas.scale(b.pop, b.pop, w / 2f, top + b.height / 2f)
+            canvas.translate((w - maxW) / 2f, top + (b.height - layout.height) / 2f)
 
             if (style.box && visibleEnd > 0) {
                 boxPaint.color = style.boxColor
@@ -409,7 +427,7 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             }
 
             canvas.restore()
-            top += layout.height + gap
+            top += b.height + gap
         }
         if (layer >= 0) canvas.restoreToCount(layer)
         canvas.restore()
