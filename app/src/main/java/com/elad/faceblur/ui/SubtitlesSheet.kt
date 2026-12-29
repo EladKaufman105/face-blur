@@ -98,7 +98,7 @@ internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     if (ctrl.translationHidden(c)) {
         Text(
-            t("התרגום מוסתר בסרטון כי יש בכתובית מילים מוסתרות והתרגום לא נוצר מהטקסט המוסתר. תרגם שוב כדי להציג אותו."),
+            t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )

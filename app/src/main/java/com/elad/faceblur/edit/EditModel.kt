@@ -133,8 +133,8 @@ class Cue(
     var speaker: Int = 0,
     /**
      * The sentence's spoken text, with its bleeped words masked, that the translation was made from
-     * (null: made from the raw text, by hand, or by an older version). A translation shows over
-     * hidden words only while this is the text that shows (see [EditModel.translationShown]).
+     * (null: made by hand, or by an older version). In a video with a bleep, a translation shows only while
+     * this is the text that shows (see [EditModel.translationShown]).
      */
     var trm: String? = null,
     /**
@@ -1061,18 +1061,15 @@ class EditModel(
     private fun cutOf(c: Cue, cm: CutMap): Align.Gone? =
         Align.cutTokens(Align.tokensOf(c.srcText).map { it.t }, c.wi.orEmpty(), c.startMs, c.endMs, words, cm)
 
-    /** Whether a word of [c]'s sentence is masked (given [maskWords]). */
-    fun masksWords(c: Cue, maskWords: Boolean): Boolean =
-        maskWords && cues.any { it.group == c.group && bleepedWords(it).isNotEmpty() }
-
     /**
-     * Whether [c]'s translation may show: nothing of its sentence is masked, or the translation was
-     * made from exactly the masked text that shows now. Otherwise it could carry a bleeped word
-     * (an old translation, one typed by hand, or text edited or bleeped after translating), so it is
-     * hidden (not deleted). As the web app does (`trVisible`).
+     * Whether [c]'s translation may show. With no bleep in the video, or with the words shown as said
+     * ([maskWords] false), any translation does. Else only one made from exactly the masked text of its
+     * sentence that shows now: any other could carry a bleeped word (an old translation, one typed by hand,
+     * or the text edited, split off or deleted since), also when no word of the sentence is masked any more.
+     * So it is hidden, not deleted. Stricter than the web app's `trVisible`.
      */
     fun translationShown(c: Cue, maskWords: Boolean): Boolean =
-        !masksWords(c, maskWords) || c.trm == maskedSentence(c, maskWords)
+        !maskWords || bleeps.isEmpty() || c.trm == maskedSentence(c, maskWords)
 
     /**
      * A sentence to translate: (spoken-side text, English-side text) of which one is empty, its spoken
@@ -1090,7 +1087,7 @@ class EditModel(
 
     /**
      * What needs translating: the sentences with a spoken text and no translation, and those whose
-     * translation is hidden over bleeped words in any of their subtitles (see [translationShown]).
+     * translation is hidden because of a bleep, in any of their subtitles (see [translationShown]).
      * The text to translate is the masked one, so a bleeped word never reaches the translator. A
      * sentence with only a translation and no spoken text is left alone.
      */

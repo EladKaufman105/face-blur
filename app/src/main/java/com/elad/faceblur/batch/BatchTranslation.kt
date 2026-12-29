@@ -25,22 +25,28 @@ object BatchTranslation {
     /**
      * The packs the template's translation is expected to need, from its spoken language ("auto": Hebrew's; a video
      * that turns out to need another one gets it if the mobile-data rule allows without asking).
-     * @param target what the editor translates into (null: English, or Hebrew for English speech).
+     * @param target what the editor was told to translate into (null: automatic, see [SubLanguages.target]).
      */
     fun packs(s: TemplateSettings, target: String? = null): List<PackId> {
         if (!s.createSubs || !s.translate) return emptyList()
         val from = s.language.takeIf { SubLanguages.translatable(it) } ?: SubLanguages.HEBREW
-        val to = target ?: if (from == SubLanguages.ENGLISH) SubLanguages.HEBREW else SubLanguages.ENGLISH
+        val to = SubLanguages.target(from, target)
         return TranslationRoute.legs(from, to).map { it.pack }.distinct()
     }
 
-    /** Asks for [packs] as a tap would (main thread), and returns once the question, if any, is answered or closed. */
+    /**
+     * Asks for [packs] as a tap would (main thread), and returns once the question, if any, is answered or closed.
+     * Cancelled, it takes its question with it.
+     */
     suspend fun ask(downloads: ModelDownloads, packs: List<PackId>, without: MeteredQuestion.Without): Answer {
         val missing = packs.filter { !downloads.store.isUsable(it) }
         if (missing.isEmpty()) return Answer.GO_ON
-        downloads.request(missing, translation = true, without = without)
-        val q = downloads.question?.takeIf { q -> q.packs.any { it in missing } } ?: return Answer.GO_ON
-        while (downloads.question === q) delay(100)
+        val q = downloads.requestTranslation(missing, without = without) ?: return Answer.GO_ON
+        try {
+            while (downloads.question === q) delay(100)
+        } finally {
+            downloads.withdraw(q)
+        }
         return when (q.downloadNow) {
             true -> Answer.GO_ON
             false -> Answer.WITHOUT

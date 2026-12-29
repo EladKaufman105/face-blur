@@ -520,6 +520,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Leaves the queue screen; the batch goes on in the background. */
     fun leaveBatch() {
+        batchAsking?.cancel()
         state = UiState.Empty
     }
 
@@ -617,10 +618,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val tpl = templates.usable(found, notes)
         val s = templateSteps(ctrl, tpl)
         // Only for this video: the user's own export options and subtitle look stay as they are.
-        if (tpl.export != null) {
-            sessionExport = s.export
-            // The template's choice of what is burned in, over an earlier one of this video.
-            ctrl.subsShow = null
+        if (tpl.export != null) sessionExport = s.export
+        // The template's choice of what is burned in, over an earlier one of this video.
+        tpl.subs?.burn?.let {
+            ctrl.subsShow = it
+            ctrl.subsPicked = false
         }
         if (tpl.subs != null) sessionSubStyle = s.subStyle
         // Said and saved before anything waits: leaving at once leaves a project that knows face blur was asked for.
@@ -805,7 +807,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         autosave?.cancel()
         autosave = viewModelScope.launch {
-            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.subsShow, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
+            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.subsShow, ctrl.subsPicked, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
                 .drop(1)
                 .collectLatest {
                     delay(1500)
@@ -921,7 +923,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.elad.faceblur.project.subTimingOf(j),
             )
             ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
-            ctrl.subsShow = runCatching { com.elad.faceblur.edit.SubLang.valueOf(j.optString("subsShow")) }.getOrNull()
+            ctrl.subsShow = com.elad.faceblur.project.subsShowOf(j)
+            ctrl.subsPicked = j.optBoolean("subsPicked")
             j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }
             // The safe zone's view aid, as it was left with this project (older projects have none: off).
             j.optJSONObject("safeZone")?.let { z ->
@@ -1217,6 +1220,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var templateAsking: Job? = null
 
     private fun closeSession() {
+        batchAsking?.cancel()
         exportAudioOnly = false
         autosave?.cancel()
         autosave = null

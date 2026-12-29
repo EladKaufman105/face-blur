@@ -32,7 +32,9 @@ import com.elad.faceblur.template.TemplateSettings
 import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportOptions
+import com.elad.faceblur.project.ProjectStore
 import com.elad.faceblur.project.projectFields
+import com.elad.faceblur.project.subsShowOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,7 +119,6 @@ class TranslationDownloadTest {
         Translator.engine = Translator.NativeEngine
         SubtitleJobs.recognizer = null
         TranslationWait.stallMs = TranslationWait.STALL_MS
-        TranslationWait.answerMs = TranslationWait.ANSWER_MS
         server.stop(0)
         ModelDownloads.resetForTest()
         ModelStore.resetForTest()
@@ -281,13 +282,44 @@ class TranslationDownloadTest {
         assertNotTranslated(ctrl, Translator.Reason.NOT_DOWNLOADED)
     }
 
+    /** The translation waits as long as its question is open; giving it up takes the question with it. */
     @Test
-    fun questionUnanswered() {
-        TranslationWait.answerMs = 500
-        downloads()
+    fun anOpenQuestionIsWaitedForAndClosesWithItsTranslation() {
+        TranslationWait.stallMs = 500
+        val d = downloads()
         val ctrl = controller()
-        translate(ctrl)
-        assertNotTranslated(ctrl, Translator.Reason.NOT_DOWNLOADED)
+        translate(ctrl) {
+            until("question") { d.question != null }
+            repeat(50) { turn() }
+            assertTrue(d.question != null)
+            assertNull(ctrl.translationNote)
+            // As closing the editor does.
+            ctrl.detachSubtitles()
+        }
+        assertNull(d.question)
+    }
+
+    /** A tap on "add translation" asks, also on a video a batch or a template processed without the pack. */
+    @Test
+    fun aTapAsksEvenAfterARunThatDidNot() {
+        val d = downloads()
+        val ctrl = controller()
+        ctrl.askForTranslationPacks = false
+        translate(ctrl) {
+            until("question") { d.question != null }
+            d.answer(downloadNow = true)
+        }
+        assertTranslated(ctrl)
+    }
+
+    /** A batch setup that is left while it asks: no question stays behind. */
+    @Test
+    fun aCancelledBatchQuestionCloses() {
+        val d = downloads()
+        val job = scope.launch { BatchTranslation.ask(d, listOf(PackId.TRANSLATE_HE), MeteredQuestion.Without.VIDEOS) }
+        until("question") { d.question != null }
+        job.cancel()
+        until("closed") { d.question == null }
     }
 
     @Test
@@ -348,7 +380,7 @@ class TranslationDownloadTest {
         assertEquals(SubLang.ORIGINAL, ctrl.shownExport(base).subs)
         translate(ctrl)
         assertEquals(SubLang.BOTH, ctrl.shownExport(base).subs)
-        assertEquals("BOTH", ctrl.projectFields(SubtitleStyle()).getString("subsShow"))
+        assertEquals(SubLang.BOTH, subsShowOf(ctrl.projectFields(SubtitleStyle())))
         // Another option changed on the export screen: the user's own default does not take this video's "both".
         val kept = ctrl.changedExport(ctrl.shownExport(base).copy(saveSrt = false), base)
         assertEquals(base.copy(saveSrt = false), kept)
@@ -367,10 +399,34 @@ class TranslationDownloadTest {
             val ctrl = controller()
             ctrl.baseSubs = { choice }
             translate(ctrl)
-            assertNull(ctrl.subsShow)
+            // Kept as this video's choice, as it was.
+            assertEquals(choice, ctrl.subsShow)
             // "None": the notice says where to turn it on.
             assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")))
         }
+    }
+
+    /** Saving keeps what it isn't given, so a choice taken back has to be written over the old one. */
+    @Test
+    fun aChoiceTakenBackStaysTakenBackAfterReopening() {
+        downloads(unmetered = true)
+        val ctrl = controller()
+        val dir = ProjectStore.dir(ctx, "p1").apply { mkdirs() }
+        fun saveAndLoad() = run {
+            ProjectStore.save(ctx, "p1", ctrl.projectFields(SubtitleStyle()), ctrl.model.exportState())
+            org.json.JSONObject(java.io.File(dir, "project.json").readText())
+        }
+        ctrl.subsShow = SubLang.BOTH
+        ctrl.subsPicked = true
+        ctrl.changeTranslateTo("ar")
+        assertEquals(SubLang.BOTH, subsShowOf(saveAndLoad()))
+        ctrl.subsShow = null
+        ctrl.subsPicked = false
+        ctrl.changeTranslateTo(null)
+        val after = saveAndLoad()
+        assertNull(subsShowOf(after))
+        assertTrue(!after.optBoolean("subsPicked"))
+        assertEquals("", after.optString("translateTo"))
     }
 
     /** A translation that arrives after its sentence was edited is not used, and the notice says so. */
@@ -432,14 +488,15 @@ class TranslationDownloadTest {
         val d = downloads()
         assertEquals(BatchTranslation.Answer.WITHOUT, batchAsks(d) { d.answer(downloadNow = false) })
         assertNull(d.store.status(PackId.TRANSLATE_HE).job)
-        repeat(2) {
-            val ctrl = controller()
+        // Two videos, processed as BatchRunner does.
+        val (first, settings) = templated()
+        for (ctrl in listOf(first, controller(ModelManager(ctx)))) {
             ctrl.askForTranslationPacks = false
-            val started = System.currentTimeMillis()
-            translate(ctrl)
+            var notes: ProcessingNotes? = null
+            scope.launch { notes = TemplateRunner.applyProcessing(ctrl, settings) }
+            until("processed") { notes != null }
             assertNull(d.question)
-            assertTrue(System.currentTimeMillis() - started < 10_000)
-            assertNotTranslated(ctrl, Translator.Reason.NOT_DOWNLOADED)
+            assertEquals(listOf(TranslationNotes.failed(Translator.Reason.NOT_DOWNLOADED)), notes!!.allFailures)
         }
     }
 

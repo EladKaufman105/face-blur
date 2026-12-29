@@ -299,6 +299,21 @@ class ModelDownloads private constructor(context: Context) {
     }
 
     /**
+     * [request] for a translation the user asked for. @return the question it put up, for whoever waits on the answer
+     * to [withdraw] if they give up; null when it put up none.
+     */
+    fun requestTranslation(ids: Collection<PackId>, ask: Boolean = true, without: MeteredQuestion.Without? = null): MeteredQuestion? {
+        val before = question
+        request(ids, ask, translation = true, without = without)
+        return question.takeIf { it !== before }
+    }
+
+    /** Nobody waits for [q]'s answer any more: it closes, if it is still the open one. */
+    fun withdraw(q: MeteredQuestion?) {
+        if (q != null && question === q) question = null
+    }
+
+    /**
      * "Accept & download": the terms are recorded, and the tap goes on as it was (the network rule
      * still applies).
      * @return what [request] decides now ([NetDecision.WAIT_NETWORK]: the screen says it starts when online).

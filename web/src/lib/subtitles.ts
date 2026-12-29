@@ -25,6 +25,8 @@ export interface Cue {
    * what the subtitle shows now (see [trVisible]); with no bleeped words that is the text itself.
    */
   trm?: string
+  /** The subtitle's text when its translation was typed by hand from nothing (see [typedTr]). */
+  trh?: string
 }
 
 /** The words of [c] (indices into the word list). */
@@ -54,10 +56,14 @@ export function cueRoom(cues: Cue[], c: Cue, duration: number): [number, number]
  * [a] and the cue after it as one: the text and the words of both. The translation is joined with the texts it was made
  * from, so it shows only if the masked text of the result is what they make together (see [trVisible]).
  */
-export function mergeCues(a: Cue, b: Cue): Cue {
+export function mergeCues(a: Cue, b: Cue, bleeped = false): Cue {
   const tr = a.tr || b.tr ? [a.tr ?? '', b.tr ?? ''].join(' ').trim() : undefined
   const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...new Set([...cueWi(a), ...cueWi(b)])] }
-  if (tr !== undefined) merged.trm = [a.trm ?? a.text, b.trm ?? b.text].join(' ').trim()
+  // (With a bleeped word, joining doesn't vouch for a translation that doesn't say what it was made from: see [trVisible].)
+  const made = (c: Cue) => c.trm ?? (bleeped ? c.trh : undefined)
+  const unknown = (c: Cue) => bleeped && !!c.tr && made(c) === undefined
+  delete merged.trh
+  if (tr !== undefined && !unknown(a) && !unknown(b)) merged.trm = [made(a) ?? a.text, made(b) ?? b.text].join(' ').trim()
   else delete merged.trm
   return merged
 }
@@ -466,15 +472,27 @@ export function toSrt(cues: Cue[]): string {
  * What the video shows of [c] ([text]: its text with the bleeped words masked): the text, the translation or both. The
  * translation shows only where it can't give a masked word away (see [trVisible]; [maskOn] false: the words show as said).
  */
-export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn = true): string {
+export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn = true, bleeped = false): string {
   const tr = c.tr?.trim()
   if (!tr || !show || show === 'src') return text
-  if (maskOn && !trVisible(c, text)) return text
+  if (maskOn && !trVisible(c, text, bleeped)) return text
   return show === 'tr' ? tr : text + '\n' + tr
 }
 
-/** Whether [c]'s translation may show next to [masked] (what the subtitle shows now): it was made from exactly that text. */
-export const trVisible = (c: Cue, masked: string) => !c.tr || (c.trm ?? c.text) === masked
+/**
+ * Whether [c]'s translation may show next to [masked] (what the subtitle shows now): it was made from exactly that text.
+ * [bleeped]: the video has a bleeped word. Then a translation that doesn't say what it was made from ([Cue.trm] from the
+ * translator, [Cue.trh] typed by hand) is not taken to be made from the text of now, which may have had that word
+ * deleted from it since.
+ */
+export const trVisible = (c: Cue, masked: string, bleeped = false) => !c.tr || (c.trm ?? (bleeped ? c.trh : c.text)) === masked
+
+/**
+ * What typing [tr] as [c]'s translation changes. One written from nothing, under a subtitle with nothing masked, is made
+ * from its text ([Cue.trh], which counts only in a video with a bleep); over a masked word it is not, so it stays hidden.
+ */
+export const typedTr = (c: Cue, tr: string, masked: string): Partial<Cue> =>
+  c.tr ? { tr } : { tr, trm: undefined, trh: masked === c.text ? c.text : undefined }
 
 /** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
 /** develop's rule for the quote after the prefix letters: one mark, a Hebrew letter after it. [analyse] also judges every subtitle by it (see [legacyMode]). */

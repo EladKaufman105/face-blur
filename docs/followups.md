@@ -43,6 +43,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 
+- **Privacy.** iOS still has the web's old rule for translations: one with no source (`trm`), typed by hand, is taken to be made from the text of now, so after its bleeped word is deleted from the text it can show that word (`trVisible` in `ios/ONIT/Features/Subs/SubsDerived.swift`, merge in `SubsAlign.swift`). The web and the app no longer do. [ios] (from #203, round 1) — port `trVisible`, `typedTr` and `mergeCues` of `web/src/lib/subtitles.ts` and regenerate the fixtures.
+
 - Liquid Glass is off (`UIDesignRequiresCompatibility: true` in `ios/project.yml`) although the app is built with the iOS 26 SDK: the new look was never checked. [ios] — check the screens without the key and remove it (a later SDK ignores it).
 - Background processing (iOS 26) was never run on a device: the Live Activity, the software renderer's and the encoder's behaviour in the background, whisper.cpp on the CPU (speed, progress often enough not to be ended as stuck), memory. [ios] — test on an iPhone with iOS 26.
 - A mask can be picked from across a cut on the web (`maskIndex`), and on iOS when no face search was made (cuts are known only from the face analysis). [both] — never pick a mask from across a cut; find cuts without the face search.
@@ -185,6 +187,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The install sheet's Hebrew uses plural imperatives (הוסיפו, לחצו, בחרו) while the app speaks singular masculine (בחר, נסה). [web] (from #108) — align the voice; check the exact menu labels on Hebrew iOS and Chrome.
 
 ## App-only
+
+- No test drives `MainViewModel`: that closing the translation pack question starts neither a batch nor a template, a template's burn choice, and the saved subtitle choice read back on reopen. [app] (from #203, round 1) — a test that sets the batch setup state.
 
 - A batch in "auto" language (and a template applied in the editor) asks only for the Hebrew translation pack: on mobile data, where the rule does not let it through, an Arabic or Persian video is exported untranslated and flagged (the question is never asked mid-batch: it would stall it). [app] (from #201, round 2) — find the videos' languages before the start, or let the start question offer the other packs.
 - The home's projects section measures every visible row's date on each recomposition, also on each step of a running batch. [app] (from #162, round 2) — `remember` it by rows, width, density and language.

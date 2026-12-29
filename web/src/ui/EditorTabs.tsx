@@ -13,7 +13,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, typedTr, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
@@ -489,7 +489,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     const k = sorted.findIndex((x) => x.id === c.id)
     const n = sorted[k + 1]
     if (!n) return
-    onCues(cues.filter((x) => x.id !== n.id).map((x) => (x.id === c.id ? mergeCues(x, n) : x)), true)
+    onCues(cues.filter((x) => x.id !== n.id).map((x) => (x.id === c.id ? mergeCues(x, n, bleeped.size > 0) : x)), true)
   }
   // How the subtitles are cut (as the app's): by spoken words or by characters, up to whole sentences.
   const [byChars, setByChars] = useState(false)
@@ -841,7 +841,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
               const isOpen = openId === c.id
               const maskOn = style.maskBleeped !== false
               const warn = maskOn && maskWarning(c, words, bleeped, orphans)
-              const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans))
+              const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans), bleeped.size > 0)
               const at = showing.at(c)
               const now = time >= at.start && time < at.end
               // The mask warning stays visible whether the line is open or not (open: above the text, so a keyboard never hides it).
@@ -895,7 +895,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                     onKeyUp={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
                   />
                   {c.tr !== undefined && (
-                    <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, { tr: (e.currentTarget as HTMLTextAreaElement).value }) }} />
+                    <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, typedTr(c, (e.currentTarget as HTMLTextAreaElement).value, maskOn ? maskCue(c, words, bleeped, orphans) : c.text)) }} />
                   )}
                 </div>
                 {trP}

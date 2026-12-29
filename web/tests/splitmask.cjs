@@ -15,12 +15,38 @@ const load = (file) => {
 }
 const mod = { exports: load(path.join(__dirname, '../src/lib/subtitles.ts')) }
 const S = mod.exports
-const { splitCue, splitCueAtTime, maskCue, maskWarning, mergeCues, retimeCue, cueRoom, wordsToCues, handWords, migrateCues, normWord, shownText, trVisible, cueWi, orphansOf, unownedIn, alignCue } = S
+const { splitCue, splitCueAtTime, maskCue, maskWarning, mergeCues, retimeCue, cueRoom, wordsToCues, handWords, migrateCues, normWord, shownText, trVisible, typedTr, cueWi, orphansOf, unownedIn, alignCue } = S
 const W = (list) => list.map(([text, start, end]) => ({ text: ' ' + text, start, end: end ?? start + 0.2 }))
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
 const eq = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: ${JSON.stringify(got)} (wanted ${JSON.stringify(want)})`) }
 const toks = (s) => s.match(/\S+/g) ?? []
 
+// ---- a translation never outlives the masked word it was made with
+{
+  const words = W([['hello', 1.0], ['damn', 1.4], ['world', 1.8]])
+  const bleeped = new Set([1])
+  const [c] = wordsToCues(words)
+  // The word deleted from the text: an old translation that says it (no trm) may show only with nothing bleeped.
+  const old = { ...c, text: 'hello world', tr: 'shalom arur olam' }
+  eq('old translation, no bleep', trVisible(old, 'hello world'), true)
+  eq('old translation, word deleted', [trVisible(old, 'hello world', true), shownText(old, 'hello world', 'both', true, true)], [false, 'hello world'])
+  eq('old translation, words as said', shownText(old, 'hello world', 'tr', false, true), 'shalom arur olam')
+  // One the translator made says its source: hidden after the deletion, with or without the rule.
+  eq('made translation, word deleted', trVisible({ ...old, trm: 'hello damn world' }, 'hello world', true), false)
+  // Typed from nothing: under a text with nothing masked it shows, over a masked word it doesn't.
+  const clean = { ...c, text: 'hello world', tr: '' }
+  const typed = { ...clean, ...typedTr(clean, 's', 'hello world') }
+  eq('typed', trVisible({ ...typed, ...typedTr(typed, 'shalom', 'hello world') }, 'hello world', true), true)
+  eq('typed over a masked word', trVisible({ ...c, tr: '', ...typedTr({ ...c, tr: '' }, 'arur', 'hello **** world') }, 'hello **** world', true), false)
+  // Editing an old one does not vouch for it, and neither does joining it with the next.
+  eq('old one edited', trVisible({ ...old, ...typedTr(old, 'shalom arur olam!', 'hello world') }, 'hello world', true), false)
+  const next = { id: 99, start: 3, end: 4, text: 'bye', wi: [] }
+  eq('old one merged', trVisible(mergeCues(old, next, true), 'hello world bye', true), false)
+  eq('old one merged, no bleep', trVisible(mergeCues(old, next), 'hello world bye'), true)
+  eq('typed one merged', trVisible(mergeCues(typed, next, true), 'hello world bye', true), true)
+  // Typed by hand, then the text fixed: with nothing bleeped it shows as before.
+  eq('typed, text fixed', [trVisible({ ...typed, text: 'hello big world' }, 'hello big world'), trVisible({ ...typed, text: 'hello big world' }, 'hello big world', true)], [true, false])
+}
 // ---- the words of a subtitle are made with it
 {
   const words = W([['you', 1.0], ['[music]', 1.2], ['bastard', 1.55, 1.6], ['ok.', 1.6], ['next', 1.6]])

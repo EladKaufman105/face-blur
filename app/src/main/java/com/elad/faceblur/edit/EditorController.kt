@@ -1175,14 +1175,17 @@ class EditorController(
 
     /**
      * This video's own choice of which subtitles are shown, over the export options' (never written to the user's default):
-     * what the person picked once it had a translation, or "both" after its first translation. Null: the options'. Kept with the project.
+     * what a translation arrived to, what the person picked since, or a template's. Null: the options'. Kept with the project.
      */
     var subsShow by mutableStateOf<SubLang?>(null)
+
+    /** The person picked [subsShow] while the video had a translation: "as spoken" then stays through later ones. */
+    var subsPicked by mutableStateOf(false)
 
     /** The export options' choice without [subsShow] (the screen sets it: a template's or the user's own). */
     var baseSubs: () -> SubLang = { prefs?.export?.subs ?: SubLang.ORIGINAL }
 
-    /** False while a template runs: its own choice of what is burned in stays. */
+    /** False while a template runs: its translation doesn't change what is burned in. */
     var showNewTranslations = true
 
     /** [base] as this video shows it. */
@@ -1192,15 +1195,19 @@ class EditorController(
     fun changedExport(v: ExportOptions, base: ExportOptions): ExportOptions {
         if (v.subs == shownExport(base).subs) return v.copy(subs = base.subs)
         if (subsShow != null || hasTranslation) subsShow = v.subs
+        if (hasTranslation) subsPicked = true
         return v
     }
 
-    /** A translation the person asked for put lines in: shown with the spoken text. Returns what to add to the notice. */
+    /**
+     * A translation the person asked for put lines in: "as spoken" becomes "both", unless they picked it, and what shows
+     * is kept as this video's choice. Returns what to add to the notice.
+     */
     private fun showTranslation(): String? {
-        if (!showNewTranslations) return null
-        val shown = subsShow ?: baseSubs()
+        var shown = subsShow ?: baseSubs()
+        if (shown == SubLang.ORIGINAL && !subsPicked) shown = SubLang.BOTH
+        subsShow = shown
         if (shown == SubLang.NONE) return t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")
-        if (subsShow == null && shown == SubLang.ORIGINAL) subsShow = SubLang.BOTH
         return null
     }
 
@@ -1228,7 +1235,8 @@ class EditorController(
         if (subsJob?.isActive == true || jobs().isEmpty()) return
         subsJob = scope.launch {
             try {
-                translateMissing()
+                // Always a tap: it asks about the pack, also after a batch's or a template's run.
+                translateMissing(ask = true)
             } finally {
                 subsProgress = null
                 sync()
@@ -1237,7 +1245,9 @@ class EditorController(
     }
 
     /** Whole sentences translate better than pieces of them: one per group. */
-    private suspend fun translateMissing() {
+    private suspend fun translateMissing(ask: Boolean = askForTranslationPacks) {
+        // Read once: a template's run may end while this translation is still unwinding.
+        val show = showNewTranslations
         translationNote = null
         translationNeedsPack = false
         // Lines that really got a translation (not one with no letters, kept as it is), and those that came too late.
@@ -1257,7 +1267,7 @@ class EditorController(
                 todo.map { it.src },
                 translateTo,
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
-                askForTranslationPacks,
+                ask,
             ) { i, he, en ->
                 val job = todo[i]
                 val out = if (job.pair.first.isBlank()) he else en
@@ -1274,15 +1284,15 @@ class EditorController(
             // (A sentence that was deleted, or got a translation by hand, was not left in the spoken language.)
             val left = skipped + jobs().count { it.group in dropped }
             translationNote = if (left > 0) TranslationNotes.skipped(left) else null
-            val hidden = if (filled > 0) showTranslation() else null
+            val hidden = if (show && filled > 0) showTranslation() else null
             notice = listOfNotNull(translationNote ?: t("הכתוביות מוכנות: %d. אפשר לערוך כל אחת בהקשה.").format(model.cues.size), hidden).joinToString(" ")
         } catch (e: kotlinx.coroutines.CancellationException) {
             translationNote = TranslationNotes.stopped(partly = done > 0)
-            val hidden = if (filled > 0) showTranslation() else null
+            val hidden = if (show && filled > 0) showTranslation() else null
             notice = listOfNotNull(t("התרגום נעצר. אפשר להמשיך מתפריט הכתוביות."), hidden).joinToString(" ")
             throw e
         } catch (e: Exception) {
-            val hidden = if (filled > 0) showTranslation() else null
+            val hidden = if (show && filled > 0) showTranslation() else null
             notice = listOfNotNull(translationFailed(e), hidden).joinToString(" ")
             val reason = (e as? Translator.Failed)?.reason
             translationNeedsPack = reason == Translator.Reason.WIFI || reason == Translator.Reason.NOT_DOWNLOADED
