@@ -13,4 +13,10 @@ app/src/main/cpp/whisper.cpp/
 # fetched by ci/fetch-opencv.sh
 app/src/main/jniLibs/
 
+# built by ci/fetch-tinyasr.sh
+app/src/main/cpp/tinyasr/
+
+# fetched by ci/fetch-sherpa-onnx.sh
+app/libs/
+
 __pycache__/

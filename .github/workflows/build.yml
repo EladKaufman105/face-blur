@@ -337,6 +337,8 @@ jobs:
         shell: bash
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
           set -o pipefail
@@ -417,6 +419,8 @@ jobs:
           bash ci/fetch-opencv.sh
           ( { bash ci/fetch-test-media.sh && bash ci/fetch-models.sh; } > fetch-test-media.log 2>&1; echo $? > fetch-test-media.status ) &
           bash ci/fetch-whisper.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
 
       - uses: actions/setup-java@v5
         with:
@@ -580,6 +584,8 @@ jobs:
           ALIGN_FUZZ_RUNS: ${{ (github.event_name == 'schedule' || inputs.full == true) && '40000' || '' }}
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
           ./gradlew assembleDebug compileDebugAndroidTestKotlin testDebugUnitTest --configuration-cache --stacktrace

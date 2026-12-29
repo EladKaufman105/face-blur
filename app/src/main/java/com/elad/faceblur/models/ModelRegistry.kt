@@ -14,6 +14,9 @@ enum class PackId(val key: String) {
     SPEECH_HE_Q8("speech-he-q8"),
     SPEECH_ANY_Q8("speech-any-q8"),
     SPEECH_ANY_SMALL("speech-any-small"),
+    SPEECH_HE_FAST("speech-he-fast"),
+    SPEECH_AR_FAST("speech-ar-fast"),
+    SPEECH_FA_FAST("speech-fa-fast"),
     ;
 
     companion object {

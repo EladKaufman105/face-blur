@@ -178,6 +178,44 @@
           "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
         }
       ]
+    },
+    {
+      "id": "speech-he-fast",
+      "feature": "Hebrew subtitles, faster (ivrit.ai zipformer)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "he-zipformer-encoder.int8.onnx", "size": 70478964, "sha256": "6c6febcb74a09435315a1d872a6539f6e7fc2c333533f14c74edc0e85c49ffcd", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/encoder.int8.onnx", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." },
+        { "name": "he-zipformer-decoder.int8.onnx", "size": 1049105, "sha256": "feb03e7c8aa761593a9284a6fa1e91259be3702de75f630062256c1a59c5a906", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/decoder.int8.onnx", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." },
+        { "name": "he-zipformer-joiner.int8.onnx", "size": 771805, "sha256": "1d2c6d8e6dabc5eb52de52e95718e9bdfbffbfe7ead3808fb5ffd74e83bd9cae", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/joiner.int8.onnx", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." },
+        { "name": "he-zipformer-tokens.txt", "size": 17086, "sha256": "e4ebb5e72a6aeef47437a55fa2308ebbedb7c51c557de7a89bf965c23ea9af4a", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/tokens.txt", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." }
+      ]
+    },
+    {
+      "id": "speech-ar-fast",
+      "feature": "Arabic subtitles, faster (tinyasr)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "tinyasr-ar.tzf.gz", "size": 31288207, "sha256": "5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/ar.tzf.gz", "title": "tinyasr (Arabic)", "licence": "Apache-2.0", "copyright": "The tinyasr authors (dkaraush)", "source": "https://github.com/dkaraush/tinyasr", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "Unchanged, gzipped, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).", "unverified": "The holder is named from the project, not quoted from a notice." },
+        { "name": "tinyasr-ar-silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/silero_vad.onnx.gz", "title": "Silero VAD", "licence": "MIT", "copyright": "Copyright (c) Silero Team", "source": "https://github.com/snakers4/silero-vad", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "The copy that tinyasr ships, gzipped.", "unverified": "tinyasr's README names it MIT; the copyright line was not quoted from its licence file." }
+      ]
+    },
+    {
+      "id": "speech-fa-fast",
+      "feature": "Persian subtitles, faster (tinyasr)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "tinyasr-fa.tzf.gz", "size": 35815700, "sha256": "aaec798b1752cac92070a21f76ade1eb5773d118990345006f92891978a81514", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/fa.tzf.gz", "title": "tinyasr (Persian)", "licence": "Apache-2.0", "copyright": "The tinyasr authors (dkaraush)", "source": "https://github.com/dkaraush/tinyasr", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "Unchanged, gzipped, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).", "unverified": "The holder is named from the project, not quoted from a notice." },
+        { "name": "tinyasr-fa-silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/silero_vad.onnx.gz", "title": "Silero VAD", "licence": "MIT", "copyright": "Copyright (c) Silero Team", "source": "https://github.com/snakers4/silero-vad", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "The copy that tinyasr ships, gzipped.", "unverified": "tinyasr's README names it MIT; the copyright line was not quoted from its licence file." }
+      ]
     }
   ],
   "gpuModels": [

@@ -860,7 +860,7 @@ class EditorController(
     fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return
         if (subsJob?.isActive == true) return
-        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        val v = SpeechVariant.of(m, tier, SubLanguages.speechCode(lang)) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
         if (!mm.isReady(v)) return
         val path = mm.file(v).absolutePath
         // Speech needs the room a detector made ahead takes.
@@ -874,6 +874,30 @@ class EditorController(
                 else -> generateSubtitles(m, lang, tier)
             }
         }
+    }
+
+    /** Some word of the subtitles has times from a small model: a bleep over it covers generously, and the word list says so. */
+    val looseWords: Boolean
+        get() {
+            version
+            return model.words.any { it.t.loose }
+        }
+
+    /**
+     * What "make the subtitles again" runs for such subtitles: the best installed tier above Fast for their language (Accurate where
+     * the phone can hold it, else Standard), the Hebrew model for Hebrew and the multilingual one (the language forced) otherwise, or
+     * for Hebrew when only it is installed. Null: none is installed.
+     */
+    fun betterSpeech(): Pair<SpeechVariant, String>? {
+        val mm = models ?: return null
+        val lang = model.cues.map { it.src }.filter { it == "he" || it == "ar" || it == "fa" }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return null
+        val families = if (lang == "he") listOf(SpeechModel.HEBREW, SpeechModel.MULTILINGUAL) else listOf(SpeechModel.MULTILINGUAL)
+        for (m in families) for (tier in listOf(SpeechTier.ACCURATE, SpeechTier.STANDARD)) {
+            val v = SpeechVariant.of(m, tier) ?: continue
+            if (mm.isReady(v) && com.elad.faceblur.subs.TierRules.canHold(v, mm.ramBytes, 0L, true)) return v to lang
+        }
+        return null
     }
 
     /** A long run waiting for "Continue" (see [LongVideoPolicy]): the card shows it before Create. */
@@ -960,7 +984,7 @@ class EditorController(
 
     /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
     fun generateSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
-        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        val v = SpeechVariant.of(m, tier, SubLanguages.speechCode(lang)) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
         val path = models?.file(v)?.takeIf { models.isReady(v) }?.absolutePath ?: return
         generateSubtitles(path, if (m == SpeechModel.HEBREW) m.language else SubLanguages.speechCode(lang))
     }
