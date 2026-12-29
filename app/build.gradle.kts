@@ -101,8 +101,6 @@ android {
         // Every language in every install: the app switches Hebrew / English by itself, and Play
         // would otherwise deliver only the phone's languages.
         bundle { language { enableSplit = false } }
-        // Takes out permissions that libraries bring in and the app never asks for.
-        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     }
 
     buildTypes {
