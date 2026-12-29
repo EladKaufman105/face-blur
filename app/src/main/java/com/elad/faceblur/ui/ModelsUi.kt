@@ -453,7 +453,7 @@ internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
                     FeatureTile(AppIcons.CloudDownload, MaterialTheme.colorScheme.primary, 56.dp)
                     Text(t("המודלים של ONIT"), style = AppType.Title)
                     Text(
-                        t("הכל רץ על הטלפון שלך. כדי שהאפליקציה תישאר קטנה, המודלים יורדים בנפרד, פעם אחת, מהמאגר של ONIT ב-GitHub."),
+                        t("הכל רץ על הטלפון שלך. כדי שהאפליקציה תישאר קטנה, המודלים יורדים בנפרד, פעם אחת, מ-GitHub, מ-Hugging Face ומ-Google."),
                         style = AppType.Body,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

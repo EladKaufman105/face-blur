@@ -481,7 +481,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
       {visible.length === 0 ? (
         <div class="home-empty">
           <strong class="home-empty-title">{t('עורך וידאו פרטי')}</strong>
-          <p class="home-empty-lead">{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="home-empty-lead">{t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
           {emptyExtra}
         </div>
       ) : (
@@ -495,7 +495,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
               <span class="sr-only" role="status">{said}</span>
             </div>
           )}
-          <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
         </>
       )}
       {deleting && <DeleteSheet p={deleting} onCancel={() => cancelDelete(deleting)} onConfirm={() => doDelete(deleting)} />}

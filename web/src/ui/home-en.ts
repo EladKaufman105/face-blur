@@ -35,4 +35,6 @@ addEnglish({
   'כללי': 'General',
   'נתונים ופרטיות': 'Data and privacy',
   'אודות ONIT': 'About ONIT',
+  'מדיניות פרטיות': 'Privacy policy',
+  'מה נשמר במכשיר ומה נשלח ברשת': 'What stays on the device and what goes over the network',
 })

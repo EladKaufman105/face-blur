@@ -85,6 +85,7 @@ object Tags {
     const val RERUN_ASK_GO = "faces.rerunAskGo"
     const val RERUN_UNDO = "faces.rerunUndo"
     const val REMEMBERED_ROW = "settings.remembered"
+    const val PRIVACY_ROW = "settings.privacy"
     const val REMEMBERED_CLEAR = "settings.rememberedClear"
     const val REMEMBERED_CLEAR_ALL = "settings.rememberedClearAll"
     const val BLUR_SETTINGS = "ready.blurSettings"
