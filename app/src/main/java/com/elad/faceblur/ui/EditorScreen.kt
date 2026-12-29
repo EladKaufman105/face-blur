@@ -2157,6 +2157,8 @@ private suspend fun PointerInputScope.timelineGestures(
                     onTap != null -> onTap()
                     sfxHit != null -> ctrl.selectSfx(sfxHit.id)
                     cue != null -> ctrl.focusCue(cue.id)
+                    // The clip of the blur already selected: cleared, as a tap on that blur in the video (and as the web).
+                    hit != null && hit.id == ctrl.selectedId && upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis -> ctrl.deselect()
                     hit != null -> ctrl.focus(hit.id)
                     // Nothing there (the ruler, the filmstrip, an empty lane, beside the clips): the selection is cleared. A tap on a
                     // handle of the selected clip is a tap on the clip.

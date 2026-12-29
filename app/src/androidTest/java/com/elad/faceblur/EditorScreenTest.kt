@@ -572,6 +572,20 @@ class EditorScreenTest {
                 cleared("on the timeline at $x, $y")
             }
         }
+        // A blur's own clip: a tap selects it, a second one on it clears it. (The playhead is at its start: the clip is just right of it.)
+        rule.runOnIdle { ctrl.deselect(); ctrl.seek(at) }
+        rule.waitForIdle()
+        fun tapRow(up: Int) = rule.onNodeWithTag("sheet.timeline").performTouchInput { click(Offset(width / 2f + 6.dp.toPx(), height - (20 + 32 * up).dp.toPx())) }
+        val row = (0..3).firstOrNull { up ->
+            tapRow(up)
+            rule.waitForIdle()
+            rule.runOnIdle { ctrl.selectedId } != null
+        } ?: run { fail("no clip under any tap on the timeline"); return }
+        rule.runOnIdle { ctrl.seek(at) }
+        rule.waitForIdle()
+        tapRow(row)
+        cleared("on the selected blur's clip")
+
         rule.runOnIdle { ctrl.seek(0) }
         // The ruler over the clips is empty too.
         choose { ctrl.select(blur) }
