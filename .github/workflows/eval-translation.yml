@@ -72,7 +72,7 @@ jobs:
       - name: Build (native arm64)
         run: |
           cmake -S engine/inference -B build -DCMAKE_BUILD_TYPE=Release -DCOMPILE_CPU=on -DUSE_MKL=off \
-            -DBUILD_ARCH=armv8-a -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+            -DBUILD_ARCH=armv8-a -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-include fenv.h" -DCMAKE_CXX_FLAGS="-include fenv.h"
           time cmake --build build -j4 --target mt-bench
           cp "$(find build -name mt-bench -type f)" . && strip -o mt-bench.stripped mt-bench && ls -l mt-bench mt-bench.stripped
       - name: Time per line on ARM
@@ -94,7 +94,7 @@ jobs:
           cmake -S engine/inference -B build -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
             -DCMAKE_BUILD_TYPE=Release -DCOMPILE_CPU=on -DUSE_MKL=off -DBUILD_ARCH=armv8-a \
-            -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DSSPLIT_USE_INTERNAL_PCRE2=ON -DGIT_SUBMODULE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-include fenv.h" -DCMAKE_CXX_FLAGS="-include fenv.h" \
             -DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384
           time cmake --build build -j4 --target mt-bench
           B="$(find build -name mt-bench -type f)"
