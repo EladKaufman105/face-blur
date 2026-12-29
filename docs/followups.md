@@ -868,3 +868,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - With the guides' menu open, a tap on the black area closes the menu but probably doesn't clear the selection, as a tap on the video does (`ClearTap.kt` keyed on `menu`). [app] — read the menu's state without restarting the gesture.
 - What counts as empty differs a little: on the black area a playing video goes on when a tap clears, a tap on a disabled button clears, and empty parts of the top bar and the strips don't. [app] — make them the same, or say so in `docs/parity.md`.
 - Not tested: the tablet layout, coming back from the background, leaving the full screen at the end, a rotated clip, the lower effect levels; and `tapclear.cjs` doesn't check that a tap on a timeline clip, subtitle or sound still selects it. [both] — add the cases.
+
+## Translation shown and hidden with bleeps (PR #203, review round 3): not fixed in the PR
+
+- No browser test types into a translation box (`Editor.tsx`, `EditorTabs.tsx`): going back to `{ tr }` there would bring back a privacy leak that `splitmask.cjs` (library only) wouldn't catch. [web] — with a stubbed translator, type in both boxes, bleep a word, check the note and the .srt. Do this one first.
+- Without a bleep, an outdated (hidden) translation can show again after its subtitle is joined with one of unknown source (`mergeCues`). [web] — keep a joined `trm` for the no-bleep check only.
+- Where the browser has no translator the note always blames a bleeped word, also when the translation is hidden because the text changed. [web] — word it by whether anything is bleeped.
+- `ios/scripts/make_fixtures_subs_speak_translate.mjs` still calls the web's old signature without `bleeped`, and its cases set only `trm`: a regeneration would test only the no-bleep rule. [ios] — part of the port of the rule (see Privacy).
+- The comment "Stricter than the web app's `trVisible`" (`EditModel.kt`) is out of date: the rule is the same now. [app] — reword.
