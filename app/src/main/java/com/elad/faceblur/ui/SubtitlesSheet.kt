@@ -193,14 +193,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             }
             // A run the phone stopped: go on from where it got to.
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = Space.L)) { ResumeCard(ctrl, it) } }
-            // Or subtitles from a file: a card of its own before there are subtitles, else a row beside saving them.
+            // Or subtitles from a file: under making them before there are any (most people make them), else a row beside saving them.
             val srtImport = rememberSrtImport(ctrl)
-            if (!busy && count == 0) {
-                Column(Modifier.padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    PanelActions { srtImport.row() }
-                    srtImport.messages()
-                }
-            }
             // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
             if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = Space.L))
 
@@ -360,7 +354,9 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                         Icons.Filled.Add, t("או כתוב כתוביות בעצמך"), { ctrl.subsSheet = false; ctrl.addCueHere() },
                         note = t("כתובית ריקה במיקום הנוכחי"), enabled = !busy, tint = Feature.SUBTITLES.tint,
                     )
+                    if (!busy) srtImport.row()
                 }
+                if (!busy) Column(Modifier.padding(horizontal = Space.L)) { srtImport.messages() }
             }
 
             SubsectionTitle(t("בייצוא"))

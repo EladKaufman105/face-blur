@@ -42,6 +42,14 @@ near('after the one before', cueAppears(1000, 950, 300), 1050)
 near('words 30 ms apart', cueAppears(1000, 950, 30), 990)
 near('words at the same start', cueAppears(1000, 950, 0), 990)
 
+// ---- a sentence cut for its length leaves no word alone (the same cases as the app's SubLanguagesTest)
+{
+  const texts = (s) => wordsToCues(W(s.split(' ').map((x, i) => [x, i * 0.3, i * 0.3 + 0.25]))).map((c) => c.text)
+  same('up to the comma', texts('זה המפל הנסתר שחברים שלכם לא מספרים לכם עליו וואו, וואו איזה יופי'), ['זה המפל הנסתר שחברים שלכם לא מספרים לכם עליו וואו,', 'וואו איזה יופי'])
+  same('one word along', texts('עונת השיטפונה וגם פה בבסיסי צה"ל יש נופים מרהיבים, ריחות ניחוחיים,'), ['עונת השיטפונה וגם פה בבסיסי צה"ל יש נופים מרהיבים,', 'ריחות ניחוחיים,'])
+  same('a one-word sentence stays', texts('שלום לכולם. וואו! יפה מאוד'), ['שלום לכולם.', 'וואו!', 'יפה מאוד'])
+}
+
 // ---- where the speech starts and ends
 {
   near('a word that starts late', speechOnset(env(8000, [[0, 2901], [3500, 4501]]), 4000, 4500, 2900), 3500)

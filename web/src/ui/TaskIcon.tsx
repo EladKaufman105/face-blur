@@ -39,7 +39,7 @@ export function TaskIcon({ kind, size = 24 }: { kind: TaskKind; size?: number })
     case 'sound': // a waveform that moves
       body = <>{[4, 7.5, 11, 14.5, 18].map((x, i) => <path class={'ti-bar ti-w' + (i + 1)} d={`M${x} 6v12`} {...P} />)}</>
       break
-    case 'download': // an arrow that fills up
+    case 'download': // an arrow that fills from its top down
       body = <><path d="M12 4v10M7.500 10.500 12 15l4.500-4.500M5 19.500h14" {...P} opacity=".4" /><path class="ti-fill" d="M12 4v10M7.500 10.500 12 15l4.500-4.500" {...P} /><path d="M5 19.500h14" {...P} /></>
       break
     case 'template': // a wand with sparks

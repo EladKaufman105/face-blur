@@ -2087,7 +2087,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // A model that downloads (a pack started from the subtitles' offer or from Settings): one task for the first of them.
   const dl = Object.entries(modelJobs.value).find(([, j]) => j && (j.kind === 'downloading' || j.kind === 'checking' || j.kind === 'queued'))
   const dlJob = dl?.[1]
-  useTask('download', dl && dlJob ? { kind: 'download', label: dlJob.kind === 'checking' ? t('בודק את המודל…') : t('מוריד את המודל…'), hint: dlJob.kind === 'downloading' && dlJob.total > 0 ? `\u2066${modelSize(dlJob.loaded)} / ${modelSize(dlJob.total)}\u2069` : undefined, progress: dlJob.kind === 'downloading' && dlJob.total > 0 ? dlJob.loaded / dlJob.total : null, onCancel: () => (dl[0] === 'ivrit' ? giveUpHebrew() : cancelModel(dl[0] as any)) } : null)
+  useTask('download', dl && dlJob ? { kind: 'download', label: dlJob.kind === 'checking' ? t('בודק את המודל…') : t('מוריד את המודל…'), progress: dlJob.kind === 'downloading' && dlJob.total > 0 ? dlJob.loaded / dlJob.total : null, onCancel: () => (dl[0] === 'ivrit' ? giveUpHebrew() : cancelModel(dl[0] as any)) } : null)
   /** The strip's one button: what fixes what it says. */
   const stripFix = () => {
     if (unfinished || (blurStatus.kind === 'check' && !analyzed && peopleBlurred.length >= people.length)) { startDetect(); return }

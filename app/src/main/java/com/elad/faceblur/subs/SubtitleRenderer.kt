@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
@@ -247,6 +248,7 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
         )
         fun layoutOf(text: String, tp: TextPaint) = StaticLayout.Builder.obtain(text, 0, text.length, tp, maxW)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED) // no last line with one word alone
             .setIncludePad(false)
             .setLineSpacing(0f, 1.02f)
             .build()
@@ -469,6 +471,7 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             }
             StaticLayout.Builder.obtain(t, 0, t.length, tp, maxW)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED) // no last line with one word alone
                 .setIncludePad(false)
                 .setLineSpacing(0f, 1.02f)
                 .build()

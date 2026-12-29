@@ -312,6 +312,8 @@ object SubtitleEngine {
     fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null, durationMs: Long? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
         val groups = ArrayList<List<Triple<Long, Long, String>>>()
+        // The groups cut only for their length, in the middle of what is said.
+        val midway = HashSet<Int>()
         var cur = ArrayList<Triple<Long, Long, String>>()
         var chars = 0
         sorted.forEachIndexed { i, w ->
@@ -322,10 +324,20 @@ object SubtitleEngine {
             val pause = next != null && next.first - w.second > PAUSE_MS
             val full = next != null && chars + next.third.length > MAX_CHARS
             if (next == null || end || pause || full) {
+                if (full && !end && !pause) midway += groups.size
                 groups += cur
                 cur = ArrayList()
                 chars = 0
             }
+        }
+        // One word left alone after such a cut takes the end of the group before it along.
+        for (i in midway) {
+            val next = groups.getOrNull(i + 1)?.takeIf { it.size == 1 } ?: continue
+            val g = groups[i]
+            val n = takeAlong(g.map { it.third }, next[0].third)
+            if (n == 0) continue
+            groups[i] = g.dropLast(n)
+            groups[i + 1] = g.takeLast(n) + next
         }
         val thr = if (envelope != null && envelope.isNotEmpty()) SilenceFinder.quietBelow(envelope) else 0f
         // A group whose words are not one word of the text each (a word with a space in it) keeps the word times: its words could not be told
@@ -366,6 +378,19 @@ object SubtitleEngine {
         return out
     }
 
+    /**
+     * How many of the last words of [before] go with [lone], a word cut off alone: up to a comma among the last three, else one. 0 when
+     * [before] would be left with less than two. The same in the web's lib/subtitles.ts.
+     */
+    internal fun takeAlong(before: List<String>, lone: String): Int {
+        val most = min(3, before.size - 2)
+        if (most < 1) return 0
+        return (1..most).firstOrNull { n ->
+            before[before.size - n - 1].trimEnd().lastOrNull() in COMMAS && before.takeLast(n).sumOf { it.length + 1 } + lone.length <= MAX_CHARS
+        } ?: 1
+    }
+
+    private const val COMMAS = ",،;؛:"
     private const val PAUSE_MS = 700L
 
     /** Max characters per subtitle (about two short lines). */
