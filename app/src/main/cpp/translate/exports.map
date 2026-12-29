@@ -1,0 +1,7 @@
+/* The only symbols libonit_translate.so shows: its JNI functions. */
+{
+  global:
+    Java_com_elad_faceblur_subs_TranslateNative_*;
+  local:
+    *;
+};

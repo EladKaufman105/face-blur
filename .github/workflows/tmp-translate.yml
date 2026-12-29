@@ -47,3 +47,30 @@ jobs:
                   print("BUCKET", u, e)
           PY
           python3 /tmp/h.py
+
+  native:
+    if: contains(github.event.head_commit.message, '[native]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash ci/fetch-bergamot.sh
+      - name: Build the engine alone, as AGP does
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
+          C="$ANDROID_HOME/cmake/3.22.1/bin"
+          NDK="$ANDROID_HOME/ndk/27.3.13750724"
+          "$C/cmake" -S ci/tmp -B build -G Ninja -DCMAKE_MAKE_PROGRAM="$C/ninja" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Debug
+          time "$C/ninja" -C build -j6 onit_translate
+          B="$(find build -name libonit_translate.so)"
+          T="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$T/llvm-strip" -o stripped.so "$B"
+          ls -l "$B" stripped.so; gzip -9c stripped.so | wc -c
+          "$T/llvm-readelf" -lW stripped.so | grep LOAD
+          "$T/llvm-readelf" -dW stripped.so | grep NEEDED
+          "$T/llvm-nm" -D --defined-only stripped.so

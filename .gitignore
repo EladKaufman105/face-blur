@@ -14,3 +14,6 @@ app/src/main/cpp/whisper.cpp/
 app/src/main/jniLibs/
 
 __pycache__/
+
+# fetched by ci/fetch-bergamot.sh
+app/src/main/cpp/bergamot/

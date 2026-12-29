@@ -77,3 +77,6 @@ target_compile_definitions(onit_mp3 PRIVATE STDC_HEADERS=1 HAVE_STDINT_H=1 HAVE_
 target_compile_options(onit_mp3 PRIVATE -w)
 target_link_libraries(onit_mp3 PRIVATE m)
 target_link_options(onit_mp3 PRIVATE "-Wl,-z,max-page-size=16384")
+
+# Subtitle translation (Bergamot), a library of its own: see translate/CMakeLists.txt.
+add_subdirectory(translate)
