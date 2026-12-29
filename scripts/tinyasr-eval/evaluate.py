@@ -60,6 +60,7 @@ else:
 paths = [x[2] for x in items]; audio = sum(x[3] for x in items)
 print(f"EVAL start set={setname} engine={engine} clips={len(items)} audio_sec={audio:.0f}", flush=True)
 t0 = time.time(); r = subprocess.run(cmd + paths, capture_output=True, text=True); wall = time.time() - t0
+print("EVAL stderr", r.stderr[-300:].replace("\n", " / ") if setname.startswith("fleurs") or r.returncode else r.stderr[-15:].strip())
 if r.returncode: print("EVAL FAILED", r.returncode, r.stderr[-1500:]); sys.exit(1)
 rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024
 if glob.glob(work + "/*.wav.json"):

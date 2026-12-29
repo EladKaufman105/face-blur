@@ -1,14 +1,67 @@
 name: Hebrew fast model evaluation
-# Branch eval/tinyasr only: files and model cards of small Hebrew speech models. Publishes nothing.
-on: { workflow_dispatch: { inputs: { clips: { type: string, default: '0' } } } }
-permissions: { contents: read }
+
+# Branch eval/tinyasr only: tinyasr (github.com/dkaraush/tinyasr) against ONIT's speech models, on an Arm runner with the i8mm kernels
+# (like a new phone), with the app's decoding settings. Publishes nothing and gates nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      clips:
+        description: Clips per evaluation set
+        type: string
+        default: '100'
+
+permissions:
+  contents: read
+
 jobs:
-  list:
-    runs-on: ubuntu-latest
+  eval:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { set: ivrit-ai/eval-d1, lang: he, engine: greedy_search }
+          - { set: ivrit-ai/eval-d1, lang: he, engine: modified_beam_search }
+          - { set: ivrit-ai/eval-whatsapp, lang: he, engine: greedy_search }
+          - { set: ivrit-ai/eval-whatsapp, lang: he, engine: modified_beam_search }
+          - { set: fleurs/he_il, lang: he, engine: greedy_search }
+          - { set: fleurs/he_il, lang: he, engine: modified_beam_search }
+          - { set: fleurs/he_il, lang: he, engine: onit-he }
+    name: ${{ matrix.set }} ${{ matrix.engine }}
+    env:
+      L: ${{ matrix.lang }}
+      ENGINE: ${{ matrix.engine }}
+      TINYASR: c2e03f26442ab2e4b9e14c3919a85eede2f86d84
     steps:
-      - run: |
-          for r in ivrit-ai/zipformer2-66m-streaming-he thewh1teagle/zipformer2-66m-streaming-he Hebrish/Gefilte asfberlin/fast-hebrew-asr MaorB/embeddinggemma-2-asr-hebrew-english-streaming MaorB/whistle-he itayinbar/whisper-he-12x2 itayinbar/Ozen-v1 ttv20/zipformer2-he-personal-v6 thewh1teagle/parakeet-tdt-0.6b-v3-he; do
-            echo "HF ##### $r"
-            curl -sL "https://huggingface.co/api/models/$r?blobs=true" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("HF sha",d.get("sha"),"gated",d.get("gated"),(d.get("cardData") or {}).get("license")); [print("HF file",s["rfilename"],round((s.get("size") or 0)/1e6,1),"MB") for s in d.get("siblings",[])[:45]]' || true
-            curl -sL "https://huggingface.co/$r/raw/main/README.md" | sed -e '1,/^---$/!b' | head -c 5500 | sed 's/^/HF | /'; echo
-          done
+      - uses: actions/checkout@v5
+      - run: pip install --quiet --break-system-packages datasets soundfile librosa numpy huggingface_hub
+      - name: zipformer
+        run: |
+          pip install --quiet --break-system-packages sherpa-onnx
+          python3 -c "from huggingface_hub import snapshot_download as s; s('ivrit-ai/zipformer2-66m-streaming-he', revision='ee769a2a13b887f91572eec349458bfb0fe79e7a', local_dir='zf', allow_patterns='sherpa-onnx/*')"
+          echo "CMD=python3 scripts/tinyasr-eval/zip.py $ENGINE" >> "$GITHUB_ENV"
+      - name: whisper.cpp
+        if: matrix.engine == 'onit-he'
+        run: |
+          bash ci/fetch-whisper.sh
+          cmake -S app/src/main/cpp/whisper.cpp -B wb -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DGGML_CPU_ARM_ARCH=armv8.6-a+dotprod+fp16+i8mm -DWHISPER_BUILD_TESTS=OFF > /dev/null
+          cmake --build wb -j4 --target whisper-cli 2>&1 | tail -1
+          mine=https://github.com/EladKaufman105/face-blur/releases/download
+          hf=https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1
+          case "$ENGINE" in
+            onit-he)    u=$mine/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin; d=large.v3.turbo ;;
+            onit-any)   u=$hf/ggml-large-v3-turbo-q8_0.bin; d=large.v3.turbo ;;
+            onit-small) u=$hf/ggml-small-q5_1.bin; d=small ;;
+          esac
+          curl -fsSL --retry 3 -o m.bin "$u"; ls -l m.bin
+          # The app's settings: beam 3, word timing by DTW (which turns flash attention off).
+          echo "CMD=wb/bin/whisper-cli -m m.bin -l $L -t 4 -bs 3 -dtw $d -nfa -ojf -np" >> "$GITHUB_ENV"
+      - name: Evaluate
+        env:
+          HF_TOKEN: ${{ startsWith(matrix.set, 'ivrit-ai/') && secrets.HF_TOKEN || '' }}
+        run: |
+          [ -n "$HF_TOKEN" ] || unset HF_TOKEN
+          python3 scripts/tinyasr-eval/evaluate.py "${{ matrix.set }}" "$ENGINE" "${{ inputs.clips }}" $CMD
+          if [ "$ENGINE" = onit-he ]; then python3 scripts/tinyasr-eval/timing.py python3 scripts/tinyasr-eval/zip.py greedy_search; fi

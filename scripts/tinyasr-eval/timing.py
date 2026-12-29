@@ -3,7 +3,7 @@ import difflib, json, subprocess, sys, glob, re
 import numpy as np
 clean = lambda t: re.sub(r"[^\w]", "", t)
 paths = sorted(glob.glob("clips/*.wav"))
-r = subprocess.run(["ta/run", "ta/m.tzf", "ta/vad.onnx", "he", "4"] + paths, capture_output=True, text=True, check=True)
+r = subprocess.run(sys.argv[1:] + paths, capture_output=True, text=True, check=True)
 ds, dur, gap = [], [], []
 for p, l in zip(paths, r.stdout.splitlines()):
     T = [(clean(w["text"]), w["start"], w["end"]) for part in json.loads(l)["parts"] for w in part]
