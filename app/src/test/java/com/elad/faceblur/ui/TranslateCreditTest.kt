@@ -39,9 +39,11 @@ import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.subs.ModelManager
+import com.elad.faceblur.subs.SubtitleStyle
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
