@@ -9,7 +9,7 @@ APK=$1
 [ -f "$APK" ] || { echo "check-native-libs: no file $APK" >&2; exit 1; }
 LIBS=$(unzip -Z1 "$APK" 'lib/arm64-v8a/*.so')
 bad=0
-for want in libfaceblur_whisper.so libwhisper.so libggml.so libggml-base.so \
+for want in libonit_translate.so libfaceblur_whisper.so libwhisper.so libggml.so libggml-base.so \
     libggml-cpu-android_armv8.0_1.so libggml-cpu-android_armv8.2_2.so libggml-cpu-android_armv8.6_1.so libggml-cpu-android_armv9.0_1.so; do
   if ! grep -qx "lib/arm64-v8a/$want" <<<"$LIBS"; then echo "check-native-libs: $want is not in the APK" >&2; bad=1; fi
 done

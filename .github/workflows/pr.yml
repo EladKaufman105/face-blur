@@ -179,9 +179,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.ccache
-          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
           restore-keys: |
-            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-debug-arm64-
 
       # One Gradle run: the debug APK, the instrumented tests compile (they run after the merge),
@@ -190,6 +190,7 @@ jobs:
         shell: bash
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
           set -o pipefail
@@ -197,6 +198,9 @@ jobs:
 
       - name: The APK holds the CPU libraries
         run: bash ci/check-native-libs.sh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: No Google telemetry in the APK
+        run: python3 -I ci/check-telemetry.py app/build/outputs/apk/debug/app-debug.apk
 
       # The errors as annotations, readable on the run page without signing in.
       - name: Build errors

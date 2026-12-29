@@ -328,15 +328,16 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.ccache
-          key: ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          key: ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
           restore-keys: |
-            ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-release-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-release-arm64-
 
       - name: Build release APK
         shell: bash
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
           set -o pipefail
@@ -345,6 +346,10 @@ jobs:
       - name: The APK holds the CPU libraries
         shell: bash
         run: bash ci/check-native-libs.sh app/build/outputs/apk/release/*.apk
+
+      - name: No Google telemetry in the APK
+        shell: bash
+        run: python3 -I ci/check-telemetry.py app/build/outputs/apk/release/*.apk
 
       - name: ccache stats
         if: always()
@@ -406,6 +411,9 @@ jobs:
           path: |
             app/src/androidTest/assets/models/*.onnx
             app/src/androidTest/assets/models/*.tflite
+            app/src/androidTest/assets/models/model.*.bin
+            app/src/androidTest/assets/models/lex.*.bin
+            app/src/androidTest/assets/models/*.spm
           key: test-models-${{ hashFiles('app/src/main/assets/model-registry.json') }}
 
       # The test clips and models download in the background while the build is set up. OpenCV
@@ -417,6 +425,7 @@ jobs:
           bash ci/fetch-opencv.sh
           ( { bash ci/fetch-test-media.sh && bash ci/fetch-models.sh; } > fetch-test-media.log 2>&1; echo $? > fetch-test-media.status ) &
           bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
 
       - uses: actions/setup-java@v5
         with:
@@ -438,9 +447,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.ccache
-          key: ccache-test-x86_64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          key: ccache-test-x86_64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
           restore-keys: |
-            ccache-test-x86_64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-test-x86_64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-test-x86_64-
 
       - name: Wait for the test media
@@ -457,6 +466,9 @@ jobs:
           path: |
             app/src/androidTest/assets/models/*.onnx
             app/src/androidTest/assets/models/*.tflite
+            app/src/androidTest/assets/models/model.*.bin
+            app/src/androidTest/assets/models/lex.*.bin
+            app/src/androidTest/assets/models/*.spm
           key: ${{ steps.models-restore.outputs.cache-primary-key }}
 
       - name: Build test APKs (x86_64)
@@ -466,6 +478,9 @@ jobs:
           set -o pipefail
           # The release build too (minified by R8): the self-test shard runs it after its tests.
           ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -PabiFilters=x86_64 --configuration-cache --stacktrace 2>&1 | tee e2e-build.log
+      # On the debug APK: R8 renames classes in the release build.
+      - name: No Google telemetry in the APK
+        run: python3 -I ci/check-telemetry.py app/build/outputs/apk/debug/app-debug.apk
 
       - name: ccache stats
         if: always()
@@ -568,9 +583,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.ccache
-          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
           restore-keys: |
-            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-debug-arm64-
 
       - name: Debug build and unit tests
@@ -580,6 +595,7 @@ jobs:
           ALIGN_FUZZ_RUNS: ${{ (github.event_name == 'schedule' || inputs.full == true) && '40000' || '' }}
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
           ./gradlew assembleDebug compileDebugAndroidTestKotlin testDebugUnitTest --configuration-cache --stacktrace
@@ -637,7 +653,7 @@ jobs:
           # 4: ProjectsVoiceTest (~110), BatchTest (~100), LongVideoTest (~40, estimated)
           - shard: 4
             part: 0
-            classes: com.elad.faceblur.ProjectsVoiceTest,com.elad.faceblur.BatchTest,com.elad.faceblur.LongVideoTest
+            classes: com.elad.faceblur.ProjectsVoiceTest,com.elad.faceblur.BatchTest,com.elad.faceblur.LongVideoTest,com.elad.faceblur.TranslationEngineTest
             selftest: 0
     name: e2e (shard ${{ matrix.shard }})
     steps:
