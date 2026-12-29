@@ -29,6 +29,10 @@ import com.elad.faceblur.models.MeteredQuestion
 import com.elad.faceblur.template.ProcessingNotes
 import com.elad.faceblur.template.TemplateRunner
 import com.elad.faceblur.template.TemplateSettings
+import com.elad.faceblur.edit.SubLang
+import com.elad.faceblur.i18n.t
+import com.elad.faceblur.pipeline.ExportOptions
+import com.elad.faceblur.project.projectFields
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -335,6 +339,40 @@ class TranslationDownloadTest {
         assertTranslated(ctrl)
     }
 
+    /** A translation that was asked for is shown with the spoken text, in this video only. */
+    @Test
+    fun aNewTranslationIsShownWithTheSpokenText() {
+        downloads(unmetered = true)
+        val ctrl = controller()
+        val base = ExportOptions()
+        assertEquals(SubLang.ORIGINAL, ctrl.shownExport(base).subs)
+        translate(ctrl)
+        assertEquals(SubLang.BOTH, ctrl.shownExport(base).subs)
+        assertEquals("BOTH", ctrl.projectFields(SubtitleStyle()).getString("subsShow"))
+        // Another option changed on the export screen: the user's own default does not take this video's "both".
+        val kept = ctrl.changedExport(ctrl.shownExport(base).copy(saveSrt = false), base)
+        assertEquals(base.copy(saveSrt = false), kept)
+        // "As spoken" said afterwards stays, also through a later translation.
+        ctrl.changedExport(ctrl.shownExport(base).copy(subs = SubLang.ORIGINAL), base)
+        ctrl.model.setSentences(listOf(NewCue(4000, 6000, "שוב", "", "he", null)))
+        translate(ctrl)
+        assertEquals("Hello", ctrl.model.cues.single().en)
+        assertEquals(SubLang.ORIGINAL, ctrl.shownExport(base).subs)
+    }
+
+    @Test
+    fun aChoiceOfTranslationOrNoneIsNotChanged() {
+        downloads(unmetered = true)
+        for (choice in listOf(SubLang.TRANSLATED, SubLang.BOTH, SubLang.NONE)) {
+            val ctrl = controller()
+            ctrl.baseSubs = { choice }
+            translate(ctrl)
+            assertNull(ctrl.subsShow)
+            // "None": the notice says where to turn it on.
+            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")))
+        }
+    }
+
     /** A translation that arrives after its sentence was edited is not used, and the notice says so. */
     @Test
     fun aLateTranslationThatWasDroppedIsSaid() {
@@ -422,6 +460,30 @@ class TranslationDownloadTest {
     @Test
     fun aProcessedVideoCarriesTheTranslationNoteWithoutAsking() {
         val d = downloads()
+        val (ctrl, settings) = templated()
+        ctrl.askForTranslationPacks = false
+        var notes: ProcessingNotes? = null
+        scope.launch { notes = TemplateRunner.applyProcessing(ctrl, settings) }
+        until("processed") { notes != null }
+        assertNull(d.question)
+        assertEquals(listOf(TranslationNotes.failed(Translator.Reason.NOT_DOWNLOADED)), notes!!.allFailures)
+    }
+
+    /** A template's translation leaves what is burned in as the template says. */
+    @Test
+    fun aTemplatesTranslationKeepsItsOwnBurnChoice() {
+        downloads(unmetered = true)
+        val (ctrl, settings) = templated()
+        var notes: ProcessingNotes? = null
+        scope.launch { notes = TemplateRunner.applyProcessing(ctrl, settings) }
+        until("processed") { notes != null }
+        assertEquals("Hello", ctrl.model.cues.single().en)
+        assertNull(ctrl.subsShow)
+        assertTrue(ctrl.showNewTranslations)
+    }
+
+    /** A controller and a translating template's settings, with the recognition stood in. */
+    private fun templated(): Pair<EditorController, TemplateSettings> {
         val models = ModelManager(ctx)
         val settings = TemplateSettings(createSubs = true, translate = true, language = "he")
         val store = ModelStore.get(ctx)
@@ -430,12 +492,6 @@ class TranslationDownloadTest {
         for (f in pack.files) store.file(f.name).apply { parentFile!!.mkdirs() }.writeBytes(f.name.toByteArray())
         assertTrue(store.markInstalled(pack.id))
         SubtitleJobs.recognizer = { SubResult(listOf(SubLine(0, 3000, "שלום", "", "he")), "he", false) }
-        val ctrl = controller(models)
-        ctrl.askForTranslationPacks = false
-        var notes: ProcessingNotes? = null
-        scope.launch { notes = TemplateRunner.applyProcessing(ctrl, settings) }
-        until("processed") { notes != null }
-        assertNull(d.question)
-        assertEquals(listOf(TranslationNotes.failed(Translator.Reason.NOT_DOWNLOADED)), notes!!.allFailures)
+        return controller(models) to settings
     }
 }

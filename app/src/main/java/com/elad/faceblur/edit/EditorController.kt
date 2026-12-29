@@ -18,6 +18,7 @@ import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
 import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
+import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.subs.Translator
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
@@ -1172,6 +1173,37 @@ class EditorController(
     var translationNote: String? = null
         private set
 
+    /**
+     * This video's own choice of which subtitles are shown, over the export options' (never written to the user's default):
+     * what the person picked once it had a translation, or "both" after its first translation. Null: the options'. Kept with the project.
+     */
+    var subsShow by mutableStateOf<SubLang?>(null)
+
+    /** The export options' choice without [subsShow] (the screen sets it: a template's or the user's own). */
+    var baseSubs: () -> SubLang = { prefs?.export?.subs ?: SubLang.ORIGINAL }
+
+    /** False while a template runs: its own choice of what is burned in stays. */
+    var showNewTranslations = true
+
+    /** [base] as this video shows it. */
+    fun shownExport(base: ExportOptions): ExportOptions = subsShow?.let { base.copy(subs = it) } ?: base
+
+    /** The export options changed to [v] on this video's screens (they were [base] under [shownExport]): what to keep in [base]'s place. */
+    fun changedExport(v: ExportOptions, base: ExportOptions): ExportOptions {
+        if (v.subs == shownExport(base).subs) return v.copy(subs = base.subs)
+        if (subsShow != null || hasTranslation) subsShow = v.subs
+        return v
+    }
+
+    /** A translation the person asked for put lines in: shown with the spoken text. Returns what to add to the notice. */
+    private fun showTranslation(): String? {
+        if (!showNewTranslations) return null
+        val shown = subsShow ?: baseSubs()
+        if (shown == SubLang.NONE) return t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")
+        if (subsShow == null && shown == SubLang.ORIGINAL) subsShow = SubLang.BOTH
+        return null
+    }
+
     /** The last translation failed for want of its pack (waiting for Wi-Fi, or not downloaded): the panel offers to download it. */
     var translationNeedsPack by mutableStateOf(false)
         private set
@@ -1210,6 +1242,7 @@ class EditorController(
         translationNeedsPack = false
         // Lines that really got a translation (not one with no letters, kept as it is), and those that came too late.
         var done = 0
+        var filled = 0
         val dropped = ArrayList<Int>()
         val todo = jobs()
         val ctx = appContext ?: return
@@ -1230,7 +1263,10 @@ class EditorController(
                 val out = if (job.pair.first.isBlank()) he else en
                 if (out != job.source) done++
                 main.post {
-                    if (model.fillIfUnchanged(job, out, audio.maskWords)) sync() else dropped += job.group
+                    if (model.fillIfUnchanged(job, out, audio.maskWords)) {
+                        filled++
+                        sync()
+                    } else dropped += job.group
                 }
             }
             // The posts above, before their drops are counted.
@@ -1238,13 +1274,16 @@ class EditorController(
             // (A sentence that was deleted, or got a translation by hand, was not left in the spoken language.)
             val left = skipped + jobs().count { it.group in dropped }
             translationNote = if (left > 0) TranslationNotes.skipped(left) else null
-            notice = translationNote ?: t("הכתוביות מוכנות: %d. אפשר לערוך כל אחת בהקשה.").format(model.cues.size)
+            val hidden = if (filled > 0) showTranslation() else null
+            notice = listOfNotNull(translationNote ?: t("הכתוביות מוכנות: %d. אפשר לערוך כל אחת בהקשה.").format(model.cues.size), hidden).joinToString(" ")
         } catch (e: kotlinx.coroutines.CancellationException) {
             translationNote = TranslationNotes.stopped(partly = done > 0)
-            notice = t("התרגום נעצר. אפשר להמשיך מתפריט הכתוביות.")
+            val hidden = if (filled > 0) showTranslation() else null
+            notice = listOfNotNull(t("התרגום נעצר. אפשר להמשיך מתפריט הכתוביות."), hidden).joinToString(" ")
             throw e
         } catch (e: Exception) {
-            notice = translationFailed(e)
+            val hidden = if (filled > 0) showTranslation() else null
+            notice = listOfNotNull(translationFailed(e), hidden).joinToString(" ")
             val reason = (e as? Translator.Failed)?.reason
             translationNeedsPack = reason == Translator.Reason.WIFI || reason == Translator.Reason.NOT_DOWNLOADED
             translationNote = TranslationNotes.failed(reason, partly = done > 0)

@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -22,6 +23,7 @@ import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.NewCue
+import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
@@ -123,6 +125,21 @@ class TranslationDownloadShotsTest {
             shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS)
             Thread.sleep(20)
         }
+    }
+
+    /** A translated subtitle and one still without: the choice of what is shown sits with the translation. */
+    @Test
+    fun panelWithATranslation() {
+        val analysis = AnalysisResult(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(600), emptyMap(), emptyList(), 1080, 1920, 0, 30f, null)
+        val info = VideoInfo(Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0)
+        session.model.setSentences(listOf(NewCue(1000, 3400, "שלום לכולם", "Hello everyone", "he", null), NewCue(4000, 6000, "מה נשמע", "", "he", null)))
+        val ctrl = EditorController(session, scope, ctx, ModelManager(ctx), null)
+        ctrl.subsShow = SubLang.BOTH
+        show { SubtitlesPanel(ctrl, ctrl.shownExport(ExportOptions()), {}) }
+        rule.waitForIdle()
+        rule.onNodeWithText(t("שתיהן")).assertIsDisplayed()
+        rule.onRoot().captureRoboImage("build/shots/00-0-translate-panel-choice-he-360.png")
     }
 
     @Test

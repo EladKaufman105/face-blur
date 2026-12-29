@@ -36,6 +36,8 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .put("safeZone", JSONObject().put("on", safeZoneOn).put("platform", safePlatform.name).put("mirrored", safeMirrored))
     // What the subtitles are translated into (kept so "complete translation" after reopening keeps the language).
     .also { o -> translateTo?.let { o.put("translateTo", it) } }
+    // Which subtitles this video shows, when it has a choice of its own.
+    .also { o -> subsShow?.let { o.put("subsShow", it.name) } }
     // The decoded sound's name (a file in the cache with the original voice): kept so deleting the project deletes it, whether or not the video can still be opened.
     .also { o -> soundKey?.let { o.put("soundKey", it) } }
 

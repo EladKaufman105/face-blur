@@ -156,13 +156,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** The export options in use now. */
-    val exportOptions: com.elad.faceblur.pipeline.ExportOptions get() = sessionExport ?: prefs.export
+    val exportOptions: com.elad.faceblur.pipeline.ExportOptions get() = baseExport.let { editor?.shownExport(it) ?: it }
+    private val baseExport get() = sessionExport ?: prefs.export
     /** The subtitle look in use now. */
     val subtitleStyle: SubtitleStyle get() = sessionSubStyle ?: prefs.subStyle
 
     /** A change to the export options: kept for this video if a template or project set them, else remembered. */
     fun changeExport(v: com.elad.faceblur.pipeline.ExportOptions) {
-        if (sessionExport != null) sessionExport = v else prefs.updateExport(v)
+        val kept = editor?.changedExport(v, baseExport) ?: v
+        if (sessionExport != null) sessionExport = kept else prefs.updateExport(kept)
     }
 
     /** A change to the subtitle look: kept for this video if a template set it, else remembered. */
@@ -615,7 +617,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val tpl = templates.usable(found, notes)
         val s = templateSteps(ctrl, tpl)
         // Only for this video: the user's own export options and subtitle look stay as they are.
-        if (tpl.export != null) sessionExport = s.export
+        if (tpl.export != null) {
+            sessionExport = s.export
+            // The template's choice of what is burned in, over an earlier one of this video.
+            ctrl.subsShow = null
+        }
         if (tpl.subs != null) sessionSubStyle = s.subStyle
         // Said and saved before anything waits: leaving at once leaves a project that knows face blur was asked for.
         if (tpl.blursFaces) {
@@ -799,7 +805,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         autosave?.cancel()
         autosave = viewModelScope.launch {
-            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
+            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.subsShow, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
                 .drop(1)
                 .collectLatest {
                     delay(1500)
@@ -915,6 +921,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.elad.faceblur.project.subTimingOf(j),
             )
             ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
+            ctrl.subsShow = runCatching { com.elad.faceblur.edit.SubLang.valueOf(j.optString("subsShow")) }.getOrNull()
             j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }
             // The safe zone's view aid, as it was left with this project (older projects have none: off).
             j.optJSONObject("safeZone")?.let { z ->
@@ -923,6 +930,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { com.elad.faceblur.template.Platform.valueOf(z.optString("platform")) }.getOrNull()?.let { ctrl.restoreSafePlatform(it) }
             }
             editor = ctrl
+            ctrl.baseSubs = { baseExport.subs }
             ctrl.projectIdOf = { projectId }
             ctrl.attachSubtitleJob()
             projectId = id
@@ -1045,6 +1053,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val session = EditSession(info, Settings(mode, strength, padding, sensitive, fast, sensitivity, selfie), analysis, 0, subtitlesOnly = true)
                 val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
                 editor = ctrl
+                ctrl.baseSubs = { baseExport.subs }
                 ctrl.projectIdOf = { projectId }
                 ctrl.attachSubtitleJob()
                 beginProject(ctrl)
