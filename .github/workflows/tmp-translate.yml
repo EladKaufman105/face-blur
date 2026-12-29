@@ -74,3 +74,22 @@ jobs:
           "$T/llvm-readelf" -lW stripped.so | grep LOAD
           "$T/llvm-readelf" -dW stripped.so | grep NEEDED
           "$T/llvm-nm" -D --defined-only stripped.so
+
+  aar:
+    if: contains(github.event.head_commit.message, '[aar]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Where ML Kit kept its language packs
+        run: |
+          G=https://dl.google.com/dl/android/maven2/com/google
+          for a in mlkit/translate/17.0.3 mlkit/common/18.11.0 mlkit/common/18.12.0; do
+            n=${a#mlkit/}; n=${n%/*}; v=${a##*/}
+            curl -sSfL -o x.aar "$G/$a/$n-$v.aar" || { echo "no $a"; continue; }
+            curl -sSfL "$G/$a/$n-$v.pom" | grep -B2 -A2 '<artifactId>common</artifactId>' || true
+            rm -rf d && mkdir d && (cd d && unzip -q ../x.aar && mkdir c && cd c && unzip -q ../classes.jar)
+            echo "===== $a"
+            for c in $(cd d/c && find . -name '*.class' | sed 's|^\./||;s|\.class$||'); do
+              javap -c -p -classpath d/c "$c" 2>/dev/null | grep -E 'ldc.*String .*(translat|model|no_backup|shared|pref|\.mlkit|google_ml|Dir|/)|getNoBackupFilesDir|getFilesDir|getDir:|getExternalFilesDir|getSharedPreferences|getCacheDir|getDatabasePath' | sed "s|^|$c: |" || true
+            done
+          done

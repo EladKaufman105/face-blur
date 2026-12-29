@@ -18,6 +18,7 @@ import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
 import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
+import com.elad.faceblur.subs.Translator
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
 import com.elad.faceblur.subs.SpeechTier
@@ -1193,12 +1194,14 @@ class EditorController(
     /** Whole sentences translate better than pieces of them: one per group. */
     private suspend fun translateMissing() {
         val todo = jobs()
+        val ctx = appContext ?: return
         if (todo.isEmpty()) return
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
         // Translations that were typed by hand and are hidden get replaced: one step brings them back.
         if (todo.any { it.overwrites }) model.beginTranslationBatch()
         try {
             SubtitleEngine.translateLines(
+                ctx,
                 todo.map { it.pair },
                 todo.map { it.src },
                 translateTo,
@@ -1216,9 +1219,17 @@ class EditorController(
             notice = t("התרגום נעצר. אפשר להמשיך מתפריט הכתוביות.")
             throw e
         } catch (e: Exception) {
-            notice = t("התרגום לא הצליח (צריך אינטרנט פעם אחת להורדת חבילת השפה). אפשר לנסות שוב מתפריט הכתוביות.")
+            notice = translationFailed(e)
             android.util.Log.w("FaceBlur", "translation failed", e)
         }
+    }
+
+    private fun translationFailed(e: Exception): String = when ((e as? Translator.Failed)?.reason) {
+        Translator.Reason.OFFLINE -> t("אין חיבור לאינטרנט להורדת חבילת התרגום. ההורדה תתחיל כשיהיה חיבור, ואז אפשר לתרגם מתפריט הכתוביות.")
+        Translator.Reason.WIFI -> t("חבילת התרגום ממתינה ל-Wi-Fi. אחרי שתרד אפשר לתרגם מתפריט הכתוביות.")
+        Translator.Reason.NOT_DOWNLOADED -> t("כדי לתרגם צריך להוריד את חבילת התרגום. אפשר לנסות שוב מתפריט הכתוביות.")
+        Translator.Reason.DOWNLOAD -> t("הורדת חבילת התרגום לא הצליחה. אפשר לנסות שוב מתפריט הכתוביות.")
+        else -> t("התרגום לא הצליח. אפשר לנסות שוב מתפריט הכתוביות.")
     }
 
     /** Re-cuts the subtitles (from their whole sentences, so nothing is lost). */

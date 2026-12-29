@@ -232,8 +232,10 @@ class ModelStore private constructor(context: Context) {
             for (n in names) {
                 File(dir, n).delete()
                 File(dir, "$n.part").delete()
+                File(dir, "$n.unpack").delete()
                 stagedFile(n).delete()
                 File(dir, "$n.new.part").delete()
+                File(dir, "$n.new.unpack").delete()
             }
             // The face pack's GPU models for other shapes go with it.
             if (id == PackId.FACES) for (g in registry.gpuModels) {
@@ -442,7 +444,7 @@ class ModelStore private constructor(context: Context) {
         private const val TAG = "ONIT"
 
         /** Packs up to this size are hashed again before each use (the speech models only by size). */
-        private const val REHASH_LIMIT = 64L * 1_000_000L
+        private const val REHASH_LIMIT = 100L * 1_000_000L
 
         /** The models older versions copied out of the APK into filesDir. */
         private val LEGACY_COPIES = listOf("retinaface_mv2.onnx", "face_detection_yunet_2023mar.onnx", "human_segmentation_pphumanseg_2023mar.onnx")

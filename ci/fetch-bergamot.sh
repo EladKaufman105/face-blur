@@ -65,5 +65,7 @@ edit(find, 'set(PCRE2_VERSION "10.39")', f'set(PCRE2_VERSION "{pcre2}")')
 edit(find, "    URL ${PCRE2_URL}\n    DOWNLOAD_DIR ${PCRE2_SRC_DIR}\n", '    DOWNLOAD_COMMAND ""\n')
 edit(find, '    set(PCRE2_JIT_OPTION  "-DPCRE2_SUPPORT_JIT=ON")', '    set(PCRE2_JIT_OPTION  "-DPCRE2_SUPPORT_JIT=OFF")')
 edit(find, "  set(PCRE2_CONFIGURE_OPTIONS\n", "  set(PCRE2_CONFIGURE_OPTIONS\n    -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}\n    -DPCRE2_BUILD_PCRE2GREP=OFF\n    -DPCRE2_BUILD_TESTS=OFF\n")
+# The outer build's generator too: the program above is ninja, the default generator writes Makefiles.
+edit(find, "CONFIGURE_COMMAND ${CMAKE_COMMAND} ${PCRE2_SRC_DIR}", "CONFIGURE_COMMAND ${CMAKE_COMMAND} -G ${CMAKE_GENERATOR} ${PCRE2_SRC_DIR}")
 PY
 echo "$STAMP" > "$DIR/.fetched"

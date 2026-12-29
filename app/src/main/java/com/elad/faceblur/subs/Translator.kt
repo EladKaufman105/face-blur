@@ -1,31 +1,91 @@
 package com.elad.faceblur.subs
 
-import com.google.android.gms.tasks.Task
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
+import android.content.Context
+import com.elad.faceblur.models.Job
+import com.elad.faceblur.models.ModelDownloads
+import com.elad.faceblur.models.ModelMissing
+import com.elad.faceblur.models.ModelStore
+import com.elad.faceblur.models.PackId
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.concurrent.Executors
+
+/** The native engine, as [TranslationRun] uses it (tests stand one in). */
+interface TranslationEngine {
+    interface Session {
+        fun translate(line: String): String
+        fun close()
+    }
+
+    fun open(first: String, second: String?): Session
+}
+
+/** The translation packs on the device, as [TranslationRun] uses them. */
+interface TranslationPackAccess {
+    /**
+     * Runs [block] with the files (by name) of [ids], which are downloaded first if needed
+     * ([onDownload] is called then) and can't be deleted while it runs.
+     */
+    suspend fun <T> use(ids: List<PackId>, onDownload: () -> Unit, block: suspend (Map<String, File>) -> T): T
+}
 
 /**
- * Translation between Hebrew, English, Arabic and Persian with Google ML Kit, on the device (a
- * language pack of about 30 MB per language is downloaded once; a pair of two other languages
- * goes through English). Every step has a time limit, so a stalled download or translation fails
- * instead of hanging.
+ * Translation between Hebrew, English, Arabic and Persian on the device, with Mozilla's Firefox
+ * Translations models (a pack per language, downloaded once like the other models). Every step has a
+ * time limit, so a stalled download or translation fails instead of hanging.
  */
 object Translator {
-    private const val DOWNLOAD_TIMEOUT_MS = 5 * 60_000L
-    private const val LINE_TIMEOUT_MS = 30_000L
+    private const val CONFIG = "translate-config.yml"
 
-    class Failed(message: String, cause: Throwable? = null) : Exception(message, cause)
+    /** Why it failed, for what the screen says. */
+    enum class Reason {
+        /** The pack waits for a connection, or for Wi-Fi by the user's rule. */
+        OFFLINE, WIFI,
 
-    private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
-        addOnSuccessListener { cont.resume(it) }
-        addOnFailureListener { cont.resumeWithException(it) }
-        addOnCanceledListener { cont.cancel() }
+        /** The pack wasn't asked for in the end (the question was closed or never answered). */
+        NOT_DOWNLOADED,
+
+        /** The pack's download failed. */
+        DOWNLOAD,
+
+        /** The translation itself failed or took too long. */
+        ENGINE,
+    }
+
+    class Failed(message: String, val reason: Reason, cause: Throwable? = null) : Exception(message, cause)
+
+    /** One translation at a time: each loads its models. */
+    private val oneAtATime = Mutex()
+
+    /** The native calls of every translation, in order, on one thread of their own. */
+    internal val engineThread: CoroutineDispatcher by lazy {
+        Executors.newSingleThreadExecutor { r -> Thread(r, "translate") }.asCoroutineDispatcher()
+    }
+
+    private object Native : TranslationEngine {
+        override fun open(first: String, second: String?): TranslationEngine.Session {
+            val handle = TranslateNative.open(first.toByteArray(), second?.toByteArray())
+            return object : TranslationEngine.Session {
+                override fun translate(line: String) = TranslateNative.translate(handle, line.toByteArray()).toString(Charsets.UTF_8)
+                override fun close() = TranslateNative.close(handle)
+            }
+        }
     }
 
     /**
@@ -34,46 +94,173 @@ object Translator {
      * @param onDownload called before a language pack may need downloading.
      */
     suspend fun translate(
+        context: Context,
         items: List<SubtitleEngine.Item>,
         onDownload: () -> Unit = {},
         onProgress: (Float) -> Unit = {},
         onLine: (Int, String) -> Unit = { _, _ -> },
-    ): List<String> {
-        val clients = HashMap<String, com.google.mlkit.nl.translate.Translator>()
-        try {
-            val out = ArrayList<String>(items.size)
-            items.forEachIndexed { i, item ->
-                val src = SubLanguages.mlKitTag(item.from)?.let { TranslateLanguage.fromLanguageTag(it) }
-                val dst = SubLanguages.mlKitTag(item.to)?.let { TranslateLanguage.fromLanguageTag(it) }
-                val r = if (item.text.isBlank()) {
-                    ""
-                } else if (src == null || dst == null || src == dst) {
-                    item.text
-                } else {
-                    val client = clients["$src>$dst"] ?: run {
-                        val c = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(src).setTargetLanguage(dst).build())
-                        clients["$src>$dst"] = c
-                        onDownload()
+    ): List<String> = oneAtATime.withLock {
+        val app = context.applicationContext
+        val template = app.assets.open(CONFIG).bufferedReader().use { it.readText() }
+        TranslationRun(Native, DevicePacks(app), template, engineThread).translate(items, onDownload, onProgress, onLine)
+    }
+
+    /** The packs as the app's own downloader brings them: by the user's mobile-data rule, asking when it says to ask. */
+    private class DevicePacks(private val app: Context) : TranslationPackAccess {
+        private val store = ModelStore.get(app)
+
+        override suspend fun <T> use(ids: List<PackId>, onDownload: () -> Unit, block: suspend (Map<String, File>) -> T): T {
+            if (ids.any { !store.isUsable(it) }) {
+                onDownload()
+                download(ids)
+            }
+            val held = ArrayList<PackId>()
+            try {
+                val files = HashMap<String, File>()
+                withContext(Dispatchers.IO) {
+                    for (id in ids) {
                         try {
-                            withTimeout(DOWNLOAD_TIMEOUT_MS) { c.downloadModelIfNeeded(DownloadConditions.Builder().build()).await() }
-                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                            throw Failed("translation pack download timed out", e)
+                            files += store.acquire(id)
+                        } catch (e: ModelMissing) {
+                            throw Failed("translation pack ${id.key} is missing or changed", Reason.DOWNLOAD, e)
                         }
-                        c
-                    }
-                    try {
-                        withTimeout(LINE_TIMEOUT_MS) { client.translate(item.text).await() }
-                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                        throw Failed("translation timed out", e)
+                        held += id
                     }
                 }
-                out += r
-                onLine(i, r)
-                onProgress((i + 1f) / items.size)
+                return block(files)
+            } finally {
+                held.forEach(store::release)
             }
-            return out
-        } finally {
-            clients.values.forEach { it.close() }
+        }
+
+        private suspend fun download(ids: List<PackId>) {
+            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app).also { it.request(ids.filter { id -> !store.isUsable(id) }) } }
+            TranslationWait.await({
+                val asked = downloads.question?.packs.orEmpty()
+                ids.map { id ->
+                    val s = store.status(id)
+                    TranslationWait.Pack(s.usable, s.job, id in asked)
+                }
+            })
+        }
+    }
+}
+
+/** Waiting for the packs a translation needs, from where their downloads stand. */
+object TranslationWait {
+    data class Pack(val usable: Boolean, val job: Job?, val asked: Boolean)
+
+    /** How long a download may stand still, and how long the mobile-data question may stay unanswered. */
+    const val STALL_MS = 5 * 60_000L
+    const val ANSWER_MS = 2 * 60_000L
+
+    /** Null: all there. True: keep waiting. Throws what ends the wait. */
+    fun check(packs: List<Pack>): Boolean? {
+        val missing = packs.filter { !it.usable }
+        if (missing.isEmpty()) return null
+        fun fail(reason: Translator.Reason): Nothing = throw Translator.Failed("translation pack not downloaded: $reason", reason)
+        for (p in missing) {
+            when (val j = p.job) {
+                is Job.Failed -> fail(Translator.Reason.DOWNLOAD)
+                is Job.Waiting -> fail(if (j.wifi) Translator.Reason.WIFI else Translator.Reason.OFFLINE)
+                null -> if (!p.asked) fail(Translator.Reason.NOT_DOWNLOADED)
+                else -> Unit
+            }
+        }
+        return true
+    }
+
+    suspend fun await(state: () -> List<Pack>, stepMs: Long = 250, stallMs: Long = STALL_MS, answerMs: Long = ANSWER_MS) {
+        var last: List<Pack>? = null
+        var still = 0L
+        while (true) {
+            val now = state()
+            check(now) ?: return
+            still = if (now == last) still + stepMs else 0L
+            last = now
+            val asking = now.any { !it.usable && it.job == null }
+            if (still >= if (asking) answerMs else stallMs) {
+                throw Translator.Failed("translation pack download timed out", if (asking) Translator.Reason.NOT_DOWNLOADED else Translator.Reason.DOWNLOAD)
+            }
+            delay(stepMs)
+        }
+    }
+}
+
+/** One translation: the packs, then each pair of languages with its models loaded once and freed after. */
+class TranslationRun(
+    private val engine: TranslationEngine,
+    private val packs: TranslationPackAccess,
+    private val template: String,
+    private val thread: CoroutineDispatcher,
+    private val loadTimeoutMs: Long = 60_000L,
+    private val lineTimeoutMs: Long = 30_000L,
+) {
+    suspend fun translate(
+        items: List<SubtitleEngine.Item>,
+        onDownload: () -> Unit,
+        onProgress: (Float) -> Unit,
+        onLine: (Int, String) -> Unit,
+    ): List<String> {
+        val out = Array(items.size) { "" }
+        var done = 0
+        fun put(i: Int, text: String) {
+            out[i] = text
+            onLine(i, text)
+            onProgress(++done / items.size.toFloat())
+        }
+        val groups = LinkedHashMap<List<TranslationRoute.Leg>, MutableList<Int>>()
+        items.forEachIndexed { i, item ->
+            val legs = TranslationRoute.legs(item.from, item.to)
+            when {
+                item.text.isBlank() -> put(i, "")
+                // Nothing to translate: same or unknown language, or no letters at all.
+                legs.isEmpty() || item.text.none { it.isLetter() } -> put(i, item.text)
+                else -> groups.getOrPut(legs) { ArrayList() } += i
+            }
+        }
+        if (groups.isEmpty()) return out.toList()
+        val ids = groups.keys.flatten().map { it.pack }.distinct()
+        packs.use(ids, onDownload) { files ->
+            val path = { name: String -> (files[name] ?: throw Translator.Failed("no file $name", Translator.Reason.ENGINE)).absolutePath }
+            for ((legs, lines) in groups) {
+                val configs = legs.map { TranslationRoute.config(template, it, path) }
+                var session: TranslationEngine.Session? = null
+                try {
+                    onEngine(loadTimeoutMs) { session = engine.open(configs[0], configs.getOrNull(1)) }
+                    for (i in lines) {
+                        currentCoroutineContext().ensureActive()
+                        // One line per call: a cancel takes effect between lines.
+                        put(i, onEngine(lineTimeoutMs) { TranslationText.translate(items[i].text) { line -> session!!.translate(line) } })
+                    }
+                } finally {
+                    // Queued after whatever the engine is doing (a load that timed out or was cancelled
+                    // included), so the models are always freed, before the pack is released.
+                    withContext(NonCancellable) {
+                        val closing = CoroutineScope(thread).launch { session?.close() }
+                        withTimeoutOrNull(lineTimeoutMs) { closing.join() }
+                    }
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    /** [block] on the engine's thread, given up on (not interrupted: it can't be) after [timeoutMs]. */
+    private suspend fun <T> onEngine(timeoutMs: Long, block: () -> T): T {
+        val work = CoroutineScope(SupervisorJob() + thread).async { block() }
+        try {
+            return withTimeout(timeoutMs) { work.await() }
+        } catch (e: TimeoutCancellationException) {
+            throw Translator.Failed("translation timed out", Translator.Reason.ENGINE, e)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            work.cancel()
+            throw e
+        } catch (e: Translator.Failed) {
+            throw e
+        } catch (e: Throwable) {
+            // RuntimeException from the engine; an UnsatisfiedLinkError or OutOfMemoryError too.
+            throw Translator.Failed("translation failed", Translator.Reason.ENGINE, e)
         }
     }
 }

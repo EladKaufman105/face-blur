@@ -39,7 +39,7 @@ class SubResult(val lines: List<SubLine>, val speechLang: String, val translated
 
 /**
  * Speech -> subtitles, all on the device: decode the audio, transcribe with Whisper, then
- * translate between Hebrew, English, Arabic and Persian with ML Kit.
+ * translate between Hebrew, English, Arabic and Persian ([Translator]).
  */
 object SubtitleEngine {
     /** AUDIO: decoding; SPEECH: recognition; PACK: downloading the translation pack; TRANSLATE. */
@@ -192,7 +192,7 @@ object SubtitleEngine {
         if (!translate || lines.isEmpty()) return@withContext SubResult(lines, detected, false)
         val out = lines.toMutableList()
         val ok = try {
-            translateLines(lines.map { it.he to it.en }, lines.map { it.src }, null, onProgress) { i, he, en -> out[i] = SubLine(lines[i].startMs, lines[i].endMs, he, en, lines[i].src, lines[i].words) }
+            translateLines(context, lines.map { it.he to it.en }, lines.map { it.src }, null, onProgress) { i, he, en -> out[i] = SubLine(lines[i].startMs, lines[i].endMs, he, en, lines[i].src, lines[i].words) }
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -282,6 +282,7 @@ object SubtitleEngine {
      * can't be downloaded or translating fails.
      */
     suspend fun translateLines(
+        context: Context,
         pairs: List<Pair<String, String>>,
         srcs: List<String>,
         pick: String?,
@@ -291,6 +292,7 @@ object SubtitleEngine {
         val todo = items(pairs, srcs, pick).withIndex().filter { it.value != null }
         if (todo.isEmpty()) return
         Translator.translate(
+            context,
             todo.map { it.value!! },
             onDownload = { onProgress(Stage.PACK, 0f) },
             onProgress = { onProgress(Stage.TRANSLATE, it) },

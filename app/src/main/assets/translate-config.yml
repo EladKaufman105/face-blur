@@ -1,0 +1,18 @@
+# Bergamot/Marian settings of one translation direction (subs/TranslationRoute.kt fills in the
+# three paths). int8shiftAll: the "alpha" precisions turned numbers wrong on arm64 (2027 -> 2727).
+relative-paths: false
+models: ["{model}"]
+vocabs: ["{vocab}", "{vocab}"]
+shortlist: ["{shortlist}", 50, 50]
+beam-size: 1
+normalize: 1.0
+word-penalty: 0
+max-length-break: 128
+mini-batch-words: 1024
+workspace: 128
+max-length-factor: 2.0
+skip-cost: true
+quiet: true
+quiet-translation: true
+gemm-precision: int8shiftAll
+alignment: soft
