@@ -1,0 +1,25 @@
+name: probe (temporary)
+on:
+  push:
+    branches: [feature/fast-speech]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: sherpa-onnx release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/k2-fsa/sherpa-onnx/releases/tags/v1.13.8 --jq '.assets[] | select(.name|test("aar|android")) | "ASSET \(.name) \(.size) \(.digest)"'
+          for f in sherpa-onnx-1.13.8.aar sherpa-onnx-static-link-onnxruntime-1.13.8.aar; do
+            curl -sSfL --retry 3 -o "$f" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/$f" || { echo "PROBE no $f"; continue; }
+            echo "PROBE $f $(stat -c %s $f) $(sha256sum $f | cut -d' ' -f1)"
+            unzip -lv "$f"
+            mkdir -p "x/$f" && unzip -q -o "$f" -d "x/$f"
+            for so in x/$f/jni/arm64-v8a/*.so; do echo "PROBE $so $(readelf -lW $so | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')"; done
+          done
