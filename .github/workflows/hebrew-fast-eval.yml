@@ -1,18 +1,46 @@
 name: Hebrew fast model evaluation
-# Branch eval/tinyasr only: how each small Hebrew speech model is run. Publishes nothing.
-on: { workflow_dispatch: { inputs: { clips: { type: string, default: '0' } } } }
-permissions: { contents: read }
+
+# Branch eval/tinyasr only: ONIT's Hebrew model, zipformer2-66m and Ozen-v1 on the same public FLEURS clips.
+# Uses no secret and runs no code from the models' repositories. Publishes nothing and gates nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      clips: { description: Clips, type: string, default: '200' }
+
+permissions:
+  contents: read
+
 jobs:
-  list:
-    runs-on: ubuntu-latest
+  eval:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [onit-he, zipformer, ozen]
+    name: fleurs/he_il ${{ matrix.engine }}
     steps:
-      - run: |
-          g() { echo "HF ##### $1 $2"; curl -sL "https://huggingface.co/$1/raw/main/$2" | head -c ${3:-9000} | sed 's/^/HF | /'; echo; }
-          for v in 6 7; do g ttv20/zipformer2-he-personal-v$v README.md 12000; g ttv20/zipformer2-he-personal-v$v LICENSE.md 4000; done
-          curl -sL "https://huggingface.co/api/models/ttv20/zipformer2-he-personal-v7?blobs=true" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("HF sha",d.get("sha"),(d.get("cardData") or {}).get("license")); [print("HF file",s["rfilename"],round((s.get("size") or 0)/1e6,1)) for s in d.get("siblings",[])]'
-          curl -sL -o v6.zip https://huggingface.co/ttv20/zipformer2-he-personal-v6/resolve/main/v6-zip-general-e20d90-offline-int8.zip; unzip -l v6.zip | sed 's/^/HF | /'
-          g asfberlin/fast-hebrew-asr longform.py; g asfberlin/fast-hebrew-asr inference.py
-          g MaorB/embeddinggemma-2-asr-hebrew-english-streaming requirements.txt; g MaorB/embeddinggemma-2-asr-hebrew-english-streaming examples/transcribe.py
-          g MaorB/whistle-he requirements.txt; g MaorB/whistle-he transcribe.py
-          for r in google/embeddinggemma-2 Mighty1234/whisper-small-hebrew; do curl -sL "https://huggingface.co/api/models/$r" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("HF",d.get("id"),"gated",d.get("gated"),d.get("sha"),(d.get("cardData") or {}).get("license"),[s["rfilename"] for s in d.get("siblings",[])][:30])'; done
-          g Mighty1234/whisper-small-hebrew README.md 4000
+      - uses: actions/checkout@v5
+      - run: pip install --quiet --break-system-packages soundfile librosa numpy huggingface_hub
+      - name: ONIT's model
+        if: matrix.engine == 'onit-he'
+        run: |
+          bash ci/fetch-whisper.sh
+          cmake -S app/src/main/cpp/whisper.cpp -B wb -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DGGML_CPU_ARM_ARCH=armv8.6-a+dotprod+fp16+i8mm -DWHISPER_BUILD_TESTS=OFF > /dev/null
+          cmake --build wb -j4 --target whisper-cli 2>&1 | tail -1
+          curl -fsSL --retry 3 -o m.bin https://github.com/EladKaufman105/face-blur/releases/download/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin
+          echo "CMD=wb/bin/whisper-cli -m m.bin -l he -t 4 -bs 3 -dtw large.v3.turbo -nfa -oj -np" >> "$GITHUB_ENV"
+      - name: zipformer
+        if: matrix.engine == 'zipformer'
+        run: |
+          pip install --quiet --break-system-packages sherpa-onnx
+          python3 -c "from huggingface_hub import snapshot_download as s; s('ivrit-ai/zipformer2-66m-streaming-he', revision='ee769a2a13b887f91572eec349458bfb0fe79e7a', local_dir='zf', allow_patterns='sherpa-onnx/*')"
+          echo "CMD=python3 scripts/tinyasr-eval/zip.py modified_beam_search" >> "$GITHUB_ENV"
+      - name: Ozen
+        if: matrix.engine == 'ozen'
+        run: |
+          pip install --quiet --break-system-packages torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet --break-system-packages transformers
+          echo "CMD=python3 scripts/tinyasr-eval/ozen.py" >> "$GITHUB_ENV"
+      - run: python3 scripts/tinyasr-eval/evaluate.py fleurs/he_il "${{ matrix.engine }}" "${{ inputs.clips }}" $CMD
