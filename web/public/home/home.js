@@ -36,7 +36,7 @@
     f6t: 'Export', f6d: 'MP4 with a live preview as it exports: aspect ratio, resolution, H.264 or HEVC, or MP3 only. Location and device details stay out of the file.',
     altDetect: 'Faces being detected', altEditor: 'The editor: faces blurred', altSubs: 'Subtitles in the viral yellow style', altBg: 'A purple background behind the people', altSound: 'The sound panel', altExport: 'Exporting with a live preview',
     k3: '03 · NO CLOUD',
-    privTitle: 'No server. No upload.<br><span class="g">Everything stays on your device.</span>',
+    privTitle: 'No server. No upload.<br><span class="g">Your video stays on your device.</span>',
     p1t: 'Your video never leaves the device', p1d: 'Detection, transcription, editing and export all happen in the browser or on the phone. There is no server that receives your files.',
     p2t: 'No account', p2d: 'Open it and start working. No sign-up, no cloud, no subscription.',
     p3t: 'A clean file', p3d: 'Where it was filmed and on what device aren’t kept in the exported file.',

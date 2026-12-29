@@ -1051,7 +1051,7 @@ internal val English: Map<String, String> = mapOf(
     "ספריות" to "Libraries",
     "גופנים" to "Fonts",
     "המודלים של ONIT" to "ONIT's models",
-    "הכל רץ על הטלפון שלך. כדי שהאפליקציה תישאר קטנה, המודלים יורדים בנפרד, פעם אחת, מהמאגר של ONIT ב-GitHub." to "Everything runs on your phone. To keep the app small, the models download separately, once, from ONIT's GitHub repository.",
+    "הכל רץ על הטלפון שלך. כדי שהאפליקציה תישאר קטנה, המודלים יורדים בנפרד, פעם אחת, מ-GitHub, מ-Hugging Face ומ-Google." to "Everything runs on your phone. To keep the app small, the models download separately, once, from GitHub, Hugging Face and Google.",
     "תרגום עברית ↔ אנגלית" to "Hebrew ↔ English translation",
     "הורד הכל · %s" to "Download all · %s",
     "בחר מודלים" to "Choose models",
