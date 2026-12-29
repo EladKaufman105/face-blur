@@ -115,8 +115,8 @@ private fun subtitlesTask(f: TaskFacts, stage: SubtitleEngine.Stage): EditorTask
     }
 }
 
-/** Every task that runs, the leading one first. [size] writes a byte count ("12 MB"). */
-fun tasksOf(f: TaskFacts, size: (Long) -> String = { it.toString() }): List<EditorTask> {
+/** Every task that runs, the leading one first. */
+fun tasksOf(f: TaskFacts): List<EditorTask> {
     val list = mutableListOf<EditorTask>()
     f.detecting?.let { list += detectionTask(it, f.detectWaitsForSpeech, f.detectWaitsForPeople, f.detectWaitsForFollow) }
     f.comparing?.let { list += EditorTask("compare", TaskKind.FACES, t("משווה פנים…"), it, stop = TaskStop.GROUPING) }
@@ -133,7 +133,6 @@ fun tasksOf(f: TaskFacts, size: (Long) -> String = { it.toString() }): List<Edit
             "download", TaskKind.DOWNLOAD,
             if (d.checking) t("בודק את המודל…") else t("מוריד את המודל…"),
             progress = if (known) (d.done.toFloat() / d.total).coerceIn(0f, 1f) else null,
-            hint = if (known) "\u2066${size(d.done)} / ${size(d.total)}\u2069" else null,
             stop = TaskStop.DOWNLOAD,
         )
     }

@@ -11,6 +11,9 @@
 -keep class org.opencv.** { *; }
 -dontwarn org.opencv.**
 
+# sherpa-onnx (speech): its native library reads these classes' fields by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+
 # LiteRT (TensorFlow Lite) and its GPU delegate: bound to native code by name.
 -keep class org.tensorflow.lite.** { *; }
 -dontwarn org.tensorflow.lite.**

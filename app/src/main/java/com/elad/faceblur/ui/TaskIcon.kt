@@ -176,11 +176,11 @@ private fun DrawScope.taskDrawing(kind: TaskKind, color: Color, p: List<Path>, n
             val h = now?.let { swing(phase(it, 1000, -200 * i), 0.3f, 1f) } ?: 1f
             scale(1f, h, pivot = Offset(12f, 12f)) { line(bar, color) }
         }
-        // An arrow that fills up.
+        // An arrow that fills from its top down, the way it points.
         TaskKind.DOWNLOAD -> {
             line(p[0], color, 0.4f)
             val full = now?.let { keyframe(phase(it, 1800), 0f to 0f, 0.7f to 1f, 1f to 1f) } ?: 1f
-            clipRect(0f, 3f + (1f - full) * 13f, 24f, 24f) { line(p[1], color) }
+            clipRect(0f, 0f, 24f, 3f + full * 13f) { line(p[1], color) }
             line(p[2], color)
         }
         // A wand with sparks.
