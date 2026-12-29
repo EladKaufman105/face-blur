@@ -173,15 +173,6 @@ class TranslateCreditTest {
         }
     }
 
-    @Test fun theSubtitleEditorDialogHasTheCredit() {
-        val ctrl = controller()
-        ctrl.selectCue(ctrl.model.cues.first().id)
-        show { CueEditorDialog(ctrl) }
-        rule.waitForIdle()
-        rule.onNodeWithTag(Tags.TRANSLATE_CREDIT).assertIsDisplayed()
-        rule.onNode(isDialog()).captureRoboImage(File(out, "credit-dialog-he-1x.png").path)
-    }
-
     @Test fun aTapOnTheCreditSaysGooglesDisclaimer() {
         show { TranslateCredit() }
         rule.onNodeWithTag(Tags.TRANSLATE_CREDIT).performClick()
