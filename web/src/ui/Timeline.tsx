@@ -46,6 +46,8 @@ type Props = {
   onScrubStart: () => void
   /** A press that did not move (the mini timeline's tap moves the tool sheet). */
   onTap?: () => void
+  /** A tap on no clip, sound, subtitle, handle or cut (the ruler, the filmstrip, an empty lane, beside the clips): the selection is cleared. */
+  onEmptyTap?: () => void
   selectedTrack: number | null
   onSelectTrack: (id: number) => void
   /** Dragging a blur's end: one undo step per drag. */
@@ -320,7 +322,16 @@ export function Timeline(p: Props) {
   const x = (sec: number) => pad + sec * pps
 
   return (
-    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && !(e.target as Element).closest?.('.tl-cut.hit') && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
+    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => {
+      const d = tap.current
+      tap.current = null
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6 || e.timeStamp - d.at >= 400) return
+      const on = e.target as Element
+      if (on.closest?.('.tl-cut.hit')) return
+      p.onTap?.()
+      // (A mouse press on the filmstrip is captured by the scroller: what is under the finger is what was pressed.)
+      if (!on.closest?.('.tl-face, .tl-cue, .tl-sound, .tl-handle, button, input, a')) p.onEmptyTap?.()
+    }}>
       <div
         class={'tl-scroll' + (dragging ? ' dragging' : '')}
         ref={scroller}

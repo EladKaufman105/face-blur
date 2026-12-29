@@ -857,6 +857,17 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Nothing tests that a subtitle length cell's press ripple is clipped to its rounded corners. [tests]
 - The tab width tests use a plain `Density` (probably linear font scaling) at one pixel density. Phones scale text non-linearly: at 1.15 on a 360 dp phone the English Picture tabs fit with only about 1.6 dp to spare (calculated). If they don't, the tabs are equal and "Background" is shortened, as before. [app, tests] — look at that screen on a device, or use Android's font scale converter in the test.
 
+## Tap clears the selection, steady paused picture (PR #205, review round 1): not fixed in the PR
+
+- A tap on the timeline that only stops a fling now also clears the selection (`timelineGestures`; `Timeline.tsx` `onPointerUp`). [both] — remember at the press that the strip was still moving, and don't clear for that gesture. Do this one first.
+- Leaving the full screen after the video played to its end may replay the last moment: the new surface's `redraw()` seeks while `playWhenReady` is still on (from the source, not reproduced). [app] — pause in `redraw()` when the player has ended. Do this one second.
+- The player view's size is fixed when it is made (`steadyPlayerSize`): an editor opened in split screen or on a folded phone and then enlarged shows a softer picture (its place stays right). [app] — take the size again when the window grows.
+- The preview's last pass is drawn at the full-screen size also in a small box (about 3 times the pixels for a wide 4K clip) and is reduced by the view. [app] — look at 4K60 playback on a weak phone, for speed and shimmer.
+- A finger tap that moves 6 px or more on the video is ignored (`d.far` in `Editor.tsx`), which may drop sloppy taps on an iPhone. [web] — 10 to 12 px for touch.
+- With the guides' menu open, a tap on the black area closes the menu but probably doesn't clear the selection, as a tap on the video does (`ClearTap.kt` keyed on `menu`). [app] — read the menu's state without restarting the gesture.
+- What counts as empty differs a little: on the black area a playing video goes on when a tap clears, a tap on a disabled button clears, and empty parts of the top bar and the strips don't. [app] — make them the same, or say so in `docs/parity.md`.
+- Not tested: the tablet layout, coming back from the background, leaving the full screen at the end, a rotated clip, the lower effect levels; and `tapclear.cjs` doesn't check that a tap on a timeline clip, subtitle or sound still selects it. [both] — add the cases.
+
 ## The small speech models' phone trial (PR #202): not fixed in the PR
 
 - Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.

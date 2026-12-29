@@ -1822,7 +1822,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
   // A tap on a blur in the video selects it (dragging the selected one moves it); with "add a
   // blur" on, a tap places one; elsewhere a tap plays or pauses.
-  const press = useRef<{ x: number; y: number; fx: number; fy: number; hit: number | null; base: Track | null; moved: boolean } | null>(null)
+  const press = useRef<{ x: number; y: number; fx: number; fy: number; hit: number | null; base: Track | null; moved: boolean; far: boolean; at: number; cut: boolean } | null>(null)
   const toFrac = (e: PointerEvent): [number, number] => {
     const r = canvas.current!.getBoundingClientRect()
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]
@@ -1832,6 +1832,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const pinch = useRef<{ id: number; dist: number; scale: number; recorded: boolean } | null>(null)
   const onScreenDown = (e: PointerEvent) => {
     if (!canvas.current) return
+    // A button or a field over the picture (a message, the guides' menu) is its own.
+    if ((e.target as Element).closest?.('button, input, select, textarea, label, a')) return
     if (e.isPrimary) touches.current.clear()
     touches.current.set(e.pointerId, [e.clientX, e.clientY])
     if (touches.current.size === 2 && !adding && !following) {
@@ -1847,9 +1849,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }
     if (touches.current.size > 1) { press.current = null; return }
     const [fx, fy] = toFrac(e)
-    const hit = adding ? null : blurAt(fx, fy)
+    // Nothing is hit on the black around the picture (a blur is never drawn there).
+    const hit = adding || offPicture(fx, fy) ? null : blurAt(fx, fy)
     const base = hit !== null && hit === selected && !following ? state.current.tracks.find((x) => x.id === hit) ?? null : null
-    press.current = { x: e.clientX, y: e.clientY, fx, fy, hit, base, moved: false }
+    // (The cut's bar closes on this very press, before this: that is kept, so the tap that closes it plays nothing.)
+    press.current = { x: e.clientX, y: e.clientY, fx, fy, hit, base, moved: false, far: false, at: e.timeStamp, cut: !!cutBar || cutClosedBy.current === e.timeStamp }
     if (base) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
   const onScreenMove = (e: PointerEvent) => {
@@ -1865,6 +1869,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       return
     }
     const d = press.current
+    if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) d.far = true
     if (!d?.base) return
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return
     if (!d.moved) { d.moved = true; record(false) }
@@ -1878,12 +1883,28 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (touches.current.size > 0) { press.current = null; return }
     const d = press.current
     press.current = null
-    if (!d || d.moved) return
-    if (adding) { void addAt(d.fx, d.fy); return }
-    if (d.hit !== null) { setSelected(d.hit === selected ? null : d.hit); setSelectedSfx(null); setSelectedCue(null) }
-    else if (selected !== null) setSelected(null)
-    else if (selectedCue !== null) setSelectedCue(null)
+    // Only a tap: a drag is none.
+    if (!d || d.moved || d.far) return
+    if (adding) { if (!offPicture(d.fx, d.fy)) void addAt(d.fx, d.fy); return }
+    if (d.hit !== null && d.hit !== selected) { setSelected(d.hit); setSelectedSfx(null); setSelectedCue(null) }
+    // On nothing, or on the blur already selected: the selection is cleared (not by a press held long).
+    else if (selected !== null || selectedCue !== null || selectedSfx !== null || d.cut) { if (!e || e.timeStamp - d.at < 500) clearSelection() }
     else playPause()
+  }
+  const offPicture = (fx: number, fy: number) => fx < 0 || fx > 1 || fy < 0 || fy > 1
+  const clearSelection = () => {
+    if (following) return
+    setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutSel(null)
+  }
+  // A tap on an empty part of the row of the time and the play button clears the selection too.
+  const rowPress = useRef<{ x: number; y: number; at: number } | null>(null)
+  const onRowDown = (e: PointerEvent) => {
+    rowPress.current = (e.target as Element).closest?.('button, input, a, .sel-sfx') ? null : { x: e.clientX, y: e.clientY, at: e.timeStamp }
+  }
+  const onRowUp = (e: PointerEvent) => {
+    const d = rowPress.current
+    rowPress.current = null
+    if (d && !adding && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 500) clearSelection()
   }
 
   // ---------------------------------------------------------------- cuts
@@ -2232,11 +2253,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const setMode = (mode: BlurMode) => setLook({ ...look, mode })
   /** The cut stretch the user tapped on the timeline: its bar (as the selected clip's) offers to bring it back. Passing over a cut shows nothing. */
   const [cutSel, setCutSel] = useState<Range | null>(null)
+  /** When the last press that closed the cut's bar was. */
+  const cutClosedBy = useRef(-1)
   const cutBar = cutSel && cuts.some((c) => c[0] === cutSel[0] && c[1] === cutSel[1]) ? cutSel : null
   useEffect(() => {
     if (!cutSel) return
     // A tap anywhere but on the cut or its bar closes the bar.
-    const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.cut-bar, .tl-cut')) setCutSel(null) }
+    const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.cut-bar, .tl-cut')) { cutClosedBy.current = e.timeStamp; setCutSel(null) } }
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [cutSel])
@@ -2962,7 +2985,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </div>
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
         {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}
-        <div class="transport">
+        <div class="transport" onPointerDown={onRowDown} onPointerUp={onRowUp}>
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
             <button class={'round' + (playLocked && !playing ? ' locked' : '')} onClick={playPause} disabled={playLocked && !playing} aria-describedby={playLocked && !playing ? 'play-hint' : undefined} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}</button>
@@ -3046,6 +3069,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           speakerColor={(sp) => speakerColor(subStyle.color, sp, subStyle.speakerColors)}
           onScrub={scrubTo}
           onTap={sheet ? miniTap : undefined}
+          onEmptyTap={sheet && density === 'mini' ? undefined : clearSelection}
           onScrubStart={() => video.current?.pause()}
           selectedTrack={selected}
           onSelectTrack={(id) => { setSelected(id === selected ? null : id); setSelectedSfx(null); setSelectedCue(null) }}
