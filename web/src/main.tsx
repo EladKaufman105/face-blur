@@ -33,8 +33,8 @@ captureInstall()
 startServiceWorker().catch(() => false).then((reloading) => {
   if (reloading) return
   // The saved logo is read first, so the watermark that opens with an editor has it (a moment at most).
-  return Promise.race([loadLogo(), new Promise((r) => setTimeout(r, 1500))]).then(() => {
-    setLang(lang.value)
+  // The language's strings too (Arabic and Russian are files of their own).
+  return Promise.all([Promise.race([loadLogo(), new Promise((r) => setTimeout(r, 1500))]), setLang(lang.value)]).then(() => {
     applyTheme(theme.value)
     render(<App />, document.getElementById('app')!)
     // The "turn your phone" screen is its own root beside the app (so the app can be made inert under it).
