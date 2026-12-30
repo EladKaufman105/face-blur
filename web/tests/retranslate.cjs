@@ -48,10 +48,13 @@ eq('2: before it came', [back.map((c) => c.tr), back.map((c) => c.pend), shows(b
 let edited = bleep(done.map((c) => (c.id === 1 ? { ...c, text: 'שלום דני הטוב' } : c)), [1], [])
 eq('2: no stars stay', [edited[0].pend, shows(edited, [], 0)], ['translate', false])
 // (An approval given by hand does not come back with a bleep put back on.)
-const byHand = bleep(done, [1], []).map((c) => c)
-const approved = bleep(start, [], [1]).map((c) => (c.id === 2 ? { ...c, pend: undefined, ok: S.approvalStamp(c, words, new Set([1]), undefined, start) } : c))
-const offOn = bleep(bleep(approved, [1], []), [], [1])
-eq('2: no approval comes back', [offOn[1].ok, shows(offOn, [1], 1), byHand[0].tr], [undefined, false, A.tr])
+const under = bleep(start, [], [1]).map((c) => (c.id === 1 ? { ...c, tr: 'my words', trs: undefined, pend: undefined } : c))
+const approved = under.map((c) => (c.id === 1 ? { ...c, ok: S.approvalStamp(c, words, new Set([1]), undefined, under) } : c))
+// (The editor forgets an approval that no longer matches: here, once the bleep is off.)
+const off = bleep(approved, [1], []).map((c) => (c.ok && !S.approved(c, words, new Set(), undefined, approved) ? { ...c, ok: undefined } : c))
+eq('2: forgotten while off', off[0].ok, undefined)
+const offOn = bleep(off, [], [1])
+eq('2: no approval comes back', [offOn[0].tr, offOn[0].ok, offOn[0].pend, shows(offOn, [1], 0)], ['my words', undefined, 'check', false])
 // ---- 3: the typed one shows only after the check passes, and a new bleep runs it again
 const check = R.autoWork(done, x([1])).check[0]
 eq('3: fail keeps it hidden', [shows(R.checked(done, check, false, x([1])), [1], 1)], [false])
