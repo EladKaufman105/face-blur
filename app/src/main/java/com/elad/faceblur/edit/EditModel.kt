@@ -1269,7 +1269,10 @@ class EditModel(
             val byHand = cs.any { it.otherText.isNotBlank() && it.trm == null }
             val mine = byHand && was.pend == 0 && cs.none { "**" in it.otherText } && onlyUnmasked(was.source, source)
             // Only when the sentence's text is another one now: with the same text what is there stays (a correction typed since).
-            val back = cs.map { c -> c.kept.lastOrNull { it.src == source }?.takeIf { !byHand || it.tr == c.otherText } }
+            // Nor does one that was made from an older text and would be hidden: it is made again instead.
+            val back = cs.map { c ->
+                c.kept.lastOrNull { it.src == source }?.takeIf { (!byHand || it.tr == c.otherText) && (bleeps.isEmpty() || it.trm == null || it.trm == source) }
+            }
             if ((source != was.source || stale) && back.all { it != null }) {
                 for ((c, k) in cs.zip(back)) {
                     c.setOther(k!!.tr)
@@ -1283,9 +1286,11 @@ class EditModel(
             }
             // Hidden before the change too: it stays as it was.
             if (!was.shown && was.pend == 0 && !stale) continue
-            // Made again only when the sentence's own text is another one now (or it waited already): what a person wrote on
-            // another line stays, hidden until they approve it.
-            val again = !mine && (source != was.source || stale || was.pend != 0)
+            // Made again only when the sentence's own text is another one now (or it waited already), or when it showed and is the
+            // translator's from an older text (the words were corrected since): what a person wrote on another line stays, hidden
+            // until they approve it.
+            val older = was.shown && cs.all { it.trm != null } && cs.any { it.trm != source }
+            val again = !mine && (source != was.source || stale || older || was.pend != 0)
             val pend = if (again && autoTranslatable(cs, persian)) PEND_TRANSLATE else 0
             cs.forEach { it.pend = pend }
         }

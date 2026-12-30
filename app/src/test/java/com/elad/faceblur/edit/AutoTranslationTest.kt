@@ -360,4 +360,38 @@ class AutoTranslationTest {
             assertFalse(n.cues[0].en, "Hello" in n.cues[0].en)
         }
     }
+
+    /** A showing translation of the translator's, whose words were corrected since: a bleep elsewhere makes it again. */
+    @Test
+    fun aCorrectedLineIsTranslatedAgainByABleepElsewhere() {
+        fun corrected(spoken: String = "נתראה מחר בבוקר מאוד", typed: Boolean = false) = model().also { m ->
+            val job = m.sentenceJob(m.cues[1].id, true)
+            if (job != null) m.fillIfUnchanged(job, "See you tomorrow morning", true)
+            else {
+                m.setCueText(m.cues[1].id, m.cues[1].srcText, "")
+                assertTrue(m.fillIfUnchanged(m.sentenceJob(m.cues[1].id, true)!!, "See you tomorrow morning", true))
+            }
+            m.editCueTexts(m.cues[1].id, spoken, m.cues[1].en)
+            if (typed) m.editCueTexts(m.cues[1].id, spoken, "mine")
+        }
+        val m = corrected()
+        m.bleep()
+        val item = m.autoWork(true).single { it.job.group == m.cues[1].group }
+        assertFalse(m.shows(1))
+        assertTrue(m.arrived(item, "See you very early"))
+        assertTrue(m.shows(1))
+        for (other in listOf(corrected(typed = true), corrected("پدر من خیلی خوب است"))) {
+            other.bleep()
+            assertTrue(other.autoWork(true).none { it.job.group == other.cues[1].group })
+        }
+        // Bleeped in itself, translated, and un-bleeped while another word stays bleeped: the older text's translation would be
+        // hidden, so it is made again rather than brought back.
+        val n = corrected()
+        n.bleep(1, 1)
+        n.arrived(n.autoWork(true).single(), "See **** very early")
+        n.bleep(0, 1)
+        n.autoWork(true).forEach { n.arrived(it, "Hello dear ****") }
+        n.bleep(1, 1)
+        assertEquals(1, n.autoWork(true).count { it.job.group == n.cues[1].group })
+    }
 }

@@ -4,6 +4,7 @@
 // (here a subtitle is its own sentence). ui/useRetranslate.ts runs the translator.
 import { approved, maskCue, maskWarning, trVisible, type Cue, type Orphans, type Word } from './subtitles'
 import { lineIsPersian } from './linetranslate'
+import { guessLang } from './translate'
 
 export type BleepCtx = { words: Word[]; bleeped: Set<number>; orphans?: Orphans }
 
@@ -24,6 +25,9 @@ export function typedHidden(cues: Cue[], next: Cue[], before: BleepCtx, after: B
 export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engine: boolean): Cue[] {
   // All of "before" first, then all of "after": what is worked out once per set of bleeps isn't worked out again for every subtitle.
   const old = cues.map((c) => (c.tr?.trim() ? { shown: !c.pend && showsTr(c, before, cues), was: source(c, before) } : null))
+  // The whole document's language, read once however many lines are queued.
+  let doc: ReturnType<typeof guessLang> | undefined
+  const whole = () => (doc ??= guessLang(cues.map((q) => q.text).join(' ')))
   return cues.map((c, i) => {
     const o = old[i]
     if (!o || !c.tr) return c
@@ -40,15 +44,18 @@ export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engi
     const mine = byHand && !c.pend && !c.tr.includes('**') && onlyUnmasked(was, now)
     // Only when the subtitle's text is another one now: with the same text what is there stays (a correction typed since).
     const prior = now !== was || stale ? [...(kept ?? [])].reverse().find((k) => k.src === now) : undefined
-    const back = prior && (!byHand || prior.tr === c.tr) ? prior : undefined
+    // Nor does one that was made from an older text and would be hidden: it is made again instead.
+    const back = prior && (!byHand || prior.tr === c.tr) && (!after.bleeped.size || !prior.trs || prior.trs === now) ? prior : undefined
     // An approval does not come back with it: it is asked again.
     if (back) return { ...with_, tr: back.tr, trs: back.trs, trm: back.trm, ok: undefined, pend: undefined }
     // Hidden before the change too: it stays as it was.
     if (!shown && !c.pend && !stale) return with_
-    // Made again only when this subtitle's own text is another one now (or it waited already): what a person wrote on another
-    // line stays, hidden until they approve it. Persian is never sent to the translator.
-    const again = !mine && (now !== was || stale || !!c.pend)
-    return { ...with_, pend: again && engine && !!c.text.trim() && !lineIsPersian(c, cues) ? 'translate' : undefined }
+    // Made again only when this subtitle's own text is another one now (or it waited already), or when it showed and is the
+    // translator's from an older text (the words were corrected since): what a person wrote on another line stays, hidden until
+    // they approve it. Persian is never sent to the translator.
+    const older = shown && !!c.trs && c.trs !== now
+    const again = !mine && (now !== was || stale || older || !!c.pend)
+    return { ...with_, pend: again && engine && !!c.text.trim() && !lineIsPersian(c, cues, whole) ? 'translate' : undefined }
   })
 }
 

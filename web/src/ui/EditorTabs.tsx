@@ -212,13 +212,14 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
     setRun({ stage: 'translate', p: 0 })
     try {
       const ordered = [...cues].sort((a, b) => a.start - b.start)
+      const at = new Map(latest.current.map((c) => [c.id, c]))
       // What is translated is what the video shows (the bleeped words masked), so the translation can't give one away.
       const orph = orphansOf(latest.current, bleeped, words)
       const sent = ordered.map((c) => (maskOn ? maskCue(c, words, bleeped, orph) : c.text))
       const out = await translateAll(sent, from, to, (stage, p) => setRun({ stage, p }))
       if (!alive.current) return
       const byId = new Map(ordered.map((c, k) => [c.id, [out[k], sent[k]] as [string, string]]))
-      onCues(latest.current.map((c) => { const r = byId.get(c.id); return r ? { ...c, tr: r[0], trs: r[1], trm: undefined, ok: undefined, pend: undefined, kept: undefined } : c }), true)
+      onCues(latest.current.map((c) => { const r = byId.get(c.id), was = at.get(c.id); return r && was && c.tr === was.tr && c.text === was.text ? { ...c, tr: r[0], trs: r[1], trm: undefined, ok: undefined, pend: undefined, kept: undefined } : c }), true)
       if (shown.current === 'src') onShow('both')
     } catch (e) {
       onAttention?.()

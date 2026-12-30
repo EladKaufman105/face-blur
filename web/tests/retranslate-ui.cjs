@@ -202,6 +202,17 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     if ((await p.evaluate(() => window.__tr.length)) === asked) fail('a translation from before the new one came back: ' + (await value()))
     await toggle()
     await translateAgain()
+    // ---- what is typed while the whole video is being translated stays
+    await p.evaluate(() => { localStorage.slow = '3000' })
+    await sub('make')
+    await p.click('.translate-go')
+    await sub('list')
+    await line(0)
+    await p.fill(open + ' .cue-tr', 'my own careful words')
+    await p.waitForTimeout(10000)
+    if ((await value()) !== 'my own careful words') fail('the answer replaced what was typed: ' + (await value()))
+    await p.evaluate(() => { delete localStorage.slow })
+    await translateAgain()
     await p.evaluate(() => { localStorage.slow = '1' })
     await line(1)
     await word(2) // waits

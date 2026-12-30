@@ -960,3 +960,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A bleep added during the export's wait is not counted in "not ready". [app, web]
 - The app's automatic translation run is not stopped when the editor closes. [app] (`edit/AutoTranslate.kt`)
 - `CensorShotsTest.narrowWithLargeText` checks little. [app]
+- Joining a sentence that waits after an un-bleep can leave `****` in a video without bleeps. [app]
+- The speed test's time limit for a tap on a long video is too loose to catch a small slowdown. [web] (`tests/retranslate.cjs`)
+- An approved translation of the bleeped line is hidden without a notice after un-bleep and bleep again. [app, web]

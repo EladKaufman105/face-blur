@@ -8,9 +8,9 @@ export type LineCtx = { cues: Cue[]; words: Word[]; bleeped: Set<number>; maskOn
 export const lineSource = (c: Cue, x: LineCtx) => (x.maskOn ? maskCue(c, x.words, x.bleeped, x.orphans) : c.text)
 
 /** Persian is never translated (older versions of the app made it): as the whole document reads, or the line alone. */
-export function lineIsPersian(c: Cue, cues: Cue[]): boolean {
+export function lineIsPersian(c: Cue, cues: Cue[], whole = () => guessLang(cues.map((q) => q.text).join(' '))): boolean {
   const own = guessLang(c.text)
-  return own === 'fa' || (own === 'ar' && guessLang(cues.map((q) => q.text).join(' ')) === 'fa')
+  return own === 'fa' || (own === 'ar' && whole() === 'fa')
 }
 
 /**

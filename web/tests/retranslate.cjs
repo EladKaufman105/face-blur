@@ -123,6 +123,16 @@ lang = bleep(lang, [1], [])
 lang = L.lineResult(1, A.text, lang[0].tr, 'Привет дорогой Дани', { cues: lang, words, bleeped: new Set(), maskOn: true })
 lang = bleep(lang, [], [1])
 eq('language: bleep again', [lang[0].tr, lang[0].pend, shows(lang, [1], 0)], ['Привет дорогой Дани', 'translate', false])
+// ---- a showing translation of the translator's, whose words were corrected since: a bleep elsewhere makes it again
+let fixed = [A, { ...B, trs: B.text }]
+fixed = fixed.map((c) => (c.id === 2 ? { ...c, text: c.text + ' מאוד' } : c))
+let after = bleep(fixed, [], [1])
+eq('older text: queued', [after[1].pend, shows(after, [1], 1)], ['translate', false])
+after = R.arrived(after, R.autoWork(after, x([1])).find((i) => i.id === 2), 'See you very soon', x([1]))
+eq('older text: made again', shows(after, [1], 1), true)
+eq('older text: typed is not queued', bleep(fixed.map((c) => (c.id === 2 ? { ...c, ...S.typedTr('mine') } : c)), [], [1])[1].pend, undefined)
+eq('older text: Persian is not queued', bleep(fixed.map((c) => (c.id === 2 ? { ...c, text: 'پدر من خیلی خوب است' } : c)), [], [1])[1].pend, undefined)
+
 // ---- a tap on a long video is quick (the work of each set of bleeps is done once: it was seconds)
 const long = Array.from({ length: 1500 }, (_, i) => ({ id: i, start: i * 3, end: i * 3 + 2, text: 'שלום דני', wi: [i * 2, i * 2 + 1], tr: 'Hello Danny', trs: 'שלום דני' }))
 const lw = W(long.flatMap((c) => [['שלום', c.start], ['דני' + c.id, c.start + 0.5]]))
