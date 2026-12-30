@@ -47,6 +47,11 @@ eq('2: before it came', [back.map((c) => c.tr), back.map((c) => c.pend), shows(b
 // (The text changed since: made again, and never shown with its stars.)
 let edited = bleep(done.map((c) => (c.id === 1 ? { ...c, text: 'שלום דני הטוב' } : c)), [1], [])
 eq('2: no stars stay', [edited[0].pend, shows(edited, [], 0)], ['translate', false])
+// (An approval given by hand does not come back with a bleep put back on.)
+const byHand = bleep(done, [1], []).map((c) => c)
+const approved = bleep(start, [], [1]).map((c) => (c.id === 2 ? { ...c, pend: undefined, ok: S.approvalStamp(c, words, new Set([1]), undefined, start) } : c))
+const offOn = bleep(bleep(approved, [1], []), [], [1])
+eq('2: no approval comes back', [offOn[1].ok, shows(offOn, [1], 1), byHand[0].tr], [undefined, false, A.tr])
 // ---- 3: the typed one shows only after the check passes, and a new bleep runs it again
 const check = R.autoWork(done, x([1])).check[0]
 eq('3: fail keeps it hidden', [shows(R.checked(done, check, false, x([1])), [1], 1)], [false])

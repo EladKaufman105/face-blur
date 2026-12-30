@@ -27,8 +27,9 @@ export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engi
     // Only when the subtitle's text is another one now: with the same text what is there stays (a correction typed since).
     const back = now !== was || stale ? [...(kept ?? [])].reverse().find((k) => k.src === now) : undefined
     if (back) {
-      const q: Cue = { ...with_, tr: back.tr, trs: back.trs, trm: back.trm, ok: back.ok, pend: undefined }
-      return showsTr(q, after, cues) ? q : { ...q, pend: 'check' }
+      // An approval does not come back with it: what was approved is checked (or asked about) again.
+      const q: Cue = { ...with_, tr: back.tr, trs: back.trs, trm: back.trm, ok: undefined, pend: undefined }
+      return showsTr(q, after, cues) || !engine ? q : { ...q, pend: 'check' }
     }
     // Hidden before the change too: it stays as it was.
     if (!shown && !c.pend && !stale) return with_

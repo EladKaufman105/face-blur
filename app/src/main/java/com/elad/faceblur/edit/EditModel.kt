@@ -1272,7 +1272,8 @@ class EditModel(
                 for ((c, k) in cs.zip(back)) {
                     c.setOther(k!!.tr)
                     c.trm = k.trm
-                    c.ok = k.ok
+                    // An approval does not come back with it: what was approved is checked (or asked about) again.
+                    c.ok = null
                     c.pend = 0
                 }
                 dirty()
