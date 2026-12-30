@@ -174,7 +174,7 @@ class StoreShotsTest {
         NewCue(980, 3010, "اليوم نتحدث مع داني.", "Today, we're talking with Danny.", "en", null),
         NewCue(3010, 4480, "هيا نبدأ!", "Let's get started!", "en", null),
     ) else listOf(
-        NewCue(980, 3010, "Сегодня мы говорим с Данни.", "Today, we're talking with Danny.", "en", null),
+        NewCue(980, 3010, "Сегодня мы говорим с Дани.", "Today, we're talking with Danny.", "en", null),
         NewCue(3010, 4480, "Давайте начнём!", "Let's get started!", "en", null),
     )
 
