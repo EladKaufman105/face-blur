@@ -95,6 +95,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   const blurred = job.blur ?? (job.tracks.length > 0 || !!job.twoSteps)
   /** Subtitles that may show a bleeped word when the video was exported (its export asked, and the file asks too). */
   const maskWarnedN = job.showsBleeps ? 0 : job.maskWarned ?? 0
+  const left = job.translationsLeft ?? 0
   const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
   if (error) {
@@ -160,6 +161,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
       {!mp3 && blurred && <p class="small muted review-note"><WarnLineIcon size={16} /><span>{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</span></p>}
       {!mp3 && !blurred && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
+      {!mp3 && left > 0 && <p class="small left-note" role="status" style="margin:0;color:var(--primary)">{left === 1 ? t('התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.') : t('התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.', left)}</p>}
       {downloaded && <p class="small muted downloaded-note" role="status" style="margin:0">{t('הקובץ נשמר בתיקיית ההורדות של הדפדפן. אם לא מצאת אותו, חפש בהיסטוריית ההורדות.')}</p>}
       {!downloaded && !mp3 && !blurred && !((job.words?.length ?? 0) > 0) && <p class="small muted review-note">{t('כדאי לצפות בסרטון לפני שמפרסמים.')}</p>}
       <div class="actions">

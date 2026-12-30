@@ -229,7 +229,7 @@ object SubtitleEngine {
      * One text to translate: [text] in [from], into [to] ("he", "en", "ar" or "ru"). [from] "" means
      * the text is kept as it is.
      */
-    class Item(val text: String, val from: String, val to: String)
+    data class Item(val text: String, val from: String, val to: String)
 
     /**
      * What to translate for the (spoken-side, English-side) text [pairs] with spoken languages

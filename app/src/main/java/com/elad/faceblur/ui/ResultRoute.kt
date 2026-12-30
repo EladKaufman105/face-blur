@@ -54,6 +54,7 @@ internal fun DoneRoute(s: UiState.Done, srtCtrl: EditorController?, onEdit: () -
     val hasWords = srtCtrl != null && srtCtrl.model.cues.isNotEmpty()
     // The subtitles as .srt files (the hidden words as in the video, the times of the cut video): always offered when there are subtitles.
     val saveSrt = if (srtCtrl != null && hasWords) rememberSrtSave(srtCtrl) else null
+    if (srtCtrl != null) SrtSaveDialogs(srtCtrl)
     val playback = rememberResultPlayback(uri, s.info.aspect)
     ResultSurface { modifier ->
         ResultScreen(

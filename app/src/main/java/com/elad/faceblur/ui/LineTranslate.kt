@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -39,6 +38,13 @@ internal enum class HiddenKind {
     SAYS,
     ASK_PERSIAN,
     SAYS_PERSIAN,
+
+    /** Nothing can be approved: a bleep covers a word that isn't known. */
+    UNKNOWN,
+    UNKNOWN_PERSIAN,
+
+    /** A new translation, or the check of this one, is on its way. */
+    TRANSLATING,
 }
 
 internal val HiddenKind.canApprove get() = this == HiddenKind.ASK || this == HiddenKind.ASK_PERSIAN
@@ -46,19 +52,28 @@ internal val HiddenKind.canApprove get() = this == HiddenKind.ASK || this == Hid
 /** For [c] as it is now (null: its translation is not hidden). */
 internal fun hiddenKind(ctrl: EditorController, c: Cue): HiddenKind? {
     if (!ctrl.translationHidden(c)) return null
-    return hiddenKindOf(ctrl.model.translationSaysBleeped(c), ctrl.isPersian(c))
+    return hiddenKindOf(
+        ctrl.model.translationSaysBleeped(c),
+        ctrl.isPersian(c),
+        c.group in ctrl.autoTranslate.coming,
+        ctrl.model.approvalStamp(c).isEmpty(),
+    )
 }
 
-internal fun hiddenKindOf(says: Boolean, persian: Boolean): HiddenKind = when {
-    persian -> if (says) HiddenKind.SAYS_PERSIAN else HiddenKind.ASK_PERSIAN
-    else -> if (says) HiddenKind.SAYS else HiddenKind.ASK
+internal fun hiddenKindOf(says: Boolean, persian: Boolean, coming: Boolean = false, unknown: Boolean = false): HiddenKind = when {
+    coming -> HiddenKind.TRANSLATING
+    persian -> if (says) HiddenKind.SAYS_PERSIAN else if (unknown) HiddenKind.UNKNOWN_PERSIAN else HiddenKind.ASK_PERSIAN
+    else -> if (says) HiddenKind.SAYS else if (unknown) HiddenKind.UNKNOWN else HiddenKind.ASK
 }
 
 internal fun hiddenText(kind: HiddenKind): String = when (kind) {
-    HiddenKind.ASK -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו והצג אותו.")
+    HiddenKind.ASK -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, והצג אותו.")
     HiddenKind.SAYS -> t("התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.")
-    HiddenKind.ASK_PERSIAN -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו, ואז אפשר להציג אותו.")
+    HiddenKind.ASK_PERSIAN -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, ואז אפשר להציג אותו.")
     HiddenKind.SAYS_PERSIAN -> TranslationNotes.persianHidden()
+    HiddenKind.UNKNOWN -> t("התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. תרגם שוב, או בטל את הצפצוף הזה.")
+    HiddenKind.UNKNOWN_PERSIAN -> t("התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. אין תרגום מפרסית, אז בטל את הצפצוף הזה.")
+    HiddenKind.TRANSLATING -> t("מתרגם…")
 }
 
 /**
@@ -77,7 +92,7 @@ internal fun TranslationLabelRow(state: LineTranslate, onTranslate: () -> Unit, 
             enabled = state == LineTranslate.READY,
             shape = PanelCorners,
             contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.XS),
-            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Feature.SUBTITLES.tint, contentColor = Color(0xFF1B1B1B)),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Feature.SUBTITLES.tint, contentColor = Feature.SUBTITLES.onTint),
             modifier = (if (shown) Modifier.testTag(Tags.LINE_TRANSLATE) else Modifier.alpha(0f).clearAndSetSemantics {}).heightIn(min = ButtonHeight),
         ) {
             Icon(AppIcons.Translate, null, Modifier.size(18.dp))

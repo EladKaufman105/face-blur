@@ -17,6 +17,9 @@ import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
 import { giveUpHebrew } from '../lib/hebrewoffer'
 import { useTask } from '../lib/tasks'
 import { hiddenKind } from '../lib/linetranslate'
+import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
+import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
+import { useRetranslate } from './useRetranslate'
 import { useLineTranslate } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
@@ -66,7 +69,7 @@ import { isMemoryError } from '../lib/memerr'
 import { useWakeLock } from '../lib/wakelock'
 import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
 import type { AnalysisStats } from '../lib/analysis-stats'
-import { translateCues, translateNote } from '../lib/translate'
+import { translateCues, translateNote, canTranslate } from '../lib/translate'
 import { releaseSpeechForExport, speechEnvelope } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
@@ -1494,7 +1497,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const setSfxH = (v: SfxClip[] | ((s: SfxClip[]) => SfxClip[])) => { record(); setSfx(v) }
   const setCuesH = (v: Cue[], step = false) => { record(!step); setCues(v) }
   /** Bleeped words are part of the undo steps (a quick run of taps is one). */
-  const setBleepedH = (v: Set<number>) => { record(true); setBleeped(v) }
+  const setBleepedH = (v: Set<number>) => {
+    record(true)
+    setBleeped(v)
+    // A translation that showed is brought back or waits to be made again (lib/retranslate.ts): the same undo step.
+    const { cues: now, words: w, bleeped: was } = state.current
+    const from = { words: w, bleeped: was, orphans: orphansOf(now, was, w) }, to = { words: w, bleeped: v, orphans: orphansOf(now, v, w) }
+    const next = afterBleeps(now, from, to, canTranslate())
+    setCues(next)
+    // Translations typed by hand that this change hides: said, so that it is no surprise.
+    const hid = subStyle.maskBleeped === false ? 0 : typedHidden(now, next, from, to)
+    if (hid > 0) setNotice(hid === 1 ? t('תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו') : t('%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם', hid))
+  }
   /** The subtitles replaced as one undo step, with the words and the bleeps that belong to them. */
   const replaceSubs = (c: Cue[], w: Word[], b: Set<number>) => { record(false); setCues(c); setWords(w); setBleeped(b) }
   const setTracksH = (v: Track[] | ((s: Track[]) => Track[]), merge = false) => { record(merge); setTracks(v) }
@@ -2310,12 +2324,48 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const lineCtx = { cues, words, bleeped, maskOn: subStyle.maskBleeped !== false, orphans }
   const lineTr = useLineTranslate(lineCtx, subsBusy || tplBusy, (next) => setCuesH(next, true), setNotice)
   /** "I checked, show it": this translation as it is now, one undo step. */
-  const approveTr = (id: number) => setCuesH(cues.map((c) => (c.id === id ? { ...c, ok: approvalStamp(c, words, bleeped, orphans, cues) } : c)), true)
+  const approveTr = (id: number) => {
+    const c = cues.find((q) => q.id === id)
+    const ok = c && approvalStamp(c, words, bleeped, orphans, cues)
+    // Nothing that can be approved: no undo step for nothing.
+    if (ok) setCuesH(cues.map((q) => (q.id === id ? { ...q, ok, pend: undefined } : q)), true)
+  }
+  const retr = useRetranslate(cues, { words, bleeped, orphans }, subStyle.maskBleeped !== false,
+    (c, all) => !showsTr(c, { words, bleeped, orphans }, all), setCues, setNotice)
   // An approval that no longer matches is forgotten, so going back to what was approved asks again.
   useLayoutEffect(() => {
     if (cues.every((c) => !c.ok || approved(c, words, bleeped, orphans, cues))) return
     setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans, cues) ? c : { ...c, ok: undefined })))
   }, [cues, words, bleeped, orphans])
+  // Read again after a wait, so the export is of what is there then.
+  const startExport = useRef<(left?: number, confirmed?: MaskGate) => void>(() => {})
+  const gate = () => maskGate(cues, { words, bleeped, orphans }, subStyle.maskBleeped !== false)
+  const [waitingExport, setWaitingExport] = useState(false)
+  useTask('retranslate-wait', waitingExport ? { kind: 'translate', label: t('מחכה לתרגום…'), progress: null } : null)
+  startExport.current = (left, confirmed) => {
+      // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
+      // Face detection still running (blur on): nothing partly blurred is ever exported, the button waits for it.
+      if (tplBusy || soundBlocked || rerunProgress !== null) { setExportOpen(false); return }
+      // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
+      if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
+      setExportOpen(false)
+      saveExportOptions(exportOpts)
+      // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one. (An MP3 has no text.)
+      if (left === undefined && retr.coming.size > 0 && exportOpts.format !== 'mp3') {
+        if (waitingExport) return
+        const asked = gate()
+        setWaitingExport(true)
+        void retr.settle().then((n) => { setWaitingExport(false); startExport.current(n, asked) })
+        return
+      }
+      // The editor stayed open while it waited: asked again of what would be written now.
+      if (confirmed && worseThan(gate(), confirmed)) {
+        setExportOpen(true)
+        setNotice(t('בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.'))
+        return
+      }
+      onExport({ translationsLeft: left, blur: analyzed, file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+  }
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: atShown(selCue),
@@ -2643,6 +2693,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             srtCues={() => cutCues(exportedCues(), cutMap)}
             onBusy={setSubsBusy}
             onLost={setLost}
+            onSrtWait={retr.coming.size === 0 ? null : async () => {
+              setWaitingExport(true)
+              const left = await retr.settle()
+              setWaitingExport(false)
+              if (left > 0) setNotice(left === 1 ? t('התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.') : t('התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.', left))
+            }}
             onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
             hidden={tab !== 'subs'}
             part={narrow ? subsPart : undefined}
@@ -3254,16 +3310,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         options={exportOpts}
         onChange={setExportOpts}
         onClose={() => setExportOpen(false)}
-        onGo={() => {
-          // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
-          // Face detection still running (blur on): nothing partly blurred is ever exported, the button waits for it.
-          if (tplBusy || soundBlocked || rerunProgress !== null) { setExportOpen(false); return }
-          // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
-          if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
-          setExportOpen(false)
-          saveExportOptions(exportOpts)
-          onExport({ blur: analyzed, file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
-        }}
+        onGo={() => startExport.current()}
       />
     )}
     </>

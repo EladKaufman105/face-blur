@@ -13,6 +13,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
+import { maskGate, worseThan } from '../lib/retranslate'
 import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, typedTr, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { hiddenKind } from '../lib/linetranslate'
 import { TrHidden, TrLabel, type LineTranslate } from './LineTranslate'
@@ -211,13 +212,14 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
     setRun({ stage: 'translate', p: 0 })
     try {
       const ordered = [...cues].sort((a, b) => a.start - b.start)
+      const at = new Map(latest.current.map((c) => [c.id, c]))
       // What is translated is what the video shows (the bleeped words masked), so the translation can't give one away.
       const orph = orphansOf(latest.current, bleeped, words)
       const sent = ordered.map((c) => (maskOn ? maskCue(c, words, bleeped, orph) : c.text))
       const out = await translateAll(sent, from, to, (stage, p) => setRun({ stage, p }))
       if (!alive.current) return
       const byId = new Map(ordered.map((c, k) => [c.id, [out[k], sent[k]] as [string, string]]))
-      onCues(latest.current.map((c) => { const r = byId.get(c.id); return r ? { ...c, tr: r[0], trs: r[1] } : c }), true)
+      onCues(latest.current.map((c) => { const r = byId.get(c.id), was = at.get(c.id); return r && was && (c.tr ?? '') === (was.tr ?? '') && c.text === was.text ? { ...c, tr: r[0], trs: r[1], trm: undefined, ok: undefined, pend: undefined, kept: undefined } : c }), true)
       if (shown.current === 'src') onShow('both')
     } catch (e) {
       onAttention?.()
@@ -262,7 +264,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
             ))}
           </div>
           <PanelActions>
-            <ActionItem danger icon={<DeleteIcon size={22} />} label={t('מחק את התרגום')} onClick={() => { onCues(cues.map(({ tr, trs, trm, ...c }) => c), true); onShow('src') }} />
+            <ActionItem danger icon={<DeleteIcon size={22} />} label={t('מחק את התרגום')} onClick={() => { onCues(cues.map(({ tr, trs, trm, ok, pend, kept, ...c }) => c), true); onShow('src') }} />
           </PanelActions>
         </>
       )}
@@ -405,7 +407,7 @@ export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number }
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
+export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onSrtWait, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
   /** "Translate" for one subtitle, and approving a hidden translation (both kept by the editor). */
   line: LineTranslate; onApprove: (id: number) => void
   /** The shift of all the subtitles and "no gaps". */
@@ -434,6 +436,8 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   style: SubStyle; onStyle: (s: SubStyle) => void; time: number; onSeek: (t: number) => void
   /** The subtitles as the export shows them (bleeped words hidden, times after the cuts): what "Save subtitles (SRT)" writes. */
   srtCues: () => Cue[]
+  /** Set while translations are on their way after a bleep: a saved .srt waits for them. */
+  onSrtWait?: (() => Promise<void>) | null
   /** Something here is running (speech, speakers, translation): the editor keeps this tab mounted while it does, and marks its group. */
   onBusy?: (b: boolean) => void
   /** Another group is open: the tab stays mounted for its jobs, and does not move the video. */
@@ -581,6 +585,20 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const edit = (id: number, patch: Partial<Cue>) => onCues(cues.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   // The file has every word as typed: with bleeped words it asks first.
   const [srtAsk, setSrtAsk] = useState<false | 'edit' | 'shown' | 'mask'>(false)
+  // What the file is made of and asked about, as it is when the wait is over (the editor stays open meanwhile).
+  const latestSrt = useRef({ cues: srtCues, gate: () => maskGate(cues, { words, bleeped, orphans }, style.maskBleeped !== false) })
+  latestSrt.current = { cues: srtCues, gate: () => maskGate(cues, { words, bleeped, orphans }, style.maskBleeped !== false) }
+  /** The file as the export has it, after the translations on their way. */
+  const saveExported = async () => {
+    setSrtAsk(false)
+    if (!onSrtWait) return saveSrt(srtCues())
+    const asked = latestSrt.current.gate()
+    await onSrtWait()
+    const now = latestSrt.current.gate()
+    // It may show more than was asked about: asked again, nothing is saved.
+    if (worseThan(now, asked)) return setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
+    saveSrt(latestSrt.current.cues())
+  }
   const saveSrt = (list: Cue[]) => {
     setSrtAsk(false)
     const a = document.createElement('a')
@@ -594,7 +612,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const srtShowsBleeps = style.maskBleeped === false && bleeped.size > 0
   /** Subtitles that may show a bleeped word (edited so that it is in none of their words): the file asks first, as the export sheet does. */
   const maskWarnedN = style.maskBleeped !== false ? cues.filter((c) => maskWarning(c, words, bleeped, orphans)).length : 0
-  const srtMasked = () => (maskWarnedN > 0 ? setSrtAsk('mask') : srtShowsBleeps ? setSrtAsk('shown') : saveSrt(srtCues()))
+  const srtMasked = () => (maskWarnedN > 0 ? setSrtAsk('mask') : srtShowsBleeps ? setSrtAsk('shown') : saveExported())
   /** For editing: every word as typed (asks first when words are bleeped). */
   const srt = () => saveSrt(cues.map(showing.at))
   const busy = run !== null && run.stage !== 'error'
@@ -733,7 +751,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       <div class="confirm srt-ask" role="alertdialog" aria-label={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}>
         <span class="small">{srtAsk === 'mask' ? (maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)) : t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}</span>
         <PanelPair>
-          <button class="btn danger-btn srt-ask-yes" onClick={srtAsk === 'shown' || srtAsk === 'mask' ? () => saveSrt(srtCues()) : srt}>{t('שמור')}</button>
+          <button class="btn danger-btn srt-ask-yes" onClick={srtAsk === 'shown' || srtAsk === 'mask' ? () => void saveExported() : srt}>{t('שמור')}</button>
           <button class="btn tonal srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
         </PanelPair>
       </div>
@@ -861,7 +879,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                   <div key={c.id} data-cue={c.id} class={'clip closed' + (now ? ' now' : '')}>
                     <div class="line-wrap">
                       {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
-                      <LineRow c={c} at={at.start} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(at.start + 0.01) }} />
+                      <LineRow c={trHidden === 'translating' ? { ...c, tr: '' } : c} at={at.start} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(at.start + 0.01) }} />
                     </div>
                     {warnP}
                     {trP}

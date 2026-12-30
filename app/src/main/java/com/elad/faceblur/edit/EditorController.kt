@@ -393,7 +393,11 @@ class EditorController(
     private var sliderGesture = false
     private var rebuildPending = false
 
+    /** Translations on their way after a change of the bleeps. */
+    val autoTranslate by lazy { AutoTranslate(this, appContext, scope) { sync() } }
+
     private fun sync() {
+        autoTranslate.review()
         version = model.version
         rebuildVoice()
         if (selectedId != null && model.track(selectedId!!) == null) selectedId = null
@@ -1307,6 +1311,7 @@ class EditorController(
         val c = model.cue(id) ?: return LineTranslate.HIDDEN
         if (!hasTranslation) return LineTranslate.HIDDEN
         if (translatingGroup == c.group && subsProgress != null) return LineTranslate.RUNNING
+        if (draft == null && c.group in autoTranslate.coming) return LineTranslate.RUNNING
         val needs = if (draft == null) model.needsTranslation(id, audio.maskWords) else model.withDraft(draft) { model.needsTranslation(id, audio.maskWords) } == true
         return when {
             !needs -> LineTranslate.HIDDEN
@@ -1492,7 +1497,12 @@ class EditorController(
 
     fun changeAudio(a: AudioEdit) {
         if (a == audio) return
+        val masking = a.maskWords != audio.maskWords
         audio = a
+        if (masking) {
+            autoTranslate.review()
+            version = model.version
+        }
         dspVersion = -1
         rebuildVoice()
         voiceApplier()
@@ -2706,11 +2716,22 @@ class EditorController(
     /** Bleeps the recording's word [k] or puts it back. Returns true when it stays bleeped because a neighbour's bleep covers it. */
     fun toggleBleepWord(k: Int): Boolean {
         val was = k in model.bleepedSet()
+        val typed = model.cues.filter { it.trm == null && it.otherText.isNotBlank() && !translationHidden(it) }.mapTo(HashSet()) { it.id }
         val on = model.toggleBleepWord(k)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
         if (was && on) return true
-        if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
+        // Translations typed by hand that this tap hides: said, so that it is no surprise.
+        val hid = model.cues.count { it.id in typed && it.pend == 0 && translationHidden(it) }
+        val says = listOfNotNull(
+            if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.") else null,
+            when {
+                hid == 0 -> null
+                hid == 1 -> t("תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו")
+                else -> t("%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם").format(hid)
+            },
+        )
+        if (says.isNotEmpty()) notice = says.joinToString("\n")
         return false
     }
 
@@ -2780,6 +2801,71 @@ class EditorController(
     val srtLeftOut: Int get() {
         @Suppress("UNUSED_VARIABLE") val v = version
         return model.automaticSrtLeftOut()
+    }
+
+    /** What of the video may show a bleeped word now: asked about before an export or a save, and again when the wait is over. */
+    fun maskGate() = MaskGate(
+        warned = maskWarned.mapTo(HashSet()) { "${it.id}\n${it.he}\n${it.en}" },
+        shown = if (audio.maskWords) emptySet() else model.bleeps.map { it.key to it.value }.toSet(),
+    )
+
+    /**
+     * Waits for the translations on their way, then asks again of what will be written.
+     * @return how many are left out, or null when it may show more than [confirmed] was asked about: then nothing is written.
+     */
+    suspend fun settleThenCheck(confirmed: MaskGate): Int? {
+        val left = autoTranslate.settle()
+        return left.takeUnless { maskGate().worseThan(confirmed) }
+    }
+
+    /** A video export held back because of [settleThenCheck]: the export sheet opens again. */
+    var askExportAgain by mutableStateOf(false)
+
+    /** "Save SRT" of the panel: here, so that it goes on when the panel is closed. */
+    var srtWaiting by mutableStateOf(false)
+        private set
+
+    /** How many subtitles the question before saving is about (0: bleeped words shown as they are); null: not asked. */
+    var srtAsk by mutableStateOf<Int?>(null)
+
+    /** What was saved (ok, what to say), or null. */
+    var srtResult by mutableStateOf<Pair<Boolean, String>?>(null)
+    private var srtJob: kotlinx.coroutines.Job? = null
+
+    fun askSrt() {
+        val warned = maskWarned.size
+        if (warned > 0 || srtShowsBleeps) srtAsk = warned
+    }
+
+    /**
+     * Saves the .srt files with [write] once the translations on their way are in; [confirmed]: what the person said yes to.
+     * [leftOut] words the note about translations that did not come.
+     */
+    fun saveSrtNow(confirmed: MaskGate, leftOut: (Int) -> String, write: suspend (String, List<com.elad.faceblur.subs.Srt.SrtFile>) -> Pair<Boolean, String>) {
+        srtAsk = null
+        if (srtJob?.isActive == true) return
+        srtJob = scope.launch {
+            srtWaiting = autoTranslate.coming.isNotEmpty()
+            val left = try { settleThenCheck(confirmed) } finally { srtWaiting = false }
+            if (left == null) {
+                srtAsk = maskWarned.size
+                return@launch
+            }
+            // Read in the same breath as the question was asked again.
+            val files = srtFiles()
+            val name = srtSaveName
+            srtResult = if (files.isEmpty()) {
+                false to t("אין טקסט בכתוביות לשמירה.")
+            } else {
+                val saved = write(name, files)
+                if (left > 0) saved.first to saved.second + "\n" + leftOut(left) else saved
+            }
+        }
+    }
+
+    fun cancelSrt() {
+        srtJob?.cancel()
+        srtWaiting = false
     }
 
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */

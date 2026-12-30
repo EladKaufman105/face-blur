@@ -941,3 +941,35 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - An answer of "Translate" that is dropped (the text or the translation changed meanwhile) says nothing. [app, web] (`EditorController.translateLine`/`translateDraft`, `web/src/ui/LineTranslate.tsx`) — a short note to tap again.
 - The subtitle editor's draft is lost when the process dies or the font size changes, and Back discards it without asking. [app] (`ui/CueEditorDialog.kt`) — keep the draft with `rememberSaveable`, ask before discarding a changed one.
 - The split card shows for a one-word subtitle, where nothing can be split. [app] (`SplitCard`) — show it from two words.
+
+## Translate one line, approval (PR #209, review round 2)
+
+- Some different words count as the same for the approval, as for the masking: `C++`/`C`, `5%`/`5`. [app, web]
+
+## Translations after a bleep
+
+- A "Translate again" of the whole video that is running while a word is bleeped keeps its answers as made from the old text: they are hidden, and not queued again. [app, web] — queue them like the others.
+- The question before an export or a save compares the translations too, so one arriving during the wait asks again. [app] (`edit/MaskGate.kt`)
+- `.clip .btn.tonal` overrides the new button fill. [web] (`styles.css`)
+- No Cancel in the 15 s wait for translations. [web] (`Editor.tsx`)
+- A translator that never answers leaves "מתרגם…" until a reload. [web] (`useRetranslate.ts`)
+- An export returns silently if the sound is still being processed after the wait. [web] (`Editor.tsx`, `startExport`)
+- The question asked again before saving an .srt stays unseen when another tab is open. [web] (`EditorTabs.tsx`)
+- The notice that a bleep hid typed translations has no button to open the first of them. [app, web]
+- "Export" pressed while an .srt waits for translations closes the sheet and says nothing. [web] (`Editor.tsx`)
+- A bleep added during the export's wait is not counted in "not ready". [app, web]
+- The app's automatic translation run is not stopped when the editor closes. [app] (`edit/AutoTranslate.kt`)
+- `CensorShotsTest.narrowWithLargeText` checks little. [app]
+- Joining a sentence that waits after an un-bleep can leave `****` in a video without bleeps. [app]
+- The speed test's time limit for a tap on a long video is too loose to catch a small slowdown. [web] (`tests/retranslate.cjs`)
+- An approved translation of the bleeped line is hidden without a notice after un-bleep and bleep again. [app, web]
+- A video translated again into another language while a word is bleeped: that line can end in the earlier language, with no Translate button. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
+- A line whose spoken text is edited (or that is split) during the first translation of the video ends with no translation and no message; the app says how many. [web]
+- Typing exactly the same translation again while the video is translated does not keep it. [app, web]
+- A word bleeped just before the whole video's answer arrives: the line stays hidden, with its Translate button, and is not translated by itself. [web]
+- Many lines waiting for a new translation at once (after find and replace): choosing their languages is slow, up to seconds for 500 lines in Arabic. [app, web] (`useRetranslate.ts`, `linetranslate.ts` `lineTarget`; `edit/AutoTranslate.kt` `review`)
+- "Replace all" in the spoken text makes a translation count as edited by hand, so a bleep elsewhere hides it instead of translating it again. [app] (`EditModel.replaceAll`)
+- After an un-bleep, an older typed translation that comes back hidden is not counted in the notice. [app, web]
+- A sentence with a cleared translation in one of its parts is not translated again when a bleep elsewhere hides it. [app] (`EditModel.kt`, `older`)
+- A translation approved while it still has `****` is hidden without a notice when the last bleep is removed. [app]
+- Empty translation fields ("add by hand") deleted while the video is being translated come back with the answer. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)

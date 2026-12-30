@@ -323,7 +323,7 @@ private fun WorkingScreen(
             LiveFrame(
                 picture,
                 isLive = live != null,
-                label = if (exporting) t("תצוגה חיה של הייצוא") else null,
+                label = if (state.waitingTranslation) t("מחכה לתרגום…") else if (exporting) t("תצוגה חיה של הייצוא") else null,
                 modifier = modifier,
             )
         },

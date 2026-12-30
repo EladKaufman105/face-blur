@@ -1,5 +1,12 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -30,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +73,9 @@ import kotlinx.coroutines.delay
 
 /** The open line's buttons hold little room of their own, so they sit in one row on a 360 dp phone (as the web's). */
 private val TightButton = PaddingValues(horizontal = Space.S, vertical = Space.S)
+private val WordChipHeight = 38.dp
+private val WordTouch = 48.dp
+
 /** Split, join and delete: tighter still, so the three share a row in English too. */
 private val ToolButton = PaddingValues(horizontal = Space.XS, vertical = Space.S)
 
@@ -88,6 +97,10 @@ internal data class LineData(
     val persian: Boolean = false,
     /** The hidden translation says a bleeped word. */
     val says: Boolean = false,
+    /** A new translation, or the check of this one, is on its way. */
+    val coming: Boolean = false,
+    /** Nothing can be approved for the hidden translation (a bleep over an unknown word). */
+    val unknown: Boolean = false,
 )
 
 /** A spoken word of the open line, as its chip shows it. [k]: its place in the recording's words. */
@@ -164,7 +177,8 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (c.translation.isNotBlank()) {
+                        // (One on its way is not shown here either.)
+                        if (c.translation.isNotBlank() && !c.coming) {
                             Text(
                                 c.translation,
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, textDirection = TextDirection.Content),
@@ -180,7 +194,7 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
             }
         }
         if (c.warn) MaskWarnText()
-        if (c.translationHidden) HiddenTranslationText(hiddenKindOf(c.says, c.persian))
+        if (c.translationHidden) HiddenTranslationText(hiddenKindOf(c.says, c.persian, c.coming, c.unknown))
     }
 }
 
@@ -190,7 +204,7 @@ private fun LineMarks(c: LineData) {
     val colors = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalAlignment = Alignment.CenterVertically) {
         if (c.cutN > 0) Mark(colors.error, colors.onError, cutWordsText(c.cutN), "${c.cutN}", icon = true)
-        if (c.beepN > 0) Mark(Feature.SUBTITLES.tint, Color(0xFF1B1B1B), bleepedWordsText(c.beepN), "♪ ${c.beepN}")
+        if (c.beepN > 0) Mark(Feature.SUBTITLES.tint, Feature.SUBTITLES.onTint, bleepedWordsText(c.beepN), "♪ ${c.beepN}")
         if (c.warn) Mark(colors.primary, colors.onPrimary, t("בדוק את הכתובית"), "!")
     }
 }
@@ -278,12 +292,9 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
         Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = actions.onClose, contentPadding = TightButton, modifier = Modifier.testTag(Tags.LINE_CLOSE).heightIn(min = MinTouch)) {
-                        Text(t("סגור"), color = colors.onSurface, textDecoration = TextDecoration.Underline)
-                    }
-                    TextButton(onClick = actions.onSeek, contentPadding = TightButton, modifier = Modifier.heightIn(min = MinTouch)) {
-                        Text(ltr(mmss(data.line.startMs)), style = MaterialTheme.typography.labelLarge.tnum(), color = colors.onSurface)
-                    }
+                    LineButton(t("סגור"), Tags.LINE_CLOSE, actions.onClose)
+                    Spacer(Modifier.size(Space.XS))
+                    LineButton(ltr(mmss(data.line.startMs)), Tags.LINE_SEEK, actions.onSeek)
                     speaker?.invoke()
                 }
                 LineButton(
@@ -300,10 +311,11 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             }
             data.hidden?.let { HiddenTranslation(it, actions.onApprove) }
             WordPicker(data, quick, actions)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
-                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton) { Icon(AppIcons.MergeDown, null, Modifier.size(18.dp)) }
-                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton) { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)) }
+            // Three equal buttons, the icon over the name (the web's `.p-trio`); one under the other where a word does not fit.
+            PanelPair(wrap = true) {
+                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton, stacked = true) { Icon(EditorIcons.Cut, null, Modifier.size(20.dp)) }
+                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton, stacked = true) { Icon(AppIcons.MergeDown, null, Modifier.size(20.dp)) }
+                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton, stacked = true) { Icon(Icons.Filled.Delete, null, Modifier.size(20.dp)) }
             }
         }
     }
@@ -355,20 +367,32 @@ private fun LineButton(
     filled: Pair<Color, Color>? = null,
     padding: PaddingValues = TightButton,
     modifier: Modifier = Modifier,
+    /** The icon over the name (buttons that share a row). */
+    stacked: Boolean = false,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     FilledTonalButton(
         onClick = onClick,
         contentPadding = padding,
         shape = PanelCorners,
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = filled?.second ?: color),
+        // A clear box on the card (whose tone is the theme's usual button tone): a fill and an outline.
+        border = if (filled == null) BorderStroke(1.dp, colors.outline) else null,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: colors.outlineVariant, contentColor = filled?.second ?: color),
         modifier = modifier.testTag(tag).heightIn(min = MinTouch),
     ) {
-        if (icon != null) {
-            icon()
-            androidx.compose.foundation.layout.Spacer(Modifier.size(Space.XS))
+        if (stacked) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                icon?.invoke()
+                Text(text, textAlign = TextAlign.Center)
+            }
+        } else {
+            if (icon != null) {
+                icon()
+                Spacer(Modifier.size(Space.XS))
+            }
+            Text(text, textAlign = TextAlign.Center)
         }
-        Text(text)
     }
 }
 
@@ -393,13 +417,17 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
     // The actions of a word just chosen are shown (the sheet is short).
     LaunchedEffect(word?.k) { if (word != null) requester.bringIntoView() }
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        // A narrow screen with large text: beside the button the hint would be a column of a few letters, so it goes above it.
+        val narrow = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 300f
+        val hint: @Composable (Modifier) -> Unit = { modifier ->
             Text(
                 if (quick) t("צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.") else t("בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים."),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = modifier,
             )
+        }
+        val toggle: @Composable () -> Unit = {
             Surface(
                 color = if (quick) colors.secondaryContainer else Color.Transparent,
                 contentColor = if (quick) colors.onSecondaryContainer else colors.onSurface,
@@ -420,8 +448,17 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
                 }
             }
         }
+        if (narrow) {
+            hint(Modifier.fillMaxWidth())
+            toggle()
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                hint(Modifier.weight(1f))
+                toggle()
+            }
+        }
         CompositionLocalProvider(LocalLayoutDirection provides if (data.ltr) LayoutDirection.Ltr else LayoutDirection.Rtl) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (w in data.words) {
                     WordChip(w, chosen == w.k && !quick) {
                         if (quick) {
@@ -467,24 +504,31 @@ private fun WordChip(w: WordData, chosen: Boolean, onClick: () -> Unit) {
     val amber = Feature.SUBTITLES.tint
     val shape = RoundedCornerShape(Radius.Control)
     val state = listOfNotNull(cutWordsText(1).takeIf { w.cut }, bleepedWordsText(1).takeIf { w.beeped }).joinToString(", ")
+    // Compact, close chips, as the subtitle window's, each in a target of a finger's size; the chosen one has a thick ring, a
+    // bleeped one the bleeps' color all round it.
+    val press = remember { MutableInteractionSource() }
     Box(
         Modifier
             .testTag(Tags.word(w.k))
-            // The chosen word's ring, a little outside the chip.
-            .then(if (chosen) Modifier.border(2.dp, colors.onSurface, RoundedCornerShape(Radius.Card)) else Modifier)
-            .padding(2.dp),
+            .selectable(selected = chosen, interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { if (state.isNotEmpty()) stateDescription = state }
+            .heightIn(min = WordTouch)
+            .widthIn(min = WordTouch),
+        contentAlignment = Alignment.Center,
     ) {
         Surface(
-            color = if (w.cut) colors.error else colors.surfaceContainerLowest,
+            color = if (w.cut) colors.error else colors.outlineVariant,
             contentColor = if (w.cut) colors.onError else colors.onSurface,
             shape = shape,
-            border = BorderStroke(1.dp, if (w.beeped) amber else if (w.cut) colors.error else colors.outline),
+            border = BorderStroke(
+                if (chosen || w.beeped) 2.dp else 1.dp,
+                if (chosen) colors.onSurface else if (w.beeped) amber else if (w.cut) colors.error else colors.outline,
+            ),
         ) {
             Box(
                 Modifier
                     .clip(shape)
-                    .selectable(selected = chosen, role = Role.Button, onClick = onClick)
-                    .semantics { if (state.isNotEmpty()) stateDescription = state }
+                    .indication(press, ripple())
                     // A bleeped word is underlined in the bleeps' color (the web's `.word.beep`).
                     .drawBehind {
                         if (w.beeped) {
@@ -492,12 +536,12 @@ private fun WordChip(w: WordData, chosen: Boolean, onClick: () -> Unit) {
                             drawRect(amber, Offset(0f, size.height - h), Size(size.width, h))
                         }
                     }
-                    .heightIn(min = 44.dp)
-                    .widthIn(min = 44.dp)
+                    .heightIn(min = WordChipHeight)
+                    .widthIn(min = WordChipHeight)
                     .padding(horizontal = Space.M),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(w.text, style = MaterialTheme.typography.bodyLarge, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
+                Text(w.text, style = MaterialTheme.typography.bodyMedium, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
             }
         }
     }
