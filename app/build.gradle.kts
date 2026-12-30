@@ -18,6 +18,10 @@ val playApplicationId = "com.eladkaufman.onit"
 
 // vivo X300 Pro (Dimensity 9500) is arm64 only: keep just that ABI to slim the APK.
 // CI's emulator test overrides this with -PabiFilters=x86_64.
+// A test build (-Ptrial=true): "ONIT ניסיון", its own app beside ONIT and ONIT Beta, for trying a change on a phone before it
+// goes anywhere (.github/workflows/trial-apk.yml). Without it nothing here changes what is built.
+val trial = (findProperty("trial") as String?) == "true"
+
 val abiList = ((project.findProperty("abiFilters") as String?) ?: "arm64-v8a").split(",")
 // OpenCV with only the modules the app uses, when ci/fetch-opencv.sh put it in jniLibs.
 val minimalOpenCv = abiList.all { file("src/main/jniLibs/$it/libopencv_java_min.so").exists() }
@@ -34,9 +38,10 @@ android {
     // with a BETA mark on its icon.
     val labs = (findProperty("labs") as String?) == "true"
     defaultConfig {
-        applicationId = if (labs) "com.elad.faceblur.labs" else "com.elad.faceblur"
-        manifestPlaceholders["appLabel"] = if (labs) "ONIT Beta" else "@string/app_name"
-        manifestPlaceholders["appIcon"] = if (labs) "@mipmap/ic_launcher_beta" else "@mipmap/ic_launcher"
+        check(!(trial && (labs || play))) { "-Ptrial=true can't be combined with -Plabs or -Pplay." }
+        applicationId = if (trial) "com.elad.faceblur.trial" else if (labs) "com.elad.faceblur.labs" else "com.elad.faceblur"
+        manifestPlaceholders["appLabel"] = if (trial) "ONIT ניסיון" else if (labs) "ONIT Beta" else "@string/app_name"
+        manifestPlaceholders["appIcon"] = if (labs || trial) "@mipmap/ic_launcher_beta" else "@mipmap/ic_launcher"
         minSdk = 29
         targetSdk = 36
         versionCode = buildNumber
@@ -44,8 +49,8 @@ android {
         versionName = (findProperty("versionName") as String?) ?: "0.0.0-dev"
         ndk { abiFilters += abiList }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The app speaks Hebrew and English: other languages' library strings are left out.
-        resourceConfigurations += listOf("en", "iw", "he")
+        // The app speaks Hebrew, English and Arabic: other languages' library strings are left out.
+        resourceConfigurations += listOf("en", "iw", "he", "ar")
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_static")
@@ -183,6 +188,8 @@ dependencies {
 
     // Face detection (YuNet via OpenCV DNN) + optical-flow tracking, fully on-device.
     implementation("org.opencv:opencv:4.10.0")
+    // The small Hebrew speech model (sherpa-onnx with ONNX Runtime inside), fetched by ci/fetch-sherpa-onnx.sh.
+    implementation(files("libs/sherpa-onnx.aar"))
     // Face detection on the GPU (LiteRT, formerly TensorFlow Lite, with its GPU delegate).
     implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("com.google.ai.edge.litert:litert-gpu:1.4.0")

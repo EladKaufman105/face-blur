@@ -119,6 +119,7 @@ object Tags {
     const val MODELS_SETTINGS = "settings.models"
     const val MODELS_SCREEN = "models.screen"
     const val SUBS_RESUME = "subs.resume"
+    const val LOOSE_TIMES = "subs.loosetimes"
     const val SUBS_LONG_WARN = "subs.longwarn"
     const val SUBS_LONG_WARN_CONTINUE = "subs.longwarn.continue"
     const val SUBS_LONG_WARN_CANCEL = "subs.longwarn.cancel"

@@ -76,7 +76,6 @@ private fun runningTasks(ctrl: EditorController, facts: BlurFacts): RunningTasks
                 if (j is ModelJob.Downloading) DownloadFact(j.done, j.total) else DownloadFact(checking = true)
             },
         ),
-        size = { modelSize(it) },
     )
     return RunningTasks(tasks) { stop ->
         if (stop == TaskStop.DOWNLOAD) downloading?.let { ModelDownloads.get(context).cancel(it.pack.id) } else ctrl.stopTask(stop)

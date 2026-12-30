@@ -101,7 +101,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elad.faceblur.i18n.I18n
-import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.i18n.tn
 import com.elad.faceblur.project.ProjectEntry
@@ -587,8 +586,9 @@ internal fun folderName(f: ProjectEntry.Folder<ProjectMeta>, now: Long = System.
     val at = f.items.firstOrNull { it.batchAt > 0 }?.batchAt ?: f.items.minOf { it.created }
     val c = Calendar.getInstance().apply { timeInMillis = at }
     val year = !thisYear(at, now)
-    val day = if (I18n.lang == Lang.EN) {
-        java.text.SimpleDateFormat(if (year) "MMM d, yyyy" else "MMM d", Locale.US).format(java.util.Date(at))
+    val named = I18n.lang.batchDayPattern
+    val day = if (named != null) {
+        I18n.lang.format(if (year) named.second else named.first, java.util.Date(at))
     } else {
         "${c.get(Calendar.DAY_OF_MONTH)}.${c.get(Calendar.MONTH) + 1}" + if (year) String.format(Locale.US, ".%02d", c.get(Calendar.YEAR) % 100) else ""
     }

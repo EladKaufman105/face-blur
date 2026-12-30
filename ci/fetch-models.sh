@@ -7,7 +7,7 @@
 # Usage, from the repository root:
 #   bash ci/fetch-models.sh [--out DIR] [--with-speech] [PACK...]
 # PACK: faces, people, speakers, selfie, identity, translate-he, translate-ar, translate-fa (the
-# default: these eight), speech-he, speech-any.
+# default: these eight), speech-he, speech-any, speech-he-fast, speech-ar-fast, speech-fa-fast.
 # DIR: where the files go, by their registry names (default app/src/androidTest/assets/models).
 # The speech models (574 MB, a release asset) are fetched only when named or with --with-speech;
 # the tests use whisper's "tiny" model instead (ci/fetch-test-media.sh).
@@ -73,12 +73,17 @@ while read -r pack name size sha url gzsize gzsha; do
     https://github.com/EladKaufman105/face-blur/releases/download/*)
       curl -sSfL --retry 4 --retry-all-errors --max-time 1800 -o "$dest.part" "$url"
       ;;
+    https://huggingface.co/*/resolve/*)
+      # The small speech models at a pinned commit: the size and SHA-256 below pin them.
+      [[ "$url" =~ /resolve/[0-9a-f]{40}/ ]] || { echo "$pack/$name: not a pinned URL: $url" >&2; exit 1; }
+      curl -sSfL --retry 4 --retry-all-errors --max-time 900 -o "$dest.part" "$url"
+      ;;
     https://storage.googleapis.com/mediapipe-models/*)
       # MediaPipe's versioned model files: the size and SHA-256 below pin them.
       curl -sSfL --retry 4 --retry-all-errors --max-time 600 -o "$dest.part" "$url"
       ;;
-    https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/*.gz)
-      # Mozilla's translation models, compressed: checked as downloaded, then unpacked and checked below.
+    https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/*.gz|https://raw.githubusercontent.com/dkaraush/tinyasr/????????????????????????????????????????/models/*.gz)
+      # Mozilla's translation models and tinyasr's, compressed: checked as downloaded, then unpacked and checked below.
       curl -sSfL --retry 4 --retry-all-errors --max-time 600 -o "$dest.gz" "$url"
       if [ "$(stat -c %s "$dest.gz")" != "$gzsize" ] || ! echo "$gzsha  $dest.gz" | sha256sum -c --status; then
         echo "$pack/$name: the download's size or SHA-256 doesn't match the registry" >&2

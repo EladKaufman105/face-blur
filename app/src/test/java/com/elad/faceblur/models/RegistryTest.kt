@@ -38,10 +38,14 @@ class RegistryTest {
             val mediapipe = Regex("^https://storage\\.googleapis\\.com/mediapipe-models/[a-z_]+/[a-z_]+/float(16|32)/[0-9]+/[A-Za-z0-9_.]+")
             // whisper.cpp's stock files on Hugging Face, at a commit (40 hex): the revision is the pin, the SHA-256 in the registry the check.
             val hf = Regex("^https://huggingface\\.co/ggerganov/whisper\\.cpp/resolve/[0-9a-f]{40}/ggml-[A-Za-z0-9_.-]+\\.bin")
+            // The small speech models: ivrit.ai's zipformer and tinyasr's files, each at a commit.
+            val ivrit = Regex("^https://huggingface\\.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/[0-9a-f]{40}/sherpa-onnx/[A-Za-z0-9_.-]+")
+            val tinyasr = Regex("^https://raw\\.githubusercontent\\.com/dkaraush/tinyasr/[0-9a-f]{40}/models/[A-Za-z0-9_.-]+")
             // Mozilla's own model storage for Firefox Translations: each training run's export has its own path. As for
             // MediaPipe, the path alone isn't the pin: the SHA-256 and size of the download and of the unpacked file are.
             val mozilla = Regex("^https://storage\\.googleapis\\.com/moz-fx-translations-data--303e-prod-translations-data/models/[a-z]{2}-[a-z]{2}/[A-Za-z0-9_.-]+/exported/[A-Za-z0-9_.-]+\\.gz")
-            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url) || hf.matches(f.url) || mozilla.matches(f.url))
+            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url) || hf.matches(f.url) || mozilla.matches(f.url) ||
+                    ivrit.matches(f.url) || tinyasr.matches(f.url))
         }
     }
 
@@ -108,11 +112,34 @@ class RegistryTest {
         assertEquals(190_085_487L, small.size)
         // The enum's file names are the registry's.
         for (v in com.elad.faceblur.subs.SpeechVariant.entries) {
-            assertEquals(v.fileName, r[v.pack].files.single().name)
+            assertEquals(v.fileName, r[v.pack].files.first().name)
             assertEquals(v.approxBytes, r[v.pack].bytes)
         }
-        // No Hebrew Fast tier: nothing passed the test.
-        assertNull(com.elad.faceblur.subs.SpeechVariant.of(com.elad.faceblur.subs.SpeechModel.HEBREW, com.elad.faceblur.subs.SpeechTier.FAST))
+    }
+
+    /** The small speech models of the Fast tier: every file the engines open, pinned, with its licence and credit. */
+    @Test
+    fun smallSpeechPacksAreWhole() {
+        val r = shipped()
+        val he = r[PackId.SPEECH_HE_FAST]
+        assertEquals(
+            listOf("he-zipformer-encoder.int8.onnx", com.elad.faceblur.subs.ZipformerEngine.DECODER, com.elad.faceblur.subs.ZipformerEngine.JOINER, com.elad.faceblur.subs.ZipformerEngine.TOKENS),
+            he.files.map { it.name },
+        )
+        for (f in he.files) {
+            assertTrue(f.url.contains("/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/"))
+            assertEquals("CC-BY-4.0", f.licence.licence)
+            assertTrue("credit", "Yakov Kolani" in f.licence.copyright && "thewh1teagle" in f.licence.copyright && "ivrit.ai" in f.licence.copyright)
+        }
+        for ((pack, lang) in listOf(PackId.SPEECH_AR_FAST to "ar", PackId.SPEECH_FA_FAST to "fa")) {
+            val files = r[pack].files
+            assertEquals(listOf("tinyasr-$lang.tzf", com.elad.faceblur.subs.TinyAsrEngine.vadName(lang)), files.map { it.name })
+            assertEquals(listOf("Apache-2.0", "MIT"), files.map { it.licence.licence })
+        }
+        for (p in listOf(PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST)) {
+            assertNull(r[p].pending)
+            assertFalse(r[p].unpinned)
+        }
     }
 
     /** Grouping the faces of one person: SFace (OpenCV Zoo, Apache-2.0), one optional file, pinned by commit and SHA-256. */
@@ -303,7 +330,7 @@ class RegistryTest {
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
         // Models: the registry's, grouped (a translation pack: both directions share their terms, so one entry).
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-fa-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-fa-0", "speech-he-fast-0", "speech-ar-fast-0", "speech-ar-fast-1", "speech-fa-fast-0", "speech-fa-fast-1"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.none { it.id == "mlkit" })
         for (name in listOf("Bergamot", "Marian", "SentencePiece", "PCRE2", "Ruy", "cpuinfo", "fmt", "sse2neon", "Abseil")) assertTrue("$name listed", list.any { it.info.title.startsWith(name) })
     }

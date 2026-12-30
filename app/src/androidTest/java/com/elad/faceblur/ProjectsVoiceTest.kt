@@ -405,7 +405,7 @@ class ProjectsVoiceTest {
     @Test
     fun editorFirstTurnOnEditAndExport() {
         logName = "log_editor_first.txt"
-        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application).apply { prefs.updateLang(Lang.HE) } }
         screenWith(vm)
         val ctrl = openVideo(vm, faceVideo())
         inst.onMain {
@@ -452,7 +452,7 @@ class ProjectsVoiceTest {
     @Test
     fun stoppedDetectionIsBlockedAfterReopen() {
         logName = "log_editor_stopped.txt"
-        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application).apply { prefs.updateLang(Lang.HE) } }
         screenWith(vm)
         val ctrl = openVideo(vm, faceVideo())
         inst.runOnMainSync {
@@ -503,7 +503,7 @@ class ProjectsVoiceTest {
     @Test
     fun templateRestartsARunningDetection() {
         logName = "log_editor_template.txt"
-        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application).apply { prefs.updateLang(Lang.HE) } }
         val ctrl = openVideo(vm, faceVideo())
         val id = inst.onMain {
             val id = vm.templates.newId()
@@ -573,7 +573,7 @@ class ProjectsVoiceTest {
         val names = inst.context.assets.list("samples")?.toList() ?: emptyList()
         val name = listOf("walk.mp4", "classroom.mp4").firstOrNull { it in names } ?: run { fail("no sample"); return }
         val src = sample(name)
-        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application).apply { prefs.updateLang(Lang.HE) } }
         rule.setContent {
             val prefs = vm.prefs
             FaceBlurTheme(prefs.themeMode, prefs.palette) {

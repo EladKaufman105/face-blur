@@ -876,3 +876,31 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Where the browser has no translator the note always blames a bleeped word, also when the translation is hidden because the text changed. [web] — word it by whether anything is bleeped.
 - `ios/scripts/make_fixtures_subs_speak_translate.mjs` still calls the web's old signature without `bleeped`, and its cases set only `trm`: a regeneration would test only the no-bleep rule. [ios] — part of the port of the rule (see Privacy).
 - The comment "Stricter than the web app's `trVisible`" (`EditModel.kt`) is out of date: the rule is the same now. [app] — reword.
+
+## The small speech models' phone trial (PR #202): not fixed in the PR
+
+- Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.
+- Subtitles made again in "Accurate" after bleeps made in "Fast": the old wide bleeps stay and can take the neighbouring words in. [app] - shrink an old loose bleep to the word that matches it.
+- The last word of the sound: the search for quiet starts 100 ms after its start, so with a start far too early its bleep can end after 600 ms. [app] - start the search later.
+- The free space checked for the Arabic and Persian packs is their packed size; the download and the unpacked files need more. [app]
+- `trial-apk.yml` alone makes a new beta (it is in neither list of `ci/promote-check.sh`), and its push trigger on `feature/fast-speech` is dead after the merge. [CI]
+- Each time subtitles are made again in "Fast", a wide old bleep can take in one more word on each side. [app] - the same fix as the line above about old loose bleeps.
+- Web: the changes of the subtitles themselves are not capped in one very long frozen frame (minutes long, hundreds of subtitles): its pictures are in memory together. [web] - encode them in batches.
+- `web/tests/playdet.cjs` fails now and then with "no draw with the faces the search found", on develop too: the test's clip has no face in its first 1.5 s, and when the search ends as the video loops to its start, no frame with a face is drawn in the 0.7 s it looks at. [tests] - wait until the video is past 1.5 s before looking.
+- A cut that ends less than 33 ms before the end of a frozen last frame, after another frozen frame with no subtitle change: the exported video can come out up to about 2 s longer. [app] (`HoldFrames.plan`) - leave out a rest shorter than a step after the last cut.
+- A frozen frame that starts inside a cut and has no subtitle on it is dropped whole, so the picture before the cut (with its subtitle) stays until the next frame. [app, web; before this PR too] - give a frame that outlasts the cut again at the cut's end, with or without subtitles.
+- The two repeats before a stop can land right beside an ordinary step of a moving style (`HoldFrames.plan`). [app] - drop steps within 5 ms of them.
+- `HoldEffectTest` has no cut, no frozen end and no moving style on a device. [tests]
+
+## Arabic UI (PR #207, review round 1)
+
+- `AppPrefs.kt` `usedBefore`: an install updated or cleared before its first open counts as an old user and opens in Hebrew. [app] — require a trace of an earlier run too.
+- The first-visit language in `web/src/i18n.ts` (`usedBefore`) can misread a hard reload (no controlling service worker) or blocked storage. [web] — handle both cases.
+- The landing page's language button (`web/public/home/home.js`) overwrites a saved Arabic choice. [web] — keep it unless the person picks a language in the app.
+- `Srt.kt` and `Format.kt` format numbers with the default locale: an .srt made on an Arabic-locale phone can get Arabic-Indic digits. [app] — use `Locale.US`.
+- `ArabicShotsTest`'s "make" picture of the subtitles shows the text tab. [tests] — open the create view.
+- The Arabic table is in the web's main bundle for everyone. [web] — import it dynamically before more languages are added.
+- `ProjectPills.kt` and the `t("…%d…").format(n)` calls bypass the plural forms, which Russian will need. [app] — go through `tn`.
+- Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
+- Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
+- The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.
