@@ -273,4 +273,91 @@ class AutoTranslationTest {
         assertTrue(m.mergeWithNext(id))
         m.assertQueued(m.cue(id)!!.group)
     }
+
+    /** A regroup of subtitles whose parts are not all the engine's: none of what is kept is the engine's. */
+    @Test
+    fun aTypedPartStaysTypedThroughARegroup() {
+        val m = model()
+        val group = m.cues[0].group
+        m.regroup(SplitRule(words = 2))
+        val second = m.cues.filter { it.group == group }[1]
+        m.typeCueTexts(second.id, second.srcText, "Danny friend", true)
+        m.toggleBleepWord(0)
+        m.regroup(SplitRule(words = 1))
+        m.toggleBleepWord(4)
+        // Off again: what there was comes back, still partly typed, so it waits for approval while another word is bleeped.
+        m.toggleBleepWord(0)
+        val parts = m.cues.filter { it.group == group }
+        assertTrue(parts.joinToString(" ") { it.en }.contains("Danny"))
+        assertTrue(parts.none { m.translationShown(it, true) })
+        assertTrue(m.exportCues(true).none { "Danny" in it.en })
+    }
+
+    /** A sentence in two subtitles, typed in one after it was sent to the translator. */
+    @Test
+    fun whatIsTypedWhileASentenceWaitsIsNeverReplaced() {
+        val writes: List<Pair<String, EditModel.(Cue) -> Unit>> = listOf(
+            "type" to { c -> typeCueTexts(c.id, c.srcText, "my own words", true) },
+            "set" to { c -> setCueTexts(c.id, c.srcText, "my own words") },
+            "editTexts" to { c -> editCueTexts(c.id, c.srcText, "my own words") },
+            "edit" to { c -> editCue(c.id, c.srcText, "my own words") },
+            "fill" to { c -> setCueText(c.id, c.srcText, "my own words") },
+            "replace" to { c -> replaceAll(c.en, "my own words") },
+            "draft" to { c -> saveDraft(EditModel.LineDraft(c.id, c.srcText, "my own words")) },
+        )
+        for ((name, write) in writes) {
+            val m = model()
+            val group = m.cues[0].group
+            m.regroup(SplitRule(words = 2))
+            m.toggleBleepWord(0)
+            val sent = m.autoWork(true).single()
+            val second = m.cues.filter { it.group == group }[1]
+            m.write(second)
+            assertTrue(name, m.cues.filter { it.group == group }.all { it.pend == 0 })
+            assertTrue(name, m.autoWork(true).isEmpty())
+            // The answer already on its way is dropped.
+            assertFalse(name, m.arrived(sent, "Hello dear ****"))
+            assertEquals(name, "my own words", second.en)
+            // The other part does not show the old translation: hidden, to approve or translate.
+            assertTrue(name, m.cues.filter { it.group == group }.none { m.translationShown(it, true) })
+            assertTrue(name, m.needsTranslation(second.id, true))
+        }
+    }
+
+    @Test
+    fun persianTypedDuringTheWaitIsNotSent() {
+        val m = model()
+        m.bleep()
+        assertEquals(1, m.autoWork(true).size)
+        m.setCueTexts(m.cues[0].id, "پدر من خیلی خوب است", m.cues[0].en)
+        assertTrue(m.autoWork(true).isEmpty())
+    }
+
+    /** A translation asked for (maybe into another language): no bleep or un-bleep brings the one before it back. */
+    @Test
+    fun aNewTranslationOnRequestForgetsTheOldOnes() {
+        for (draft in listOf(false, true)) {
+            fun EditModel.translate(text: String) {
+                val job = sentenceJob(cues[0].id, true)!!
+                // (The line editor's draft: the new translation in its field, and what fills the sentence's other subtitles.)
+                if (draft) assertTrue(saveDraft(EditModel.LineDraft(cues[0].id, cues[0].srcText, text, fill = fillOf(job, text))))
+                else assertTrue(fillAsStep(job, text, true))
+            }
+            // Translated anew with nothing bleeped, then the same word bleeped again.
+            val m = model()
+            m.bleep()
+            m.arrived(m.autoWork(true).single(), "Hello dear ****")
+            m.bleep()
+            m.translate("Привет дорогой Дани")
+            m.bleep()
+            assertEquals(1, m.autoWork(true).size)
+            assertFalse(m.cues[0].en, m.shows(0))
+            // Translated anew while bleeped, then un-bleeped.
+            val n = model()
+            n.bleep()
+            n.translate("Привет дорогой ****")
+            n.bleep()
+            assertFalse(n.cues[0].en, "Hello" in n.cues[0].en)
+        }
+    }
 }

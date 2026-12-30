@@ -13,12 +13,22 @@ const source = (c: Cue, x: BleepCtx) => maskCue(c, x.words, x.bleeped, x.orphans
 /** Whether [c]'s translation shows in the video with the words masked. */
 export const showsTr = (c: Cue, x: BleepCtx, cues: Cue[]) => trVisible(c, source(c, x), x.bleeped.size > 0, approved(c, x.words, x.bleeped, x.orphans, cues))
 
+/** How many translations typed by hand showed in [cues] and are hidden in [next], with nothing on the way (both as [afterBleeps] has them). */
+export function typedHidden(cues: Cue[], next: Cue[], before: BleepCtx, after: BleepCtx): number {
+  const by = new Map(next.map((c) => [c.id, c]))
+  const shown = cues.filter((c) => !!c.tr?.trim() && !c.trs && !c.trm && !by.get(c.id)?.pend && showsTr(c, before, cues))
+  return shown.filter((c) => !showsTr(by.get(c.id)!, after, next)).length
+}
+
 /** [cues] after the bleeps changed from [before] to [after] ([engine]: something here can translate). */
 export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engine: boolean): Cue[] {
-  return cues.map((c) => {
-    if (!c.tr?.trim()) return c
-    const shown = !c.pend && showsTr(c, before, cues)
-    const was = source(c, before), now = source(c, after)
+  // All of "before" first, then all of "after": what is worked out once per set of bleeps isn't worked out again for every subtitle.
+  const old = cues.map((c) => (c.tr?.trim() ? { shown: !c.pend && showsTr(c, before, cues), was: source(c, before) } : null))
+  return cues.map((c, i) => {
+    const o = old[i]
+    if (!o || !c.tr) return c
+    const { shown, was } = o
+    const now = source(c, after)
     const kept = shown ? [...(c.kept ?? []).filter((k) => k.src !== was), { src: was, tr: c.tr, trs: c.trs, trm: c.trm, ok: c.ok }].slice(-KEPT_MAX) : c.kept
     const with_ = kept === c.kept ? c : { ...c, kept }
     const stale = !now.includes('****') && c.tr.includes('**') && (!!c.trs?.includes('****') || was.includes('****'))

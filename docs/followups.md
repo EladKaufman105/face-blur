@@ -956,3 +956,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - An export returns silently if the sound is still being processed after the wait. [web] (`Editor.tsx`, `startExport`)
 - The question asked again before saving an .srt stays unseen when another tab is open. [web] (`EditorTabs.tsx`)
 - The notice that a bleep hid typed translations has no button to open the first of them. [app, web]
+- "Export" pressed while an .srt waits for translations closes the sheet and says nothing. [web] (`Editor.tsx`)
+- A bleep added during the export's wait is not counted in "not ready". [app, web]
+- The app's automatic translation run is not stopped when the editor closes. [app] (`edit/AutoTranslate.kt`)
+- `CensorShotsTest.narrowWithLargeText` checks little. [app]

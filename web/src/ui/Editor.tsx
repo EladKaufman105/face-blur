@@ -17,7 +17,7 @@ import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
 import { giveUpHebrew } from '../lib/hebrewoffer'
 import { useTask } from '../lib/tasks'
 import { hiddenKind } from '../lib/linetranslate'
-import { afterBleeps, showsTr } from '../lib/retranslate'
+import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
 import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
 import { useRetranslate } from './useRetranslate'
 import { useLineTranslate } from './LineTranslate'
@@ -1506,10 +1506,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const next = afterBleeps(now, from, to, canTranslate())
     setCues(next)
     // Translations typed by hand that this change hides: said, so that it is no surprise.
-    const hid = subStyle.maskBleeped === false ? 0 : now.filter((c) => {
-      const q = next.find((o) => o.id === c.id)
-      return !!c.tr?.trim() && !c.trs && !c.trm && showsTr(c, from, now) && !!q && !q.pend && !showsTr(q, to, next)
-    }).length
+    const hid = subStyle.maskBleeped === false ? 0 : typedHidden(now, next, from, to)
     if (hid > 0) setNotice(hid === 1 ? t('תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו') : t('%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם', hid))
   }
   /** The subtitles replaced as one undo step, with the words and the bleeps that belong to them. */

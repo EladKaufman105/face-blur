@@ -46,7 +46,7 @@ export function lineOffered(c: Cue, x: LineCtx): boolean {
 export function lineResult(id: number, source: string, was: string, out: string, x: LineCtx): Cue[] | null {
   const c = x.cues.find((q) => q.id === id)
   if (!c || !out.trim() || (c.tr ?? '') !== was || lineSource(c, x) !== source) return null
-  return x.cues.map((q) => (q.id === id ? { ...q, tr: out, trs: source, trm: undefined, ok: undefined, pend: undefined } : q))
+  return x.cues.map((q) => (q.id === id ? { ...q, tr: out, trs: source, trm: undefined, ok: undefined, pend: undefined, kept: undefined } : q))
 }
 
 /** Why a translation is hidden in the video, and whether it can be approved. 'unknown': a bleep covers a word that isn't known. */

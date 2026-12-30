@@ -177,6 +177,39 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await p.evaluate(() => { localStorage.slow = '120000' })
     await p.click('.export-go')
     await p.waitForSelector('.done-file', { timeout: 14000 })
+    // ---- a translation asked for again forgets the earlier ones; a deleted one stays deleted, also while one waits
+    await p.evaluate(() => { delete localStorage.slow })
+    await p.reload()
+    await p.waitForSelector('.project')
+    await p.click('.project-open')
+    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    if ((await p.getAttribute('.tabs button[data-g=subs]', 'aria-selected')) !== 'true') await p.click('.tabs button[data-g=subs]')
+    const translateAgain = async () => {
+      await sub('make')
+      const n = await p.evaluate(() => window.__tr.length)
+      await p.click('.translate-go')
+      await p.waitForFunction((was) => window.__tr.length >= was + 2, n)
+      await p.waitForTimeout(1500)
+      await sub('list')
+    }
+    const toggle = async () => { await line(1); await word(2); await settled(); await p.waitForTimeout(300) }
+    await translateAgain()
+    await toggle()
+    await toggle() // that set of bleeps and back: there is something kept now
+    await translateAgain()
+    const asked = await p.evaluate(() => window.__tr.length)
+    await toggle()
+    if ((await p.evaluate(() => window.__tr.length)) === asked) fail('a translation from before the new one came back: ' + (await value()))
+    await toggle()
+    await translateAgain()
+    await p.evaluate(() => { localStorage.slow = '1' })
+    await line(1)
+    await word(2) // waits
+    await sub('make')
+    await p.click('button:has-text("מחק את התרגום")')
+    await p.waitForTimeout(10000)
+    await sub('list')
+    has(await srt(), ['****'], ['english'], 'deleted while waiting')
     console.log('retranslate-ui ok')
   } catch (e) {
     console.log(logs.slice(-20).join('\n'))

@@ -1340,7 +1340,8 @@ class EditModel(
     fun autoWork(maskWords: Boolean): List<AutoItem> {
         if (!maskWords) return emptyList()
         val persian = persianDocument()
-        return sentences().filter { cs -> cs.any { it.pend == PEND_TRANSLATE } }.mapNotNull { cs ->
+        // (Asked again of the text as it is now: Persian typed during the wait is not sent.)
+        return sentences().filter { cs -> cs.any { it.pend == PEND_TRANSLATE } && autoTranslatable(cs, persian) }.mapNotNull { cs ->
             val job = jobOf(cs, persian, true) ?: return@mapNotNull null
             AutoItem(job, byHand = job.other.isNotBlank() && cs.any { it.otherText.isNotBlank() && it.trm == null })
         }
@@ -1474,6 +1475,7 @@ class EditModel(
      */
     fun fillIfUnchanged(job: TranslationJob, translated: String, maskWords: Boolean): Boolean {
         if (!fits(job, maskWords)) return false
+        forgetKept(job.group)
         fillGroup(job.group, translated, intoEnglish = job.pair.first.isNotBlank(), source = job.source)
         return true
     }
@@ -1511,9 +1513,12 @@ class EditModel(
 
     private fun applyDraft(d: LineDraft) {
         val c = cue(d.id) ?: return
-        d.fill?.let { putParts(c.group, it.parts, it.intoEnglish, it.source) }
+        d.fill?.let {
+            forgetKept(c.group)
+            putParts(c.group, it.parts, it.intoEnglish, it.source)
+        }
         // (Only what changed: a text typed over takes the translation's source away.)
-        if (d.spoken != c.srcText || d.translation != c.otherText) c.setTexts(d.spoken, d.translation)
+        if (d.spoken != c.srcText || d.translation != c.otherText) writing(c) { c.setTexts(d.spoken, d.translation) }
         d.speaker?.let { s -> for (o in cues) if (o.group == c.group) o.speaker = s.coerceIn(0, Speakers.MAX) }
         dirty()
         if (d.approved != null && d.approved == approvalStamp(c)) c.ok = d.approved
@@ -1535,6 +1540,7 @@ class EditModel(
                 cc.trm = was.trm
                 cc.ok = was.ok
                 cc.pend = was.pend
+                cc.kept = was.kept
                 cc.speaker = was.speaker
             }
             dirty()
@@ -1957,7 +1963,9 @@ class EditModel(
             for (c in now) c.kept = emptyList()
             for ((src, parts) in whole) {
                 val shared = Subtitles.spread(Subtitles.words(parts.joinToString(" ") { it.tr }), sizes)
-                now.forEachIndexed { i, c -> c.kept = (c.kept + Cue.Kept(src, shared[i], parts.first().trm, null)).takeLast(KEPT_MAX) }
+                // The engine's only when every part it is made of was, for the same text (as [Subtitles.merge]): a typed one stays typed.
+                val trm = parts.map { it.trm }.distinct().singleOrNull()
+                now.forEachIndexed { i, c -> c.kept = (c.kept + Cue.Kept(src, shared[i], trm, null)).takeLast(KEPT_MAX) }
             }
         }
     }
@@ -2118,10 +2126,10 @@ class EditModel(
             val he = c.he.replace(find, replace, ignoreCase)
             val en = c.en.replace(find, replace, ignoreCase)
             if (he != c.he || en != c.en) c.trm = null
-            val was = c.otherText
-            c.he = he
-            c.en = en
-            if (c.otherText != was) c.pend = 0
+            writing(c) {
+                c.he = he
+                c.en = en
+            }
         }
         changed()
         return n
@@ -2154,10 +2162,10 @@ class EditModel(
         val c = cue(id) ?: return
         snapshot()
         if (c.he != he || c.en != en) c.trm = null
-        val was = c.otherText
-        c.he = he
-        c.en = en
-        if (c.otherText != was) c.pend = 0
+        writing(c) {
+            c.he = he
+            c.en = en
+        }
         changed()
     }
 
@@ -2165,8 +2173,23 @@ class EditModel(
     fun editCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
         snapshot()
-        c.setTexts(spoken, translation)
+        writing(c) { c.setTexts(spoken, translation) }
         changed()
+    }
+
+    /**
+     * Runs [write] on [c]; when that changes its translation, nothing of the whole sentence waits any more, so no answer on its way
+     * takes the place of what was written (the sentence's other parts stay hidden until approved or translated).
+     */
+    private inline fun writing(c: Cue, write: () -> Unit) {
+        val was = c.otherText
+        write()
+        if (c.otherText != was) for (o in cues) if (o.group == c.group) o.pend = 0
+    }
+
+    /** A translation asked for takes the sentence's place: what it read before earlier bleeps (maybe in another language) goes. */
+    private fun forgetKept(group: Int) {
+        for (c in cues) if (c.group == group) c.kept = emptyList()
     }
 
     /** The last typing: its subtitle, the model's [version] right after it and when. */
@@ -2182,7 +2205,7 @@ class EditModel(
     fun typeCueTexts(id: Int, spoken: String, translation: String, fresh: Boolean, nowMs: Long = System.nanoTime() / 1_000_000) {
         val c = cue(id) ?: return
         if (fresh || id != typedId || version != typedVersion || nowMs - typedAtMs > TYPING_PAUSE_MS) snapshot()
-        c.setTexts(spoken, translation)
+        writing(c) { c.setTexts(spoken, translation) }
         changed()
         typedId = id
         typedVersion = version
@@ -2192,7 +2215,7 @@ class EditModel(
     /** Same without an undo step (see [beginGesture]). */
     fun setCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
-        c.setTexts(spoken, translation)
+        writing(c) { c.setTexts(spoken, translation) }
         changed()
     }
 
@@ -2200,10 +2223,10 @@ class EditModel(
     fun setCueText(id: Int, he: String, en: String) {
         val c = cue(id) ?: return
         if (c.he != he || c.en != en) c.trm = null
-        val was = c.otherText
-        c.he = he
-        c.en = en
-        if (c.otherText != was) c.pend = 0
+        writing(c) {
+            c.he = he
+            c.en = en
+        }
         changed()
     }
 

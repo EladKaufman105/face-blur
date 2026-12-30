@@ -116,4 +116,18 @@ const says = (w, t) => S.saysBleeped(t, [{ text: ' ' + w, start: 0, end: 1 }], n
 eq('numbers', ['call 050-1234567', '050 123 4567', '050\u2009123\u202f4567', '050\u200f1234567'].filter((t) => !says('0501234567', t)), [])
 eq('not numbers', [says('0501234567', 'call 050-7654321'), says('12', 'I have 1 or 2')], [false, false])
 
+// ---- a translation asked for forgets the earlier ones (they may be in another language)
+let lang = bleep(start, [], [1])
+lang = R.arrived(lang, R.autoWork(lang, x([1]))[0], 'Hello dear ****', x([1]))
+lang = bleep(lang, [1], [])
+lang = L.lineResult(1, A.text, lang[0].tr, 'Привет дорогой Дани', { cues: lang, words, bleeped: new Set(), maskOn: true })
+lang = bleep(lang, [], [1])
+eq('language: bleep again', [lang[0].tr, lang[0].pend, shows(lang, [1], 0)], ['Привет дорогой Дани', 'translate', false])
+// ---- a tap on a long video is quick (the work of each set of bleeps is done once: it was seconds)
+const long = Array.from({ length: 1500 }, (_, i) => ({ id: i, start: i * 3, end: i * 3 + 2, text: 'שלום דני', wi: [i * 2, i * 2 + 1], tr: 'Hello Danny', trs: 'שלום דני' }))
+const lw = W(long.flatMap((c) => [['שלום', c.start], ['דני' + c.id, c.start + 0.5]]))
+const t0 = Date.now()
+R.afterBleeps(long, x([1, 101, 201], lw), x([1, 101, 201, 301], lw), true)
+if (Date.now() - t0 > 3000) fail('a tap on 1500 subtitles took ' + (Date.now() - t0) + ' ms')
+
 console.log('retranslate ok')
