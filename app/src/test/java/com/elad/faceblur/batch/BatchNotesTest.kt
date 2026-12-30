@@ -51,6 +51,8 @@ class BatchNotesTest {
         assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_HE), BatchTranslation.packs(s.copy(language = "fa")))
         assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_HE), BatchTranslation.packs(s.copy(language = "auto")))
         assertTrue(BatchTranslation.packs(s.copy(translate = false)).isEmpty())
+        // As the translation itself picks the language: a pick that is the spoken one counts as automatic.
+        assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_HE), BatchTranslation.packs(s.copy(language = "he"), "he"))
         assertTrue(BatchTranslation.packs(s.copy(createSubs = false)).isEmpty())
     }
 

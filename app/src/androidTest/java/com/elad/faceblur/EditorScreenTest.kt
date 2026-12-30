@@ -2,6 +2,7 @@ package com.elad.faceblur
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -334,6 +335,17 @@ class EditorScreenTest {
     }
 
 
+    /** Waits until the playing video is past [start], at most 10 s (a slow emulator starts late); the caller checks that it moved. */
+    private fun waitForPlayback(start: Int, frame: () -> Int) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val until = SystemClock.elapsedRealtime() + 10_000
+        var now = start
+        while (now <= start && SystemClock.elapsedRealtime() < until) {
+            Thread.sleep(100)
+            inst.runOnMainSync { now = frame() }
+        }
+    }
+
     /**
      * Owner's test of 2.1.0-beta.46: passing over a cut offered "bring it back" and the video changed size. Now nothing shows while scrubbing (the video's
      * rect never changes), the cut's bar opens only from [EditorController.showCutBar] (what a tap on the cut does), brings it back, undoably; and the
@@ -425,7 +437,7 @@ class EditorScreenTest {
         if (ctrl.preview?.enabled != true) fail("the blur is off in the full-screen preview (the eye is off)")
         // Playing inside the preview moves the editor's own clock (the same player). (While playing the UI is never idle: talk to it directly.)
         inst.runOnMainSync { ctrl.playToggler() }
-        Thread.sleep(1000)
+        waitForPlayback(frame) { ctrl.frame }
         var fB = 0
         inst.runOnMainSync { fB = ctrl.frame; ctrl.playToggler() }
         if (fB <= frame) fail("the video did not play in the preview ($frame -> $fB)")
@@ -441,7 +453,7 @@ class EditorScreenTest {
         if (ctrl.preview !== player0 || ctrl.playerEpoch != epoch0) fail("the player was made again by the preview")
         var fC = 0
         inst.runOnMainSync { fC = ctrl.frame; ctrl.playToggler() }
-        Thread.sleep(800)
+        waitForPlayback(fC) { ctrl.frame }
         var fD = 0
         inst.runOnMainSync { fD = ctrl.frame; ctrl.pauser() }
         if (fD <= fC) fail("the video did not play on after the preview closed ($fC -> $fD)")

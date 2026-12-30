@@ -548,7 +548,7 @@ export function jobOf(file: File, s: TemplateSettings, p: Processed): ExportJob 
   const usable = bg.fill !== 'none'
   return {
     file, times: p.analysis.times, tracks: p.tracks, look: s.look, width: p.analysis.width, height: p.analysis.height, sfx: [],
-    watermark: s.watermark, cues: atShownTimes(dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false) })), p.cues, p.words, p.cuts, { shift: 0, noGaps: s.noGaps }, videoEndOf(p.analysis)), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,
+    watermark: s.watermark, cues: atShownTimes(dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false, false) })), p.cues, p.words, p.cuts, { shift: 0, noGaps: s.noGaps }, videoEndOf(p.analysis)), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,
     picture: { background: usable ? bg : null, masks: bg.key === 'person' && bg.fill !== 'none' ? p.picture?.masks ?? null : null, steady: p.steady, path: p.path },
   }
 }

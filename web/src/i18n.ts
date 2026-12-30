@@ -903,6 +903,7 @@ const EN: Record<string, string> = {
   'עבור לכתובית': 'Go to the subtitle',
   'מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.': 'A word that may be the bleeped word is shown, so it may be visible. Check it: fix the text, or bleep the word again.',
   'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.': 'The translation is not shown in the video: it could give a bleeped word away. Translate again to get one from the masked text.',
+  'התרגום לא מוצג, כי בסרטון יש מילה מצופצפת.': 'The translation is not shown, because the video has a bleeped word.',
   'מילה מצופצפת אחת היא בלי כתובית, והיא נשארת מצופצפת בסאונד.': 'One bleeped word has no subtitle; it stays bleeped in the sound.',
   '%d מילים מצופצפות הן בלי כתובית, והן נשארות מצופצפות בסאונד.': '%d bleeped words have no subtitle; they stay bleeped in the sound.',
   'הסר את הצפצופים האלה': 'Remove these bleeps',

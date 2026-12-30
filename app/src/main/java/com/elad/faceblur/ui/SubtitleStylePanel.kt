@@ -171,8 +171,10 @@ private fun PresetsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) 
             Text(
                 t(p.name),
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
+                // A long name (Russian) takes a second line.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
@@ -374,7 +376,7 @@ private fun EffectsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) 
             Selectable(style.effect == e, { onChange(style.copy(effect = e)) }) {
                 StylePreview(style.copy(effect = e), Modifier.fillMaxWidth().aspectRatio(1.6f)) { (loop * 1000).toLong() }
             }
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
         }
     }
 }

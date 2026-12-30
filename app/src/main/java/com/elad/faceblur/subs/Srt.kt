@@ -57,11 +57,20 @@ object Srt {
         return out.sortedBy { it.startMs }
     }
 
-    /** Imported subtitles as new ones: Hebrew, Arabic or Russian (or Persian) text is the spoken text in that language, anything else in English. */
-    fun toNewCues(items: List<Item>): List<NewCue> = items.map {
-        val lang = SubLanguages.scriptLang(it.text)
-        if (SubLanguages.inHeSlot(lang)) NewCue(it.startMs, it.endMs, it.text, "", lang, null)
-        else NewCue(it.startMs, it.endMs, "", it.text, "en", null)
+    /**
+     * Imported subtitles as new ones: Hebrew, Arabic or Russian (or Persian) text is the spoken text in that language, anything
+     * else in English. Arabic or Persian is decided once for the whole file, not by one line's words.
+     */
+    fun toNewCues(items: List<Item>): List<NewCue> {
+        val langs = items.map { SubLanguages.scriptLang(it.text) }
+        fun arabicScript(l: String) = l == SubLanguages.ARABIC || l == SubLanguages.OLD_PERSIAN
+        val persian = SubLanguages.isPersianText(items.filterIndexed { i, _ -> arabicScript(langs[i]) }.joinToString(" ") { it.text })
+        val arabicScriptLang = if (persian) SubLanguages.OLD_PERSIAN else SubLanguages.ARABIC
+        return items.mapIndexed { i, it ->
+            val lang = if (arabicScript(langs[i])) arabicScriptLang else langs[i]
+            if (SubLanguages.inHeSlot(lang)) NewCue(it.startMs, it.endMs, it.text, "", lang, null)
+            else NewCue(it.startMs, it.endMs, "", it.text, "en", null)
+        }
     }
 
     private fun ts(ms: Long): String {
@@ -90,7 +99,9 @@ object Srt {
     fun tag(cues: List<Cue>, english: Boolean): String {
         val counts = LinkedHashMap<String, Int>()
         for (c in cues.sortedBy { it.startMs }) {
-            val l = SubLanguages.scriptLang(if (english) c.en else c.he)
+            var l = SubLanguages.scriptLang(if (english) c.en else c.he)
+            // A short Persian line has no Persian word of its own: its speech's language says.
+            if (!english && c.src == SubLanguages.OLD_PERSIAN && l == SubLanguages.ARABIC) l = SubLanguages.OLD_PERSIAN
             if (l.isNotEmpty()) counts[l] = (counts[l] ?: 0) + 1
         }
         return counts.maxByOrNull { it.value }?.key ?: if (english) "en" else "he"

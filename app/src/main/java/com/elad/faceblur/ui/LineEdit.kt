@@ -84,6 +84,8 @@ internal data class LineData(
     val warn: Boolean,
     val translationHidden: Boolean,
     val speaker: Int,
+    /** Old Persian, whose hidden translation can't be made again. */
+    val persian: Boolean = false,
 )
 
 /** A spoken word of the open line, as its chip shows it. [k]: its place in the recording's words. */
@@ -171,7 +173,7 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
             }
         }
         if (c.warn) MaskWarnText()
-        if (c.translationHidden) HiddenTranslationText()
+        if (c.translationHidden) HiddenTranslationText(c.persian)
     }
 }
 
@@ -211,9 +213,10 @@ private fun MaskWarnText() {
 }
 
 @Composable
-private fun HiddenTranslationText() {
+private fun HiddenTranslationText(persian: Boolean) {
     Text(
-        t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
+        if (persian) com.elad.faceblur.edit.TranslationNotes.persianHidden()
+        else t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = Space.XS),
@@ -288,7 +291,7 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             if (data.showTranslation) {
                 LineField(id, data.translation, t("תרגום"), Tags.LINE_TRANSLATION, rtl = null, actions.onTextFocus, {}) { actions.onText(data.spoken, it) }
             }
-            if (data.line.translationHidden) HiddenTranslationText()
+            if (data.line.translationHidden) HiddenTranslationText(data.line.persian)
             WordPicker(data, quick, actions)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }

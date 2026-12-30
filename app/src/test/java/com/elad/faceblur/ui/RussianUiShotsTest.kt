@@ -7,30 +7,41 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
+import com.elad.faceblur.analysis.DetectMode
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
-import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.edit.NewCue
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.ThemeMode
+import com.elad.faceblur.subs.SubtitleStyle
+import com.elad.faceblur.template.BuiltInTemplates
+import com.elad.faceblur.template.TemplateStore
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,14 +69,21 @@ class RussianUiShotsTest {
 
     @After fun reset() { I18n.lang = Lang.HE }
 
-    private fun shot(name: String, content: @Composable () -> Unit) {
-        rule.setContent {
-            FaceBlurTheme(ThemeMode.DARK) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
-                }
+    @Composable
+    private fun Themed(content: @Composable () -> Unit) {
+        FaceBlurTheme(ThemeMode.DARK) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
             }
         }
+    }
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        rule.setContent { Themed(content) }
+        capture(name)
+    }
+
+    private fun capture(name: String) {
         // The logo's opening motion ends before the picture is taken.
         rule.mainClock.advanceTimeBy(2000)
         rule.waitForIdle()
@@ -160,6 +178,49 @@ class RussianUiShotsTest {
         // The row fills what it is given: the height the sheet gives it.
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             SheetGroupRow(ToolGroup.SUBTITLES, setOf(ToolGroup.SUBTITLES, ToolGroup.SOUND), counts = mapOf(ToolGroup.SOUND to 2)) {}
+        }
+    }
+
+    /** The subtitle style with its hand tuning open (the place chips, among them «Ниже»). */
+    @Config(qualifiers = "w360dp-h2600dp-mdpi")
+    @Test fun subtitleStyle() {
+        rule.setContent { Themed { SubtitleStylePanel(SubtitleStyle(), {}) {} } }
+        rule.onNodeWithTag(Tags.SUB_FINE).performClick()
+        capture("00-ru-11-subtitle-style-360")
+    }
+
+    /** The four detection modes beside each other. */
+    @Test fun detection() = shot("00-ru-12-detection-360") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.padding(Space.L)) { DetectionControls(DetectMode.EXTENDED, 0.4f, {}, {}) }
+        }
+    }
+
+    /** "Save the changes?" of the template editor: its three buttons. */
+    @Test fun leaveTemplate() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.setContent { Themed { TemplateEditorScreen(TemplateStore(context), BuiltInTemplates.all.first(), onClose = {}, onSaved = {}) } }
+        rule.onNodeWithTag(Tags.TEMPLATE_EDITOR_NAME).performTextInput("2")
+        rule.onNodeWithTag(Tags.TEMPLATE_EDITOR_CLOSE).performClick()
+        rule.waitForIdle()
+        rule.onNode(isDialog()).captureRoboImage("build/shots/00-ru-13-leave-template-360.png")
+    }
+
+    /** Settings > Models: what each model gives. */
+    @Config(qualifiers = "w360dp-h2600dp-mdpi")
+    @Test fun models() = shot("00-ru-14-models-360") {
+        Column(Modifier.padding(Space.L).verticalScroll(rememberScrollState())) { ModelsSettingsContent() }
+    }
+
+    /** The export sheet of a translated video, whole: the subtitle choice with the original. */
+    @Config(qualifiers = "w360dp-h2000dp-mdpi")
+    @Test fun exportTranslated() {
+        val info = VideoInfo(Uri.parse("file:///x.mp4"), "x.mp4", 1920, 1080, 0, 20_000L, 8_000_000, false, 30f, null, "video/avc")
+        shot("00-ru-15-export-translated-360") {
+            ExportSheetBody(
+                info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצוא"),
+                onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = false,
+            )
         }
     }
 

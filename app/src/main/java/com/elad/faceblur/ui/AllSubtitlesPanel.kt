@@ -520,6 +520,7 @@ internal fun lineData(ctrl: EditorController, id: Int): LineData? {
         warn = ctrl.audio.maskWords && m.analysis(c).warn,
         translationHidden = ctrl.translationHidden(c),
         speaker = c.speaker,
+        persian = ctrl.translationHidden(c) && ctrl.isPersian(c),
     )
 }
 
