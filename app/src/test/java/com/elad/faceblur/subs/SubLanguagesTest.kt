@@ -76,6 +76,26 @@ class SubLanguagesTest {
         }
     }
 
+    /** Persian written without half spaces, and the words of it that Arabic also has (the same texts as web/tests/russian.cjs). */
+    @Test
+    fun persianWithoutHalfSpacesIsStillPersian() {
+        val noHalf = listOf("سلام امروز هوا در تهران سرد بود", "و مردم در خانه ماندند", "فردا هم باران می بارد")
+        for (fa in listOf(noHalf.joinToString(" "), noHalf[0], noHalf[2])) assertEquals(fa, "fa", SubLanguages.scriptLang(fa))
+        val arabic = listOf(
+            "هم هنا", "اين رحت", "هاي شنو", "ها شلونك", "اما بعد", "به ناخذ", "تا", "هم ما يدرون", "ذهب الولد إلى البيت وأخذ به", "هم في المدرسة اما انا فلا",
+        )
+        for (ar in arabic) assertEquals(ar, "ar", SubLanguages.scriptLang(ar))
+    }
+
+    /** Known Arabic speech outweighs how a line of unknown language looks; a part of a document goes by the whole of it. */
+    @Test
+    fun theDocumentsDecision() {
+        assertFalse(SubLanguages.persianDocument(listOf("ar", ""), listOf("مرحبا", "سلام چطوری")))
+        val line = listOf("سلام چطوری" to "")
+        assertEquals("ar", SubtitleEngine.items(line, listOf(""), null, persianDocument = false)[0]!!.from)
+        assertNull(SubtitleEngine.items(listOf("پيتزا" to ""), listOf(""), null, persianDocument = true)[0])
+    }
+
     @Test
     fun directionComesFromTheFirstLetter() {
         assertTrue(SubLanguages.isRtlText("  مرحبا"))

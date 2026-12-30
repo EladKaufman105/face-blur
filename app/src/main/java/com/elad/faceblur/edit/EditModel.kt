@@ -1107,10 +1107,10 @@ class EditModel(
         val other: String = "",
     )
 
-    private fun persianDocument() = SubLanguages.persianDocument(cues.map { it.src }, cues.map { it.he.ifBlank { it.en } })
+    fun persianDocument() = SubLanguages.persianDocument(cues.map { it.src }, cues.map { it.he.ifBlank { it.en } })
 
     /** Whether [c] is Persian from an older version, which is never translated (the panel says so). */
-    fun isPersian(c: Cue) = !SubLanguages.translatesFrom(c.src, c.he.ifBlank { c.en }, persianDocument())
+    fun isPersian(c: Cue, document: Boolean = persianDocument()) = !SubLanguages.translatesFrom(c.src, c.he.ifBlank { c.en }, document)
 
     /**
      * What needs translating: the sentences with a spoken text and no translation, and those whose

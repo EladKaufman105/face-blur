@@ -99,7 +99,7 @@ internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.
     if (ctrl.translationHidden(c)) {
         Text(
             // Persian can't be translated again.
-            if (ctrl.model.isPersian(c)) com.elad.faceblur.edit.TranslationNotes.persian()
+            if (ctrl.isPersian(c)) com.elad.faceblur.edit.TranslationNotes.persianHidden()
             else t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
@@ -243,7 +243,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     if (models != null) SpeakersRow(ctrl, busy)
                 }
                 if (!busy) Column(Modifier.padding(horizontal = Space.L)) { srtImport.messages() }
-                if (models != null && ctrl.model.cues.any { it.otherText.isBlank() && ctrl.model.isPersian(it) }) {
+                if (models != null && ctrl.model.cues.any { it.otherText.isBlank() && ctrl.isPersian(it) }) {
                     Text(
                         com.elad.faceblur.edit.TranslationNotes.persian(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

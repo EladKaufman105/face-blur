@@ -12,16 +12,22 @@ export const canTranslate = () => typeof (globalThis as any).Translator !== 'und
 /** Letters Arabic does not have (it writes them only in borrowed words). ک and ی are not among them: many keyboards type Arabic with them. */
 const PERSIAN_LETTERS = /[پچژگ\u200c]/
 /** Common words of Persian that Arabic does not have (with ی and ک). */
-const PERSIAN_WORDS = new Set(['را', 'است', 'برای', 'نیست', 'هست', 'خیلی', 'که', 'از', 'شما', 'خوب', 'باید', 'شده', 'شود', 'کنیم', 'کنید', 'آنها', 'اینجا', 'امروز', 'هستم'])
+const PERSIAN_WORDS = new Set(['را', 'است', 'برای', 'نیست', 'هست', 'خیلی', 'که', 'از', 'شما', 'خوب', 'باید', 'شده', 'شود', 'کنیم', 'کنید', 'آنها', 'اینجا', 'امروز', 'هستم', 'دیگر', 'دارد', 'چه', 'چون', 'اگر'])
+/**
+ * More common words of Persian, for text written without half spaces. Arabic (mostly its dialects, or without hamzas) has
+ * words written the same, so one of them alone says nothing.
+ */
+const PERSIAN_LOOKALIKES = new Set(['در', 'به', 'این', 'آن', 'با', 'یک', 'می', 'ها', 'های', 'بود', 'کرد', 'هم', 'هر', 'تا', 'اما'])
 /** Common words of Arabic that Persian does not have (with ی for ي and ى). */
 const ARABIC_WORDS = new Set(['فی', 'علی', 'الی', 'إلی', 'هذا', 'هذه', 'ذلک', 'الذی', 'التی', 'انا', 'أنا', 'انت', 'أنت', 'هو', 'هی', 'مع', 'عن', 'لکن', 'کیف', 'مرحبا', 'شکرا', 'نعم'])
 
 /**
  * Whether the Arabic-script words of [text] are Persian: a clear share of them carries Persian evidence and more than carry
- * Arabic evidence. One borrowed word with گ or پ in Arabic does not make it Persian.
+ * Arabic evidence. One borrowed word with گ or پ in Arabic does not make it Persian, and neither does one word Arabic also has.
  */
 export function isPersianText(text: string): boolean {
-  let total = 0, persian = 0, arabic = 0
+  let total = 0, persian = 0, arabic = 0, sure = false
+  const lookalikes = new Set<string>()
   for (const m of text.replace(/[\u064b-\u065f\u0670\u0640]/g, '').match(/[\u0620-\u064a\u066e-\u06d3\u200c]+/g) ?? []) {
     const w = m.replace(/^\u200c+|\u200c+$/g, '')
     if (!w) continue
@@ -29,9 +35,10 @@ export function isPersianText(text: string): boolean {
     const n = w.replace(/[\u064a\u0649]/g, '\u06cc').replace(/\u0643/g, '\u06a9')
     // ة, أ and إ, and the article.
     if (/[\u0629\u0623\u0625]/.test(w) || ARABIC_WORDS.has(n) || (w.length > 3 && (w.startsWith('ال') || w.startsWith('وال')) && w !== 'الان')) arabic++
-    else if (PERSIAN_LETTERS.test(w) || PERSIAN_WORDS.has(n)) persian++
+    else if (PERSIAN_LETTERS.test(w) || PERSIAN_WORDS.has(n)) { persian++; sure = true }
+    else if (PERSIAN_LOOKALIKES.has(n)) { persian++; lookalikes.add(n) }
   }
-  return persian > arabic && persian * 5 >= total && (persian >= 2 || persian * 2 >= total)
+  return persian > arabic && persian * 10 >= total && (persian >= 2 || persian * 2 >= total) && (sure || lookalikes.size >= 2)
 }
 
 /**

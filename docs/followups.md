@@ -914,3 +914,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `loadSubFont` returns false when only the Cyrillic fallback failed to load, so `Editor.tsx` skips the redraw. [web]
 - `CleanUpTest.aRetiredPackIsDeleted` doesn't assert that the `installed.json` line goes. [app]
 - iOS compares ё and е as different letters in bleeped words. [ios]
+
+## Russian subtitles (PR #206, review round 2)
+
+- Urdu speech gets the "Persian can't be translated" note. [app]
+- Lines an older version imported as `fa` because of one ک/ی stay untranslatable. [app]

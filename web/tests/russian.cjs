@@ -24,6 +24,10 @@ assert.ok(translatableFrom('ru') && !translatableFrom('fa'))
 // Persian is told by a clear share of evidence over the whole text, never by one letter (the app's SubLanguagesTest has the same texts).
 for (const ar of ['وصلت السيارة إلى الگراج', 'هذا الگراج كبير جدا', 'نحن نأكل پيتزا كل يوم', 'أین السیارة الجدیدة یا صدیقی', 'ذهبنا الی المدرسة فی الصباح', 'مرحبا بکم']) assert.strictEqual(guessLang(ar), 'ar', ar)
 for (const fa of ['ما پروژه را در سال 2027 افتتاح می‌کنیم', 'سلام چطوری', 'امروز خانه جدید را به شما نشان می‌دهیم', 'این خیلی خوب است']) assert.strictEqual(guessLang(fa), 'fa', fa)
+// Persian written without half spaces, and the words of it that Arabic also has.
+const noHalf = ['سلام امروز هوا در تهران سرد بود', 'و مردم در خانه ماندند', 'فردا هم باران می بارد']
+for (const fa of [noHalf.join(' '), noHalf[0], noHalf[2]]) assert.strictEqual(guessLang(fa), 'fa', fa)
+for (const ar of ['هم هنا', 'اين رحت', 'هاي شنو', 'ها شلونك', 'اما بعد', 'به ناخذ', 'تا', 'هم ما يدرون', 'ذهب الولد إلى البيت وأخذ به', 'هم في المدرسة اما انا فلا']) assert.strictEqual(guessLang(ar), 'ar', ar)
 // All the subtitles together: one short line of an Arabic video doesn't decide.
 assert.strictEqual(guessLang(['وصلت السيارة إلى البيت', 'پيتزا', 'شكرا'].join(' ')), 'ar')
 
