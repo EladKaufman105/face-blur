@@ -910,6 +910,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `CleanUpTest.aRetiredPackIsDeleted` doesn't assert that the `installed.json` line goes. [app]
 - iOS compares ё and е as different letters in bleeped words. [ios]
 
+## Russian subtitles (PR #206, review round 2)
+
+- Urdu speech gets the "Persian can't be translated" note. [app]
+- Lines an older version imported as `fa` because of one ک/ی stay untranslatable. [app]
+
 ## Russian UI (PR #208)
 
 - Sizes built in code say "MB", "GB" and "KB" beside Russian texts that say «МБ». [app, web] — format sizes in one place per platform (today: `ModelsUi`, `DoneScreen`, `ProjectPills`, `BatchScreens`, `SettingsPanels`; web `exportopts`, `Home`, `Batch`, `Projects`, `Models`, `SpeechUi`, `Exporting`, and the two app strings with "39 MB" and "13MB") and give Russian its units.

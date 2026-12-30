@@ -1251,6 +1251,19 @@ class EditorController(
     /** Sentences whose translation is hidden over bleeped words (they translate again from the masked text). */
     val staleCount get() = jobs().count { it.overwrites }
 
+    private var persianVersion = -1
+    private var persianDocumentNow = false
+
+    /** [EditModel.isPersian], with the document's decision worked out once per [version]. */
+    fun isPersian(c: Cue): Boolean {
+        val v = version
+        if (v != persianVersion) {
+            persianDocumentNow = model.persianDocument()
+            persianVersion = v
+        }
+        return model.isPersian(c, persianDocumentNow)
+    }
+
     /** Whether [c]'s translation is hidden in the video: it may carry a bleeped word (see [EditModel.translationShown]). */
     fun translationHidden(c: Cue) = c.otherText.isNotBlank() && !model.translationShown(c, audio.maskWords)
 
@@ -1282,7 +1295,12 @@ class EditorController(
         val ctx = appContext ?: return
         if (todo.isEmpty()) {
             // Persian speech with "add translation": say why there is none.
-            if (model.cues.any { it.otherText.isBlank() && model.isPersian(it) }) notice = TranslationNotes.persian()
+            val persian = model.persianDocument()
+            if (model.cues.any { it.otherText.isBlank() && model.isPersian(it, persian) }) {
+                // The note too: a template's or batch's video gives it as the reason.
+                translationNote = TranslationNotes.persian()
+                notice = translationNote
+            }
             return
         }
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
@@ -1296,6 +1314,8 @@ class EditorController(
                 translateTo,
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
                 ask,
+                // Only the lines that need it are sent: Arabic or Persian is decided by all of them.
+                model.persianDocument(),
             ) { i, he, en ->
                 val job = todo[i]
                 val out = if (job.pair.first.isBlank()) he else en

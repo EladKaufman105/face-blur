@@ -236,9 +236,11 @@ object SubtitleEngine {
      * [srcs] ("he", "ar", "ru", "en" or ""): the pairs with one side empty. The source language
      * comes from the line's [srcs] entry, else from the letters of its text; the target is
      * [SubLanguages.target] of it with [pick]. Null entries are pairs with nothing to do.
+     * [persianDocument]: the decision over the whole document when [pairs] are only part of it (null: they are all of it).
      */
-    fun items(pairs: List<Pair<String, String>>, srcs: List<String>, pick: String?): List<Item?> {
-        val persian = SubLanguages.persianDocument(pairs.indices.map { srcs.getOrNull(it).orEmpty() }, pairs.map { it.first.ifBlank { it.second } })
+    fun items(pairs: List<Pair<String, String>>, srcs: List<String>, pick: String?, persianDocument: Boolean? = null): List<Item?> {
+        val persian = persianDocument
+            ?: SubLanguages.persianDocument(pairs.indices.map { srcs.getOrNull(it).orEmpty() }, pairs.map { it.first.ifBlank { it.second } })
         return pairs.indices.map { i ->
             val (side, other) = pairs[i]
             if (side.isBlank() == other.isBlank()) return@map null
@@ -265,9 +267,10 @@ object SubtitleEngine {
         pick: String?,
         onProgress: (Stage, Float) -> Unit,
         askForPacks: Boolean = true,
+        persianDocument: Boolean? = null,
         onLine: (Int, String, String) -> Unit,
     ): Int {
-        val todo = items(pairs, srcs, pick).withIndex().filter { it.value != null }
+        val todo = items(pairs, srcs, pick, persianDocument).withIndex().filter { it.value != null }
         if (todo.isEmpty()) return 0
         var skipped = 0
         Translator.translate(

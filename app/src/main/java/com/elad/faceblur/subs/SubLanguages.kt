@@ -48,10 +48,12 @@ object SubLanguages {
 
     /**
      * Whether the Arabic-script text whose language isn't known is Persian, judged over all of it: [srcs] and [texts] are the
-     * document's, one per sentence. With none of it unknown enough to say, a document that has Persian speech and no Arabic is.
+     * document's, one per sentence. A document whose speech is known to be Persian and not Arabic is, and one whose speech is
+     * Arabic and not Persian is not; else its words of unknown language say.
      */
     fun persianDocument(srcs: List<String>, texts: List<String>): Boolean {
         if (OLD_PERSIAN in srcs && ARABIC !in srcs) return true
+        if (ARABIC in srcs && OLD_PERSIAN !in srcs) return false
         return isPersianText(texts.indices.filter { srcs.getOrNull(it).isNullOrEmpty() }.joinToString(" ") { texts[it] })
     }
 
@@ -84,6 +86,14 @@ object SubLanguages {
     /** Common words of Persian that Arabic does not have (with ی and ک). */
     private val PERSIAN_WORDS = setOf(
         "را", "است", "برای", "نیست", "هست", "خیلی", "که", "از", "شما", "خوب", "باید", "شده", "شود", "کنیم", "کنید", "آنها", "اینجا", "امروز", "هستم",
+        "دیگر", "دارد", "چه", "چون", "اگر",
+    )
+    /**
+     * More common words of Persian, for text written without half spaces. Arabic (mostly its dialects, or without hamzas)
+     * has words written the same, so one of them alone says nothing.
+     */
+    private val PERSIAN_LOOKALIKES = setOf(
+        "در", "به", "این", "آن", "با", "یک", "می", "ها", "های", "بود", "کرد", "هم", "هر", "تا", "اما",
     )
     /** Common words of Arabic that Persian does not have (with ی for ي and ى). */
     private val ARABIC_WORDS = setOf(
@@ -94,13 +104,15 @@ object SubLanguages {
 
     /**
      * Whether the Arabic-script words of [text] are Persian: a clear share of them carries Persian evidence (a letter or a common
-     * word Arabic does not have, a half space) and more than carry Arabic evidence. One borrowed word with گ or پ in Arabic does
-     * not make it Persian.
+     * word, a half space) and more than carry Arabic evidence. One borrowed word with گ or پ in Arabic does not make it Persian,
+     * and neither does one word Arabic also has.
      */
     fun isPersianText(text: String): Boolean {
         var total = 0
         var persian = 0
         var arabic = 0
+        var sure = false
+        val lookalikes = HashSet<String>()
         for (m in ARABIC_WORD.findAll(text.replace(ARABIC_MARKS, ""))) {
             val w = m.value.trim('\u200C')
             if (w.isEmpty()) continue
@@ -110,10 +122,12 @@ object SubLanguages {
                 // ة, أ and إ, and the article.
                 w.any { it == '\u0629' || it == '\u0623' || it == '\u0625' } || n in ARABIC_WORDS ||
                     (w.length > 3 && (w.startsWith("ال") || w.startsWith("وال")) && w != "الان") -> arabic++
-                w.any { it in PERSIAN_LETTERS || it == '\u200C' } || n in PERSIAN_WORDS -> persian++
+                w.any { it in PERSIAN_LETTERS || it == '\u200C' } || n in PERSIAN_WORDS -> { persian++; sure = true }
+                n in PERSIAN_LOOKALIKES -> { persian++; lookalikes += n }
             }
         }
-        return persian > arabic && persian * 5 >= total && (persian >= 2 || persian * 2 >= total)
+        return persian > arabic && persian * 10 >= total && (persian >= 2 || persian * 2 >= total) &&
+            (sure || lookalikes.size >= 2)
     }
 
     /**
