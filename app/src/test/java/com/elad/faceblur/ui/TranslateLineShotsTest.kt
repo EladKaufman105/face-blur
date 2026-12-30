@@ -166,7 +166,7 @@ class TranslateLineShotsTest {
                 Place.EDITOR -> CueEditorDialog(ctrl)
             }
         }
-        val name = "0a-${place.name.lowercase()}-${state.name.lowercase()}-${text.name.lowercase()}-${lang.name.lowercase()}-$size.png"
+        val name = "00-0-0-0-0-line-${place.name.lowercase()}-${state.name.lowercase()}-${text.name.lowercase()}-${lang.name.lowercase()}-$size.png"
         val file = File(out, name).path
         if (place == Place.EDITOR) rule.onNode(isDialog()).captureRoboImage(file) else rule.onRoot().captureRoboImage(file)
     }
