@@ -913,3 +913,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## Russian UI (PR #208)
 
 - Sizes built in code say "MB", "GB" and "KB" beside Russian texts that say «МБ». [app, web] — format sizes in one place per platform (today: `ModelsUi`, `DoneScreen`, `ProjectPills`, `BatchScreens`, `SettingsPanels`; web `exportopts`, `Home`, `Batch`, `Projects`, `Models`, `SpeechUi`, `Exporting`, and the two app strings with "39 MB" and "13MB") and give Russian its units.
+- The subtitle style previews of the app always say the Hebrew sample text (`SampleBlocks`), in every UI language; the web translates it. [app] (before this PR too) — use `t()` for the first sample.
