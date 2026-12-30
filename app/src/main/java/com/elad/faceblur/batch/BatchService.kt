@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.MainActivity
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.i18n.tn
@@ -35,6 +36,11 @@ class BatchService : Service() {
     private var lastNotify = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        AppPrefs.applySavedLang(this)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val batch = BatchState.current

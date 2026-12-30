@@ -140,8 +140,10 @@ case "${1:?shard}" in
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
     # The "thumb" home (the main action whole in the lower part of the first screen at 360x640, 390x844 and 1440x900, the quick tools by group color, the privacy line, no promise of automatic blur, recent projects with their status as an icon and a word, the alert for an unfinished detection, the batch reachable) and the flat Settings (sections, Models as the one sub-page, back and Escape close one level, a full page on a phone).
     t homethumb.cjs "$U" $R/homethumb   # ~15
-    # The home screen, settings and templates as the app's: Hebrew first, the six quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
+    # The home screen, settings and templates as the app's: Hebrew first in a Hebrew browser, the six quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
+    # The language of a first visit (he / iw, ar, en, another; used before; a saved choice), the three-language picker at 360 px, Arabic right to left (no media).
+    t langfirst.cjs "$U" $R/langfirst   # ~15, estimated
     # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) among the packs, with their states and sizes, one deleted after a question, Delete all, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
     t modelstore.cjs "$U" $R/modelstore   # ~6
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
@@ -264,6 +266,8 @@ case "${1:?shard}" in
     t sheetrows.cjs "$U" $S/classroom.mp4 $R/sheetrows   # ~60: the full timeline with several lanes of faces and subtitles shows whole lanes
     # The cut stretch's restore bar appears only after a tap on the cut (never from the playhead passing over it, so the video never changes size), phone sheet and desktop (~40).
     t cutbar.cjs "$U" $S/stress_cuts.mp4 $R/cutbar
+    # A tap on nothing clears the selection (the video, the black around it, the timeline, the time's row); a drag, a long press and scrubbing keep it; phone sheet and desktop (~35).
+    t tapclear.cjs "$U" $S/stress_cuts.mp4 $R/tapclear
     # The overlays (blur outlines, safe zone, subtitles) are the video's rectangle on every animation frame while the stage changes size (~35).
     t overlayfit.cjs "$U" $S/stress_cuts.mp4 $R/overlayfit
     # The full-screen preview: fills the screen, no editing chrome, controls that hide, back at the same time; with the Fullscreen API and without (~60).

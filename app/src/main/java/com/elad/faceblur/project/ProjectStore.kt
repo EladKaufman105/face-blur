@@ -601,7 +601,8 @@ object ProjectStore {
         for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
         // The DTW bleep stretches of words, per subtitle, in a section of their own after the mended times (an older app stops reading
         // before it; a file without it has none, and its words are bleeped by their mended times as before).
-        val dtw = e.cues.filter { c -> c.words?.any { it.dtwStartMs >= 0 } == true }
+        // (-1: no stretch. A word with untrusted times keeps its mark here too, see [TimedWord.loose].)
+        val dtw = e.cues.filter { c -> c.words?.any { it.dtwStartMs != -1L } == true }
         o.writeInt(DTW_MAGIC)
         o.writeInt(dtw.size)
         for (c in dtw) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs); o.writeBoolean(t.dtwTrusted) } }

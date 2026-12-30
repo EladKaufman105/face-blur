@@ -15,7 +15,7 @@ const [, , url, classroom, walk, out] = process.argv
   try {
     /** One fast analysis of [file] at [query] (the page's ?detect=...): the result line's numbers. */
     const run = async (file, query) => {
-      const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'en-US' })).newPage()
+      const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })).newPage()
       const results = [], streams = []
       p.on('console', (m) => {
         logs.push(`[${m.type()}] ${m.text()}`)

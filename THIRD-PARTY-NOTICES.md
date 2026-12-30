@@ -139,6 +139,39 @@ ONIT's own licence is not covered here.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
 
+### Pack `speech-he-fast` (Hebrew subtitles, faster (ivrit.ai zipformer))
+
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-encoder.int8.onnx`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-decoder.int8.onnx`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-joiner.int8.onnx`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-tokens.txt`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+
+### Pack `speech-ar-fast` (Arabic subtitles, faster (tinyasr))
+
+- **tinyasr (Arabic)** (`tinyasr-ar.tzf`): Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
+  - Downloaded gzipped and unpacked, otherwise unchanged, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **Silero VAD** (`tinyasr-ar-silero_vad.onnx`): MIT. Copyright (c) Silero Team. Source: <https://github.com/snakers4/silero-vad>.
+  - The copy that tinyasr ships.
+  - Not fully verified: tinyasr's README names it MIT; the copyright line was not quoted from its licence file.
+
+### Pack `speech-fa-fast` (Persian subtitles, faster (tinyasr))
+
+- **tinyasr (Persian)** (`tinyasr-fa.tzf`): Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
+  - Downloaded gzipped and unpacked, otherwise unchanged, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **Silero VAD** (`tinyasr-fa-silero_vad.onnx`): MIT. Copyright (c) Silero Team. Source: <https://github.com/snakers4/silero-vad>.
+  - The copy that tinyasr ships.
+  - Not fully verified: tinyasr's README names it MIT; the copyright line was not quoted from its licence file.
+
 ### GPU face models for more video shapes (downloaded one by one, when a video needs one)
 
 - **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-480x832.tflite`, `retinaface-mv2-480x864.tflite`, `retinaface-mv2-544x960.tflite`, `retinaface-mv2-544x1280.tflite`, `retinaface-mv2-576x1280.tflite`, `retinaface-mv2-640x1280.tflite`, `retinaface-mv2-800x1280.tflite`, `retinaface-mv2-832x480.tflite`, `retinaface-mv2-864x480.tflite`, `retinaface-mv2-864x1280.tflite`, `retinaface-mv2-960x544.tflite`, `retinaface-mv2-960x1280.tflite`, `retinaface-mv2-1024x1280.tflite`, `retinaface-mv2-1088x1088.tflite`, `retinaface-mv2-1280x544.tflite`, `retinaface-mv2-1280x576.tflite`, `retinaface-mv2-1280x640.tflite`, `retinaface-mv2-1280x800.tflite`, `retinaface-mv2-1280x864.tflite`, `retinaface-mv2-1280x960.tflite`, `retinaface-mv2-1280x1024.tflite`, `retinaface-mv2-1280x1280.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
@@ -155,7 +188,7 @@ ONIT's own licence is not covered here.
 ## Libraries
 
 - **ONNX Runtime**: MIT. Copyright (c) Microsoft Corporation. All rights reserved.. Source: <https://github.com/microsoft/onnxruntime>.
-  - onnxruntime-web 1.31.1: MIT per its package.json, notice read from its dist files.
+  - onnxruntime-web 1.31.1: MIT per its package.json, notice read from its dist files. Android: linked into sherpa-onnx's library.
 - **OpenCV**: Apache-2.0. OpenCV team. Source: <https://github.com/opencv/opencv>.
   - OpenCV 4.10.0 (org.opencv:opencv), and a minimal build of it.
   - Not fully verified: The holder is named from the project, not quoted from a notice; its LICENSE file is the bare licence text.
@@ -165,6 +198,27 @@ ONIT's own licence is not covered here.
   - Not linked: the BlazeFace model and the decoding of its output follow MediaPipe's calculators.
   - Not fully verified: The holder is named from the project, not quoted from a notice; its LICENSE file is the bare licence text.
 - **whisper.cpp**: MIT. Copyright (c) 2023-2026 The ggml authors. Source: <https://github.com/ggml-org/whisper.cpp>.
+- **sherpa-onnx**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/sherpa-onnx>.
+  - sherpa-onnx 1.13.8, built from its source without text to speech and speaker diarization (so without espeak-ng). Runs the small Hebrew speech model.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **OpenFst**: Apache-2.0. The OpenFst authors. Source: <https://github.com/csukuangfj/openfst>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **kaldi-native-fbank, kaldi-decoder, kaldifst, simple-sentencepiece**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/kaldi-decoder>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **KISS FFT**: BSD-3-Clause. Copyright (c) 2003-2010 Mark Borgerding. Source: <https://github.com/mborgerding/kissfft>.
+  - Linked into sherpa-onnx's library (through kaldi-native-fbank).
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **Eigen**: MPL-2.0. The Eigen authors. Source: <https://gitlab.com/libeigen/eigen>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **JSON for Modern C++**: MIT. Copyright (c) Niels Lohmann. Source: <https://github.com/nlohmann/json>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **tinyasr**: Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
+  - Built from commit c2e03f26442a. Runs the small Arabic and Persian speech models.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **LAME**: LGPL-2.0-or-later. The LAME project. Source: <https://lame.sourceforge.io>.
   - MP3 encoder (libmp3lame 3.100). Android: unmodified LAME source in app/src/main/cpp/lame, compiled into libonit_mp3.so together with the app's mp3_jni.c (CMakeLists.txt). Web: a WebAssembly build inside @mediabunny/mp3-encoder.
   - Not fully verified: The bundled text is the GNU Library GPL v2 (COPYING in app/src/main/cpp/lame); '-or-later' is LAME's own statement, not re-read from its source headers here. The web build's WASM wrapper is Mediabunny's (MPL-2.0).

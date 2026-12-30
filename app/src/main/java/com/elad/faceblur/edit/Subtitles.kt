@@ -60,12 +60,33 @@ object Subtitles {
             val ws = c.words?.takeIf { it.size == words(c.srcText).size } ?: continue
             for (i in ws.indices) {
                 val (a, b) = wordSpanMs(c, i)
-                if (!bleepCovers(bleeps, a, b)) continue
+                if (!(if (ws[i].loose) maybeUnder(bleeps, ws[i].startMs) else bleepCovers(bleeps, a, b))) continue
                 out += bleepSpanMsOf(ws[i])
             }
         }
         return out
     }
+
+    /**
+     * Whether an old bleep may be of a word with untrusted times that starts about [start]: a tenth of a second of it is around there,
+     * or half of a shorter one. (The word's end says nothing: over music it takes in the pause after it.) When in doubt yes: a neighbour may get bleeped too, but
+     * a bleeped word does not come back into the text.
+     */
+    private fun maybeUnder(bleeps: TreeMap<Long, Long>, start: Long): Boolean {
+        val a = max(0L, start - LOOSE_BEFORE_MS)
+        val b = start + LOOSE_AFTER_MS
+        var covered = 0L
+        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) {
+            val part = max(0L, min(e, b) - max(s, a))
+            if (part > 0 && part * 2 >= e - s) return true
+            covered += part
+        }
+        return covered >= LOOSE_UNDER_MS
+    }
+
+    private const val LOOSE_BEFORE_MS = 150L
+    private const val LOOSE_AFTER_MS = 400L
+    private const val LOOSE_UNDER_MS = 100L
 
     /** One subtitle from several (texts joined; word times kept if every part has them). */
     fun merge(cs: List<Cue>): Cue {
@@ -232,8 +253,12 @@ object Subtitles {
         return judgeCoversWord(bleeps, w)
     }
 
-    /** [judgeCovers] of a word of the recording's list. */
+    /**
+     * [judgeCovers] of a word of the recording's list. A word with untrusted times ([TimedWord.loose]) is bleeped only when all of its
+     * bleep span is: a neighbour's wide bleep reaches into it, and by half of its short time it would look bleeped while it is heard.
+     */
     fun judgeCoversWord(bleeps: TreeMap<Long, Long>, w: TimedWord): Boolean {
+        if (w.loose) return bleepSpanMsOf(w).let { (a, b) -> bleepCovers(bleeps, a, b, 100) }
         if (w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return bleepCovers(bleeps, w.startMs, max(w.endMs, w.startMs + 80))
         return bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, com.elad.faceblur.gen.BleepConst.DTW_JUDGE_PERCENT)
     }

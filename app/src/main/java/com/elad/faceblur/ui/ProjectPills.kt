@@ -1,10 +1,8 @@
 package com.elad.faceblur.ui
 
 import com.elad.faceblur.i18n.I18n
-import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.project.ProjectMeta
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -53,12 +51,7 @@ internal fun whenText(ms: Long, now: Long = System.currentTimeMillis(), time: Bo
     val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
     if (sameDay(yesterday, c)) return t("אתמול") + clock
     val thisYear = today.get(Calendar.YEAR) == c.get(Calendar.YEAR)
-    val format = if (I18n.lang == Lang.EN) {
-        SimpleDateFormat(if (thisYear) "MMM d" else "MMM d, yyyy", Locale.US)
-    } else {
-        SimpleDateFormat(if (thisYear) "d 'ב'MMM" else "d 'ב'MMM yyyy", Locale("he", "IL"))
-    }
-    return format.format(Date(ms))
+    return I18n.lang.day(Date(ms), year = !thisYear)
 }
 
 /** A day as numbers ("17.11.25"): where its words don't fit. */

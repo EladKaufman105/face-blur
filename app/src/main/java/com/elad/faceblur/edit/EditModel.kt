@@ -103,9 +103,24 @@ class TimedWord(
     /** The DTW stretch agreed with the recognizer's own word span (else it is the union of both): then "bleeped" is judged by nearly all of it being under bleeps, see [Subtitles.judgeCovers]. */
     val dtwTrusted: Boolean = false,
 ) {
+    /**
+     * The times came from a model whose word times are not to be trusted ([com.elad.faceblur.subs.LooseTimes]). Kept in
+     * [dtwStartMs] as [LOOSE] (no DTW stretch is negative), so it is saved, undone and copied with the word as the DTW times are.
+     */
+    val loose: Boolean get() = dtwStartMs == LOOSE
+
+    /**
+     * The same word as one with untrusted times, whose bleep covers at least [from]..[to] as well as what it covered. Held in the
+     * forward times, which only a bleep reads: cutting goes by the word's own.
+     */
+    fun asLoose(from: Long, to: Long) = TimedWord(startMs, endMs, rawStartMs, rawEndMs, min(fwdStartMs, from), max(fwdEndMs, to), LOOSE, -1, false)
+
     /** The same word with the DTW stretch [s]..[e] (ms; -1 none). */
     fun withDtw(s: Long, e: Long, trusted: Boolean = false) = TimedWord(startMs, endMs, rawStartMs, rawEndMs, fwdStartMs, fwdEndMs, s, e, trusted)
 }
+
+/** See [TimedWord.loose]. */
+private const val LOOSE = -2L
 
 /** A new subtitle sentence from speech recognition. */
 class NewCue(val startMs: Long, val endMs: Long, val he: String, val en: String, val src: String, val words: List<TimedWord>?)

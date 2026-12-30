@@ -56,8 +56,9 @@ class ModelManager(context: Context) {
     }
 
     /** The tiers of [model] to show on this phone: the ones with a registry row that the phone can hold (RAM, storage). */
-    fun offered(model: SpeechModel, totalRamBytes: Long, freeBytes: Long): List<SpeechVariant> =
-        SpeechVariant.entries.filter { it.model == model && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it) || inProgress(it)) }
+    fun offered(model: SpeechModel, totalRamBytes: Long, freeBytes: Long, lang: String = "auto"): List<SpeechVariant> =
+        SpeechVariant.entries.filter { it.serves(model, lang) && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it) || inProgress(it)) }
+            .sortedBy { it.tier.ordinal }
 
     /**
      * The installed file a template or batch run uses for [model]: the default rule of [TierDefault] (the user's saved tier picks are for the panel only),
@@ -87,7 +88,9 @@ class ModelManager(context: Context) {
         // A bare .part file left after a cancel, or a failed download of the other tier, does not count: it must not override the user's tier ([TierRules.canHold] still sees the .part as holdable).
         TierDefault.followLive(model) { store.statuses[it.pack]?.live == true }?.let { return it }
         val free = runCatching { android.os.StatFs(appContext.filesDir.path).availableBytes }.getOrDefault(0L)
-        return TierDefault.toDownload(model, userTier, ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it) || inProgress(it)) }
+        // The offers download a whisper model: a remembered Fast pick is not one of them for Hebrew.
+        val tier = userTier?.takeIf { model != SpeechModel.HEBREW || it != SpeechTier.FAST }
+        return TierDefault.toDownload(model, tier, ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it) || inProgress(it)) }
     }
 
     /** Installed and checked, in any tier (reads the screens' state: a composable that asks recomposes on a change). */

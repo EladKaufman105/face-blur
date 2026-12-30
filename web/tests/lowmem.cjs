@@ -28,7 +28,7 @@ const sep = url.includes('?') ? '&' : '?'
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
   // [kind]: 'iphone' | 'ipad' | 'android4' | 'desktop'. WebKit gives no deviceMemory; the workers the page makes are counted.
-  const open = async (kind, init, query = '', locale = 'en-US', route = null) => {
+  const open = async (kind, init, query = '', locale = 'he-IL', route = null) => {
     const ua = kind === 'iphone' ? IPHONE : kind === 'ipad' ? IPAD_DESKTOP : kind === 'android4' ? ANDROID : undefined
     const ctx = await b.newContext({ viewport: kind === 'ipad' ? { width: 1180, height: 820 } : { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: kind !== 'desktop' && kind !== 'ipad', hasTouch: kind !== 'desktop', locale, ...(ua ? { userAgent: ua } : {}) })
     await ctx.addInitScript((k) => {
@@ -210,7 +210,7 @@ const sep = url.includes('?') ? '&' : '?'
     if (!ONLY || ONLY === 'seq') {
       // (The filmstrip's decode starts late here, so that a detection started at once meets it still running: the clips are short and it would end first.)
       const slowStrip = () => { const W = window.Worker; window.Worker = class extends W { constructor(u, o) { super(u, o); if (/thumbs\.worker/.test(String(u))) { const post = this.postMessage.bind(this); this.postMessage = (m, t) => { setTimeout(() => post(m, t), 6000) } } } } }
-      const { ctx, p } = await open('iphone', slowStrip, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      const { ctx, p } = await open('iphone', slowStrip, '', 'he-IL', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
       await F.pickIn(p, video, 'faces')
       await F.runDetect(p, { wait: false })
       await F.openTab(p, 'subs')
@@ -228,7 +228,7 @@ const sep = url.includes('?') ? '&' : '?'
     }
     // ---- subtitles queued behind a face detection: the wait task's own Cancel brings the panel and the strip back to idle (never stuck "running")
     if (!ONLY || ONLY === 'wait') {
-      const { ctx, p } = await open('iphone', null, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      const { ctx, p } = await open('iphone', null, '', 'he-IL', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
       await F.pickIn(p, video, 'faces')
       await F.runDetect(p, { wait: false })
       await p.waitForSelector('.status-strip .ss-label', { timeout: 30000 })

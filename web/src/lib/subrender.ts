@@ -129,6 +129,17 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
       if (cur && cur.width + space + width <= maxW) { cur.items.push({ w: word, width }); cur.width += space + width }
       else lines.push({ items: [{ w: word, width }], width })
     }
+    // No last line with one word alone: it takes the last word of the line above along.
+    const last = lines[lines.length - 1], above = lines[lines.length - 2]
+    if (above && last.items.length === 1 && above.items.length > 2) {
+      const it = above.items[above.items.length - 1]
+      if (it.width + space + last.width <= maxW) {
+        above.items.pop()
+        above.width -= space + it.width
+        last.items.unshift(it)
+        last.width += space + it.width
+      }
+    }
     const placed: Placed[] = []
     lines.forEach((ln, li) => {
       let x = rtl ? (w + ln.width) / 2 : (w - ln.width) / 2

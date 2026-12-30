@@ -856,3 +856,42 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `PanelMarginsTest` does not cover `PropertiesPanel` (the selected blur or subtitle). [tests]
 - Nothing tests that a subtitle length cell's press ripple is clipped to its rounded corners. [tests]
 - The tab width tests use a plain `Density` (probably linear font scaling) at one pixel density. Phones scale text non-linearly: at 1.15 on a 360 dp phone the English Picture tabs fit with only about 1.6 dp to spare (calculated). If they don't, the tabs are equal and "Background" is shortened, as before. [app, tests] — look at that screen on a device, or use Android's font scale converter in the test.
+
+## Tap clears the selection, steady paused picture (PR #205, review round 1): not fixed in the PR
+
+- A tap on the timeline that only stops a fling now also clears the selection (`timelineGestures`; `Timeline.tsx` `onPointerUp`). [both] — remember at the press that the strip was still moving, and don't clear for that gesture. Do this one first.
+- Leaving the full screen after the video played to its end may replay the last moment: the new surface's `redraw()` seeks while `playWhenReady` is still on (from the source, not reproduced). [app] — pause in `redraw()` when the player has ended. Do this one second.
+- The player view's size is fixed when it is made (`steadyPlayerSize`): an editor opened in split screen or on a folded phone and then enlarged shows a softer picture (its place stays right). [app] — take the size again when the window grows.
+- The preview's last pass is drawn at the full-screen size also in a small box (about 3 times the pixels for a wide 4K clip) and is reduced by the view. [app] — look at 4K60 playback on a weak phone, for speed and shimmer.
+- A finger tap that moves 6 px or more on the video is ignored (`d.far` in `Editor.tsx`), which may drop sloppy taps on an iPhone. [web] — 10 to 12 px for touch.
+- With the guides' menu open, a tap on the black area closes the menu but probably doesn't clear the selection, as a tap on the video does (`ClearTap.kt` keyed on `menu`). [app] — read the menu's state without restarting the gesture.
+- What counts as empty differs a little: on the black area a playing video goes on when a tap clears, a tap on a disabled button clears, and empty parts of the top bar and the strips don't. [app] — make them the same, or say so in `docs/parity.md`.
+- Not tested: the tablet layout, coming back from the background, leaving the full screen at the end, a rotated clip, the lower effect levels; and `tapclear.cjs` doesn't check that a tap on a timeline clip, subtitle or sound still selects it. [both] — add the cases.
+
+## The small speech models' phone trial (PR #202): not fixed in the PR
+
+- Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.
+- Subtitles made again in "Accurate" after bleeps made in "Fast": the old wide bleeps stay and can take the neighbouring words in. [app] - shrink an old loose bleep to the word that matches it.
+- The last word of the sound: the search for quiet starts 100 ms after its start, so with a start far too early its bleep can end after 600 ms. [app] - start the search later.
+- The free space checked for the Arabic and Persian packs is their packed size; the download and the unpacked files need more. [app]
+- `trial-apk.yml` alone makes a new beta (it is in neither list of `ci/promote-check.sh`), and its push trigger on `feature/fast-speech` is dead after the merge. [CI]
+- Each time subtitles are made again in "Fast", a wide old bleep can take in one more word on each side. [app] - the same fix as the line above about old loose bleeps.
+- Web: the changes of the subtitles themselves are not capped in one very long frozen frame (minutes long, hundreds of subtitles): its pictures are in memory together. [web] - encode them in batches.
+- `web/tests/playdet.cjs` fails now and then with "no draw with the faces the search found", on develop too: the test's clip has no face in its first 1.5 s, and when the search ends as the video loops to its start, no frame with a face is drawn in the 0.7 s it looks at. [tests] - wait until the video is past 1.5 s before looking.
+- A cut that ends less than 33 ms before the end of a frozen last frame, after another frozen frame with no subtitle change: the exported video can come out up to about 2 s longer. [app] (`HoldFrames.plan`) - leave out a rest shorter than a step after the last cut.
+- A frozen frame that starts inside a cut and has no subtitle on it is dropped whole, so the picture before the cut (with its subtitle) stays until the next frame. [app, web; before this PR too] - give a frame that outlasts the cut again at the cut's end, with or without subtitles.
+- The two repeats before a stop can land right beside an ordinary step of a moving style (`HoldFrames.plan`). [app] - drop steps within 5 ms of them.
+- `HoldEffectTest` has no cut, no frozen end and no moving style on a device. [tests]
+
+## Arabic UI (PR #207, review round 1)
+
+- `AppPrefs.kt` `usedBefore`: an install updated or cleared before its first open counts as an old user and opens in Hebrew. [app] — require a trace of an earlier run too.
+- The first-visit language in `web/src/i18n.ts` (`usedBefore`) can misread a hard reload (no controlling service worker) or blocked storage. [web] — handle both cases.
+- The landing page's language button (`web/public/home/home.js`) overwrites a saved Arabic choice. [web] — keep it unless the person picks a language in the app.
+- `Srt.kt` and `Format.kt` format numbers with the default locale: an .srt made on an Arabic-locale phone can get Arabic-Indic digits. [app] — use `Locale.US`.
+- `ArabicShotsTest`'s "make" picture of the subtitles shows the text tab. [tests] — open the create view.
+- The Arabic table is in the web's main bundle for everyone. [web] — import it dynamically before more languages are added.
+- `ProjectPills.kt` and the `t("…%d…").format(n)` calls bypass the plural forms, which Russian will need. [app] — go through `tn`.
+- Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
+- Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
+- The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.

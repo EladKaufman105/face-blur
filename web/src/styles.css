@@ -52,12 +52,12 @@
   --motion-panel: 260ms;
 
   /* Type scale: display, title, heading, body, label, caption. */
-  --text-display: 800 32px/38px 'Allo Hebrew', system-ui, sans-serif;
-  --text-title: 800 22px/28px 'Allo Hebrew', system-ui, sans-serif;
-  --text-heading: 700 17px/24px 'Allo Hebrew', system-ui, sans-serif;
-  --text-body: 400 16px/24px 'Allo Hebrew', system-ui, sans-serif;
-  --text-label: 700 14px/20px 'Allo Hebrew', system-ui, sans-serif;
-  --text-caption: 400 13px/18px 'Allo Hebrew', system-ui, sans-serif;
+  --text-display: 800 32px/38px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif;
+  --text-title: 800 22px/28px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif;
+  --text-heading: 700 17px/24px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif;
+  --text-body: 400 16px/24px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif;
+  --text-label: 700 14px/20px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif;
+  --text-caption: 400 13px/18px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif;
 
   /* Surfaces, dark: the screen, the timeline and bars, panels and cards, fields and chips. */
   --bg: #0b0d1c;
@@ -158,16 +158,20 @@ html, body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Allo Hebrew', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: 'Allo Hebrew', 'ONIT Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-variation-settings: 'ROND' 50;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Arabic is written joined: letter spacing would pull its letters apart. */
+:root:lang(ar) * { letter-spacing: normal !important; }
+
 /* Times, percents and sizes: digits of one width (Allo's tabular figures). */
 .num, .time, .big-num, .time-btn, .tl-tick { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
 
-body { min-height: 100dvh; }
+/* No last line with one word alone (not in fields that are typed in: a textarea has its own). */
+body { min-height: 100dvh; text-wrap: pretty; }
 
 button, input { font: inherit; color: inherit; }
 
@@ -478,7 +482,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .ctx-acts[data-fade-left] { --fl: 16px; }
 .ctx-acts[data-fade-right] { --fr: 16px; }
 /* Equal-width buttons, an icon over a one-line label of 12 px. */
-.ctx-act { flex: 1 0 var(--act-w, var(--act-base, 80px)); min-width: var(--act-w, var(--act-base, 74px)); box-sizing: border-box; scroll-snap-align: start; border: 0; background: transparent; color: var(--text); border-radius: var(--radius-card); min-height: 48px; padding: 4px 1px; display: grid; justify-items: center; align-content: center; gap: 2px; font: 500 12px/14px 'Allo Hebrew', system-ui, sans-serif; white-space: nowrap; }
+.ctx-act { flex: 1 0 var(--act-w, var(--act-base, 80px)); min-width: var(--act-w, var(--act-base, 74px)); box-sizing: border-box; scroll-snap-align: start; border: 0; background: transparent; color: var(--text); border-radius: var(--radius-card); min-height: 48px; padding: 4px 1px; display: grid; justify-items: center; align-content: center; gap: 2px; font: 500 12px/14px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif; white-space: nowrap; }
 .ctx-act span { white-space: nowrap; }
 .ctx-act:hover { background: var(--surface-3); }
 .ctx-act.danger { color: #ff6b6b; }
@@ -1564,7 +1568,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .status-strip.detecting { color: var(--c-faces); }
 .status-strip.detecting .ss-text { color: var(--text); }
 .status-strip.detecting { min-height: 48px; white-space: nowrap; }
-.status-strip .ss-pct { flex: none; min-width: 3ch; text-align: end; font: 800 22px/1 'Allo Hebrew', system-ui, sans-serif; color: var(--text); font-variant-numeric: tabular-nums; }
+.status-strip .ss-pct { flex: none; min-width: 3ch; text-align: end; font: 800 22px/1 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif; color: var(--text); font-variant-numeric: tabular-nums; }
 /* A task's words are never cut: the hint takes a second line where it doesn't fit beside the label, and the strip grows where even that is not enough. */
 .status-strip .ss-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); white-space: normal; overflow-wrap: break-word; }
 .status-strip .ss-head { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
@@ -1687,7 +1691,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .batch-entry { grid-area: batch; padding: 0; background: none; border: 0; box-shadow: none; display: flex; justify-content: center; }
 .batch-entry .several { display: inline-flex; justify-content: center; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); background: none; color: var(--text-2); text-decoration: none; font-size: 14px; font-weight: 600; }
 .several-long { display: none; }
-.privacy-line { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: 0; font: 700 13px/18px 'Allo Hebrew', system-ui, sans-serif; color: var(--text-2); }
+.privacy-line { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: 0; font: 700 13px/18px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif; color: var(--text-2); }
 .privacy-line svg { color: var(--c-faces); flex: none; }
 .privacy-note { justify-content: flex-start; margin-top: var(--space-2); font-size: 13px; font-weight: 400; color: var(--muted); }
 .btn.sec { background: transparent; border: 1px solid var(--line-strong); color: var(--text); min-height: var(--touch); padding: 0 var(--space-4); font-size: 14px; }
@@ -1764,7 +1768,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ppill.st.short svg { display: none; }
 .project-top { display: block; min-width: 0; }
 .project-info { display: grid; gap: 2px; min-width: 0; }
-.project-name { font: 700 16px/22px 'Allo Hebrew', system-ui, sans-serif; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.project-name { font: 700 16px/22px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* A folder's name is one line; only the default one (day and time) may wrap, with very large text, rather than lose its time. */
 .folder-head .folder-name.given { display: block; white-space: nowrap; text-overflow: ellipsis; }
 .folder-head .folder-name:not(.given) { -webkit-line-clamp: unset; line-clamp: unset; display: block; }
@@ -2042,7 +2046,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 @keyframes ti-close { 0%, 100% { transform: scale(1); opacity: .5; } 50% { transform: scale(.55); opacity: 1; } }
 @keyframes ti-drift { 0%, 100% { transform: translate(-3px, -2px); } 50% { transform: translate(3px, 2px); } }
 @keyframes ti-bar { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
-@keyframes ti-fill { 0% { clip-path: inset(100% 0 0 0); } 70%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes ti-fill { 0% { clip-path: inset(0 0 100% 0); } 70%, 100% { clip-path: inset(0 0 0 0); } }
 @keyframes ti-spark { 0%, 100% { transform: scale(.2); opacity: 0; } 50% { transform: scale(1); opacity: 1; } }
 @keyframes ti-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .status-strip.detecting .ss-pct, .status-strip.task .ss-pct { min-width: 2.7ch; font-size: 20px; }
@@ -2139,7 +2143,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .bottom-back { z-index: 40; place-items: end center; padding: 0; }
 .delete-sheet { grid-template-rows: none; gap: var(--space-2); width: min(520px, 100%); max-height: 100dvh; overflow-y: auto; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; border-bottom: 0; padding: var(--space-5) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); animation: inst-up var(--motion-panel) cubic-bezier(.2, .8, .2, 1); }
 .delete-sheet:focus { outline: none; }
-.delete-name { margin: 0; font: 700 16px/22px 'Allo Hebrew', system-ui, sans-serif; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.delete-name { margin: 0; font: 700 16px/22px 'Allo Hebrew', 'ONIT Arabic', system-ui, sans-serif; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .delete-body { margin: 0; font-size: 15px; line-height: 22px; }
 .delete-hint { margin: 0; }
 .delete-actions { display: grid; gap: var(--space-2); margin-top: var(--space-3); }

@@ -3,6 +3,7 @@ package com.elad.faceblur
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.batch.Batch
 import com.elad.faceblur.batch.BatchItem
 import com.elad.faceblur.batch.BatchService
@@ -218,7 +219,7 @@ class BatchTest {
                 Thread.sleep(100)
             }
         }
-        val vm = main { MainViewModel(app) }
+        val vm = main { MainViewModel(app).apply { prefs.updateLang(Lang.HE) } }
         // The user's own template with a 720p export (the built-in looks leave the export alone).
         val id = main {
             val id = vm.templates.newId()
