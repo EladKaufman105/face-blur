@@ -44,10 +44,14 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await p.waitForSelector('.panel-head [data-sub=list]', { timeout: 30000 })
     const sub = (s) => p.click(`.panel-head [data-sub=${s}]`)
     await sub('make')
+    // ---- the empty fields asked for ("add by hand") during the first translation are still filled by it
+    await p.evaluate(() => { localStorage.slow = '3000' })
     await p.click('.translate-go')
+    await p.click('.translate-manual')
     await p.waitForFunction(() => window.__tr.length === 2)
     // (The answers come a moment later.)
-    await p.waitForTimeout(1500)
+    await p.waitForSelector('.translate-go', { timeout: 15000 })
+    await p.evaluate(() => { delete localStorage.slow })
 
     let n = 0
     const srt = async () => {
@@ -73,7 +77,10 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     }
 
     await sub('list')
+    await line(0)
+    if ((await value()) !== 'english 1') fail('the first translation was dropped: ' + (await value()))
     await line(1)
+    if ((await value()) !== 'english 2') fail('the first translation was dropped: ' + (await value()))
     // ---- three quick taps: one run, of the masked text only; hidden meanwhile
     await word(2) // סודות
     await p.click('.act-beep')

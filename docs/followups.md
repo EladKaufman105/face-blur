@@ -963,3 +963,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Joining a sentence that waits after an un-bleep can leave `****` in a video without bleeps. [app]
 - The speed test's time limit for a tap on a long video is too loose to catch a small slowdown. [web] (`tests/retranslate.cjs`)
 - An approved translation of the bleeped line is hidden without a notice after un-bleep and bleep again. [app, web]
+- A video translated again into another language while a word is bleeped: that line can end in the earlier language, with no Translate button. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
+- A line whose spoken text is edited (or that is split) during the first translation of the video ends with no translation and no message; the app says how many. [web]
+- Typing exactly the same translation again while the video is translated does not keep it. [app, web]
+- A word bleeped just before the whole video's answer arrives: the line stays hidden, with its Translate button, and is not translated by itself. [web]
+- Many lines waiting for a new translation at once (after find and replace): choosing their languages is slow, up to seconds for 500 lines in Arabic. [app, web] (`useRetranslate.ts`, `linetranslate.ts` `lineTarget`; `edit/AutoTranslate.kt` `review`)
+- "Replace all" in the spoken text makes a translation count as edited by hand, so a bleep elsewhere hides it instead of translating it again. [app] (`EditModel.replaceAll`)
+- After an un-bleep, an older typed translation that comes back hidden is not counted in the notice; a line with a cleared translation in one part is not translated again. [app, web]
