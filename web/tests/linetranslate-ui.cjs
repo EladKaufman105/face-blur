@@ -122,6 +122,29 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await p.click('.cue-list .line-row >> nth=1')
     await p.waitForSelector(open)
     await step('14-reopened', { note: 'none', has: ['kept words'], no: ['סודות'] })
+    // ---- an approval is for the words bleeped then: one more word bleeped on another line takes it away
+    // (The row that is not open: the other line.)
+    const other = async () => { await p.click('.cue-list .line-row >> nth=0'); await p.waitForSelector(open); await p.waitForTimeout(300) }
+    const word = async (i) => { await p.click(`${open} .word >> nth=${i}`); await p.click('.act-beep'); await p.waitForTimeout(300) }
+    await other() // line 1
+    await p.fill(open + ' .cue-tr', 'secrets, everyone')
+    await p.click(open + ' .tr-approve')
+    await step('15-other-line-approved', { note: 'none', has: ['secrets, everyone'] })
+    await other() // line 2
+    await word(0) // נדבר
+    await other()
+    await step('16-new-word-elsewhere', { note: 'ask', no: ['secrets', 'נדבר', 'סודות'] })
+    await p.click(open + ' .tr-approve')
+    await step('17-approved-with-both', { note: 'none', has: ['secrets, everyone'] })
+    await other()
+    await word(0) // that bleep removed: the approval stays
+    await other()
+    await step('18-bleep-removed-elsewhere', { note: 'none', has: ['secrets, everyone'], no: ['סודות'] })
+    // The closed row says why too, also when the translation says the word.
+    await p.fill(open + ' .cue-tr', 'about סודות')
+    await other()
+    const rowNote = await p.textContent('.clip.closed .cue-tr-hidden').catch(() => null)
+    if (!rowNote?.includes('מופיעה בו המילה המצופצפת') || (await p.$('.clip.closed .tr-approve'))) fail('the closed row says: ' + rowNote)
     console.log('linetranslate-ui ok')
   } catch (e) {
     console.log(logs.slice(-20).join('\n'))

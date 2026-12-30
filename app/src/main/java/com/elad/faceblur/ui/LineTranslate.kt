@@ -46,12 +46,19 @@ internal val HiddenKind.canApprove get() = this == HiddenKind.ASK || this == Hid
 /** For [c] as it is now (null: its translation is not hidden). */
 internal fun hiddenKind(ctrl: EditorController, c: Cue): HiddenKind? {
     if (!ctrl.translationHidden(c)) return null
-    val says = ctrl.model.translationSaysBleeped(c)
-    return if (ctrl.isPersian(c)) {
-        if (says) HiddenKind.SAYS_PERSIAN else HiddenKind.ASK_PERSIAN
-    } else {
-        if (says) HiddenKind.SAYS else HiddenKind.ASK
-    }
+    return hiddenKindOf(ctrl.model.translationSaysBleeped(c), ctrl.isPersian(c))
+}
+
+internal fun hiddenKindOf(says: Boolean, persian: Boolean): HiddenKind = when {
+    persian -> if (says) HiddenKind.SAYS_PERSIAN else HiddenKind.ASK_PERSIAN
+    else -> if (says) HiddenKind.SAYS else HiddenKind.ASK
+}
+
+internal fun hiddenText(kind: HiddenKind): String = when (kind) {
+    HiddenKind.ASK -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו והצג אותו.")
+    HiddenKind.SAYS -> t("התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.")
+    HiddenKind.ASK_PERSIAN -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו, ואז אפשר להציג אותו.")
+    HiddenKind.SAYS_PERSIAN -> TranslationNotes.persianHidden()
 }
 
 /**
@@ -87,12 +94,7 @@ private val ButtonHeight = 40.dp
 internal fun HiddenTranslation(kind: HiddenKind, onApprove: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
         Text(
-            when (kind) {
-                HiddenKind.ASK -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת לא מופיעה בו והצג אותו.")
-                HiddenKind.SAYS -> t("התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.")
-                HiddenKind.ASK_PERSIAN -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת לא מופיעה בו, ואז אפשר להציג אותו.")
-                HiddenKind.SAYS_PERSIAN -> TranslationNotes.persianHidden()
-            },
+            hiddenText(kind),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Space.XS),

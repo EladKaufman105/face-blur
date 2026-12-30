@@ -781,7 +781,10 @@ class EditModel(
         version++
         ctxVersion = -1
         // An approval holds only for exactly what it was given for: the first change of any of it takes it away, for good.
-        for (c in cues) if (c.ok != null && c.ok != approvalStamp(c)) c.ok = null
+        if (cues.any { it.ok != null }) {
+            val keys = bleepedKeys()
+            for (c in cues) if (c.ok != null && !holds(c, keys)) c.ok = null
+        }
     }
 
     /** Puts [c]'s spoken words in the recording's list (timed by [Subtitles.timedWords]) and makes them its own ([Cue.wi]). */
@@ -1106,17 +1109,53 @@ class EditModel(
         !maskWords || bleeps.isEmpty() || c.trm == maskedSentence(c, maskWords) || approved(c)
 
     /**
-     * What an approval of [c]'s translation is given for: its sentence's masked text, its own text, the sentence's
-     * translations, and what is bleeped in the sentence (its words, and the bleeps over its time).
+     * The bleeped words of the whole video as an approval records them: every word a bleep covers (a neighbour's included), and what
+     * any subtitle hides as one (so a bleeped word whose text was edited counts as a word of its own). Null: a bleeped word's text
+     * isn't known (a bleep over no word too), and nothing can be approved. The web app's `bleepedKeys`.
      */
-    fun approvalStamp(c: Cue): String {
+    private fun bleepedKeys(): Set<String>? {
+        if (bleeps.isEmpty()) return emptySet()
+        val bleeped = bleepedSet()
+        if (bleeped.any { words[it].text.isBlank() }) return null
+        val spans = bleeped.map { Subtitles.bleepSpanMsOf(words[it].t) }
+        if (bleeps.entries.any { (a, b) -> spans.none { (x, y) -> x < b && y > a } }) return null
+        val keys = sortedSetOf<String>()
+        for (k in bleeped) keys += Align.keyOf(words[k].text)
+        for (c in cues) {
+            val tokens = Subtitles.words(c.srcText)
+            for (i in bleepedWords(c)) tokens.getOrNull(i)?.let { keys += Align.keyOf(it) }
+        }
+        return keys
+    }
+
+    /** What an approval holds only for exactly: [c]'s sentence's masked text, its own text, the sentence's translations, and what is bleeped in the sentence. */
+    private fun approvalOwn(c: Cue): List<String> {
         val group = cues.filter { it.group == c.group }.sortedBy { it.startMs }
         val from = group.minOfOrNull { it.startMs } ?: c.startMs
         val to = group.maxOfOrNull { it.endMs } ?: c.endMs
         val bleeped = bleepedSet()
         val words = group.flatMap { it.wi.orEmpty() }.filter { it in bleeped }.distinct().sorted()
         val over = bleeps.entries.filter { (a, b) -> a < to && b > from }.map { "${it.key}-${it.value}" }
-        return listOf(maskedSentence(c, true), c.srcText, c.otherText, group.joinToString("\n") { it.otherText }, words.joinToString(","), over.joinToString(",")).joinToString("\u0001")
+        return listOf(maskedSentence(c, true), c.srcText, c.otherText, group.joinToString("\n") { it.otherText }, words.joinToString(","), over.joinToString(","))
+    }
+
+    /**
+     * What an approval of [c]'s translation is given for: what is its own ([approvalOwn]) and the bleeped words of the whole video
+     * ([bleepedKeys]). Empty when there is nothing it can be given for.
+     */
+    fun approvalStamp(c: Cue): String {
+        val keys = bleepedKeys() ?: return ""
+        return (approvalOwn(c) + keys.joinToString("\u0002")).joinToString("\u0001")
+    }
+
+    /**
+     * Whether [c]'s approval still holds: what is its own is as it was, and every word bleeped now anywhere in the video ([keys]) was
+     * bleeped when it was given (so a bleep removed, or one more of the same word, keeps it, and any other new word voids it).
+     */
+    private fun holds(c: Cue, keys: Set<String>? = bleepedKeys()): Boolean {
+        val was = c.ok?.split("\u0001") ?: return false
+        if (keys == null || was.size != 7 || was.subList(0, 6) != approvalOwn(c)) return false
+        return was[6].split("\u0002").toSet().containsAll(keys)
     }
 
     /** Whether [c]'s translation says a bleeped word of the video as text: such a one can't be approved. */
@@ -1125,16 +1164,17 @@ class EditModel(
     /** Whether the person approved [c]'s translation and nothing it was approved for has changed since. */
     private fun approved(c: Cue): Boolean {
         val own = cue(c.id) ?: return false
-        val ok = own.ok ?: return false
-        return ok == approvalStamp(own) && !translationSaysBleeped(own)
+        return own.ok != null && holds(own) && !translationSaysBleeped(own)
     }
 
     /** "I checked, show it": approves [id]'s hidden translation as it is now (one undo step). False: there is nothing to approve. */
     fun approveTranslation(id: Int, maskWords: Boolean): Boolean {
         val c = cue(id) ?: return false
         if (c.otherText.isBlank() || translationShown(c, maskWords) || translationSaysBleeped(c)) return false
+        val stamp = approvalStamp(c)
+        if (stamp.isEmpty()) return false
         snapshot()
-        c.ok = approvalStamp(c)
+        c.ok = stamp
         changed()
         return true
     }

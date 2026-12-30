@@ -520,24 +520,66 @@ export const trVisible = (c: Cue, masked: string, bleeped: boolean, ok = false) 
 export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined, ok: undefined })
 
 /**
- * What an approval of [c]'s translation is given for: its masked text, its own text, the translation, and what is bleeped
- * in it (its words, and the bleeped words said during it). A change of any of them voids the approval (as the app's).
+ * The bleeped words of the whole video as an approval records them: every word a bleep covers (a neighbour's included), and what
+ * any subtitle hides as one (so a bleeped word whose text was edited counts as a word of its own). Null: a bleeped word's text
+ * isn't known, and nothing can be approved.
  */
-export function approvalStamp(c: Cue, words: Word[], bleeped: Set<number>, orphans?: Orphans): string {
+function bleepedKeys(cues: Cue[], words: Word[], bleeped: Set<number>, orphans?: Orphans): string[] | null {
+  let by = bleepedKeysMemo.get(cues)
+  if (by && by.words === words && by.bleeped === bleeped && by.orphans === orphans) return by.keys
+  const all = [...withCovered(words, bleeped)]
+  let keys: string[] | null = null
+  if (all.every((k) => !!words[k]?.text.trim())) {
+    const out = new Set(all.map((k) => keyOf(words[k].text)))
+    if (all.length) {
+      for (const c of cues) {
+        const { tokens, masked } = analyse(c, words, bleeped, orphans)
+        for (const i of masked) out.add(keyOf(tokens[i].t))
+      }
+    }
+    keys = [...out].sort()
+  }
+  bleepedKeysMemo.set(cues, (by = { words, bleeped, orphans, keys }))
+  return keys
+}
+const bleepedKeysMemo = new WeakMap<Cue[], { words: Word[]; bleeped: Set<number>; orphans: Orphans | undefined; keys: string[] | null }>()
+
+/** What an approval holds only for exactly: the masked text, the subtitle's text, its translation, and what is bleeped in it. */
+function approvalOwn(c: Cue, words: Word[], bleeped: Set<number>, orphans?: Orphans): unknown[] {
   const own = new Set(cueWi(c))
   const ids = [...bleeped].filter((k) => own.has(k) || (!!words[k] && words[k].start < c.end && words[k].end > c.start)).sort((a, b) => a - b)
-  return JSON.stringify([maskCue(c, words, bleeped, orphans), c.text, c.tr ?? '', ids])
+  return [maskCue(c, words, bleeped, orphans), c.text, c.tr ?? '', ids]
 }
 
-/** Whether [text] says a bleeped word of the video: a translation that does can't be approved. */
+/**
+ * What an approval of [c]'s translation is given for: what is its own ([approvalOwn]) and the bleeped words of the whole video
+ * ([bleepedKeys], of all the subtitles [cues]). '' when there is nothing it can be given for.
+ */
+export function approvalStamp(c: Cue, words: Word[], bleeped: Set<number>, orphans: Orphans | undefined, cues: Cue[]): string {
+  const keys = bleepedKeys(cues, words, bleeped, orphans)
+  return keys ? JSON.stringify([...approvalOwn(c, words, bleeped, orphans), keys]) : ''
+}
+
+/** Whether [text] says a bleeped word of the video (a covered one too): a translation that does can't be approved. */
 export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): boolean {
-  const keys = new Set([...bleeped].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
+  const keys = new Set([...withCovered(words, bleeped)].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
   return keys.size > 0 && tokensOf(text).some((x) => hit(x.t, keys))
 }
 
-/** Whether the person approved [c]'s translation and nothing it was approved for has changed since. */
-export const approved = (c: Cue, words: Word[], bleeped: Set<number>, orphans?: Orphans) =>
-  !!c.ok && c.ok === approvalStamp(c, words, bleeped, orphans) && !saysBleeped(c.tr ?? '', words, bleeped)
+/**
+ * Whether the person approved [c]'s translation and the approval still holds: what is its own is as it was, and every word
+ * bleeped now anywhere in the video was bleeped when it was given (so a bleep removed, or one more of the same word, keeps it,
+ * and any other new word voids it).
+ */
+export function approved(c: Cue, words: Word[], bleeped: Set<number>, orphans: Orphans | undefined, cues: Cue[]): boolean {
+  if (!c.ok) return false
+  let was: unknown
+  try { was = JSON.parse(c.ok) } catch { return false }
+  if (!Array.isArray(was) || was.length !== 5 || !Array.isArray(was[4])) return false
+  if (JSON.stringify(was.slice(0, 4)) !== JSON.stringify(approvalOwn(c, words, bleeped, orphans))) return false
+  const then = new Set<unknown>(was[4]), now = bleepedKeys(cues, words, bleeped, orphans)
+  return !!now && now.every((k) => then.has(k)) && !saysBleeped(c.tr ?? '', words, bleeped)
+}
 
 /**
  * A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case.

@@ -54,7 +54,7 @@ export type HiddenKind = 'ask' | 'says' | 'ask-persian' | 'says-persian' | 'ask-
 export const canApprove = (k: HiddenKind) => k.startsWith('ask')
 
 export function hiddenKind(c: Cue, x: LineCtx): HiddenKind | null {
-  if (!x.maskOn || !c.tr?.trim() || trVisible(c, lineSource(c, x), x.bleeped.size > 0, approved(c, x.words, x.bleeped, x.orphans))) return null
+  if (!x.maskOn || !c.tr?.trim() || trVisible(c, lineSource(c, x), x.bleeped.size > 0, approved(c, x.words, x.bleeped, x.orphans, x.cues))) return null
   const says = saysBleeped(c.tr, x.words, x.bleeped) ? 'says' : 'ask'
   return lineIsPersian(c, x.cues) ? `${says}-persian` : canTranslate() ? says : `${says}-none`
 }

@@ -75,6 +75,8 @@ internal data class CueEditorData(
     val hidden: HiddenKind?,
     /** Why the translation asked for here didn't come. */
     val failed: String?,
+    /** Why a split was refused. */
+    val refused: String? = null,
     val speaker: Int,
     val hasPrevious: Boolean,
     val hasNext: Boolean,
@@ -103,8 +105,11 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
         LaunchedEffect(Unit) { ctrl.cueEditor = false }
         return
     }
-    var spoken by remember(c.id) { mutableStateOf(c.srcText) }
-    var translation by remember(c.id) { mutableStateOf(c.otherText) }
+    // Only what the person changed is kept here: a field left alone shows the subtitle's own text (a translation asked for on the
+    // line or in the panel may arrive while this is open), and Save writes nothing over it.
+    var typedSpoken by remember(c.id) { mutableStateOf<String?>(null) }
+    var typedTranslation by remember(c.id) { mutableStateOf<String?>(null) }
+    var refused by remember(c.id) { mutableStateOf<String?>(null) }
     var fill by remember(c.id) { mutableStateOf<EditModel.Fill?>(null) }
     var approved by remember(c.id) { mutableStateOf<String?>(null) }
     var speaker by remember(c.id) { mutableStateOf<Int?>(null) }
@@ -113,7 +118,9 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
     // A translation still on its way when the editor closes has nowhere to go.
     DisposableEffect(c.id) { onDispose { run?.cancel() } }
 
-    fun draft() = EditModel.LineDraft(c.id, spoken.trim(), translation.trim(), fill, approved, speaker)
+    fun spoken() = typedSpoken ?: c.srcText
+    fun translation() = typedTranslation ?: c.otherText
+    fun draft() = EditModel.LineDraft(c.id, typedSpoken?.trim() ?: c.srcText, typedTranslation?.trim() ?: c.otherText, fill, approved, speaker)
 
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val showTranslation = ctrl.hasTranslation
@@ -128,16 +135,16 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
         if (c.he.isBlank() && c.en.isBlank()) ctrl.deleteSelectedCue()
     }
     val actions = CueEditorActions(
-        onSpoken = { spoken = it; approved = null; failed = null },
-        onTranslation = { translation = it; approved = null; failed = null },
+        onSpoken = { typedSpoken = it; approved = null; failed = null; refused = null },
+        onTranslation = { typedTranslation = it; approved = null; failed = null },
         onTranslate = {
-            val from = spoken to translation
+            val from = spoken() to translation()
             failed = null
             run = ctrl.translateDraft(draft()) { got, why ->
                 // Dropped when the text or the translation changed meanwhile: the button stays.
-                if (got != null && from == spoken to translation) {
+                if (got != null && from == spoken() to translation()) {
                     fill = got
-                    translation = got.parts[c.id].orEmpty()
+                    typedTranslation = got.parts[c.id].orEmpty()
                     approved = null
                 }
                 failed = why
@@ -145,7 +152,10 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
         },
         onApprove = { approved = ctrl.model.withDraft(draft().copy(approved = null)) { ctrl.model.approvalStamp(it) } },
         onSpeaker = { speaker = it },
-        onSplit = { k -> if (ctrl.saveAndSplit(draft(), k)) ctrl.cueEditor = false },
+        onSplit = { k ->
+            // (A refusal is said in the editor's own line: the screen's notice is behind it.)
+            if (ctrl.saveAndSplit(draft(), k)) ctrl.cueEditor = false else refused = ctrl.notice.also { ctrl.notice = null }
+        },
         onMerge = { previous ->
             ctrl.cueEditor = false
             ctrl.saveAndMerge(draft(), previous)
@@ -153,17 +163,18 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
         onCancel = dismiss,
         onSave = {
             ctrl.cueEditor = false
-            if (spoken.isBlank() && translation.isBlank()) ctrl.deleteSelectedCue() else ctrl.saveLine(draft())
+            if (spoken().isBlank() && translation().isBlank()) ctrl.deleteSelectedCue() else ctrl.saveLine(draft())
         },
     )
     val data = CueEditorData(
         times = ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
-        spoken = spoken,
-        translation = translation,
+        spoken = spoken(),
+        translation = translation(),
         showTranslation = showTranslation,
         translate = ctrl.lineTranslate(c.id, draft),
         hidden = hidden,
         failed = failed,
+        refused = refused,
         speaker = (speaker ?: c.speaker).coerceAtLeast(1),
         hasPrevious = order.indexOf(c.id) > 0,
         hasNext = order.indexOf(c.id) in 0 until order.lastIndex,
@@ -205,6 +216,7 @@ internal fun CueEditorCard(data: CueEditorData, style: SubtitleStyle, actions: C
                 }
                 Speaker(data.speaker, style, actions.onSpeaker)
                 SplitCard(data.spoken, actions.onSplit)
+                data.refused?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary, modifier = Modifier.testTag(Tags.CUE_REFUSED)) }
                 PanelPair(wrap = true) {
                     PanelButton(t("מזג עם הקודמת"), { actions.onMerge(true) }, enabled = data.hasPrevious, onCard = true)
                     PanelButton(t("מזג עם הבאה"), { actions.onMerge(false) }, enabled = data.hasNext, onCard = true)

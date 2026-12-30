@@ -103,6 +103,96 @@ class TranslationApprovalTest {
         assertTrue(shows(m, id))
     }
 
+    /** Two sentences, the first one's translation typed by hand; [bleeps]: words of the second bleeped ("נדבר על סודות."). */
+    private fun two(vararg bleeps: Int, en: String = "secrets, everyone", second: String = "נדבר על סודות."): EditModel {
+        val m = empty()
+        val at = listOf(TimedWord(4000, 5000), TimedWord(5000, 6000), TimedWord(6000, 7000))
+        m.setSentences(listOf(NewCue(0, 2000, "שלום לכולם.", en, "he", three.take(2)), NewCue(4000, 7000, second, "", "he", at.take(second.split(" ").size))))
+        for (i in bleeps) m.toggleBleep(m.cues[1].id, i)
+        return m
+    }
+
+    private fun approveFirst(m: EditModel): Int = m.cues[0].id.also { assertTrue(m.approveTranslation(it, true)); assertTrue(shows(m, it)) }
+
+    /** An approval is for the words bleeped in the whole video then: a new one on another sentence takes it away. */
+    @Test
+    fun aNewWordBleepedOnAnotherSentenceTakesTheApprovalAway() {
+        val m = two(0)
+        val id = approveFirst(m)
+        val other = m.cues[1].id
+        m.toggleBleep(other, 2) // סודות
+        assertNull(m.cue(id)!!.ok)
+        assertFalse(shows(m, id))
+        assertFalse(Srt.format(m.srtCues(true), english = true).contains("secrets"))
+        // Undo gives back what there was, as it does; taking the bleep off by hand does not.
+        assertTrue(m.undo())
+        assertTrue(shows(m, id))
+        assertTrue(m.redo())
+        m.toggleBleep(other, 2)
+        assertFalse(shows(m, id))
+    }
+
+    @Test
+    fun aBleepRemovedOrOneMoreOfTheSameWordKeepsIt() {
+        val m = two(0, 2)
+        val id = approveFirst(m)
+        val other = m.cues[1].id
+        m.toggleBleep(other, 2)
+        assertTrue(shows(m, id))
+        m.toggleBleep(other, 2)
+        assertTrue(shows(m, id))
+        m.toggleBleep(other, 0)
+        m.toggleBleep(other, 2)
+        assertTrue(shows(m, id))
+        // (The review's swap: given for one word, that one taken off, another bleeped.)
+        val n = two(0)
+        val first = approveFirst(n)
+        n.toggleBleep(n.cues[1].id, 0)
+        assertTrue(shows(n, first))
+        n.toggleBleep(n.cues[1].id, 2)
+        assertFalse(shows(n, first))
+        // Another occurrence of an already bleeped word.
+        val twice = two(0, second = "סודות על סודות.")
+        val kept = approveFirst(twice)
+        twice.toggleBleep(twice.cues[1].id, 2)
+        assertTrue(shows(twice, kept))
+    }
+
+    /** The text of a bleeped word edited: what it says now is not known to the approval. */
+    @Test
+    fun aBleepedWordEditedOnAnotherSentenceTakesItAway() {
+        val m = two(2)
+        val id = approveFirst(m)
+        m.setCueTexts(m.cues[1].id, "נדבר על מטמונים.", "")
+        assertFalse(shows(m, id))
+    }
+
+    /** A bleep over no known word, an approval of the older form or a forged one: not approved. */
+    @Test
+    fun unknownWordsAndOldOrForgedStampsApproveNothing() {
+        val m = two(2)
+        val id = approveFirst(m)
+        val stamp = m.cue(id)!!.ok!!
+        for (bad in listOf(stamp.substringBeforeLast('\u0001'), stamp.substringBeforeLast('\u0001') + "\u0001", "x", "")) {
+            m.cues[0].ok = bad
+            assertFalse(bad, m.translationShown(m.cues[0], true))
+        }
+        val state = m.also { it.cues[0].ok = stamp }.exportState()
+        val back = empty().also { it.restore(EditState(state.tracks, state.cues, state.bleeps + longArrayOf(9000, 9500), state.nextId, state.nextCueId, words = state.words)) }
+        assertTrue(back.cues.all { it.ok == null })
+        assertFalse(back.approveTranslation(back.cues[0].id, true))
+    }
+
+    /** A word a neighbour's bleep covers is a bleeped one: a translation that says it can't be approved. */
+    @Test
+    fun aCoveredWordCannotBeSaidByAnApprovedTranslation() {
+        val m = empty()
+        m.setSentences(listOf(NewCue(0, 3000, "foo bar", "bar x", "he", listOf(TimedWord(1000, 1500), TimedWord(1050, 1450)))))
+        m.toggleBleep(m.cues[0].id, 0)
+        assertTrue(m.translationSaysBleeped(m.cues[0]))
+        assertFalse(m.approveTranslation(m.cues[0].id, true))
+    }
+
     @Test
     fun aTranslationThatSaysTheBleepedWordCannotBeApproved() {
         for (en in listOf("Hello עולם", "שלום, ועולם!")) {

@@ -61,20 +61,20 @@ export function TrLabel({ state, onTranslate }: { state: LineState; onTranslate:
 }
 
 const HIDDEN_TEXT: Record<HiddenKind, string> = {
-  'ask': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת לא מופיעה בו והצג אותו.',
+  'ask': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו והצג אותו.',
   'says': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.',
-  'ask-persian': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת לא מופיעה בו, ואז אפשר להציג אותו.',
+  'ask-persian': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו, ואז אפשר להציג אותו.',
   'says-persian': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.',
-  'ask-none': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. בדוק שהמילה המצופצפת לא מופיעה בו, ואז אפשר להציג אותו.',
+  'ask-none': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו, ואז אפשר להציג אותו.',
   'says-none': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.',
 }
 
-/** Why the translation is not shown, and "I checked, show it" where it doesn't say a bleeped word. */
-export function TrHidden({ kind, onApprove }: { kind: HiddenKind; onApprove: () => void }) {
+/** Why the translation is not shown, and, on an open line ([onApprove]), "I checked, show it" where it doesn't say a bleeped word. */
+export function TrHidden({ kind, onApprove }: { kind: HiddenKind; onApprove?: () => void }) {
   return (
     <div class="cue-tr-hidden">
       <p class="small muted" style="margin:0">{t(HIDDEN_TEXT[kind])}</p>
-      {canApprove(kind) && <button type="button" class="btn tonal small-btn tr-approve" onClick={onApprove}>{t('בדקתי, להציג')}</button>}
+      {onApprove && canApprove(kind) && <button type="button" class="btn tonal small-btn tr-approve" onClick={onApprove}>{t('בדקתי, להציג')}</button>}
     </div>
   )
 }

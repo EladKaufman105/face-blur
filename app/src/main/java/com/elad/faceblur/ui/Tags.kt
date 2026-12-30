@@ -247,6 +247,7 @@ object Tags {
     const val CUE_TEXT = "subs.editor.text"
     const val CUE_TRANSLATION = "subs.editor.translation"
     const val CUE_SPLIT = "subs.editor.split"
+    const val CUE_REFUSED = "subs.editor.refused"
     const val CUE_CANCEL = "subs.editor.cancel"
     const val CUE_SAVE = "subs.editor.save"
     fun word(k: Int) = "subs.word.$k"

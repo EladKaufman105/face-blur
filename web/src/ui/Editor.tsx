@@ -772,7 +772,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         // What is hidden is decided on the stored subtitle (a typed line's words go by its time); only its times here are the shown ones.
         const own = state.current.cues.find((c) => c.id === cue.id) ?? cue
         const text = state.current.subStyle.maskBleeped === false ? own.text : maskCue(own, state.current.words, state.current.bleeped, state.current.orphans)
-        const blocks = shownText(own, text, st.show, st.maskBleeped !== false, state.current.bleeped.size > 0, approved(own, state.current.words, state.current.bleeped, state.current.orphans)).split('\n')
+        const blocks = shownText(own, text, st.show, st.maskBleeped !== false, state.current.bleeped.size > 0, approved(own, state.current.words, state.current.bleeped, state.current.orphans, state.current.cues)).split('\n')
         const sayEnd = cue.shown?.sayEnd ?? cue.end
         const said = st.show === 'tr' ? null : cueWordTimes(text, own.wi, state.current.words, own.start, own.end)
         const times = st.show === 'tr' ? [] : [said && state.current.showView.words(said, { start: cue.start, end: cue.end, sayEnd })]
@@ -2288,7 +2288,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** A subtitle's text with the bleeped words hidden (unless they're to show as said). */
   const masked = (c: Cue) => (subStyle.maskBleeped === false ? c.text : maskCue(c, words, bleeped, orphans))
   /** What the video shows of a subtitle: its masked text, and its translation where that can't give a masked word away. */
-  const okd = (c: Cue) => approved(c, words, bleeped, orphans)
+  const okd = (c: Cue) => approved(c, words, bleeped, orphans, cues)
   const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0, okd(c))
   /** The subtitles as the video and the .srt file have them: the words cut out of the video taken out first (a translation goes with them), then what shows. */
   const exportedCues = () => {
@@ -2310,11 +2310,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const lineCtx = { cues, words, bleeped, maskOn: subStyle.maskBleeped !== false, orphans }
   const lineTr = useLineTranslate(lineCtx, subsBusy || tplBusy, (next) => setCuesH(next, true), setNotice)
   /** "I checked, show it": this translation as it is now, one undo step. */
-  const approveTr = (id: number) => setCuesH(cues.map((c) => (c.id === id ? { ...c, ok: approvalStamp(c, words, bleeped, orphans) } : c)), true)
+  const approveTr = (id: number) => setCuesH(cues.map((c) => (c.id === id ? { ...c, ok: approvalStamp(c, words, bleeped, orphans, cues) } : c)), true)
   // An approval that no longer matches is forgotten, so going back to what was approved asks again.
   useLayoutEffect(() => {
-    if (cues.every((c) => !c.ok || approved(c, words, bleeped, orphans))) return
-    setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans) ? c : { ...c, ok: undefined })))
+    if (cues.every((c) => !c.ok || approved(c, words, bleeped, orphans, cues))) return
+    setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans, cues) ? c : { ...c, ok: undefined })))
   }, [cues, words, bleeped, orphans])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {

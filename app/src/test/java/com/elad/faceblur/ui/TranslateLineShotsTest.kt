@@ -259,4 +259,29 @@ class TranslateLineShotsTest {
         assertEquals(3, ctrl.model.cues.size)
         assertEquals("וגם יש פה אושר עד ליד, זה פשוט טוב.", ctrl.model.cue(id)!!.srcText)
     }
+
+    /** A translation asked for on the line may arrive while the editor is open: Save writes nothing over a field left alone. */
+    @Test fun saveKeepsATranslationThatArrivedWhileTheEditorWasOpen() {
+        val (ctrl, id) = open()
+        rule.onNodeWithTag(Tags.CUE_TEXT).performTextReplacement("טקסט מתוקן")
+        ctrl.model.setCueTexts(id, ctrl.model.cue(id)!!.srcText, "Arrived meanwhile")
+        rule.onNodeWithTag(Tags.CUE_SAVE).performClick()
+        rule.waitForIdle()
+        assertEquals("טקסט מתוקן", ctrl.model.cue(id)!!.srcText)
+        assertEquals("Arrived meanwhile", ctrl.model.cue(id)!!.otherText)
+    }
+
+    /** A refused split says why in the editor itself: the screen's notice is behind it. */
+    @Test fun aRefusedSplitSaysWhyInTheEditor() {
+        val (ctrl, _) = open(State.HIDDEN)
+        rule.onNodeWithTag(Tags.CUE_REFUSED).assertDoesNotExist()
+        // The bleeped word is gone and the count no longer fits (a mask warning): such a line is not split.
+        rule.onNodeWithTag(Tags.CUE_TEXT).performTextReplacement("וגם יש פה עד ליד, זה")
+        rule.onNodeWithText("ליד,").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.CUE_REFUSED).performScrollTo().assertExistsAndShown()
+        assertTrue(ctrl.cueEditor)
+        assertNull(ctrl.notice)
+        assertEquals(3, ctrl.model.cues.size)
+    }
 }

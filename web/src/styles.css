@@ -535,6 +535,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .clip.closed { padding: 0; background: none; gap: 0; }
 .clip.closed.now { outline: none; }
 .clip.closed .cue-mask-warn, .clip.closed .cue-tr-hidden { padding-inline: 4px; }
+.clip.closed .cue-tr-hidden { margin-top: 4px; }
 .word-pick { display: grid; gap: var(--space-2); }
 .word-pick-head { display: flex; align-items: center; gap: var(--space-2); }
 .word-pick-head .grow { flex: 1; min-width: 0; }

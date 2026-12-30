@@ -86,6 +86,8 @@ internal data class LineData(
     val speaker: Int,
     /** Old Persian, whose hidden translation can't be made again. */
     val persian: Boolean = false,
+    /** The hidden translation says a bleeped word. */
+    val says: Boolean = false,
 )
 
 /** A spoken word of the open line, as its chip shows it. [k]: its place in the recording's words. */
@@ -178,7 +180,7 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
             }
         }
         if (c.warn) MaskWarnText()
-        if (c.translationHidden) HiddenTranslationText(c.persian)
+        if (c.translationHidden) HiddenTranslationText(hiddenKindOf(c.says, c.persian))
     }
 }
 
@@ -218,10 +220,9 @@ private fun MaskWarnText() {
 }
 
 @Composable
-private fun HiddenTranslationText(persian: Boolean) {
+private fun HiddenTranslationText(kind: HiddenKind) {
     Text(
-        if (persian) com.elad.faceblur.edit.TranslationNotes.persianHidden()
-        else t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
+        hiddenText(kind),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = Space.XS),

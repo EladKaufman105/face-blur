@@ -935,3 +935,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `ci/print-shots.py` prints only the first 240 of 311 screenshots. [tests] — raise `MAX_SHEETS` or print by name.
 - `langfirst.cjs` may fail against the dev server (it matches built file names only). [tests]
 - Automatic translation of English speech goes to Hebrew in every UI language. [app, web] (`web/src/lib/translate.ts`, `SubLanguages.target`) — an Arabic or Russian UI should get its own language.
+
+## Translate one line, approval, subtitle dialog (PR #209, review round 1)
+
+- An answer of "Translate" that is dropped (the text or the translation changed meanwhile) says nothing. [app, web] (`EditorController.translateLine`/`translateDraft`, `web/src/ui/LineTranslate.tsx`) — a short note to tap again.
+- The subtitle editor's draft is lost when the process dies or the font size changes, and Back discards it without asking. [app] (`ui/CueEditorDialog.kt`) — keep the draft with `rememberSaveable`, ask before discarding a changed one.
+- The split card shows for a one-word subtitle, where nothing can be split. [app] (`SplitCard`) — show it from two words.
