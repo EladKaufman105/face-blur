@@ -156,7 +156,7 @@ async function footer(p, name, stage, back) {
       const audio = await value('audio'), size = await value('size'), bitrate = await value('bitrate')
       if (audio.length < 3) fail(`${name}: audio "${audio}"`)
       // The size doesn't change in a plain export: said once.
-      if (!/^\D*\d+×\d+\D* · (ללא שינוי|unchanged)$/.test(size) || !/Mbps/.test(bitrate)) fail(`${name}: size "${size}" bitrate "${bitrate}"`)
+      if (!/^\D*\d+×\d+\D* · (בלי שינוי|No change)$/.test(size) || !/Mbps/.test(bitrate)) fail(`${name}: size "${size}" bitrate "${bitrate}"`)
       await layout(p, name)
       await p.screenshot({ path: `${out}/${name}_2_details.png` })
       await footer(p, name, 'details', viewport)

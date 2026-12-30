@@ -44,6 +44,7 @@ import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.Watermark
+import com.elad.faceblur.prefs.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.After
 import org.junit.Assert.assertEquals

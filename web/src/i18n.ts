@@ -575,7 +575,6 @@ const EN: Record<string, string> = {
   '%d%% מהמקור': '%d%% of the original',
   'חצי מ"כמו המקור"': 'half of "Original"',
   '%d%% מ"כמו המקור"': '%d%% of "Original"',
-  'בלי שינוי': 'unchanged',
   'עוד כ-%s': '~%s left',
   'אותו פורמט כמו הסרטון המקורי (%s).': 'Same format as the original video (%s).',
   'נפתח בכל מכשיר ואתר.': 'Opens on every device and site.',
