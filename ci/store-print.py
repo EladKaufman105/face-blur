@@ -49,3 +49,4 @@ for f in sorted(glob.glob(root + '/**/*', recursive=True)):
         print('CHECK', clip, 'size', w, h, 'frames', len(frames), 'source', int(src.get(cv2.CAP_PROP_FRAME_COUNT)), 'faces detected in export:', len(hits), hits[:80])
         for t in (0.5, 4.25, 4.5, 7.25, 8.0):
             emit(f'still-{clip}-{int(t * 100):04d}.webp', webp(rgb(frames[min(int(t * 24), len(frames) - 1)]), lossless=True, quality=80))
+# r2
