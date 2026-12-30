@@ -24,27 +24,11 @@ class CutEffect(private val cuts: CutMap) : GlEffect {
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = cuts.isEmpty
 }
 
-private class CutProgram(private val cuts: CutMap, useHdr: Boolean) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
+/** Passes each frame on as it is; what the effects that only change the frames' times are made from. */
+internal open class CopyProgram(useHdr: Boolean) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
     private var copy = 0
     private lateinit var uniforms: Uniforms
     private var quad: Quad? = null
-    private var listener: GlShaderProgram.InputListener? = null
-
-    override fun setInputListener(inputListener: GlShaderProgram.InputListener) {
-        listener = inputListener
-        super.setInputListener(inputListener)
-    }
-
-    override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
-        val out = cuts.outUs(presentationTimeUs)
-        if (out < 0) {
-            // Dropped: hand the frame back and ask for the next one.
-            listener?.onInputFrameProcessed(inputTexture)
-            listener?.onReadyToAcceptInputFrame()
-            return
-        }
-        super.queueInputFrame(glObjectsProvider, inputTexture, out)
-    }
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         if (copy == 0) {
@@ -80,5 +64,25 @@ void main() {
     gl_FragColor = texture2D(uSrc, vTex);
 }
 """
+    }
+}
+
+private class CutProgram(private val cuts: CutMap, useHdr: Boolean) : CopyProgram(useHdr) {
+    private var listener: GlShaderProgram.InputListener? = null
+
+    override fun setInputListener(inputListener: GlShaderProgram.InputListener) {
+        listener = inputListener
+        super.setInputListener(inputListener)
+    }
+
+    override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
+        val out = cuts.outUs(presentationTimeUs)
+        if (out < 0) {
+            // Dropped: hand the frame back and ask for the next one.
+            listener?.onInputFrameProcessed(inputTexture)
+            listener?.onReadyToAcceptInputFrame()
+            return
+        }
+        super.queueInputFrame(glObjectsProvider, inputTexture, out)
     }
 }

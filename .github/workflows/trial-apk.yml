@@ -1,0 +1,145 @@
+name: Trial APK
+
+# A test build of a change to try on a phone before it goes anywhere: "ONIT ניסיון" (-Ptrial=true), its own app beside ONIT and
+# ONIT Beta, signed with the repository's public key, kept as an artifact. It also runs the small speech engines on the emulator
+# (SpeechEnginesTest), on one clip each of FLEURS (CC BY 4.0, fetched here only). Publishes nothing: no release, no tag, and it
+# can't (contents: read). Runs by hand, and on a push to feature/fast-speech.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/fast-speech]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
+      - name: Build the trial APK
+        run: |
+          bash ci/fetch-whisper.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
+          bash ci/fetch-bergamot.sh
+          bash ci/fetch-opencv.sh
+          chmod +x gradlew
+          ./gradlew assembleRelease -Ptrial=true "-PversionName=0.0.0-trial.$GITHUB_RUN_NUMBER" --stacktrace
+      - name: Check the libraries and compare with the newest beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          bash ci/check-native-libs.sh "$APK"
+          unzip -lv "$APK" 'lib/*' | awk '/\.so$/ {print "SIZE lib", $NF, $1, "bytes,", $3, "in the APK"}'
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select(.prerelease and (.tag_name | test("-beta")))][0] | "SIZE beta \(.tag_name) " + (.assets[] | select(.name | endswith(".apk")) | "\(.name) \(.size)")'
+          echo "SIZE trial $(stat -c %s "$APK")"
+          mkdir -p out && cp "$APK" "out/ONIT-trial-$GITHUB_RUN_NUMBER.apk"
+          sha256sum out/*.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ONIT-trial-apk
+          path: out/*.apk
+          retention-days: 30
+
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Models and clips into the test APK's assets
+        run: |
+          set -euo pipefail
+          D=app/src/androidTest/assets/speech
+          mkdir -p "$D" "$RUNNER_TEMP/fleurs"
+          bash ci/fetch-models.sh --out "$D" speech-he-fast speech-ar-fast speech-fa-fast
+          SHA=$(curl -sSfL https://huggingface.co/api/datasets/google/fleurs | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+          echo "FLEURS at $SHA"
+          for pair in he:he_il ar:ar_eg fa:fa_ir; do
+            lang=${pair%:*}; set=${pair#*:}; base="https://huggingface.co/datasets/google/fleurs/resolve/$SHA/data/$set"
+            curl -sSfL --retry 3 -o "$RUNNER_TEMP/fleurs/$lang.tsv" "$base/dev.tsv"
+            curl -sSfL --retry 3 -o "$RUNNER_TEMP/fleurs/$lang.tar.gz" "$base/audio/dev.tar.gz"
+            # The first clip of the table that runs 6 to 20 seconds.
+            python3 - "$RUNNER_TEMP/fleurs" "$lang" "$D" <<'PY'
+          import sys, tarfile, csv, os
+          root, lang, out = sys.argv[1:]
+          rows = [l.rstrip("\n").split("\t") for l in open(f"{root}/{lang}.tsv", encoding="utf-8")]
+          row = next(r for r in rows if 6 <= int(r[5]) / 16000 <= 20)
+          name, text = row[1], row[2]
+          with tarfile.open(f"{root}/{lang}.tar.gz") as t:
+              m = next(m for m in t if m.name.endswith("/" + name) or m.name == name)
+              open(f"{root}/{lang}-src.wav", "wb").write(t.extractfile(m).read())
+          open(f"{out}/{lang}.txt.bin", "w", encoding="utf-8").write(text)
+          PY
+            ffmpeg -nostdin -loglevel error -y -i "$RUNNER_TEMP/fleurs/$lang-src.wav" -ac 1 -ar 16000 -c:a pcm_s16le -f wav "$D/$lang.wav"
+            mv "$D/$lang.wav" "$D/$lang.wav.bin"
+          done
+          # Three seconds at 25 a second, with no frame between 1 s and 2 s (a frozen stretch).
+          ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc=size=640x360:rate=25:duration=3 -vf "select='not(between(t,1.02,1.98))'" -fps_mode vfr -c:v libx264 -bf 0 -pix_fmt yuv420p "$D/hold.mp4"
+          for f in "$D"/*; do case "$f" in *.bin) ;; *) mv "$f" "$f.bin" ;; esac; done
+          ls -la "$D"
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
+      - name: Build
+        run: |
+          bash ci/fetch-whisper.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
+          bash ci/fetch-bergamot.sh
+          bash ci/fetch-opencv.sh
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleDebugAndroidTest -PabiFilters=x86_64 --stacktrace
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 6G
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb logcat -c
+            adb shell am instrument -w -e class com.elad.faceblur.SpeechEnginesTest,com.elad.faceblur.HoldEffectTest com.elad.faceblur.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+            adb logcat -d -v time -s SPEECHTEST:I ONIT:I AndroidRuntime:E DEBUG:F
+            grep -qE "^OK \(4 tests\)" instrument.txt

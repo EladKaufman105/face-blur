@@ -170,7 +170,8 @@ html, body {
 /* Times, percents and sizes: digits of one width (Allo's tabular figures). */
 .num, .time, .big-num, .time-btn, .tl-tick { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
 
-body { min-height: 100dvh; }
+/* No last line with one word alone (not in fields that are typed in: a textarea has its own). */
+body { min-height: 100dvh; text-wrap: pretty; }
 
 button, input { font: inherit; color: inherit; }
 
@@ -2045,7 +2046,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 @keyframes ti-close { 0%, 100% { transform: scale(1); opacity: .5; } 50% { transform: scale(.55); opacity: 1; } }
 @keyframes ti-drift { 0%, 100% { transform: translate(-3px, -2px); } 50% { transform: translate(3px, 2px); } }
 @keyframes ti-bar { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
-@keyframes ti-fill { 0% { clip-path: inset(100% 0 0 0); } 70%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes ti-fill { 0% { clip-path: inset(0 0 100% 0); } 70%, 100% { clip-path: inset(0 0 0 0); } }
 @keyframes ti-spark { 0%, 100% { transform: scale(.2); opacity: 0; } 50% { transform: scale(1); opacity: 1; } }
 @keyframes ti-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .status-strip.detecting .ss-pct, .status-strip.task .ss-pct { min-width: 2.7ch; font-size: 20px; }

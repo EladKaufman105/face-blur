@@ -59,7 +59,7 @@ internal fun SpeedTestSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val models = remember { ModelManager(ctx) }
-    val installed = remember { SpeechVariant.entries.filter { models.isReady(it) } }
+    val installed = remember { SpeechVariant.entries.filter { it.engine == com.elad.faceblur.subs.EngineKind.WHISPER && models.isReady(it) } }
     val chosen = remember { mutableStateListOf<SpeechVariant>().also { it.addAll(installed.take(1)) } }
     var quick by remember { mutableStateOf(true) }
     var video by remember { mutableStateOf<android.net.Uri?>(null) }

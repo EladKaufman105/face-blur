@@ -30,6 +30,7 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -250,6 +251,9 @@ private fun typography(): Typography {
             fontWeight = weight ?: fontWeight,
             letterSpacing = if (lang.joinedLetters) 0.sp else spacing?.sp ?: letterSpacing,
         )
+        // Lines of about the same length: no last line with one word alone. (Not bodyLarge: text fields use it, and their lines would
+        // move while typing.)
+        fun TextStyle.even() = copy(lineBreak = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Normal, LineBreak.WordBreak.Default))
         Typography(
             displayLarge = base.displayLarge.r(FontWeight.Black, -1f, 100),
             displayMedium = base.displayMedium.r(FontWeight.Black, -0.5f, 100),
@@ -259,11 +263,11 @@ private fun typography(): Typography {
             headlineMedium = base.headlineMedium.r(FontWeight.SemiBold, -0.25f, 100),
             headlineSmall = base.headlineSmall.r(FontWeight.Bold, round = 100),
             titleLarge = base.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp).r(FontWeight.SemiBold, 0f, 100),
-            titleMedium = base.titleMedium.r(FontWeight.SemiBold, 0f),
-            titleSmall = base.titleSmall.r(FontWeight.SemiBold, 0f),
+            titleMedium = base.titleMedium.r(FontWeight.SemiBold, 0f).even(),
+            titleSmall = base.titleSmall.r(FontWeight.SemiBold, 0f).even(),
             bodyLarge = base.bodyLarge.r(spacing = 0f),
-            bodyMedium = base.bodyMedium.r(spacing = 0f),
-            bodySmall = base.bodySmall.r(spacing = 0f),
+            bodyMedium = base.bodyMedium.r(spacing = 0f).even(),
+            bodySmall = base.bodySmall.r(spacing = 0f).even(),
             labelLarge = base.labelLarge.r(FontWeight.SemiBold, 0f),
             labelMedium = base.labelMedium.r(FontWeight.Medium, 0f),
             labelSmall = base.labelSmall.r(FontWeight.Normal, 0f),
