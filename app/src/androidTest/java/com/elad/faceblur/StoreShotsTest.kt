@@ -242,6 +242,6 @@ class StoreShotsTest {
     }
 
     private companion object {
-        val LANGS = setOf("AR", "RU")
+        val LANGS = setOf("RU")
     }
 }
