@@ -44,7 +44,7 @@ const same = (p, q) => p.every((v, i) => Math.abs(v - q[i]) <= 0.002)
   try {
     /** One analysis: the mode, the sensitivity, the page's ?detect= pin; the final boxes of every frame and the log's stats line. */
     const run = async (video, mode, sens, detect = '') => {
-      const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'en-US' })).newPage()
+      const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })).newPage()
       const logs = []
       p.on('console', (m) => logs.push(m.text()))
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))

@@ -2,7 +2,7 @@
 // the licences and the remembered choices open over it. A full page on a phone, a centred panel on a wide screen.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentType } from 'preact'
-import { lang, setLang, t } from '../i18n'
+import { LANGS, lang, language, setLang, t, type Lang } from '../i18n'
 import { setTheme, theme, type Theme } from '../theme'
 import { BackIcon, LockIcon } from './icons'
 import { TemplatesManager } from './TemplateEditor'
@@ -48,9 +48,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
           <section class="set-sec" aria-labelledby="set-general">
             <h3 class="set-h" id="set-general">{t('כללי')}</h3>
             <h4 class="caption">{t('שפה')}</h4>
-            <div class="seg seg2 lang-seg" role="radiogroup" aria-label={t('שפה')}>
-              {([['he', 'עברית'], ['en', 'English']] as const).map(([l, label]) => (
-                <button class={lang.value === l ? 'on' : ''} role="radio" aria-checked={lang.value === l} lang={l} onClick={() => setLang(l)}>{label}</button>
+            <div class="seg lang-seg" role="radiogroup" aria-label={t('שפה')}>
+              {(Object.keys(LANGS) as Lang[]).map((l) => (
+                <button class={lang.value === l ? 'on' : ''} role="radio" aria-checked={lang.value === l} lang={l} onClick={() => setLang(l)}>{LANGS[l].name}</button>
               ))}
             </div>
             <h4 class="caption">{t('מצב תצוגה')}</h4>
@@ -65,7 +65,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <div class="set-list">
               <ModelsRow />
               <RememberedChoicesRow />
-              <a class="settings-row privacy-row" href={lang.value === 'en' ? 'privacy/#en' : 'privacy/'} target="_blank" rel="noopener">
+              <a class="settings-row privacy-row" href={language().privacy} target="_blank" rel="noopener">
                 <span class="grow">
                   <strong>{t('מדיניות פרטיות')}</strong>
                   <span class="small muted">{t('מה נשמר במכשיר ומה נשלח ברשת')}</span>

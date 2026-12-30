@@ -39,7 +39,7 @@ internal fun rememberedChoicesSummary(prefs: AppPrefs): String {
 @Composable
 internal fun RememberedChoicesSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = prefs.choicesVersion
-    val en = prefs.lang == Lang.EN
+    val lang = prefs.lang
     val list = prefs.choices.remembered()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -71,8 +71,8 @@ internal fun RememberedChoicesSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
                     HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (en) e.key.en else e.key.he, style = MaterialTheme.typography.titleSmall)
-                            Text(if (en) e.value.en else e.value.he, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(label(lang, e.key.he, e.key.en), style = MaterialTheme.typography.titleSmall)
+                            Text(label(lang, e.value.he, e.value.en), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                         }
                         FilledTonalButton(onClick = { prefs.choices.clear(e.key.id) }, modifier = Modifier.testTag(Tags.REMEMBERED_CLEAR)) { Text(t("נקה")) }
                     }
@@ -82,4 +82,11 @@ internal fun RememberedChoicesSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+/** A label of the registry, which has Hebrew and English: the other languages have it in their table, by the Hebrew. */
+private fun label(lang: Lang, he: String, en: String): String = when (lang) {
+    Lang.HE -> he
+    Lang.EN -> en
+    else -> lang.text(he).takeUnless { it == he } ?: en
 }

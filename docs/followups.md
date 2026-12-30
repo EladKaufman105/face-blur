@@ -882,3 +882,16 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A frozen frame that starts inside a cut and has no subtitle on it is dropped whole, so the picture before the cut (with its subtitle) stays until the next frame. [app, web; before this PR too] - give a frame that outlasts the cut again at the cut's end, with or without subtitles.
 - The two repeats before a stop can land right beside an ordinary step of a moving style (`HoldFrames.plan`). [app] - drop steps within 5 ms of them.
 - `HoldEffectTest` has no cut, no frozen end and no moving style on a device. [tests]
+
+## Arabic UI (PR #207, review round 1)
+
+- `AppPrefs.kt` `usedBefore`: an install updated or cleared before its first open counts as an old user and opens in Hebrew. [app] — require a trace of an earlier run too.
+- The first-visit language in `web/src/i18n.ts` (`usedBefore`) can misread a hard reload (no controlling service worker) or blocked storage. [web] — handle both cases.
+- The landing page's language button (`web/public/home/home.js`) overwrites a saved Arabic choice. [web] — keep it unless the person picks a language in the app.
+- `Srt.kt` and `Format.kt` format numbers with the default locale: an .srt made on an Arabic-locale phone can get Arabic-Indic digits. [app] — use `Locale.US`.
+- `ArabicShotsTest`'s "make" picture of the subtitles shows the text tab. [tests] — open the create view.
+- The Arabic table is in the web's main bundle for everyone. [web] — import it dynamically before more languages are added.
+- `ProjectPills.kt` and the `t("…%d…").format(n)` calls bypass the plural forms, which Russian will need. [app] — go through `tn`.
+- Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
+- Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
+- The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.

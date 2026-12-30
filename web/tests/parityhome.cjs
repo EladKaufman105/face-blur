@@ -1,5 +1,5 @@
-// The home screen, settings and templates as the Android app's: the language starts in Hebrew whatever the
-// browser says; the quick tools are subtitles, face blur, sound and effects, remove background, cut, MP3 (no watermark tool);
+// The home screen, settings and templates as the Android app's: in a Hebrew browser the app starts in Hebrew
+// (the other first starts are tests/langfirst.cjs); the quick tools are subtitles, face blur, sound and effects, remove background, cut, MP3 (no watermark tool);
 // "Remove background" opens the editor on the picture tab; the settings sheet has an Open-source licences row;
 // restoring an original template asks first, in the template's own editor too; the template editor's export
 // choices are the app's (1080 / 720 / 480, 60 / 30 / 24 fps, pauses of 0.5 / 0.8 / 1.2 s) and its watermark
@@ -16,15 +16,15 @@ const [, , url, video, out] = process.argv
   const b = await chromium.launch()
   const fail = (m) => { throw new Error(m) }
   try {
-    // An English browser, nothing chosen: Hebrew, right to left. English is the user's pick, and is kept.
-    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US' })
+    // A Hebrew browser, nothing chosen: Hebrew, right to left. English is the user's pick, and is kept.
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, locale: 'he-IL' })
     const p = await ctx.newPage()
     const errors = []
     p.on('pageerror', (e) => errors.push(e.message))
     await p.goto(url)
     await p.waitForSelector('.hero .pick')
     const root = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, hero: document.querySelector('.hero h2').textContent, lead: document.querySelector('.hero p').textContent }))
-    console.log('first start in an English browser:', JSON.stringify(root))
+    console.log('first start in a Hebrew browser:', JSON.stringify(root))
     if (root.dir !== 'rtl' || root.hero !== 'עורך וידאו פרטי') fail('the app did not start in Hebrew: ' + JSON.stringify(root))
 
     // The home does not promise automatic face blur: ONIT is an editor and face blur is one tool of it.
