@@ -915,6 +915,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Urdu speech gets the "Persian can't be translated" note. [app]
 - Lines an older version imported as `fa` because of one ک/ی stay untranslatable. [app]
 
+## Russian subtitles (PR #206, review round 3)
+
+- Persian lines an older version imported as Arabic (`src=ar`, a line without پچژگکی) are still sent to the Arabic model, as before. [app] — judge the `ar` lines' text too when a document has both `fa` and `ar`.
+- Very short or Iraqi-style Arabic can be judged Persian ("هاي هم حلوة", "چنت گاعد بالبيت وگلت لامي"): the person is told Persian can't be translated. [app, web] — dropping "های" from the lookalikes costs at most 0.5 points.
+- No test for `TranslationNotes.persian` / `persianHidden` / `EditorController.isPersian` after an edit or undo. [app]
+- The batch row's reason says "you can write the translation here by hand", which fits only the editor. [app]
+- The web still says "translate again" for a hidden Persian translation (`CueBar.tsx:72`, `EditorTabs.tsx:854`). [web]
+
 ## Russian UI (PR #208)
 
 - Sizes built in code say "MB", "GB" and "KB" beside Russian texts that say «МБ». [app, web] — format sizes in one place per platform (today: `ModelsUi`, `DoneScreen`, `ProjectPills`, `BatchScreens`, `SettingsPanels`; web `exportopts`, `Home`, `Batch`, `Projects`, `Models`, `SpeechUi`, `Exporting`, and the two app strings with "39 MB" and "13MB") and give Russian its units.
