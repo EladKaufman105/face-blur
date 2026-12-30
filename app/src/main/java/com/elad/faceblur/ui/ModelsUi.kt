@@ -95,6 +95,8 @@ fun packName(id: PackId): String = when (id) {
     PackId.TRANSLATE_HE -> t("תרגום עברית ↔ אנגלית")
     PackId.TRANSLATE_AR -> t("תרגום ערבית ↔ אנגלית")
     PackId.TRANSLATE_RU -> t("תרגום רוסית ↔ אנגלית")
+    PackId.SPEECH_HE_FAST -> t("כתוביות בעברית, מהיר יותר")
+    PackId.SPEECH_AR_FAST -> t("כתוביות בערבית, מהיר יותר")
 }
 
 /** What the pack is (the model in it). */
@@ -110,6 +112,8 @@ private fun packDesc(id: PackId): String = when (id) {
     PackId.SPEECH_ANY_Q8 -> t("Whisper רב-לשוני בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
     PackId.SPEECH_ANY_SMALL -> t("Whisper קטן רב-לשוני: מהיר וקטן, פחות מדויק")
     PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("מודלי התרגום של Firefox (Mozilla), על המכשיר")
+    PackId.SPEECH_HE_FAST -> t("Zipformer של ivrit.ai: מהיר וקטן, פחות מדויק")
+    PackId.SPEECH_AR_FAST -> t("tinyasr: מהיר וקטן, פחות מדויק")
 }
 
 /** What the pack makes possible. */
@@ -122,7 +126,7 @@ private fun packEnables(id: PackId): String = when (id) {
     PackId.SPEECH_HE -> t("מאפשר: תמלול על המכשיר")
     PackId.SPEECH_ANY -> t("מאפשר: תמלול בשפות נוספות")
     PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8 -> t("מאפשר: תמלול מדויק יותר")
-    PackId.SPEECH_ANY_SMALL -> t("מאפשר: תמלול מהיר יותר")
+    PackId.SPEECH_ANY_SMALL, PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST -> t("מאפשר: תמלול מהיר יותר")
     PackId.TRANSLATE_HE -> t("מאפשר: כתוביות בשתי השפות")
     PackId.TRANSLATE_AR -> t("מאפשר: תרגום מערבית ולערבית (עם עברית: גם החבילה שלה)")
     PackId.TRANSLATE_RU -> t("מאפשר: תרגום מרוסית ולרוסית (עם עברית: גם החבילה שלה)")
@@ -133,7 +137,8 @@ private fun packIcon(id: PackId): ImageVector = when (id) {
     PackId.PEOPLE -> AppIcons.Person
     PackId.SPEAKERS -> AppIcons.Voice
     PackId.IDENTITY -> AppIcons.Person
-    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> AppIcons.Subtitles
+    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
+    PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST -> AppIcons.Subtitles
     PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> AppIcons.Translate
 }
 
@@ -143,7 +148,8 @@ private fun needTitle(id: PackId): String = when (id) {
     PackId.PEOPLE -> t("כדי להסיר רקע צריך את מודל האנשים")
     PackId.SPEAKERS -> t("כדי למצוא דוברים צריך את מודל הקולות")
     PackId.IDENTITY -> t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
-    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
+    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
+    PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
     PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("כדי לתרגם צריך את חבילת התרגום")
 }
 
@@ -153,7 +159,8 @@ private fun needBody(id: PackId): String = when (id) {
     PackId.PEOPLE -> t("הורדה חד-פעמית. המודל מוצא את האנשים בכל פריים.")
     PackId.SPEAKERS -> t("הורדה חד-פעמית. כל דובר יקבל צבע משלו.")
     PackId.IDENTITY -> t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
-    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> t("הורדה חד-פעמית, גדולה. מומלץ ב-Wi-Fi.")
+    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
+    PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST -> t("הורדה חד-פעמית, גדולה. מומלץ ב-Wi-Fi.")
     PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("הורדה חד-פעמית. התרגום נעשה על המכשיר.")
 }
 
@@ -176,7 +183,7 @@ internal fun modelSize(bytes: Long, approx: Boolean = false): String {
 }
 
 /** The packs in the order the screens list them. */
-private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL, PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU)
+private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL, PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU)
 
 @Composable
 internal fun rememberDownloads(): ModelDownloads {
@@ -271,6 +278,12 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
         }
         return
     }
+    // Under the editor's video the strip has the progress and its Cancel: here one line points to it, no card.
+    val inStrip = LocalTaskStrip.current && (j is Job.Downloading || j is Job.Verifying)
+    if (inStrip) {
+        TaskPointer(modifier)
+        return
+    }
     val offline = d.net == Net.NONE
     val colors = MaterialTheme.colorScheme
     // An offer is a neutral card; only a download that failed is in the error colors.
@@ -307,10 +320,8 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
             }
             when (j) {
                 is Job.Queued, is Job.Downloading, is Job.Verifying -> {
-                    // Under the editor's video the strip has the bar and the percent: the card only points to it.
-                    val inStrip = LocalTaskStrip.current && j !is Job.Queued
-                    if (inStrip) TaskPointer() else JobBar(s)
-                    if (!inStrip) Row(verticalAlignment = Alignment.CenterVertically) {
+                    JobBar(s)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when (j) {
                                 is Job.Downloading -> t("%s מתוך %s").format(modelSize(j.done), modelSize(j.total))

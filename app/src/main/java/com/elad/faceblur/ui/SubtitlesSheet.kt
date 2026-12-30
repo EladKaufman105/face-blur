@@ -121,7 +121,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     var choice by remember {
         mutableStateOf(
             HebrewOffer.defaultModel(
-                models?.isReady(SpeechModel.HEBREW) == true,
+                // The small Hebrew model counts too once the user picked Fast for Hebrew.
+                models?.isReady(SpeechModel.HEBREW) == true || (prefs.speechTier(SpeechModel.HEBREW) == SpeechTier.FAST && models?.isReady(SpeechVariant.HE_FAST) == true),
                 models?.isReady(SpeechModel.MULTILINGUAL) == true,
                 runCatching { prefs.speechChoice?.let { SpeechModel.valueOf(it) } }.getOrNull(),
                 hebrewSpeech = HebrewOffer.resolvesToHebrew(SubLanguages.AUTO, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE),
@@ -152,8 +153,10 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     val ramBytes = remember(models) { models?.ramBytes ?: com.elad.faceblur.subs.ModelManager.totalRamBytes(ctx) }
     val i8mm = remember(models) { models?.i8mm == true }
     val freeBytes = remember(choice, tierPicks[choice]) { runCatching { android.os.StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
-    val offered = models?.offered(choice, ramBytes, freeBytes).orEmpty()
-    val pick = TierDefault.pick(choice, tierPicks[choice], ramBytes, i8mm, offered) { models?.isReady(it) == true }
+    // The Fast tier goes by the spoken language (the Hebrew model is always Hebrew).
+    val speechOf: (SpeechModel) -> String = { if (it == SpeechModel.MULTILINGUAL) speechPick else SubLanguages.AUTO }
+    val offered = models?.offered(choice, ramBytes, freeBytes, speechOf(choice)).orEmpty()
+    val pick = TierDefault.pick(choice, tierPicks[choice], ramBytes, i8mm, offered, speechOf(choice)) { models?.isReady(it) == true }
     val variant = pick.variant
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
@@ -190,14 +193,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             }
             // A run the phone stopped: go on from where it got to.
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = Space.L)) { ResumeCard(ctrl, it) } }
-            // Or subtitles from a file: a card of its own before there are subtitles, else a row beside saving them.
+            // Or subtitles from a file: under making them before there are any (most people make them), else a row beside saving them.
             val srtImport = rememberSrtImport(ctrl)
-            if (!busy && count == 0) {
-                Column(Modifier.padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    PanelActions { srtImport.row() }
-                    srtImport.messages()
-                }
-            }
             // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
             if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = Space.L))
 
@@ -256,7 +253,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             Caption(t("מודל זיהוי דיבור"))
                             // Each model with the size of the tier that would run for it.
                             val modelRows = SpeechModel.entries.map { m ->
-                                val v = if (m == choice) variant else TierDefault.pick(m, tierPicks[m], ramBytes, i8mm, models.offered(m, ramBytes, freeBytes)) { models.isReady(it) }.variant
+                                val v = if (m == choice) variant else TierDefault.pick(m, tierPicks[m], ramBytes, i8mm, models.offered(m, ramBytes, freeBytes, speechOf(m)), speechOf(m)) { models.isReady(it) }.variant
                                 OptionRow(
                                     m,
                                     when (m) {
@@ -282,7 +279,12 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 val est = LongVideoPolicy.minutes(LongVideoPolicy.estimateSec(secs, models.expectedSpeed(variant)))
                                 OptionRows(
                                     t("דיוק ומהירות"),
-                                    offered.map { OptionRow(it.tier, tierName(it.tier), if (models.isReady(it)) t("במכשיר") else modelSize(models.bytes(it))) },
+                                    offered.map {
+                                        OptionRow(
+                                            it.tier, tierName(it.tier), if (models.isReady(it)) t("במכשיר") else modelSize(models.bytes(it)),
+                                            if (it == SpeechVariant.HE_FAST) t("פחות מתאים לסרטונים עם מילים באנגלית") else null,
+                                        )
+                                    },
                                     variant.tier,
                                     { Tags.speechTier(it.name) },
                                     {
@@ -293,14 +295,6 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 ) {
                                     Text(
                                         t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (choice == SpeechModel.HEBREW) {
-                                    // No Hebrew model passed the test for a Fast tier (its WER must be within 2 points of Standard on every set).
-                                    Text(
-                                        t("מודל מהיר יותר לעברית עדיין לא זמין"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -360,7 +354,9 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                         Icons.Filled.Add, t("או כתוב כתוביות בעצמך"), { ctrl.subsSheet = false; ctrl.addCueHere() },
                         note = t("כתובית ריקה במיקום הנוכחי"), enabled = !busy, tint = Feature.SUBTITLES.tint,
                     )
+                    if (!busy) srtImport.row()
                 }
+                if (!busy) Column(Modifier.padding(horizontal = Space.L)) { srtImport.messages() }
             }
 
             SubsectionTitle(t("בייצוא"))
@@ -718,6 +714,33 @@ internal fun LongRunCard(ctrl: EditorController, w: com.elad.faceblur.subs.LongV
             PanelPair {
                 PanelButton(t("המשך"), { ctrl.confirmLongRun() }, Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE))
                 PanelButton(t("לא עכשיו"), { ctrl.dismissLongRun() }, Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL))
+            }
+        }
+    }
+}
+
+/**
+ * Where words are chosen for bleeping, for subtitles made by a small model: its word times are less accurate, and a button makes
+ * the subtitles again with the best installed model above Fast (none installed: the note alone). The card of [HebrewOfferCard]'s look.
+ */
+@Composable
+internal fun LooseTimesNotice(ctrl: EditorController) {
+    if (!ctrl.looseWords) return
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.LOOSE_TIMES),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("ב\"מהיר\" זמני המילים פחות מדויקים. לצפצוף מומלץ ליצור את הכתוביות ב\"מדויק\""), style = MaterialTheme.typography.bodySmall)
+            val better = ctrl.betterSpeech()
+            if (better != null) {
+                PanelButton(
+                    t("צור כתוביות מחדש"),
+                    { ctrl.makeSubtitles(better.first.model, better.second, better.first.tier) },
+                    Modifier.fillMaxWidth(), enabled = !ctrl.subsBusy, onCard = true,
+                )
+                ctrl.longWarn?.let { LongRunCard(ctrl, it) }
             }
         }
     }

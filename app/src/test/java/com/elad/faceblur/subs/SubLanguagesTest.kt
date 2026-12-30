@@ -183,6 +183,24 @@ class ArabicSubtitlesTest {
         assertEquals(20, s.sumOf { it.words.size })
     }
 
+    /** A sentence cut for its length leaves no word alone (the same cases as the web's tests/cuehold.cjs). */
+    @Test
+    fun noWordIsLeftAloneAfterACutForLength() {
+        fun texts(s: String) = SubtitleEngine.sentences(s.split(" ").mapIndexed { i, x -> w(i * 300L, i * 300L + 250, x) }).map { it.text }
+        assertEquals(
+            listOf("זה המפל הנסתר שחברים שלכם לא מספרים לכם עליו וואו,", "וואו איזה יופי"),
+            texts("זה המפל הנסתר שחברים שלכם לא מספרים לכם עליו וואו, וואו איזה יופי"),
+        )
+        assertEquals(
+            listOf("עונת השיטפונה וגם פה בבסיסי צה\"ל יש נופים מרהיבים,", "ריחות ניחוחיים,"),
+            texts("עונת השיטפונה וגם פה בבסיסי צה\"ל יש נופים מרהיבים, ריחות ניחוחיים,"),
+        )
+        // A one-word sentence of its own stays one.
+        assertEquals(listOf("שלום לכולם.", "וואו!", "יפה מאוד"), texts("שלום לכולם. וואו! יפה מאוד"))
+        assertEquals(1, SubtitleEngine.takeAlong(listOf("אחת", "שתיים", "שלוש"), "ארבע"))
+        assertEquals(0, SubtitleEngine.takeAlong(listOf("אחת", "שתיים"), "שלוש"))
+    }
+
     @Test
     fun splitByCharactersWorksOnArabicWords() {
         val ws = Subtitles.words("مرحبا بكم في برنامجنا اليوم")

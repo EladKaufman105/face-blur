@@ -38,7 +38,7 @@ class SubLine(
 class SubResult(val lines: List<SubLine>, val speechLang: String, val translated: Boolean)
 
 /**
- * Speech -> subtitles, all on the device: decode the audio, transcribe with Whisper, then
+ * Speech -> subtitles, all on the device: decode the audio, transcribe with a [SpeechEngine] (Whisper, or a small model), then
  * translate between Hebrew, English, Arabic and Russian ([Translator]).
  */
 object SubtitleEngine {
@@ -96,7 +96,8 @@ object SubtitleEngine {
         val audioSec = sound.seconds.toFloat()
         val t0 = SystemClock.elapsedRealtime()
         // The model loads when the first chunk needs it (a resumed run with every chunk saved never loads it).
-        var h = 0L
+        var engine: SpeechEngine? = null
+        val kind = SpeechEngine.kindOf(java.io.File(modelPath))
         val raw = ArrayList<Triple<Long, Long, String>>()
         // Each word's token-level DTW times, in step with [raw] (null: the model has no DTW, or the word no letter with a time).
         val dtw = ArrayList<DtwSpan.Word?>()
@@ -127,11 +128,8 @@ object SubtitleEngine {
             val res = ChunkRunner.run(
                 sound, plan, lang, saved = saved, lockedLanguage = locked,
                 transcribe = { samples, l, onWin ->
-                    if (h == 0L) {
-                        h = WhisperNative.init(modelPath)
-                        if (h == 0L) throw ModelLoadException()
-                    }
-                    transcribeWindow(h, samples, l, threads, speed, onWin)
+                    val e = engine ?: SpeechEngine.of(java.io.File(modelPath), threads, speed).also { it.load(); engine = it }
+                    e.transcribe(samples, l, onWin)
                 },
                 onChunkDone = { c, w ->
                     if (journal != null && jf != null) journal.writeChunk(key, c, w)
@@ -153,7 +151,18 @@ object SubtitleEngine {
                 dtw += w.dtw
             }
         } finally {
-            if (h != 0L) WhisperNative.free(h)
+            engine?.free()
+        }
+        val envelope = speechEnvelope(sound)
+        // A small model's word times are not to be trusted ([LooseTimes]): starts corrected, ends from the next word and the sound.
+        if (kind.looseTimes) {
+            val fixed = LooseTimes.withEnds(LooseTimes.correct(raw.map { RawWord(it.first, it.second, it.third) }, kind), envelope, sound.durationMs)
+            raw.clear()
+            dtw.clear()
+            for (w in fixed) {
+                raw += Triple(w.startMs, w.endMs, w.text)
+                dtw += null
+            }
         }
         // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
         val byStart = raw.indices.sortedBy { raw[it].first }
@@ -167,17 +176,26 @@ object SubtitleEngine {
         val given = order.map { first[it] }
         val fwd = order.map { forward[it] }
         val dtwBy = order.map { dtwSpans[it] }
+        // What a bleep over each such word covers: by the times before the mending and after it, whichever reaches further.
+        val loose = if (!kind.looseTimes) null else {
+            val a = LooseTimes.bleepSpans(given.map { it.first }, envelope, sound.durationMs)
+            val b = LooseTimes.bleepSpans(order.map { mended[it].first }, envelope, sound.durationMs)
+            a.indices.map { min(a[it].first, b[it].first) to max(a[it].second, b[it].second) }
+        }
         var k = 0
         var withDtwN = 0
         var fellBack = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
-        val lines = sentences(mended, speechEnvelope(sound), sound.durationMs).map { s0 ->
+        val lines = sentences(mended, envelope, sound.durationMs).map { s0 ->
             val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g ->
                 val plain = TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second))
                 // A DTW span that disagrees with the recognizer's own word span is not trusted (see DtwSpan.checked).
                 val d = dtwBy[k]?.let { DtwSpan.checked(it, w.startMs to max(w.endMs, w.startMs + 80), Subtitles.bleepSpanMsOf(plain)) }
                 if (d != null) { withDtwN++; if (!d.trusted) fellBack++ }
-                if (d == null) plain else plain.withDtw(d.start, d.end, d.trusted)
+                val span = loose?.get(k)
+                if (span != null) {
+                    plain.asLoose(span.first, span.second)
+                } else if (d == null) plain else plain.withDtw(d.start, d.end, d.trusted)
             }.also { k++ } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
@@ -206,53 +224,6 @@ object SubtitleEngine {
     /** The plan of the chunks for [sound]: one call up to [ChunkPlan.SINGLE_PASS_SEC], else cuts at quiet places. */
     fun defaultPlan(sound: PcmFile, chunkSec: Int): List<ChunkPlan.Chunk> =
         ChunkPlan.plan(sound.durationMs, if (sound.durationMs > ChunkPlan.SINGLE_PASS_SEC * 1000L) sound.envelope() else null, chunkSec)
-
-    /**
-     * One Whisper call on a window of samples, as the chunk loop wants it: the words (ms relative to the window, noise left out) and
-     * the language. The native call blocks this thread; sibling coroutines relay cancellation to it and move the progress along
-     * with the clock (recognition reports progress only per 30 s window).
-     */
-    private suspend fun transcribeWindow(
-        h: Long,
-        samples: FloatArray,
-        lang: String,
-        threads: Int,
-        speed: Float,
-        onWindowProgress: (Float) -> Unit,
-    ): WindowResult {
-        val winSec = samples.size / AudioDecoder.RATE.toFloat()
-        val t0 = SystemClock.elapsedRealtime()
-        val expectedMs = max(2000f, winSec * speed * 1000f)
-        val reported = java.util.concurrent.atomic.AtomicInteger(0)
-        val done = AtomicBoolean(false)
-        val code = coroutineScope {
-            val watcher = launch {
-                try {
-                    awaitCancellation()
-                } finally {
-                    if (!done.get()) WhisperNative.cancel(h)
-                }
-            }
-            val ticker = launch {
-                while (isActive) {
-                    val byClock = clockProgress((SystemClock.elapsedRealtime() - t0) / expectedMs)
-                    onWindowProgress(max(reported.get() / 100f, byClock))
-                    delay(250)
-                }
-            }
-            // max length 1 = one segment per word, each with its own time.
-            val r = WhisperNative.transcribe(h, samples, lang, threads, 1, null) { p -> reported.set(p) }
-            done.set(true)
-            ticker.cancel()
-            watcher.cancel()
-            if (!isActive) throw kotlinx.coroutines.CancellationException()
-            r
-        }
-        if (code == 1) throw kotlinx.coroutines.CancellationException()
-        if (code == -3) throw WindowOutOfMemory()
-        if (code != 0) error("transcription failed ($code)")
-        return WhisperWords.collect(h, lang)
-    }
 
     /**
      * One text to translate: [text] in [from], into [to] ("he", "en", "ar" or "ru"). [from] "" means
@@ -344,6 +315,8 @@ object SubtitleEngine {
     fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null, durationMs: Long? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
         val groups = ArrayList<List<Triple<Long, Long, String>>>()
+        // The groups cut only for their length, in the middle of what is said.
+        val midway = HashSet<Int>()
         var cur = ArrayList<Triple<Long, Long, String>>()
         var chars = 0
         sorted.forEachIndexed { i, w ->
@@ -354,10 +327,20 @@ object SubtitleEngine {
             val pause = next != null && next.first - w.second > PAUSE_MS
             val full = next != null && chars + next.third.length > MAX_CHARS
             if (next == null || end || pause || full) {
+                if (full && !end && !pause) midway += groups.size
                 groups += cur
                 cur = ArrayList()
                 chars = 0
             }
+        }
+        // One word left alone after such a cut takes the end of the group before it along.
+        for (i in midway) {
+            val next = groups.getOrNull(i + 1)?.takeIf { it.size == 1 } ?: continue
+            val g = groups[i]
+            val n = takeAlong(g.map { it.third }, next[0].third)
+            if (n == 0) continue
+            groups[i] = g.dropLast(n)
+            groups[i + 1] = g.takeLast(n) + next
         }
         val thr = if (envelope != null && envelope.isNotEmpty()) SilenceFinder.quietBelow(envelope) else 0f
         // A group whose words are not one word of the text each (a word with a space in it) keeps the word times: its words could not be told
@@ -398,6 +381,19 @@ object SubtitleEngine {
         return out
     }
 
+    /**
+     * How many of the last words of [before] go with [lone], a word cut off alone: up to a comma among the last three, else one. 0 when
+     * [before] would be left with less than two. The same in the web's lib/subtitles.ts.
+     */
+    internal fun takeAlong(before: List<String>, lone: String): Int {
+        val most = min(3, before.size - 2)
+        if (most < 1) return 0
+        return (1..most).firstOrNull { n ->
+            before[before.size - n - 1].trimEnd().lastOrNull()?.let { it in COMMAS } == true && before.takeLast(n).sumOf { it.length + 1 } + lone.length <= MAX_CHARS
+        } ?: 1
+    }
+
+    private const val COMMAS = ",،;؛:"
     private const val PAUSE_MS = 700L
 
     /** Max characters per subtitle (about two short lines). */

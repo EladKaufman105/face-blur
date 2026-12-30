@@ -867,3 +867,18 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - With the guides' menu open, a tap on the black area closes the menu but probably doesn't clear the selection, as a tap on the video does (`ClearTap.kt` keyed on `menu`). [app] — read the menu's state without restarting the gesture.
 - What counts as empty differs a little: on the black area a playing video goes on when a tap clears, a tap on a disabled button clears, and empty parts of the top bar and the strips don't. [app] — make them the same, or say so in `docs/parity.md`.
 - Not tested: the tablet layout, coming back from the background, leaving the full screen at the end, a rotated clip, the lower effect levels; and `tapclear.cjs` doesn't check that a tap on a timeline clip, subtitle or sound still selects it. [both] — add the cases.
+
+## The small speech models' phone trial (PR #202): not fixed in the PR
+
+- Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.
+- Subtitles made again in "Accurate" after bleeps made in "Fast": the old wide bleeps stay and can take the neighbouring words in. [app] - shrink an old loose bleep to the word that matches it.
+- The last word of the sound: the search for quiet starts 100 ms after its start, so with a start far too early its bleep can end after 600 ms. [app] - start the search later.
+- The free space checked for the Arabic pack is its packed size; the download and the unpacked files need more. [app]
+- `trial-apk.yml` alone makes a new beta (it is in neither list of `ci/promote-check.sh`), and its push trigger on `feature/fast-speech` is dead after the merge. [CI]
+- Each time subtitles are made again in "Fast", a wide old bleep can take in one more word on each side. [app] - the same fix as the line above about old loose bleeps.
+- Web: the changes of the subtitles themselves are not capped in one very long frozen frame (minutes long, hundreds of subtitles): its pictures are in memory together. [web] - encode them in batches.
+- `web/tests/playdet.cjs` fails now and then with "no draw with the faces the search found", on develop too: the test's clip has no face in its first 1.5 s, and when the search ends as the video loops to its start, no frame with a face is drawn in the 0.7 s it looks at. [tests] - wait until the video is past 1.5 s before looking.
+- A cut that ends less than 33 ms before the end of a frozen last frame, after another frozen frame with no subtitle change: the exported video can come out up to about 2 s longer. [app] (`HoldFrames.plan`) - leave out a rest shorter than a step after the last cut.
+- A frozen frame that starts inside a cut and has no subtitle on it is dropped whole, so the picture before the cut (with its subtitle) stays until the next frame. [app, web; before this PR too] - give a frame that outlasts the cut again at the cut's end, with or without subtitles.
+- The two repeats before a stop can land right beside an ordinary step of a moving style (`HoldFrames.plan`). [app] - drop steps within 5 ms of them.
+- `HoldEffectTest` has no cut, no frozen end and no moving style on a device. [tests]

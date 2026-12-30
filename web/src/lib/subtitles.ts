@@ -218,6 +218,20 @@ export function isNoise(t: string) {
 }
 
 /**
+ * How many of the last words of [before] go with [lone], a word cut off alone: up to a comma among the last three, else one. 0 when
+ * [before] would be left with less than two. The same in the app's SubtitleEngine.takeAlong.
+ */
+export function takeAlong(before: string[], lone: string): number {
+  const most = Math.min(3, before.length - 2)
+  if (most < 1) return 0
+  for (let n = 1; n <= most; n++) {
+    const len = before.slice(-n).reduce((a, w) => a + w.length + 1, 0) + lone.length
+    if (/[,،;؛:]$/.test(before[before.length - n - 1]) && len <= MAX_CHARS) return n
+  }
+  return 1
+}
+
+/**
  * Words -> cues, as the Android app makes them: a new one after . ? ! or a pause, or when it
  * would grow past 64 characters ([maxWords]: also after that many words, evenly). At least 0.8 s
  * on screen, no overlaps.
@@ -226,6 +240,8 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration 
   // Each word with its place in [words]: a subtitle keeps these.
   const sorted = words.map((w, i) => ({ w, i })).filter((x) => !isNoise(x.w.text)).sort((a, b) => a.w.start - b.w.start)
   const groups: { w: Word; i: number }[][] = []
+  // The groups cut only for their length, in the middle of what is said.
+  const midway: number[] = []
   let cur: { w: Word; i: number }[] = []
   let chars = 0
   sorted.forEach((x, i) => {
@@ -236,11 +252,18 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration 
     const pause = next !== undefined && next.start - x.w.end > PAUSE
     const full = next !== undefined && chars + next.text.trim().length > MAX_CHARS
     if (!next || end || pause || full) {
+      if (full && !end && !pause) midway.push(groups.length)
       groups.push(cur)
       cur = []
       chars = 0
     }
   })
+  // One word left alone after such a cut takes the end of the group before it along.
+  for (const i of midway) {
+    if (groups[i + 1]?.length !== 1) continue
+    const n = takeAlong(groups[i].map((x) => x.w.text.trim()), groups[i + 1][0].w.text.trim())
+    if (n > 0) groups[i + 1].unshift(...groups[i].splice(-n))
+  }
   // The sentences are timed first, then each is cut into its pieces (as the app: sentences(), then Subtitles.split).
   type Group = typeof groups[number]
   const cut = (g: Group): Group[] => {

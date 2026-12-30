@@ -37,7 +37,7 @@ class TierRulesTest {
     fun everyFileNameIsFoundAgain() {
         for (v in SpeechVariant.entries) assertEquals(v, SpeechVariant.ofFile(v.fileName))
         assertEquals(SpeechVariant.HE_STANDARD, SpeechVariant.of(SpeechModel.HEBREW, SpeechTier.STANDARD))
-        assertEquals(null, SpeechVariant.of(SpeechModel.HEBREW, SpeechTier.FAST))
+        assertEquals(SpeechVariant.HE_FAST, SpeechVariant.of(SpeechModel.HEBREW, SpeechTier.FAST))
     }
 
     @Test

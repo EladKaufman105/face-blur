@@ -580,12 +580,15 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
             },
         )
     }
-    OpenLine(
-        d,
-        ctrl.quickBleep,
-        actions,
-        speaker = if (speakers > 1) ({ SpeakerButton(d.line.speaker, style) { ctrl.setSpeaker(id, it) } }) else null,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        LooseTimesNotice(ctrl)
+        OpenLine(
+            d,
+            ctrl.quickBleep,
+            actions,
+            speaker = if (speakers > 1) ({ SpeakerButton(d.line.speaker, style) { ctrl.setSpeaker(id, it) } }) else null,
+        )
+    }
 }
 
 @Composable

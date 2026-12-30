@@ -17,6 +17,8 @@ enum class PackId(val key: String) {
     TRANSLATE_HE("translate-he"),
     TRANSLATE_AR("translate-ar"),
     TRANSLATE_RU("translate-ru"),
+    SPEECH_HE_FAST("speech-he-fast"),
+    SPEECH_AR_FAST("speech-ar-fast"),
     ;
 
     companion object {
