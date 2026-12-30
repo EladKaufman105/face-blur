@@ -169,18 +169,18 @@ class StoreShotsTest {
         note("exported $clip")
     }
 
-    /** What the app itself recognised and translated in these clips in an earlier run (the models take most of an hour here). */
-    private fun cues(l: Lang) = if (l == Lang.HE) listOf(
-        NewCue(210, 3100, "היום אנחנו מדברים עם דני.", "Today we talk to Danny.", "he", null),
-        NewCue(3170, 4680, "בואו נתחיל!", "Let's get started!", "he", null),
+    /** The words said in clip 2, and their translation into the app's language. */
+    private fun cues(l: Lang) = if (l.name == "AR") listOf(
+        NewCue(980, 3010, "اليوم نتحدث مع داني.", "Today, we're talking with Danny.", "en", null),
+        NewCue(3010, 4480, "هيا نبدأ!", "Let's get started!", "en", null),
     ) else listOf(
-        NewCue(980, 3010, "היום אנחנו מדברים עם דני.", "Today, we're talking with Danny.", "en", null),
-        NewCue(3010, 4480, "בואו נתחיל!", "Let's get started!", "en", null),
+        NewCue(980, 3010, "Сегодня мы говорим с Данни.", "Today, we're talking with Danny.", "en", null),
+        NewCue(3010, 4480, "Давайте начнём!", "Let's get started!", "en", null),
     )
 
     @Test fun shots() {
         rule.mainClock.autoAdvance = false
-        for (l in listOf(Lang.HE, Lang.EN)) {
+        for (l in Lang.entries.filter { it.name in LANGS }) {
             lang = l
             step("faces") {
                 val c = open("1")
@@ -192,18 +192,32 @@ class StoreShotsTest {
                 shot("03b-choose-faces", c)
             }
             step("speaking") {
-                val c = open(if (l == Lang.HE) "3" else "2")
+                val c = open("2")
                 faces(c)
-                main { c.model.setSentences(cues(l)); c.refresher() }
+                main { c.changeTranslateTo(l.name.lowercase()); c.model.setSentences(cues(l)); c.refresher() }
                 tap(Tags.group("SUBTITLES"))
                 runCatching { tap("tab.list") }
                 main { vm.changeExport(vm.exportOptions.copy(subs = SubLang.BOTH)) }
                 seekMs(c, 1900)
                 closeStrip()
                 shot("05-two-languages", c)
-                runCatching { tap("tab.style") }
+                main { vm.changeExport(vm.exportOptions.copy(subs = SubLang.ORIGINAL)) }
+                val cue = main { c.model.cues.first { it.srcText.contains("Danny") } }
+                val i = cue.srcText.split(" ").indexOfFirst { it.contains("Danny") }
+                main { note("bleeped=" + c.model.toggleBleep(cue.id, i)); c.refresher() }
+                main { c.deselect() }
+                tap(Tags.group("SOUND"))
+                runCatching { tap("tab.voice") }
+                main { c.changeAudio(c.audio.copy(voice = VoiceFx.DEEP)) }
                 seekMs(c, 1900)
-                shot("07-style", c)
+                closeStrip()
+                shot("06-voice-bleep", c)
+                main { vm.changeExport(vm.exportOptions.copy(subs = SubLang.BOTH)) }
+                tap(Tags.EXPORT)
+                pump(2500)
+                shot("08-export", null)
+                inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                pump(800)
             }
             step("walk") {
                 val c = open("4")
@@ -224,5 +238,9 @@ class StoreShotsTest {
     private fun closeStrip() {
         pump(2500)
         note("close strip: " + runCatching { tap(Tags.STATUS_CLOSE) }.isSuccess)
+    }
+
+    private companion object {
+        val LANGS = setOf("AR")
     }
 }

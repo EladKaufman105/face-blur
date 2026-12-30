@@ -7,8 +7,7 @@ adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell settings put global hide_error_dialogs 1
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
-adb shell wm size 2560x1600
-adb shell wm density 320
+if [ "$DEVICE" = tablet ]; then adb shell wm size 2560x1600; adb shell wm density 320; else adb shell wm size 1080x2160; adb shell wm density 420; fi
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell cmd uimode night yes
 adb shell settings put global sysui_demo_allowed 1
