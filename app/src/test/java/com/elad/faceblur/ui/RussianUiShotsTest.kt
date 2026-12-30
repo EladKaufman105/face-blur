@@ -114,29 +114,29 @@ class RussianUiShotsTest {
         }
     }
 
-    @Test fun home() = shot("ru-01-home-360") { Home(false) }
+    @Test fun home() = shot("00-ru-01-home-360") { Home(false) }
 
-    @Test fun settings() = shot("ru-02-settings-360") { SettingsPage(false) }
+    @Test fun settings() = shot("00-ru-02-settings-360") { SettingsPage(false) }
 
     @Test fun faces() {
         val ctrl = controller()
-        shot("ru-03-faces-360") { Panel(ToolGroup.FACES, 0) { BlurPanel(ctrl, false) {} } }
+        shot("00-ru-03-faces-360") { Panel(ToolGroup.FACES, 0) { BlurPanel(ctrl, false) {} } }
     }
 
     @Test fun subtitlesMake() {
         val ctrl = controller(cues = false)
-        shot("ru-04-subtitles-make-360") { Panel(ToolGroup.SUBTITLES, 0, hasCues = false) { SubtitlesPanel(ctrl, ExportOptions(), {}) } }
+        shot("00-ru-04-subtitles-make-360") { Panel(ToolGroup.SUBTITLES, 0, hasCues = false) { SubtitlesPanel(ctrl, ExportOptions(), {}) } }
     }
 
     @Test fun subtitlesText() {
         val ctrl = controller()
-        shot("ru-05-subtitles-text-360") { Panel(ToolGroup.SUBTITLES, 1) { SubtitlesPanel(ctrl, ExportOptions(), {}) } }
+        shot("00-ru-05-subtitles-text-360") { Panel(ToolGroup.SUBTITLES, 1) { SubtitlesPanel(ctrl, ExportOptions(), {}) } }
     }
 
     /** The export sheet with every warning that fits: no blur is not one of them, so the fast and selfie notes and a bleep that may show. */
     @Test fun exportWarnings() {
         val info = VideoInfo(Uri.parse("file:///x.mp4"), "x.mp4", 1920, 1080, 0, 20_000L, 8_000_000, false, 30f, null, "video/avc")
-        shot("ru-06-export-warnings-360") {
+        shot("00-ru-06-export-warnings-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצוא"),
                 onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = false,
@@ -147,7 +147,7 @@ class RussianUiShotsTest {
 
     @Test fun exportNoBlur() {
         val info = VideoInfo(Uri.parse("file:///x.mp4"), "x.mp4", 1920, 1080, 0, 20_000L, 8_000_000, false, 30f, null, "video/avc")
-        shot("ru-07-export-no-blur-360") {
+        shot("00-ru-07-export-no-blur-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = false, hasTranslation = false, action = t("ייצוא"),
                 onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = true,
@@ -156,7 +156,7 @@ class RussianUiShotsTest {
     }
 
     /** The phone editor's tab bar, with a count beside a tab. */
-    @Test fun tabBar() = shot("ru-10-tab-bar-360") {
+    @Test fun tabBar() = shot("00-ru-10-tab-bar-360") {
         // The row fills what it is given: the height the sheet gives it.
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             SheetGroupRow(ToolGroup.SUBTITLES, setOf(ToolGroup.SUBTITLES, ToolGroup.SOUND), counts = mapOf(ToolGroup.SOUND to 2)) {}
@@ -164,8 +164,8 @@ class RussianUiShotsTest {
     }
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
-    @Test fun homeTablet() = shot("ru-08-home-1280x800") { Home(true) }
+    @Test fun homeTablet() = shot("00-ru-08-home-1280x800") { Home(true) }
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
-    @Test fun settingsTablet() = shot("ru-09-settings-1280x800") { SettingsPage(true) }
+    @Test fun settingsTablet() = shot("00-ru-09-settings-1280x800") { SettingsPage(true) }
 }
