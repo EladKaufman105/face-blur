@@ -340,7 +340,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .face.picked img, .face.picked .ph { outline: 3px solid var(--amber); outline-offset: 2px; }
 .tl-link { position: absolute; top: 6px; height: 0; border-top: 2px dotted var(--coral); opacity: 0.7; pointer-events: none; }
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--seg-track); border-radius: var(--radius-card); padding: 4px; gap: 4px; }
-.seg button { border: 0; background: transparent; border-radius: var(--radius-inner); padding: 9px 6px; min-height: 40px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
+.seg button { border: 0; background: transparent; border-radius: var(--radius-inner); padding: 9px 6px; min-height: 40px; font-weight: 700; font-size: 13px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
 .seg button.on { background: var(--seg-raised); color: var(--text); box-shadow: inset 0 0 0 2px var(--text); }
 /* The export's quality: each option carries its estimated size under its name. */
 .seg.export-quality button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 18px; padding-block: 6px; min-height: 48px; }
@@ -2283,10 +2283,11 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .seg[data-wrap] button { flex: 0 1 auto; min-width: var(--touch); padding-inline: var(--space-3); white-space: normal; border: 1px solid var(--outline); border-radius: var(--radius-control); }
 .seg[data-wrap] button.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 
-/* Chips: 40 px drawn, 48 to touch, 8 px apart. */
+/* Chips: 44 px drawn, 48 to touch, 8 px apart. */
 .chips { gap: var(--space-2); }
-.chips > .chip:not(.preset, .fx-card, .font-card, .qopt) { position: relative; min-height: 40px; min-width: var(--touch); }
-.chips > .chip:not(.preset, .fx-card, .font-card, .qopt)::after { content: ''; position: absolute; inset: -4px 0; }
+/* (How many speak keeps its own: equal circles of 44.) */
+.chips:not(.speaker-count) > .chip:not(.preset, .fx-card, .font-card, .qopt) { position: relative; min-height: 44px; min-width: var(--touch); }
+.chips:not(.speaker-count) > .chip:not(.preset, .fx-card, .font-card, .qopt)::after { content: ''; position: absolute; inset: -2px 0; }
 .panel-body .chips:not(.presets) { padding-block: 4px; }
 
 .amount-head { display: flex; align-items: center; gap: var(--space-2); font-size: 14px; }

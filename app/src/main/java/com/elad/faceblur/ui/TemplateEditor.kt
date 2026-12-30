@@ -87,6 +87,7 @@ import com.elad.faceblur.template.TemplateSettings
 import com.elad.faceblur.template.TemplateStore
 import com.elad.faceblur.template.VoicePart
 import com.elad.faceblur.template.applyAll
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
