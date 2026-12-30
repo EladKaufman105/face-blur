@@ -69,7 +69,8 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
     private var litCount = 0
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val blockPaint = Paint()
+    // (New paints filter by default since Android 10.)
+    private val blockPaint = Paint().apply { isFilterBitmap = false }
     private val rect = Paint()
     private val wordFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val wordEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -209,8 +210,11 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
         frame++
     }
 
-    /** [canvas] is scaled so that a unit is a dp. [page] is the blurred page, or null: a dark scrim instead. */
-    fun draw(canvas: Canvas, art: EggArt?, page: Bitmap?, light: Boolean) {
+    /**
+     * [canvas] is scaled so that a unit is a dp. [page] is the blurred picture of the page behind. Without one, [soft] says the
+     * page itself is blurred under the canvas; else it is sharp there and a dark scrim goes over it.
+     */
+    fun draw(canvas: Canvas, art: EggArt?, page: Bitmap?, light: Boolean, soft: Boolean = false) {
         val w = egg.w
         val h = egg.h
         val seen = egg.open.coerceIn(0f, 1f)
@@ -223,7 +227,7 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
             canvas.drawBitmap(page, null, dst, bitmapPaint)
             bitmapPaint.alpha = 255
         }
-        val dim = if (page == null) (if (light) 0.86f else 0.8f) else (if (light) 0.55f else 0.15f)
+        val dim = if (page == null && !soft) (if (light) 0.86f else 0.8f) else (if (light) 0.55f else 0.15f)
         rect.color = INK or ((dim * seen * 255).toInt() shl 24)
         canvas.drawRect(-20f, -20f, w + 20f, h + 20f, rect)
         if (art != null) drawThings(canvas, art)

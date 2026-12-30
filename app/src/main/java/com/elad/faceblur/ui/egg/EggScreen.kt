@@ -55,6 +55,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -104,6 +105,7 @@ import com.elad.faceblur.ui.tnum
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Ink = Color(0xFF0B0D1C)
 private val Fg = Color(0xFFEEF0FF)
@@ -114,7 +116,8 @@ internal val LocalEggTap = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * Around Settings: five taps on its version ([LocalEggTap]) open the hidden game over it. The page under stays as it is;
- * on Android 12 and later a blurred picture of it, made once, is the game's background, before that a dark scrim.
+ * on Android 12 and later a blurred picture of it, made once, is the game's background (if no picture can be made, the
+ * page is blurred as it is), before that a dark scrim.
  * X and Back close the game.
  */
 @Composable
@@ -123,6 +126,8 @@ internal fun EggHost(content: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     var page by remember { mutableStateOf<ImageBitmap?>(null) }
     var capture by remember { mutableStateOf(false) }
+    // The picture of the page could not be made: the page itself is blurred instead.
+    var soft by remember { mutableStateOf(false) }
     val layer = rememberGraphicsLayer()
     val taps = remember { TapCounter() }
     // Made at the first tap, nothing before it.
@@ -144,6 +149,7 @@ internal fun EggHost(content: @Composable () -> Unit) {
     fun close() {
         open = false
         page = null
+        soft = false
         release()
     }
     DisposableEffect(Unit) { onDispose { release() } }
@@ -152,9 +158,10 @@ internal fun EggHost(content: @Composable () -> Unit) {
         capture = true
         withFrameNanos {}
         withFrameNanos {}
-        val picture = runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+        val picture = withTimeoutOrNull(1000) { runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull() }
         capture = false
         page = picture?.let { withContext(Dispatchers.Default) { runCatching { blurredPage(it) }.getOrNull() } }?.asImageBitmap()
+        soft = page == null
     }
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -168,6 +175,7 @@ internal fun EggHost(content: @Composable () -> Unit) {
                         drawContent()
                     }
                 }
+                .then(if (open && soft) Modifier.blur(16.dp) else Modifier)
                 // With the game over it, a screen reader reads the game only.
                 .then(if (open) Modifier.clearAndSetSemantics {} else Modifier),
             propagateMinConstraints = true,
@@ -182,7 +190,7 @@ internal fun EggHost(content: @Composable () -> Unit) {
             }
             val art by produceState<EggArt?>(null) { value = withContext(Dispatchers.IO) { runCatching { EggArt.load(context) }.getOrNull() } }
             val pool = remember { sound().also { it.preload() } }
-            EggScreen(stage, art, pool, page, onClose = { close() })
+            EggScreen(stage, art, pool, page, onClose = { close() }, soft = soft)
         }
     }
 }
@@ -191,7 +199,7 @@ private fun Context.activity(): Activity? = this as? Activity ?: (this as? Conte
 
 /** The game, full screen, over whatever is under it. */
 @Composable
-internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: ImageBitmap?, onClose: () -> Unit) {
+internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: ImageBitmap?, onClose: () -> Unit, soft: Boolean = false) {
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current.density
@@ -285,7 +293,7 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
                     val canvas = it.nativeCanvas
                     canvas.save()
                     canvas.scale(density, density)
-                    stage.draw(canvas, art, page?.asAndroidBitmap(), light)
+                    stage.draw(canvas, art, page?.asAndroidBitmap(), light, soft)
                     canvas.restore()
                 }
             }

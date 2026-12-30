@@ -136,7 +136,7 @@ class EggShotsTest {
         rule.onNodeWithTag(Tags.EGG).assertDoesNotExist()
         rule.onNodeWithTag(Tags.VERSION_ROW).performClick()
         // The pictures load, and the page behind is pictured, on other threads.
-        repeat(40) {
+        repeat(60) {
             Thread.sleep(50)
             frames(3)
         }
