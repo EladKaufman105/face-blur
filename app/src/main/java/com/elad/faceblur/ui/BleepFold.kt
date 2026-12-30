@@ -86,16 +86,7 @@ internal fun BleepFold(
             Caption(t("במקום המילה"))
             Segments(listOf(true to t("צפצוף"), false to t("שקט")), tone, onTone)
         }
-        Row(
-            Modifier.fillMaxWidth().testTag(Tags.BLEEP_MASK).toggleable(maskWords, role = Role.Switch, onValueChange = onMaskWords).heightIn(min = MinTouch),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = Space.S)) {
-                Text(t("הסתר אותן גם בכתוביות"), style = MaterialTheme.typography.bodyMedium)
-                Text("****", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = maskWords, onCheckedChange = null)
-        }
+        SwitchRow(t("הסתר אותן גם בכתוביות"), maskWords, "****", Modifier.testTag(Tags.BLEEP_MASK), onChange = onMaskWords)
         if (orphans.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
                 Text(
@@ -120,7 +111,7 @@ internal fun BleepFold(
             }
         }
         if (count > 0) PanelActions {
-            ActionItem(Icons.Filled.Delete, t("נקה"), onClear, Modifier.testTag(Tags.BLEEP_CLEAR), tint = Feature.SUBTITLES.tint)
+            ActionItem(Icons.Filled.Delete, t("הסר את כל הצפצופים"), onClear, Modifier.testTag(Tags.BLEEP_CLEAR), tint = Feature.SUBTITLES.tint)
         }
     }
 }

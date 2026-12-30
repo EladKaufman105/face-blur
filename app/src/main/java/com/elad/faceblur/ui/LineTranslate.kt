@@ -106,7 +106,16 @@ private val ButtonHeight = 40.dp
 
 /** Under a hidden translation: why, and where it may be, "I checked, show it". */
 @Composable
-internal fun HiddenTranslation(kind: HiddenKind, onApprove: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HiddenTranslation(kind: HiddenKind, onApprove: () -> Unit, modifier: Modifier = Modifier, boxed: Boolean = false) {
+    if (boxed) {
+        WarnBox(
+            hiddenText(kind), modifier,
+            action = if (!kind.canApprove) null else {
+                { SmallButton(t("בדקתי, להציג"), onApprove, Modifier.testTag(Tags.LINE_APPROVE)) }
+            },
+        )
+        return
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
         Text(
             hiddenText(kind),

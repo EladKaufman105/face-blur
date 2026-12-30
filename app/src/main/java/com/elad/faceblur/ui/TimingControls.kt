@@ -1,10 +1,6 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +28,7 @@ import com.elad.faceblur.i18n.t
 
 /** A shift of the subtitles in words. */
 internal fun shiftText(ms: Int): String {
-    if (ms == 0) return t("ללא שינוי")
+    if (ms == 0) return t("בלי שינוי")
     val secs = ltr(String.format(java.util.Locale.US, "%.2f", kotlin.math.abs(ms) / 1000f))
     return (if (ms < 0) t("%s שנ׳ מוקדם יותר") else t("%s שנ׳ מאוחר יותר")).format(secs)
 }
@@ -50,19 +46,12 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
     val max = CueConst.CUE_SHIFT_MAX_MS
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
         // As tall with Reset as without, so nothing below moves.
-        Row(Modifier.fillMaxWidth().heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Caption(title)
-                Text(value, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.testTag(Tags.SHIFT_VALUE))
-            }
-            // Not a TextButton: its words end at the margin, where the controls end (a button's minimum width centers them).
-            if (shiftMs != 0) {
-                Box(
-                    Modifier.testTag(Tags.SHIFT_RESET).heightIn(min = MinTouch).widthIn(min = MinTouch).clickable(role = Role.Button) { onChange(0) },
-                    contentAlignment = Alignment.CenterEnd,
-                ) { Text(t("איפוס"), style = MaterialTheme.typography.labelLarge, color = colors.onSurface) }
-            }
-        }
+        AmountHeader(
+            title, value, Modifier.heightIn(min = MinTouch), Modifier.testTag(Tags.SHIFT_VALUE),
+            action = if (shiftMs == 0) null else {
+                { SmallButton(t("איפוס"), { onChange(0) }, Modifier.testTag(Tags.SHIFT_RESET)) }
+            },
+        )
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                 val earlier = t("מוקדם יותר")
@@ -91,5 +80,5 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
 /** Each subtitle stays until the next one appears. */
 @Composable
 internal fun NoGapsSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
-    SwitchRow(t("בלי רווחים בין כתוביות"), on, t("חוץ משקט של שנייה"), Modifier.testTag(Tags.NO_GAPS).heightIn(min = MinTouch), onChange)
+    SwitchRow(t("בלי רווחים בין כתוביות"), on, t("חוץ משקט של שנייה"), Modifier.testTag(Tags.NO_GAPS).heightIn(min = MinTouch), onChange = onChange)
 }

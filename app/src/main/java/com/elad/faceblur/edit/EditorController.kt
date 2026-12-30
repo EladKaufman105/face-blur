@@ -3172,7 +3172,7 @@ class EditorController(
     fun groupFaces() {
         if (peopleJob?.isActive == true || model.tracks.size < 2) return
         if (!identityReady) {
-            notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+            notice = t("כדי למזג פנים של אותו אדם צריך את מודל ההשוואה")
             return
         }
         pauser()
@@ -3281,19 +3281,19 @@ class EditorController(
                 sync()
                 val after = model.people().size
                 if (auto) {
-                    if (joined && after < before) notice = t("פנים אוחדו לאנשים. אפשר לבטל.")
+                    if (joined && after < before) notice = t("פנים מוזגו לאנשים. אפשר לבטל.")
                 } else {
                     notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
-                if (!auto) notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה") else gaveUpGrouping()
+                if (!auto) notice = t("כדי למזג פנים של אותו אדם צריך את מודל ההשוואה") else gaveUpGrouping()
             } catch (e: Throwable) {
                 android.util.Log.w("ONIT", "grouping faces failed", e)
                 // By itself a failure says nothing and is not retried in a loop: the blurs stay as they are, the button stays.
                 if (auto) gaveUpGrouping()
-                else notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
+                else notice = t("מיזוג הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
                 if (heldFaces) store?.release(com.elad.faceblur.models.PackId.FACES)
                 if (heldId) store?.release(com.elad.faceblur.models.PackId.IDENTITY)

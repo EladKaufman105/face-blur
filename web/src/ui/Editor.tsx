@@ -89,6 +89,7 @@ import { killedCount, lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
+import { AmountRow, fitSeg } from './controls'
 
 type Props = {
   file: File
@@ -2192,14 +2193,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const key = ungroupedKey(state.current.tracks)
     autoTried.current.add(key)
     groupAuto.current = auto ? key : null
-    if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
+    if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('מיזוג הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
     if (!auto) video.current?.pause()
     const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
     groupAbort.current = w
     setGrouping(0)
     const done = () => { w.terminate(); if (groupAbort.current === w) { groupAbort.current = null; groupAuto.current = null }; setGrouping(null) }
     // A failure leaves the blurs as they are (ungrouped, still blurred); by itself it says nothing, the panel's line and button stay.
-    const failed = () => { done(); if (!auto) setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
+    const failed = () => { done(); if (!auto) setNotice(t('מיזוג הפנים נכשל. אפשר לנסות שוב.')) }
     w.onmessage = (e: MessageEvent<ReidMessage>) => {
       const m = e.data
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
@@ -2220,7 +2221,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's,
       // and never one of a person that has a stretch turned off.
       setTracksH((prev) => settleAlone(addPeopleTo(prev, groups, state.current.off), same))
-      setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
+      setNotice(t('פנים מוזגו לאנשים. אפשר לבטל.'))
     }
     w.onerror = failed
     // What was sent, to be checked against the blurs as they are when the answer comes: a blur edited meanwhile (split, trimmed, followed
@@ -2582,7 +2583,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                       const one = mergePick.length === 1 ? people.find((p) => p.key === mergePick[0]) : undefined
                       return <button class="btn tonal p-wide separate-all" disabled={!one || one.tracks.length < 2} onClick={() => separateAll(one!)}>{t('הפרד הכל')}</button>
                     })()}
-                    <button class="btn p-wide p-quiet merge-done" onClick={() => { setMergeMode(false); setMergePick([]) }}>{t('סיום מיזוג')}</button>
+                    <button class="btn p-wide p-quiet merge-done" onClick={() => { setMergeMode(false); setMergePick([]) }}>{t('סיום')}</button>
                   </div>
                 </>
               ) : (
@@ -2592,8 +2593,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                     <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
                     <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
                   </PanelPair>
-                  {canGroup && grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים יופעל כשיהיה Wi-Fi')}</p>}
-                  {canGroup && grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
+                  {canGroup && grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('המיזוג לאנשים יופעל כשיהיה Wi-Fi')}</p>}
+                  {canGroup && grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('המיזוג לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
                 </>
               )}
             </>
@@ -2601,7 +2602,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {!mergeMode && (analyzed || canGroup || people.length > 1) && (
             <PanelActions cls="faces-acts">
               {tracks.length > 0 && canGroup && (
-                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('אחד פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
+                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('מזג פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
               )}
               {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
               {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
@@ -2611,8 +2612,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
         {S('look') && <details class="card more look-fold">
           {/* The title says what is inside: the strength and the size were not found under "Look" alone. */}
-          <summary><span class="more-title">{look.mode === 'solid' ? t('מראה: סגנון וגודל') : t('מראה: סגנון, עוצמה וגודל')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
-          <div class="seg" role="radiogroup">
+          <summary><span class="more-title">{look.mode === 'solid' ? t('עיצוב הטשטוש: סגנון וגודל') : t('עיצוב הטשטוש: סגנון, עוצמה וגודל')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
+          <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
                 {m === 'blur' ? t('טשטוש') : m === 'pixelate' ? t('פיקסלים') : t('כיסוי')}
@@ -2620,15 +2621,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             ))}
           </div>
           {look.mode !== 'solid' && (
-            <div class="slider-row">
-              <label>{t('עוצמה')}</label>
-              <input type="range" min={0} max={1} step={0.01} value={look.strength} onInput={(e) => setLook({ ...look, strength: Number((e.currentTarget as HTMLInputElement).value) })} />
-            </div>
+            <AmountRow label={t('עוצמה')} value={<bdi dir="ltr">{Math.round(look.strength * 100)}%</bdi>}>
+              <input type="range" min={0} max={1} step={0.01} value={look.strength} aria-label={t('עוצמה')} onInput={(e) => setLook({ ...look, strength: Number((e.currentTarget as HTMLInputElement).value) })} />
+            </AmountRow>
           )}
-          <div class="slider-row">
-            <label>{t('גודל')}</label>
-            <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
-          </div>
+          <AmountRow label={t('גודל')} value={<bdi dir="ltr">{Math.round((look.padding - 1.1) / 1.3 * 100)}%</bdi>}>
+            <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} aria-label={t('גודל')} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
+          </AmountRow>
         </details>}
 
           </>
@@ -3263,7 +3262,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {!hidden && rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <NoticeToast key={rerunToast.token} cls="rerun-toast" text={rerunToast.text} action={t('בטל')} lift={snackLift} onAction={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+      <NoticeToast key={rerunToast.token} cls="rerun-toast" text={rerunToast.text} action={t('בטל פעולה')} lift={snackLift} onAction={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
     )}
     {!hidden && timesRefused && subTiming.shift !== 0 && !full && (
       <NoticeToast cls="timing-toast" text={t('כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות')} action={t('איפוס')} lift={null}

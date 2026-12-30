@@ -317,7 +317,7 @@ private fun UndoToast(ms: Long, onUndo: () -> Unit) {
             Row(Modifier.padding(start = Space.L, end = Space.S), verticalAlignment = Alignment.CenterVertically) {
                 Text(t("הפרויקט נמחק"), style = AppType.Body, modifier = Modifier.weight(1f))
                 TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.HOME_UNDO_BUTTON)) {
-                    Text(t("בטל"), style = MaterialTheme.typography.titleSmall)
+                    Text(t("בטל פעולה"), style = MaterialTheme.typography.titleSmall)
                 }
             }
             val bar = MaterialTheme.colorScheme.outline

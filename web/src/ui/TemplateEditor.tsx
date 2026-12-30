@@ -18,11 +18,12 @@ import { CloseIcon, DeleteIcon, EditIcon } from './icons'
 import { SubStyleCard } from './SubStyleCard'
 import { SplitLength } from './SplitLength'
 import { BackgroundCard, FrameCard, StabilizeCard } from './PictureTab'
-import { CleanupCard, SwitchRow, WatermarkTab } from './EditorTabs'
+import { CleanupCard, WatermarkTab } from './EditorTabs'
 import { TemplatePreview, lastFrame } from './TemplatePreview'
 import { templateLabel } from './TemplatePicker'
 import './templates-en'
 import './home-en'
+import { AmountRow, fitSeg, SwitchRow } from './controls'
 
 const TITLES: Record<TemplateCategory, string> = {
   blur: 'טשטוש פנים', subs: 'כתוביות', voice: 'קול', cuts: 'חיתוכים', background: 'רקע', stabilize: 'ייצוב', export: 'ייצוא וסימן מים',
@@ -158,21 +159,19 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 {!blur.none && (
                   <>
                     <h4 class="caption">{t('סגנון')}</h4>
-                    <div class="seg tpl-mode" role="radiogroup">
+                    <div ref={fitSeg} class="seg tpl-mode" role="radiogroup">
                       {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
                         <button class={blur.mode === m ? 'on' : ''} role="radio" aria-checked={blur.mode === m} onClick={() => patch('blur', { mode: m })}>{modeLabel(m)}</button>
                       ))}
                     </div>
                     {blur.mode !== 'solid' && (
-                      <div class="slider-row">
-                        <label>{t('עוצמה')}</label>
-                        <input type="range" class="tpl-strength" min={0} max={1} step={0.01} value={blur.strength ?? 0.6} onInput={(e) => patch('blur', { strength: Number((e.currentTarget as HTMLInputElement).value) })} />
-                      </div>
+                      <AmountRow label={t('עוצמה')} value={<bdi dir="ltr">{Math.round((blur.strength ?? 0.6) * 100)}%</bdi>}>
+                        <input type="range" class="tpl-strength" min={0} max={1} step={0.01} value={blur.strength ?? 0.6} aria-label={t('עוצמה')} onInput={(e) => patch('blur', { strength: Number((e.currentTarget as HTMLInputElement).value) })} />
+                      </AmountRow>
                     )}
-                    <div class="slider-row">
-                      <label>{t('גודל האזור סביב הפנים')}</label>
-                      <input type="range" min={1.2} max={2} step={0.01} value={blur.padding ?? 1.6} onInput={(e) => patch('blur', { padding: Number((e.currentTarget as HTMLInputElement).value) })} />
-                    </div>
+                    <AmountRow label={t('גודל האזור סביב הפנים')} value={<bdi dir="ltr">{Math.round(((blur.padding ?? 1.6) - 1.2) / 0.8 * 100)}%</bdi>}>
+                      <input type="range" min={1.2} max={2} step={0.01} value={blur.padding ?? 1.6} aria-label={t('גודל האזור סביב הפנים')} onInput={(e) => patch('blur', { padding: Number((e.currentTarget as HTMLInputElement).value) })} />
+                    </AmountRow>
                     <DetectControls cls="tpl-detect" value={{ mode: modeOf(!!blur.sensitive, !!blur.fast, !!blur.selfie), sensitivity: blur.sensitivity ?? 0 }} onChange={(d) => d.mode !== modeOf(!!blur.sensitive, !!blur.fast, !!blur.selfie)
                       // selfie is written only when on (as the app's template files): undefined clears it.
                       ? patch('blur', { sensitive: d.mode === 'extended', fast: d.mode === 'fast', selfie: d.mode === 'selfie' ? true : undefined })
@@ -198,16 +197,16 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
                 {subs.create && subs.translate ? (
                   // With a translation, as the app's: what the video shows of it.
-                  <div class="seg tpl-burn" role="radiogroup" style="grid-template-columns:repeat(4,1fr)">
+                  <div ref={fitSeg} class="seg tpl-burn" role="radiogroup" style="grid-template-columns:repeat(4,1fr)">
                     {([['ORIGINAL', 'כמו שנאמר'], ['TRANSLATED', 'תרגום'], ['BOTH', 'שתיהן'], ['NONE', 'בלי']] as [SubLang, string][]).map(([v, label]) => {
                       const on = (subs.burn ?? 'ORIGINAL') === v
                       return <button class={on ? 'on' : ''} role="radio" aria-checked={on} data-burn={v} onClick={() => patch('subs', { burn: v })}>{t(label)}</button>
                     })}
                   </div>
                 ) : (
-                  <div class="seg seg2 tpl-burn" role="radiogroup">
-                    <button class={subs.burn !== 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn !== 'NONE'} onClick={() => patch('subs', { burn: 'ORIGINAL' })}>{t('לצרוב בסרטון')}</button>
-                    <button class={subs.burn === 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn === 'NONE'} onClick={() => patch('subs', { burn: 'NONE' })}>{t('לא לצרוב')}</button>
+                  <div ref={fitSeg} class="seg seg2 tpl-burn" role="radiogroup">
+                    <button class={subs.burn !== 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn !== 'NONE'} onClick={() => patch('subs', { burn: 'ORIGINAL' })}>{t('עם כתוביות')}</button>
+                    <button class={subs.burn === 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn === 'NONE'} onClick={() => patch('subs', { burn: 'NONE' })}>{t('בלי')}</button>
                   </div>
                 )}
                 <SwitchRow title={t('שמור גם קובץ כתוביות SRT')} text={t('לפלטפורמות שמציגות כתוביות בעצמן.')} on={!!subs.saveSrt} onChange={(on) => patch('subs', { saveSrt: on })} />
@@ -257,14 +256,14 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                   {withValue(RATES, exp.fps).map((v) => chip((exp.fps ?? 0) === v, v ? `⁦${v} fps⁩` : t('מקור'), () => patch('export', { fps: v })))}
                 </div>
                 <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
-                <div class="seg" role="radiogroup">
+                <div ref={fitSeg} class="seg" role="radiogroup">
                   {QUALITIES.map(([q, label]) => (
                     <button class={(exp.quality ?? 'original') === q ? 'on' : ''} role="radio" aria-checked={(exp.quality ?? 'original') === q} onClick={() => patch('export', { quality: q })}>{t(label)}</button>
                   ))}
                 </div>
                 <QualityNote quality={exp.quality ?? 'original'} kind={(exp.quality ?? 'original') === 'original' && ((exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original') ? 'scaled' : 'plain'} />
                 <h4 class="caption">{t('קידוד')}</h4>
-                <div class="seg" role="radiogroup">
+                <div ref={fitSeg} class="seg" role="radiogroup">
                   {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
                     <button class={(exp.codec ?? 'same') === c ? 'on' : ''} role="radio" aria-checked={(exp.codec ?? 'same') === c} onClick={() => patch('export', { codec: c })}>{label}</button>
                   ))}
@@ -353,7 +352,7 @@ export function TemplatesManager({ headingId }: { headingId?: string } = {}) {
         <h3 class="set-h grow" id={headingId}>{t('תבניות')}</h3>
         <button class="btn tonal small-btn tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>
       </div>
-      <p class="small muted" style="margin:0">{t('מראה ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>
+      <p class="small muted" style="margin:0">{t('עיצוב ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>
       {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
       <h4 class="caption">{t('התבניות שלי')}</h4>
       {users.length === 0 ? <p class="small muted" style="margin:0">{t('עדיין אין תבניות. בעורך: ייצוא, ואז "שמור כתבנית".')}</p> : <div class="tpl-list">{users.map(row)}</div>}

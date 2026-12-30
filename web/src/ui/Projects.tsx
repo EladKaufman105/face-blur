@@ -261,7 +261,7 @@ function UndoToast({ onUndo }: { onUndo: () => void }) {
   return (
     <div class="snack undo-toast" ref={ref} role="status" aria-live="polite" style={{ '--undo-ms': `${UNDO_MS}ms` } as any}>
       <span class="snack-text">{t('הפרויקט נמחק')}</span>
-      <button class="undo-btn" onClick={onUndo}>{t('בטל')}</button>
+      <button class="undo-btn" onClick={onUndo}>{t('בטל פעולה')}</button>
       <span class="undo-bar" aria-hidden="true" />
     </div>
   )

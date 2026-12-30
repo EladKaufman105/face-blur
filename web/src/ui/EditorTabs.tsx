@@ -31,22 +31,7 @@ import { TaskPointer } from './StatusStrip'
 import { useTask } from '../lib/tasks'
 import { online } from '../lib/modeldl'
 import type { Cleanup } from '../lib/cleanup'
-
-/** A row with a title, a line under it and a switch. */
-export function SwitchRow({ title, text, on, disabled, onChange, cls }: { title: string; text: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void; cls?: string }) {
-  return (
-    <label class={'row switch-row ' + (cls ?? '')} style={disabled ? 'opacity:0.6' : 'cursor:pointer'}>
-      <div class="grow">
-        <strong class="small-title">{title}</strong>
-        <div class="small muted">{text}</div>
-      </div>
-      <span class="switch">
-        <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)} />
-        <span />
-      </span>
-    </label>
-  )
-}
+import { AmountRow, fitSeg, SwitchRow } from './controls'
 
 /**
  * Cleaning up the sound, as in the app: background noise lowered (light, medium, strong), the
@@ -59,7 +44,7 @@ export function CleanupCard({ clean, onClean, loud, loudBusy, onLoud }: { clean:
       <h3 class="section-title">{t('ניקוי קול')}</h3>
       <strong class="small-title">{t('הסרת רעשי רקע')}</strong>
       <div class="small muted" style="margin-bottom:8px">{t('מזגן, רוח, תנועה, זמזום. נשמע בנגן אחרי עיבוד קצר.')}</div>
-      <div class="seg seg4 denoise" role="radiogroup">
+      <div ref={fitSeg} class="seg seg4 denoise" role="radiogroup">
         {[t('כבוי'), t('קל'), t('בינוני'), t('חזק')].map((label, k) => (
           <button class={clean.denoise === k ? 'on' : ''} role="radio" aria-checked={clean.denoise === k} onClick={() => onClean({ ...clean, denoise: k })}>{label}</button>
         ))}
@@ -174,11 +159,9 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
                   <button class="btn tonal small-btn" onClick={() => update(c.id, { at: time })}>{t('העבר לכאן')}</button>
                   <button class="icon-btn" aria-label={t('מחק')} onClick={() => onChange(clips.filter((x) => x.id !== c.id))}><CloseIcon size={18} /></button>
                 </div>
-                <div class="row small">
-                  <span class="muted">{t('עוצמה')}</span>
-                  <input type="range" min={0} max={2} step={0.05} value={c.gain} onInput={(e) => update(c.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
-                  <span class="muted" dir="ltr" style="min-width:40px">{Math.round(c.gain * 100)}%</span>
-                </div>
+                <AmountRow label={t('עוצמה')} value={<bdi dir="ltr">{Math.round(c.gain * 100)}%</bdi>}>
+                  <input type="range" min={0} max={2} step={0.05} value={c.gain} aria-label={t('עוצמה')} onInput={(e) => update(c.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
+                </AmountRow>
               </div>
             ))}
           </div>
@@ -239,7 +222,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
         <>
           <div class="translate-lang">
             <span class="small">{t('לשפה')}</span>
-            <div class="seg translate-to" role="radiogroup" aria-label={t('לשפה')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
+            <div ref={fitSeg} class="seg translate-to" role="radiogroup" aria-label={t('לשפה')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
               {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
                 <button class={to === code ? 'on' : ''} role="radio" aria-checked={to === code} onClick={() => setTo(code)}>{t(label)}</button>
               ))}
@@ -258,7 +241,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
       {translated && (
         <>
           <h4 class="caption">{t('בסרטון')}</h4>
-          <div class="seg sub-show" role="radiogroup">
+          <div ref={fitSeg} class="seg sub-show" role="radiogroup">
             {([['src', 'המקור'], ['tr', 'התרגום'], ['both', 'שניהם']] as [SubShow, string][]).map(([v, label]) => (
               <button class={show === v ? 'on' : ''} role="radio" aria-checked={show === v} onClick={() => onShow(v)}>{t(label)}</button>
             ))}
@@ -299,7 +282,7 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
   return (
     <section class="card">
       <h3 class="section-title">{t('סימן מים')}</h3>
-      <div class="seg mark-seg" style="grid-template-columns:1fr 1fr">
+      <div ref={fitSeg} class="seg mark-seg" style="grid-template-columns:1fr 1fr">
         <button class={!mark.image ? 'on' : ''} onClick={() => set({ image: null })}>{t('טקסט')}</button>
         <button class={mark.image ? 'on' : ''} onClick={() => { const last = lastLogo(); if (last && !mark.image) set({ image: last }); else file.current?.click() }}>{t('לוגו')}</button>
       </div>
@@ -318,7 +301,7 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
       {!mark.image && (
         <>
           <input class="text-in" type="text" dir="auto" placeholder={t('למשל @שם_הערוץ')} value={mark.text} onInput={(e) => set({ text: (e.currentTarget as HTMLInputElement).value })} />
-          <h4 class="caption">{t('פונט')}</h4>
+          <h4 class="caption">{t('גופן')}</h4>
           <div class="chips mark-fonts">
             {SUB_FONTS.map((f) => (
               <button class={'chip' + (mark.font === f.id ? ' on' : '')} aria-pressed={!!(mark.font === f.id)} style={{ fontFamily: fontFamily({ font: f.id, weight: 0 }) }} onClick={() => set({ font: f.id, weight: 0, round: undefined })}>
@@ -362,14 +345,13 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
           )}
         </div>
       </div>
-      <div class="slider-row">
-        <label>{t('גודל')}</label>
-        <input type="range" min={0.5} max={3} step={0.05} value={mark.size} onInput={(e) => set({ size: Number((e.currentTarget as HTMLInputElement).value) })} />
-      </div>
-      <div class="slider-row">
-        <label>{t('שקיפות')}</label>
-        <input type="range" min={0.2} max={1} step={0.05} value={mark.opacity} onInput={(e) => set({ opacity: Number((e.currentTarget as HTMLInputElement).value) })} />
-      </div>
+      <AmountRow label={t('גודל')} value={<bdi dir="ltr">{Math.round(mark.size * 100)}%</bdi>}>
+        <input type="range" class="mark-size" min={0.5} max={3} step={0.05} value={mark.size} aria-label={t('גודל')} onInput={(e) => set({ size: Number((e.currentTarget as HTMLInputElement).value) })} />
+      </AmountRow>
+      {/* Shown as transparency (100% would be fully see-through); kept as opacity, never under 20% of it. */}
+      <AmountRow label={t('שקיפות')} value={<bdi dir="ltr">{Math.round((1 - mark.opacity) * 100)}%</bdi>}>
+        <input type="range" class="mark-transparency" min={0} max={0.8} step={0.05} value={Math.round((1 - mark.opacity) * 100) / 100} aria-label={t('שקיפות')} aria-valuetext={Math.round((1 - mark.opacity) * 100) + '%'} onInput={(e) => set({ opacity: Math.round((1 - Number((e.currentTarget as HTMLInputElement).value)) * 100) / 100 })} />
+      </AmountRow>
     </section>
   )
 }
@@ -714,7 +696,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       <div class="bleep-body">
         <p class="small muted" style="margin:0">{t('כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט.')}</p>
         <h4 class="caption" style="margin:0">{t('במקום המילה')}</h4>
-        <div class="seg bleep-tone" style="grid-template-columns:1fr 1fr">
+        <div ref={fitSeg} class="seg bleep-tone" style="grid-template-columns:1fr 1fr">
           <button class={tone ? 'on' : ''} onClick={() => onTone(true)}>{t('צפצוף')}</button>
           <button class={!tone ? 'on' : ''} onClick={() => onTone(false)}>{t('שקט')}</button>
         </div>
@@ -734,7 +716,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
         {bleeped.size > 0 && (
           <PanelActions>
             {orphans.length > 0 && <ActionItem cls="orphan-clear" icon={<DeleteIcon size={22} />} label={t('הסר את הצפצופים האלה')} onClick={() => onBleeped(new Set([...bleeped].filter((k) => !orphans.includes(k))))} />}
-            <ActionItem cls="bleep-clear" icon={<DeleteIcon size={22} />} label={t('נקה')} onClick={() => onBleeped(new Set())} />
+            <ActionItem cls="bleep-clear" icon={<DeleteIcon size={22} />} label={t('הסר את כל הצפצופים')} onClick={() => onBleeped(new Set())} />
           </PanelActions>
         )}
       </div>
@@ -745,7 +727,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     <div class="srt-tools" style="display:grid;gap:8px">
       <PanelActions>
         <ActionItem cls="srt-save" icon={<SaveIcon size={22} />} label={srtShowsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')} title={srtShowsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')} onClick={srtMasked} />
-        {bleeped.size > 0 && !srtShowsBleeps && <ActionItem cls="srt-download" icon={<SaveIcon size={22} />} label={t('הורד SRT')} note={t('(בלי הסתרה, לעריכה)')} title={t('הקובץ כולל את כל המילים, בלי הסתרה: לעריכה')} onClick={() => setSrtAsk('edit')} />}
+        {bleeped.size > 0 && !srtShowsBleeps && <ActionItem cls="srt-download" icon={<SaveIcon size={22} />} label={t('שמור SRT לעריכה, בלי הסתרה')} title={t('הקובץ כולל את כל המילים, בלי הסתרה: לעריכה')} onClick={() => setSrtAsk('edit')} />}
       </PanelActions>
     {srtAsk && (
       <div class="confirm srt-ask" role="alertdialog" aria-label={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}>
@@ -895,7 +877,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
               }}>
                 {warnP}
                 <div class="line-ed-head">
-                  <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סגור')}</button>
+                  <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סיום')}</button>
                   <button class="time-btn" onClick={() => onSeek(at.start + 0.01)} dir="ltr">{duration(at.start)}</button>
                   {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
                   <CutAllButton c={c} words={words} cuts={cuts} onCuts={onCuts} />
@@ -929,7 +911,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                 <WordPicker quick={quickBeep} onQuick={setQuickBeep} c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered} />
                 <div class="cue-acts p-trio">
                   <button class="btn tonal cue-split" onClick={() => splitAt(c)}><CutIcon size={20} /> {t('פצל כאן')}</button>
-                  <button class="btn tonal cue-merge" onClick={() => mergeNext(c)}><MergeIcon size={20} /> {t('חבר עם הבאה')}</button>
+                  <button class="btn tonal cue-merge" onClick={() => mergeNext(c)}><MergeIcon size={20} /> {t('מזג עם הבאה')}</button>
                   <button class="btn tonal danger cue-delete" onClick={() => { setOpenId(null); onCues(cues.filter((x) => x.id !== c.id), true) }}><DeleteIcon size={20} /> {t('מחק')}</button>
                 </div>
               </div>

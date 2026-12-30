@@ -40,7 +40,7 @@ class PrivacyPolicyTest {
         rule.setContent {
             FaceBlurTheme {
                 SettingsFrame("Settings", wide = false, onBack = {}) {
-                    SettingsBody(SettingsState(Lang.EN, ThemeMode.DARK, "Asked every time", "2.0"), SettingsActions(onPrivacy = { opened++ }))
+                    SettingsBody(SettingsState(Lang.EN, ThemeMode.DARK, "Asked every time", "1.4.0"), SettingsActions(onPrivacy = { opened++ }))
                 }
             }
         }

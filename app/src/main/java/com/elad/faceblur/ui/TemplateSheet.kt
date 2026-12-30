@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -78,9 +79,12 @@ internal fun TemplateSheetContent(
             IconButton(onClick = onClose) { Icon(Icons.Filled.Close, t("סגור")) }
         }
         Text(t("תבנית מפעילה כמה הגדרות בבת אחת. אפשר לשנות כל דבר אחר כך."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.selectableGroup()) {
-            TemplateChoiceRow(t("ללא תבנית"), t("בלי שינוי: ההגדרות נשארות כמו שהן"), selected == null, Tags.TEMPLATE_ROW_NONE) { onSelect(null) }
-            for (r in rows) TemplateChoiceRow(r.name, r.summary, selected == r.id, Tags.templateRow(r.id)) { onSelect(r.id) }
+        OptionCard(Modifier.selectableGroup()) {
+            TemplateChoiceRow(t("בלי תבנית"), t("בלי שינוי: ההגדרות נשארות כמו שהן"), selected == null, Tags.TEMPLATE_ROW_NONE) { onSelect(null) }
+            for (r in rows) {
+                OptionDivider()
+                TemplateChoiceRow(r.name, r.summary, selected == r.id, Tags.templateRow(r.id)) { onSelect(r.id) }
+            }
         }
         if (rows.any { it.id == selected && it.blurs }) {
             Text(t("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."), style = MaterialTheme.typography.bodyMedium)
@@ -98,11 +102,11 @@ internal fun TemplateSheetContent(
 @Composable
 private fun TemplateChoiceRow(name: String, summary: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = MinTouch).selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(vertical = Space.XS).testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = MinTouch).selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = Space.M, vertical = Space.S).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.M),
     ) {
-        RadioButton(selected, onClick = null)
+        RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

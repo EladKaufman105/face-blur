@@ -115,18 +115,11 @@ fun BackgroundPanel(ctrl: EditorController) {
                     // How far from the screen's color still counts as screen.
                     // (Keyed on the value too: a template or an undo can change it under the same color.)
                     var tol by remember(b.key, b.tolerance) { mutableFloatStateOf(b.tolerance) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("רגישות"), style = MaterialTheme.typography.bodyMedium)
-                        Slider(
-                            value = tol,
-                            onValueChange = { tol = it; ctrl.changeBackground(ctrl.background.copy(tolerance = it)) },
-                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                        )
-                    }
+                    AmountRow(t("רגישות"), ltr("${(tol * 100).roundToInt()}%"), tol, 0f..1f, { tol = it; ctrl.changeBackground(ctrl.background.copy(tolerance = it)) })
                 }
                 Caption(t("מה מאחור"))
                 Segments(
-                    listOf(BgFill.NONE to t("ללא"), BgFill.BLUR to t("טשטוש"), BgFill.COLOR to t("צבע"), BgFill.IMAGE to t("תמונה")),
+                    listOf(BgFill.NONE to t("בלי"), BgFill.BLUR to t("טשטוש"), BgFill.COLOR to t("צבע"), BgFill.IMAGE to t("תמונה")),
                     b.fill,
                 ) { f ->
                     if (f == BgFill.IMAGE && b.image == null) pickImage() else ctrl.changeBackground(b.copy(fill = f))

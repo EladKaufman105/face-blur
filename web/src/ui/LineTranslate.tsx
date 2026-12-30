@@ -6,6 +6,7 @@ import { useTask } from '../lib/tasks'
 import { canApprove, onItsWay, lineOffered, lineResult, lineSource, lineTarget, type HiddenKind, type LineCtx } from '../lib/linetranslate'
 import type { Cue } from '../lib/subtitles'
 import { TranslateIcon } from './icons'
+import { WarnBox } from './controls'
 
 export type LineState = 'hidden' | 'ready' | 'running' | 'blocked'
 export type LineTranslate = { state: (c: Cue) => LineState; run: (id: number) => void }
@@ -74,10 +75,10 @@ const HIDDEN_TEXT: Record<HiddenKind, string> = {
 }
 
 /** Why the translation is not shown, and, on an open line ([onApprove]), "I checked, show it" where it doesn't say a bleeped word. */
-export function TrHidden({ kind, onApprove }: { kind: HiddenKind; onApprove?: () => void }) {
+export function TrHidden({ kind, onApprove, boxed }: { kind: HiddenKind; onApprove?: () => void; boxed?: boolean }) {
   return (
     <div class="cue-tr-hidden">
-      <p class="small muted" style="margin:0">{t(HIDDEN_TEXT[kind])}</p>
+      {boxed ? <WarnBox cls="small">{t(HIDDEN_TEXT[kind])}</WarnBox> : <p class="small muted" style="margin:0">{t(HIDDEN_TEXT[kind])}</p>}
       {onApprove && canApprove(kind) && <button type="button" class="btn tonal small-btn tr-approve" onClick={onApprove}>{t('בדקתי, להציג')}</button>}
     </div>
   )

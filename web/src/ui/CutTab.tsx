@@ -7,6 +7,7 @@ import { cueWords } from './LineEdit'
 import { wordSpan } from '../lib/subtitles'
 import { CutIcon, SpeechIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
+import { fitSeg } from './controls'
 /** A spoken word's stretch (a word without a length gets the app's 80 ms): see [wordSpan] in the library. */
 export { wordSpan, cueWords }
 
@@ -49,7 +50,7 @@ export function CutTab(p: Props) {
       </p>
 
       <h4 class="caption">{t('שתיקה מעל')}</h4>
-      <div class="seg silence-len" role="radiogroup" aria-label={t('שתיקה מעל')}>
+      <div ref={fitSeg} class="seg silence-len" role="radiogroup" aria-label={t('שתיקה מעל')}>
         {[0.5, 0.8, 1.2].map((s) => (
           <button class={pause === s ? 'on' : ''} role="radio" aria-checked={pause === s} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
         ))}

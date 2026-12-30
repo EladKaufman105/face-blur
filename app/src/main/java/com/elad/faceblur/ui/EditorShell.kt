@@ -185,7 +185,8 @@ internal fun FramePanel(export: ExportOptions, onChange: (ExportOptions) -> Unit
 /** "Add blur" for the privacy panel: a blur where you tap on the video, then follows the face. */
 @Composable
 internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
-    TextButton(
+    SmallButton(
+        t("הוסף טשטוש"),
         onClick = {
             ctrl.pauser()
             ctrl.addMode = true
@@ -195,11 +196,8 @@ internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
         // With the search's player failed the cover takes the taps, so there is nowhere to place one until the search ends.
         enabled = !busy && !ctrl.searchPlayerFailed,
         modifier = Modifier.testTag(Tags.ADD_BLUR),
-    ) {
-        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(Space.XS))
-        Text(t("הוסף טשטוש"))
-    }
+        icon = Icons.Filled.Add,
+    )
 }
 
 /**

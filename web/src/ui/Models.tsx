@@ -18,6 +18,7 @@ import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, reme
 import { loadEntries, type LicenceEntry } from '../lib/licences'
 import { BackIcon, CheckIcon, DeleteIcon, InfoIcon } from './icons'
 import { Detail } from './LicenceDetail'
+import { fitSeg, SwitchRow } from './controls'
 
 addEnglish({
   'מודלים': 'Models',
@@ -178,7 +179,7 @@ function NetworkRuleControl() {
   return (
     <div class="model-rule">
       <strong class="small">{t('הורדות ברשת סלולרית')}</strong>
-      <div class="seg seg2" role="radiogroup" aria-label={t('הורדות ברשת סלולרית')}>
+      <div ref={fitSeg} class="seg seg2" role="radiogroup" aria-label={t('הורדות ברשת סלולרית')}>
         <button role="radio" aria-checked={r.wifiOnly} class={'rule-wifi' + (r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: true })}>{t('רק Wi-Fi')}</button>
         <button role="radio" aria-checked={!r.wifiOnly} class={'rule-mobile' + (!r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: false })}>{t('גם בסלולרי')}</button>
       </div>
@@ -309,10 +310,12 @@ function ModelRow(p: {
 function IdentitySwitch() {
   const [on, setOn] = useState(identityWanted())
   return (
-    <label class="row identity-switch" style="gap:10px;align-items:center">
-      <input type="checkbox" class="identity-switch-box" checked={on} onChange={(e) => { const v = (e.target as HTMLInputElement).checked; setIdentityChoice(v ? 'on' : 'off'); setOn(v) }} />
-      <span class="grow"><strong>{t('איחוד אוטומטי של פנים של אותו אדם')}</strong> <bdi dir="ltr" class="small muted">· {modelSize(IDENTITY_BYTES)}</bdi><span class="small muted" style="display:block">{t('חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד.')}</span></span>
-    </label>
+    <SwitchRow
+      cls="identity-switch" inputClass="identity-switch-box" on={on}
+      title={<>{t('מיזוג אוטומטי של פנים של אותו אדם')} <bdi dir="ltr" class="small muted">· {modelSize(IDENTITY_BYTES)}</bdi></>}
+      text={t('חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי המיזוג.')}
+      onChange={(v) => { setIdentityChoice(v ? 'on' : 'off'); setOn(v) }}
+    />
   )
 }
 
@@ -327,13 +330,13 @@ function KeepApp() {
   const complete = s.current === 'complete' && want.every((g) => s.groups.includes(g))
   const pct = s.total > 0 ? Math.min(99, Math.floor((s.done / s.total) * 100)) : 0
   const core = s.sizes.core ?? 0
-  const optional: [string, string][] = [['people', t('הסרת רקע')], ['speakers', t('זיהוי דוברים')], ['selfie', t('מצב סלפי')], ['identity', t('איחוד פנים של אותו אדם')]]
+  const optional: [string, string][] = [['people', t('הסרת רקע')], ['speakers', t('זיהוי דוברים')], ['selfie', t('מצב סלפי')], ['identity', t('מיזוג פנים של אותו אדם')]]
   return (
     <div class="keep-app">
-      <label class="row keep-switch" style="gap:10px;align-items:center">
-        <input type="checkbox" class="keep-app-switch" checked={on} onChange={(e) => setKeepApp((e.target as HTMLInputElement).checked)} />
-        <span class="grow"><strong>{t('שמור את האפליקציה לשימוש בלי חיבור')}</strong> <bdi dir="ltr" class="small muted keep-size">· {modelSize(core)}</bdi></span>
-      </label>
+      <SwitchRow
+        cls="keep-switch" inputClass="keep-app-switch" on={on} onChange={setKeepApp}
+        title={<>{t('שמור את האפליקציה לשימוש בלי חיבור')} <bdi dir="ltr" class="small muted keep-size">· {modelSize(core)}</bdi></>}
+      />
       {on && w && (
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
           <span class="small muted keep-state">{w.wifi ? t('ממתין ל-Wi-Fi') : t('ממתין לרשת')}</span>

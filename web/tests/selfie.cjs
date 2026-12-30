@@ -12,7 +12,7 @@ const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, head, sideways, crowd, out] = process.argv
-const WARN_HE = 'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.'
+const WARN_HE = 'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.'
 const WARN_EN = "Selfie mode is very fast, but it's made for one person close to the camera. Small or distant faces in the background may not be blurred. Watch the result before you share it."
 
 ;(async () => {

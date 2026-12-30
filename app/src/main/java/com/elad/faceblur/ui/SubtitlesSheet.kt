@@ -68,7 +68,7 @@ internal fun languageName(code: String): String = when (code) {
 internal fun TranslateToPicker(ctrl: EditorController, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Caption(t("תרגום ל…"))
-        Chips(
+        ChoiceChips(
             listOf<Pair<String?, String>>(null to t("אוטומטי")) + SubLanguages.TRANSLATION.map { it to languageName(it) },
             ctrl.translateTo,
         ) { if (enabled) ctrl.changeTranslateTo(it) }
@@ -84,7 +84,7 @@ internal fun TranslateToPicker(ctrl: EditorController, enabled: Boolean) {
 @Composable
 internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.edit.Cue) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-    hiddenKind(ctrl, c)?.let { HiddenTranslation(it, { ctrl.approveTranslation(c.id) }) }
+    hiddenKind(ctrl, c)?.let { HiddenTranslation(it, { ctrl.approveTranslation(c.id) }, boxed = true) }
 }
 
 
@@ -160,7 +160,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             val busy = ctrl.subsBusy
             Column(Modifier.padding(horizontal = Space.L)) {
                 Text(
-                    if (count == 0) t("עדיין אין כתוביות. המערכת תזהה את הדיבור, הכול במכשיר.") else t("יש %d כתוביות. הקש על כתובית בסרטון או בציר הזמן כדי לערוך.").format(count),
+                    if (count == 0) t("עדיין אין כתוביות. המערכת תזהה את הדיבור, הכול במכשיר.") else if (count == 1) t("יש כתובית אחת. הקש עליה בסרטון או בציר הזמן כדי לערוך.")
+                    else t("יש %d כתוביות. הקש על כתובית בסרטון או בציר הזמן כדי לערוך.").format(count),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -264,7 +265,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             OptionRows(t("מודל זיהוי דיבור"), modelRows, choice, { Tags.speechModel(it.name) }, ::pickModel, enabled = !busy)
                             if (choice == SpeechModel.MULTILINGUAL) {
                                 Caption(t("שפת הדיבור"))
-                                Chips(speechLanguageOptions(), speechPick) { if (!busy) speechPick = it }
+                                ChoiceChips(speechLanguageOptions(), speechPick) { if (!busy) speechPick = it }
                             }
                             if (offered.size > 1 || choice == SpeechModel.HEBREW) {
                                 Caption(t("דיוק ומהירות"))
@@ -309,17 +310,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             // Not on the phone: its "download to use" card (the download goes on by itself, by the network rule).
                             ModelCard(variant.pack)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(t("הוסף תרגום"), style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    t("עברית, אנגלית, ערבית ורוסית, במכשיר"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = ctrl.translateOnCreate, onCheckedChange = { ctrl.changeTranslateOnCreate(it) }, enabled = !busy)
-                        }
+                        SwitchRow(t("הוסף תרגום"), ctrl.translateOnCreate, t("עברית, אנגלית, ערבית ורוסית, במכשיר"), enabled = !busy) { ctrl.changeTranslateOnCreate(it) }
                         if (ctrl.translateOnCreate) TranslateToPicker(ctrl, !busy)
                         if (prog == null) {
                             HebrewOfferCard(
@@ -370,7 +361,7 @@ private fun SpeakersRow(ctrl: EditorController, busy: Boolean) {
     val models = ctrl.models ?: return
     ActionItem(
         AppIcons.Person,
-        t("זיהוי דוברים"),
+        t("זהה דוברים"),
         { open = !open },
         note = if (models.speakerReady) t("כל דובר בצבע משלו, גם ברשימת הכתוביות") else t("כל דובר בצבע משלו · הורדה חד-פעמית של 13MB"),
         enabled = !busy,
@@ -430,7 +421,7 @@ fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions)
                 ) { onExportChange(export.copy(subs = it)) }
             } else {
                 Segments(
-                    listOf(SubLang.ORIGINAL to t("לצרוב בסרטון"), SubLang.NONE to t("לא לצרוב")),
+                    listOf(SubLang.ORIGINAL to t("עם כתוביות"), SubLang.NONE to t("בלי")),
                     if (export.subs == SubLang.NONE) SubLang.NONE else SubLang.ORIGINAL,
                 ) { onExportChange(export.copy(subs = it)) }
             }
@@ -440,17 +431,7 @@ fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions)
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (showSrt) Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(t("שמור גם קובצי SRT"), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    t("בתיקייה Download/ONIT"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = export.saveSrt, onCheckedChange = { onExportChange(export.copy(saveSrt = it)) })
-        }
+        if (showSrt) SwitchRow(t("שמור גם קובצי SRT"), export.saveSrt, t("בתיקייה Download/ONIT")) { onExportChange(export.copy(saveSrt = it)) }
     }
 }
 

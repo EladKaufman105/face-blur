@@ -371,6 +371,8 @@ case "${1:?shard}" in
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts   # ~280
     # Grouping never blocks or delays the blur (stress_cuts): "Wi-Fi only" on mobile data detects without grouping, every blur there, the export open and no model fetched, the panel says "Grouping into people runs on Wi-Fi", and Wi-Fi coming groups by itself; Cancel while the faces are compared keeps them blurred and ungrouped, opens the export and is not retried.
     t reidwifi.cjs "$U" $R/reidwifi $S/stress_cuts.mp4   # ~200, estimated
+    # The menus' shared controls: segments become chips when a name does not fit, a switch row is one switch, the watermark's number is transparency.
+    t controls.cjs "$U" $S/walk.mp4 $R/controls   # ~20, estimated
     # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the label that the faces are not blurred yet (up to three lines), the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
     t phonefeedback.cjs "$U1" $S/walk.mp4 $S/stress_cuts.mp4 $S/speech_en.mp4 $R/phonefeedback   # ~200, estimated
     # The label over the player while faces are searched for ("not blurred yet") fits the player box, at its top, with a toast, in a short box and in full screen (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.

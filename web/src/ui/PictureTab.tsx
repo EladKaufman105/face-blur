@@ -5,6 +5,7 @@ import type { Aspect } from '../lib/camera'
 import { TaskPointer } from './StatusStrip'
 import { RefreshIcon } from './icons'
 import { ActionItem, PanelActions, PanelPrimary } from './PanelButtons'
+import { AmountRow, fitSeg } from './controls'
 
 /** A long job over the whole video (finding the people, measuring the camera): how far, and to stop it. */
 export type PictureBusy = { what: 'people' | 'motion'; progress: number } | null
@@ -28,7 +29,7 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
     <section class="card picture">
       <h3 class="section-title">{t('רקע\u200E')}</h3>
       <h4 class="caption">{t('מה נשאר בתמונה')}</h4>
-      <div class="seg bg-key" role="radiogroup">
+      <div ref={fitSeg} class="seg bg-key" role="radiogroup">
         {([['person', 'אנשים'], ['green', 'מסך ירוק'], ['blue', 'מסך כחול']] as [BgKey, string][]).map(([k, label]) => (
           <button class={b.key === k ? 'on' : ''} role="radio" aria-checked={b.key === k} onClick={() => set({ key: k })}>{t(label)}</button>
         ))}
@@ -49,14 +50,13 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
           </PanelActions>
         )
       ) : (
-        <div class="slider-row">
-          <label>{t('רגישות')}</label>
-          <input type="range" min={0} max={1} step={0.01} value={b.tolerance} onInput={(e) => set({ tolerance: Number((e.currentTarget as HTMLInputElement).value) })} />
-        </div>
+        <AmountRow label={t('רגישות')} value={<bdi dir="ltr">{Math.round(b.tolerance * 100)}%</bdi>}>
+          <input type="range" min={0} max={1} step={0.01} value={b.tolerance} aria-label={t('רגישות')} onInput={(e) => set({ tolerance: Number((e.currentTarget as HTMLInputElement).value) })} />
+        </AmountRow>
       )}
       <h4 class="caption">{t('מה מאחור')}</h4>
-      <div class="seg seg4 bg-fill" role="radiogroup">
-        {([['none', 'ללא'], ['blur', 'טשטוש'], ['color', 'צבע'], ['image', 'תמונה']] as [BgFill, string][]).map(([f, label]) => (
+      <div ref={fitSeg} class="seg seg4 bg-fill" role="radiogroup">
+        {([['none', 'בלי'], ['blur', 'טשטוש'], ['color', 'צבע'], ['image', 'תמונה']] as [BgFill, string][]).map(([f, label]) => (
           <button class={b.fill === f ? 'on' : ''} role="radio" aria-checked={b.fill === f} onClick={() => (f === 'image' && !b.image ? pick() : set({ fill: f }))}>{t(label)}</button>
         ))}
       </div>
@@ -117,7 +117,7 @@ export function FrameCard({ aspect, onChange, hasFaces }: { aspect: Aspect; onCh
   return (
     <section class="card picture">
       <h3 class="section-title">{t('פורמט')}</h3>
-      <div class="seg seg4 frame-aspect" role="radiogroup">
+      <div ref={fitSeg} class="seg seg4 frame-aspect" role="radiogroup">
         {([['original', t('מקור')], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5']] as [Aspect, string][]).map(([a, label]) => (
           <button class={aspect === a ? 'on' : ''} role="radio" aria-checked={aspect === a} onClick={() => onChange(a)}><bdi dir="ltr">{label}</bdi></button>
         ))}
@@ -135,7 +135,7 @@ export function StabilizeCard({ level, onLevel, busy, zoom, onCancel }: { level:
   return (
     <section class="card picture">
       <h3 class="section-title">{t('ייצוב')}</h3>
-      <div class="seg seg4 stabilize" role="radiogroup">
+      <div ref={fitSeg} class="seg seg4 stabilize" role="radiogroup">
         {[t('כבוי'), t('קל'), t('בינוני'), t('חזק')].map((label, k) => (
           <button class={level === k ? 'on' : ''} role="radio" aria-checked={level === k} disabled={!!busy && !motion} onClick={() => onLevel(k)}>{label}</button>
         ))}

@@ -292,7 +292,7 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
         Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LineButton(t("סגור"), Tags.LINE_CLOSE, actions.onClose)
+                    LineButton(t("סיום"), Tags.LINE_CLOSE, actions.onClose)
                     Spacer(Modifier.size(Space.XS))
                     LineButton(ltr(mmss(data.line.startMs)), Tags.LINE_SEEK, actions.onSeek)
                     speaker?.invoke()
@@ -314,7 +314,7 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             // Three equal buttons, the icon over the name (the web's `.p-trio`); one under the other where a word does not fit.
             PanelPair(wrap = true) {
                 LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton, stacked = true) { Icon(EditorIcons.Cut, null, Modifier.size(20.dp)) }
-                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton, stacked = true) { Icon(AppIcons.MergeDown, null, Modifier.size(20.dp)) }
+                LineButton(t("מזג עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton, stacked = true) { Icon(AppIcons.MergeDown, null, Modifier.size(20.dp)) }
                 LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton, stacked = true) { Icon(Icons.Filled.Delete, null, Modifier.size(20.dp)) }
             }
         }

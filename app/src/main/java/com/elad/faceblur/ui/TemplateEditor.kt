@@ -130,12 +130,7 @@ private fun CategoryBlock(c: TemplateCategory, included: Boolean, onIncluded: (B
         Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(Space.M),
         verticalArrangement = Arrangement.spacedBy(Space.M),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(categoryIcon(c), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(Space.M))
-            Text(categoryLabel(c), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Switch(checked = included, onCheckedChange = onIncluded, modifier = Modifier.testTag(Tags.templateCategory(c)))
-        }
+        SwitchRow(categoryLabel(c), included, modifier = Modifier.testTag(Tags.templateCategory(c)), icon = categoryIcon(c), onChange = onIncluded)
         if (included) content()
     }
 }
@@ -377,7 +372,7 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
             val languages = listOf<Pair<String?, String>>(null to t("לפי המודל"), "he" to t("עברית")) +
                 (if ((p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW) emptyList<Pair<String?, String>>()
                 else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
-            Chips(languages, p.language) { onChange(p.copy(language = it)) }
+            ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
             SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) { onChange(p.copy(translate = it)) }
         }
         // The same style panel as the editor's: styles, fonts (imported too), colors, effect, size and position.
@@ -409,7 +404,7 @@ private fun VoiceEdit(p: VoicePart, onChange: (VoicePart) -> Unit) {
     val a = p.audio
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         Caption(t("שינוי קול"))
-        Chips(VoiceFx.entries.map { it to voiceLabel(it) }, a.voice) { onChange(VoicePart(a.copy(voice = it))) }
+        ChoiceChips(VoiceFx.entries.map { it to voiceLabel(it) }, a.voice) { onChange(VoicePart(a.copy(voice = it))) }
         Caption(t("ניקוי קול"))
         Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), a.denoise) { onChange(VoicePart(a.copy(denoise = it))) }
         SwitchRow(t("שיפור קול"), a.enhance) { onChange(VoicePart(a.copy(enhance = it))) }
@@ -422,7 +417,7 @@ private fun CutsEdit(p: CutsPart, onChange: (CutsPart) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         SwitchRow(t("הסר שתיקות"), p.silences) { onChange(p.copy(silences = it)) }
         if (p.silences) {
-            Chips(
+            ChoiceChips(
                 listOf(500L, 800L, 1200L).map { it to (t("שתיקה מעל") + " " + ltr("%.1f".format(it / 1000f)) + t(" שנ׳")) },
                 p.minPauseMs,
             ) { onChange(p.copy(minPauseMs = it)) }
@@ -448,11 +443,11 @@ private fun BackgroundEdit(b: Background, onChange: (Background) -> Unit) {
             b.key,
         ) { onChange(b.copy(key = it)) }
         if (b.key != BgKey.PERSON) {
-            SliderRow(t("רגישות"), t("צמוד"), t("רחב"), b.tolerance, 0f..1f) { onChange(b.copy(tolerance = it)) }
+            AmountRow(t("רגישות"), ltr("${(b.tolerance * 100).roundToInt()}%"), b.tolerance, 0f..1f, { onChange(b.copy(tolerance = it)) })
         }
         Caption(t("מה מאחור"))
         Segments(
-            listOf(BgFill.NONE to t("ללא"), BgFill.BLUR to t("טשטוש"), BgFill.COLOR to t("צבע"), BgFill.IMAGE to t("תמונה")),
+            listOf(BgFill.NONE to t("בלי"), BgFill.BLUR to t("טשטוש"), BgFill.COLOR to t("צבע"), BgFill.IMAGE to t("תמונה")),
             b.fill,
         ) { f ->
             if (f == BgFill.IMAGE && b.image == null) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -506,9 +501,9 @@ private fun ExportEdit(e: ExportPart, logoStage: java.io.File, onChange: (Export
             e.aspect ?: ExportAspect.ORIGINAL,
         ) { onChange(e.copy(aspect = it)) }
         Caption(t("רזולוציה"))
-        Chips(listOf(0 to t("מקור"), 1080 to "1080p", 720 to "720p", 480 to "480p"), e.shortSide ?: 0) { onChange(e.copy(shortSide = it)) }
+        ChoiceChips(listOf(0 to t("מקור"), 1080 to "1080p", 720 to "720p", 480 to "480p"), e.shortSide ?: 0) { onChange(e.copy(shortSide = it)) }
         Caption(t("קצב פריימים"))
-        Chips(listOf(0 to t("מקור"), 60 to ltr("60 fps"), 30 to ltr("30 fps"), 24 to ltr("24 fps")), e.fps ?: 0) { onChange(e.copy(fps = it)) }
+        ChoiceChips(listOf(0 to t("מקור"), 60 to ltr("60 fps"), 30 to ltr("30 fps"), 24 to ltr("24 fps")), e.fps ?: 0) { onChange(e.copy(fps = it)) }
         Caption(t("איכות וגודל קובץ"))
         Segments(qualityChoices(), e.quality ?: ExportQuality.ORIGINAL) { onChange(e.copy(quality = it)) }
         val scaled = (e.shortSide ?: 0) > 0 || (e.fps ?: 0) > 0 || (e.aspect ?: ExportAspect.ORIGINAL) != ExportAspect.ORIGINAL

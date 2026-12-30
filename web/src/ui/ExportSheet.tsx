@@ -7,6 +7,7 @@ import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
 import { CloseIcon, SaveIcon } from './icons'
 
 import { noticeText, noticeTitle, type NoticeKind } from './DetectionNotice'
+import { fitSeg, WarnBox } from './controls'
 
 type Props = {
   width: number
@@ -115,7 +116,7 @@ export function ExportSheet(p: Props) {
         </div>
         <div class="sheet-body">
           <h4 class="caption">{t('מה לשמור')}</h4>
-          <div class="seg seg2 export-format" role="radiogroup">
+          <div ref={fitSeg} class="seg seg2 export-format" role="radiogroup">
             <button class={o.format === 'mp4' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp4'} onClick={() => set({ format: 'mp4' })}>{t('סרטון')}</button>
             <button class={o.format === 'mp3' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp3'} onClick={() => set({ format: 'mp3' })}>{t('סאונד בלבד (MP3)')}</button>
           </div>
@@ -124,7 +125,7 @@ export function ExportSheet(p: Props) {
           ) : (
             <>
               <h4 class="caption">{t('פורמט')}</h4>
-              <div class="seg seg4 export-aspect" role="radiogroup">
+              <div ref={fitSeg} class="seg seg4 export-aspect" role="radiogroup">
                 {([['original', t('מקור')], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5']] as [Aspect, string][]).map(([a, label]) => (
                   <button class={o.aspect === a ? 'on' : ''} role="radio" aria-checked={o.aspect === a} onClick={() => set({ aspect: a, shortSide: 0 })}><bdi dir="ltr">{label}</bdi></button>
                 ))}
@@ -144,7 +145,7 @@ export function ExportSheet(p: Props) {
                 <p class="small muted" style="margin:0">{t('בודק את הסרטון…')}</p>
               )}
               <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
-              <div class="seg export-quality" role="radiogroup">
+              <div ref={fitSeg} class="seg export-quality" role="radiogroup">
                 {QUALITIES.map(([q, label]) => {
                   const e = estimates?.find((x) => x.quality === q)
                   return (
@@ -160,7 +161,7 @@ export function ExportSheet(p: Props) {
               <QualityNote quality={o.quality} kind={text ? qualityCase(text) : 'plain'} same={!!chosen?.sameAsOriginal} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
-              <div class="seg" role="radiogroup">
+              <div ref={fitSeg} class="seg" role="radiogroup">
                 {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
                   <button class={o.codec === c ? 'on' : ''} role="radio" aria-checked={o.codec === c} onClick={() => set({ codec: c })}>{label}</button>
                 ))}
@@ -174,16 +175,16 @@ export function ExportSheet(p: Props) {
             <>
               <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
               {p.hasTranslation && p.onBurnLang ? (
-                <div class="seg seg4 burn-seg burn-lang" role="radiogroup">
+                <div ref={fitSeg} class="seg seg4 burn-seg burn-lang" role="radiogroup">
                   {([['src', t('כמו שנאמר')], ['tr', t('תרגום')], ['both', t('שתיהן')], ['none', t('בלי')]] as [string, string][]).map(([v, label]) => {
                     const on = v === 'none' ? o.burn === false : o.burn !== false && (p.burnLang ?? 'src') === v
                     return <button class={on ? 'on' : ''} role="radio" aria-checked={on} data-burn={v} onClick={() => { if (v === 'none') set({ burn: false }); else { set({ burn: true }); p.onBurnLang!(v as 'src' | 'tr' | 'both') } }}>{label}</button>
                   })}
                 </div>
               ) : (
-                <div class="seg seg2 burn-seg" role="radiogroup">
-                  <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('לצרוב בסרטון')}</button>
-                  <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('לא לצרוב')}</button>
+                <div ref={fitSeg} class="seg seg2 burn-seg" role="radiogroup">
+                  <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('עם כתוביות')}</button>
+                  <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('בלי')}</button>
                 </div>
               )}
               <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
@@ -195,7 +196,7 @@ export function ExportSheet(p: Props) {
           {((p.bleepN ?? 0) > 0 || (p.lostBleeps ?? 0) > 0) && p.onOpenBleeps && (
             <div class="row export-bleeps" style="gap:8px;align-items:center">
               <span class="small grow">{(p.bleepN ?? 0) === 0 ? '' : p.bleepN === 1 ? t('מילה אחת מצופצפת') : t('%d מילים מצופצפות', p.bleepN ?? 0)}{p.bleepShown && (p.bleepN ?? 0) > 0 ? <strong style="color:var(--primary)"> · {t('מוצגות בכתוביות')}</strong> : null}</span>
-              <button class="btn ghost small-btn export-bleeps-open" onClick={p.onOpenBleeps}>{t('הגדרות צפצוף')}</button>
+              <button class="btn tonal small-btn export-bleeps-open" onClick={p.onOpenBleeps}>{t('הגדרות צפצוף')}</button>
             </div>
           )}
           {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
@@ -207,7 +208,7 @@ export function ExportSheet(p: Props) {
           )}
           {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
           {p.unsearched && !p.noBlur && o.format !== 'mp3' && <p class="small unsearched-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.')}</p>}
-          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <p class={'small export-detect-note detect-' + k} role="note" style="margin:0;color:var(--danger-text);font-weight:700">{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</p>)}
+          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <WarnBox cls={'small export-detect-note detect-' + k}>{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</WarnBox>)}
           <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
       </div>

@@ -111,7 +111,7 @@ const [, , url, out] = process.argv
       console.log(tag, 'toast', JSON.stringify(toast), 'bar', JSON.stringify(bar))
       if (toast.bottom > bar.top + 1 || toast.top < 0 || toast.left < 0 || toast.right > w) fail(`${tag}: the toast is under the bottom bar or off screen`)
       const tt = await p.textContent('.undo-toast')
-      if (!tt.includes(lang === 'he' ? 'הפרויקט נמחק' : 'Project deleted') || !tt.includes(lang === 'he' ? 'בטל' : 'Undo')) fail(`${tag}: toast text: ${tt}`)
+      if (!tt.includes(lang === 'he' ? 'הפרויקט נמחק' : 'Project deleted') || !tt.includes(lang === 'he' ? 'בטל פעולה' : 'Undo')) fail(`${tag}: toast text: ${tt}`)
       if ((await rect(p, '.undo-toast button')).h < 44) fail(`${tag}: Undo is under 44 px`)
       if (!(await inDb(p)).meta.includes(last)) fail(`${tag}: deleted before the undo time ran out`)
       if (lang === 'he' && w === 390) await p.screenshot({ path: `${out}/2_toast_after_delete_he_dark.png` })
