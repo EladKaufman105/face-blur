@@ -31,6 +31,8 @@ export interface Cue {
    * video has a bleep; with none, it still tells a translation of an older text.
    */
   trm?: string
+  /** The person checked this translation and approved showing it, for the state [approvalStamp] describes. */
+  ok?: string
 }
 
 /** The words of [c] (indices into the word list). */
@@ -67,6 +69,7 @@ export function mergeCues(a: Cue, b: Cue): Cue {
   const made = (c: Cue) => (c.tr ? c.trs : c.text)
   const ma = made(a), mb = made(b)
   delete merged.trm
+  delete merged.ok
   if (tr !== undefined && ma !== undefined && mb !== undefined) merged.trs = [ma, mb].join(' ').trim()
   else delete merged.trs
   return merged
@@ -499,22 +502,42 @@ export function toSrt(cues: Cue[]): string {
  * What the video shows of [c] ([text]: its text with the bleeped words masked): the text, the translation or both. The
  * translation shows only where it can't give a masked word away (see [trVisible]; [maskOn] false: the words show as said).
  */
-export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn: boolean, bleeped: boolean): string {
+export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn: boolean, bleeped: boolean, ok = false): string {
   const tr = c.tr?.trim()
   if (!tr || !show || show === 'src') return text
-  if (maskOn && !trVisible(c, text, bleeped)) return text
+  if (maskOn && !trVisible(c, text, bleeped, ok)) return text
   return show === 'tr' ? tr : text + '\n' + tr
 }
 
 /**
- * Whether [c]'s translation may show next to [masked] (what the subtitle shows now). [bleeped]: the video has a bleeped
- * word; then only one the translator made from exactly that text ([Cue.trs]), as the app's: any other may say the word.
- * With no bleep, one without a source (typed by hand) shows too.
+ * Whether [c]'s translation may show next to [masked] (what the subtitle shows now). With no bleeped word in the video
+ * ([bleeped] false) any translation does, as in the app. With one, only a translation the translator made from exactly
+ * that text ([Cue.trs]), or one the person checked and approved as it is ([ok]: see [approved]): any other may say the word.
  */
-export const trVisible = (c: Cue, masked: string, bleeped: boolean) => !c.tr || (bleeped ? c.trs : c.trs ?? c.trm ?? c.text) === masked
+export const trVisible = (c: Cue, masked: string, bleeped: boolean, ok = false) => !c.tr || !bleeped || c.trs === masked || ok
 
-/** What typing [tr] as a subtitle's translation changes: it is no longer the translator's. */
-export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined })
+/** What typing [tr] as a subtitle's translation changes: it is no longer the translator's, nor approved. */
+export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined, ok: undefined })
+
+/**
+ * What an approval of [c]'s translation is given for: its masked text, its own text, the translation, and what is bleeped
+ * in it (its words, and the bleeped words said during it). A change of any of them voids the approval (as the app's).
+ */
+export function approvalStamp(c: Cue, words: Word[], bleeped: Set<number>, orphans?: Orphans): string {
+  const own = new Set(cueWi(c))
+  const ids = [...bleeped].filter((k) => own.has(k) || (!!words[k] && words[k].start < c.end && words[k].end > c.start)).sort((a, b) => a - b)
+  return JSON.stringify([maskCue(c, words, bleeped, orphans), c.text, c.tr ?? '', ids])
+}
+
+/** Whether [text] says a bleeped word of the video: a translation that does can't be approved. */
+export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): boolean {
+  const keys = new Set([...bleeped].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
+  return keys.size > 0 && tokensOf(text).some((x) => hit(x.t, keys))
+}
+
+/** Whether the person approved [c]'s translation and nothing it was approved for has changed since. */
+export const approved = (c: Cue, words: Word[], bleeped: Set<number>, orphans?: Orphans) =>
+  !!c.ok && c.ok === approvalStamp(c, words, bleeped, orphans) && !saysBleeped(c.tr ?? '', words, bleeped)
 
 /**
  * A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case.
@@ -1264,8 +1287,8 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   const next = w2.map((k) => words[k]?.start).find((x) => x !== undefined && x > cue.start && x < cue.end)
   let t = next ?? cue.start + len * (textA.length / (textA.length + textB.length))
   t = Math.min(cue.end - 0.2, Math.max(cue.start + 0.2, t))
-  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trs: undefined, trm: undefined, wi: w1 }
-  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trs: undefined, trm: undefined, wi: w2, speaker: cue.speaker }
+  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trs: undefined, trm: undefined, ok: undefined, wi: w1 }
+  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trs: undefined, trm: undefined, ok: undefined, wi: w2, speaker: cue.speaker }
   if (bleeped && bleeped.size > 0) {
     const was = analyse(cue, words, bleeped, orphans)
     const a = analyse(first, words, bleeped, orphans), b = analyse(second, words, bleeped, orphans)

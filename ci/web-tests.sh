@@ -80,6 +80,8 @@ case "${1:?shard}" in
     # A bleep over a word covers it by the recognizer's token-level DTW times (the app's DtwSpanTest checks the same vectors: DTW times and by-ear marks of 16 words, numbers only; pure, no browser).
     node tests/dtwspan.cjs   # 1
     node tests/cutsrt.cjs   # 1
+    # "Translate" for one subtitle and "I checked, show it": when a translation shows with and without a bleep, every way an approval becomes void, projects saved before it, the masked text only to the translator (pure, no browser).
+    node tests/linetranslate.cjs   # 1
     # What each export quality really gives: bitrate, size, "no difference" (the app's QualityEstimateTest has the same cases; pure, no browser).
     node tests/quality.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
@@ -198,6 +200,8 @@ case "${1:?shard}" in
     t parity.cjs "$U" $S/speech_two.mp4 $R/parity ../app/src/main/assets/fonts/heebo.ttf   # 54
     # Subtitles on a phone (390 px): the one button on the first screen, the looks as drawn cards, one tap applies one, a subtitle edited where it is, 44 px targets. No model.
     t subsmobile.cjs "$U0" $S/speech_two.mp4 $R/subsmobile   # 10
+    # "Translate" for one subtitle and "I checked, show it" on a phone: both languages typed by hand, the button, a bleep, approvals and what voids them; the note and the .srt each time. No model, a stubbed translator.
+    t linetranslate-ui.cjs "$U0" $S/speech_two.mp4 $R/linetranslate   # [~20]
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.

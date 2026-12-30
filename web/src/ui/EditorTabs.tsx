@@ -13,7 +13,9 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, trVisible, typedTr, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, typedTr, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { hiddenKind } from '../lib/linetranslate'
+import { TrHidden, TrLabel, type LineTranslate } from './LineTranslate'
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
@@ -403,7 +405,9 @@ export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number }
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes }: {
+export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
+  /** "Translate" for one subtitle, and approving a hidden translation (both kept by the editor). */
+  line: LineTranslate; onApprove: (id: number) => void
   /** The shift of all the subtitles and "no gaps". */
   timing: SubTiming; onTiming: (x: SubTiming) => void
   /** When subtitles show: every time on screen (and in the SRT) is a shown one; [cues] keep the stored ones. */
@@ -843,7 +847,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
               const isOpen = openId === c.id
               const maskOn = style.maskBleeped !== false
               const warn = maskOn && maskWarning(c, words, bleeped, orphans)
-              const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans), bleeped.size > 0)
+              const trHidden = hiddenKind(c, { cues, words, bleeped, maskOn, orphans })
               const at = showing.at(c)
               const now = time >= at.start && time < at.end
               // The mask warning stays visible whether the line is open or not (open: above the text, so a keyboard never hides it).
@@ -851,7 +855,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                 // Open line: a short one-line warning, stuck to the top of what scrolls, so no keyboard, tab bar or scroll ever hides it.
                 ? <p class={'small cue-mask-warn open-warn' + (warnFull ? ' full' : '')} role="alert" tabIndex={0} aria-label={t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')} title={t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')} onClick={() => setWarnFull(!warnFull)}>{warnFull ? t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('מילה מצופצפת עלולה להיראות. תקן את הטקסט או צפצף שוב.')}</p>
                 : <p class="small cue-mask-warn" role="alert" style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>)
-              const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{canTranslate() ? t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.') : t('התרגום לא מוצג, כי בסרטון יש מילה מצופצפת.')}</p>
+              const trP = !!trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{canTranslate() ? t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.') : t('התרגום לא מוצג, כי בסרטון יש מילה מצופצפת.')}</p>
               if (!isOpen) {
                 return (
                   <div key={c.id} data-cue={c.id} class={'clip closed' + (now ? ' now' : '')}>
@@ -897,10 +901,13 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                     onKeyUp={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
                   />
                   {c.tr !== undefined && (
-                    <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, typedTr((e.currentTarget as HTMLTextAreaElement).value)) }} />
+                    <>
+                      <TrLabel state={line.state(c)} onTranslate={() => line.run(c.id)} />
+                      <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, typedTr((e.currentTarget as HTMLTextAreaElement).value)) }} />
+                    </>
                   )}
                 </div>
-                {trP}
+                {trHidden && <TrHidden kind={trHidden} onApprove={() => onApprove(c.id)} />}
                 <WordPicker quick={quickBeep} onQuick={setQuickBeep} c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered} />
                 <div class="cue-acts p-trio">
                   <button class="btn tonal cue-split" onClick={() => splitAt(c)}><CutIcon size={20} /> {t('פצל כאן')}</button>

@@ -66,7 +66,8 @@ const toks = (s) => s.match(/\S+/g) ?? []
   // A project saved before [trs]: a hand edit kept the old source, so it is not believed once something is bleeped.
   const saved = { ...A, tr: 'shalom arur', trm: 'hello' }
   eq('saved before, hand edit over the source', [shows(saved), shownText(saved, 'hello', 'both', true, false)], [false, 'hello\nshalom arur'])
-  eq('saved before, text changed since', trVisible(saved, 'hello you', false), false)
+  // With no bleep in the video there is nothing to give away: the translation stays, also once the text was edited (as the app's).
+  eq('saved before, text changed since', [trVisible(saved, 'hello you', false), trVisible(saved, 'hello you', true)], [true, false])
   const two = mergeCues(made(A, 'shalom'), made(B, '**** olam', '**** world'))
   eq('two of the translator merged', [two.trs, shows(two)], ['hello **** world', true])
 }
