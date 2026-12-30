@@ -74,6 +74,7 @@ object Tags {
     const val RESULT_SECONDARY = "done.secondary"
     const val RESULT_DETAILS = "done.details"
     const val SRT_SAVE_YES = "subs.srtSaveYes"
+    const val SRT_WAITING = "subs.srtWaiting"
     const val SRT_SAVE_RESULT = "subs.srtSaveResult"
     const val FIND_FACES = "faces.find"
     const val FACE_ALL = "faces.all"

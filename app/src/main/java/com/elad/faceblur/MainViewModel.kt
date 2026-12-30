@@ -1172,8 +1172,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The progress screen speaks of subtitles only where that is what is being made.
         val words = subsOnly && ctrl.model.cues.isNotEmpty()
         // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one.
+        val confirmed = ctrl.maskGate()
         if (ctrl.autoTranslate.coming.isNotEmpty()) state = UiState.Working(s.info, 2, 0f, words, waitingTranslation = true)
-        val translationsLeft = ctrl.autoTranslate.settle()
+        val translationsLeft = ctrl.settleThenCheck(confirmed)
+        if (translationsLeft == null) {
+            ctrl.notice = t("בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.")
+            ctrl.askExportAgain = true
+            state = UiState.Editing(s.info, ctrl)
+            return
+        }
         state = UiState.Working(s.info, 2, 0f, words)
         saveProject(ctrl)
         // An export from the editor does not save .srt files by itself (there is no switch): "Save subtitles (SRT)"

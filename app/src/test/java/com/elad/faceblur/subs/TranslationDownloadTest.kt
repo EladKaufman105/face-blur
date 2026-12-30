@@ -236,6 +236,71 @@ class TranslationDownloadTest {
         assertEquals("Hello", ctrl.model.exportCues(true).single().en)
     }
 
+    /** The bleeped word typed a letter short: the warning's case. */
+    private fun misspell(ctrl: EditorController) {
+        ctrl.model.setCueTexts(ctrl.model.cues.single().id, "שלום דנ", ctrl.model.cues.single().en)
+        assertTrue(ctrl.maskGate().warned.isNotEmpty())
+    }
+
+    @Test
+    fun anEditDuringAVideoExportsWaitAsksAgain() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        val confirmed = ctrl.maskGate()
+        var out: Pair<Boolean, Int?> = false to null
+        scope.launch { out = true to ctrl.settleThenCheck(confirmed) }
+        misspell(ctrl)
+        until("settled") { out.first }
+        assertNull(out.second)
+        // Asked again, with what is there now: it goes.
+        out = false to null
+        val again = ctrl.maskGate()
+        scope.launch { out = true to ctrl.settleThenCheck(again) }
+        until("settled again") { out.first }
+        assertEquals(0, out.second)
+    }
+
+    private fun srtDuringAWait(meanwhile: (EditorController) -> Unit) {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        val written = ArrayList<String>()
+        val save = { ctrl.saveSrtNow(ctrl.maskGate(), { "" }) { name, _ -> written += name; true to name } }
+        save()
+        meanwhile(ctrl)
+        until("asked again") { ctrl.srtAsk != null }
+        assertTrue(written.isEmpty())
+        assertNull(ctrl.srtResult)
+        save()
+        until("saved") { ctrl.srtResult != null }
+        assertEquals(1, written.size)
+    }
+
+    @Test
+    fun anEditDuringTheSrtsWaitAsksAgain() = srtDuringAWait(::misspell)
+
+    @Test
+    fun switchingHidingOffDuringTheSrtsWaitAsksAgain() = srtDuringAWait { it.changeAudio(it.audio.copy(maskWords = false)) }
+
+    @Test
+    fun aCancelledSrtWaitSavesNothing() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        var written = 0
+        ctrl.saveSrtNow(ctrl.maskGate(), { "" }) { name, _ -> written++; true to name }
+        turn()
+        ctrl.cancelSrt()
+        until("translated") { ctrl.autoTranslate.coming.isEmpty() }
+        repeat(5) { turn() }
+        assertEquals(0, written)
+        assertTrue(!ctrl.srtWaiting)
+    }
+
     @Test
     fun aFailedOneIsLeftOutAndSaid() {
         downloads(unmetered = true)

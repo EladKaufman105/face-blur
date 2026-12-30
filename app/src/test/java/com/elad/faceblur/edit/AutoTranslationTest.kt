@@ -209,4 +209,58 @@ class AutoTranslationTest {
         // Short words only exactly.
         assertFalse(KnownWords.mentions("category", listOf("cat")))
     }
+
+    @Test
+    fun aCorrectionTypedWhileBleepedStaysWhenAnotherBleepRemains() {
+        val m = model()
+        m.bleep()
+        m.arrived(m.autoWork(true).translate.single(), "Hello dear ****")
+        m.bleep(1, 1)
+        m.setCueTexts(m.cues[0].id, m.cues[0].srcText, "Hello my dear friend")
+        assertTrue(m.approveTranslation(m.cues[0].id, true))
+        m.bleep()
+        assertEquals("Hello my dear friend", m.cues[0].en)
+        assertEquals(EditModel.PEND_CHECK, m.cues[0].pend)
+        assertFalse(m.shows(0))
+        m.bleep(1, 1)
+        assertEquals("Hello my dear friend", m.cues[0].en)
+        assertTrue(m.shows(0))
+    }
+
+    /** Nothing is hidden with nothing queued, however the subtitles of a waiting sentence are cut or joined. */
+    private fun EditModel.assertQueued(group: Int) {
+        val cs = cues.filter { it.group == group }
+        assertTrue(cs.any { it.otherText.isNotBlank() })
+        for (c in cs) assertTrue("hidden and not queued: ${c.srcText}", c.pend != 0 || translationShown(c, true))
+    }
+
+    @Test
+    fun regroupingAWaitingSentenceKeepsItWaiting() {
+        val m = model()
+        m.bleep()
+        val group = m.cues[0].group
+        m.regroup(SplitRule(words = 1))
+        assertEquals(3, m.cues.count { it.group == group })
+        m.assertQueued(group)
+        val item = m.autoWork(true).translate.single { it.job.group == group }
+        assertEquals("שלום **** היקר", item.job.source)
+        // What showed before the bleep is still there for the un-bleep, shared over the new subtitles.
+        val c = m.cues.first { it.group == group && it.srcText == "דני" }
+        m.toggleBleep(c.id, 0)
+        assertEquals("Hello dear Danny", m.cues.filter { it.group == group }.joinToString(" ") { it.en }.trim().replace(Regex(" +"), " "))
+        assertTrue(m.cues.filter { it.group == group }.all { m.translationShown(it, true) })
+    }
+
+    @Test
+    fun splittingAndJoiningByHandKeepItWaiting() {
+        val m = model()
+        m.bleep()
+        val id = m.cues[0].id
+        val second = m.splitCueAtWord(id, 2)
+        assertTrue(second >= 0)
+        m.assertQueued(m.cue(id)!!.group)
+        m.assertQueued(m.cue(second)!!.group)
+        assertTrue(m.mergeWithNext(id))
+        m.assertQueued(m.cue(id)!!.group)
+    }
 }

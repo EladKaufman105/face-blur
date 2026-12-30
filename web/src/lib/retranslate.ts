@@ -1,7 +1,7 @@
 // The translations when the bleeps change: one that showed does not simply go. It is brought back, made again from the masked
 // text, or checked, and until then it is hidden. The app's EditModel.afterBleeps, autoWork, arrived and checked, rule for rule
 // (here a subtitle is its own sentence). ui/useRetranslate.ts runs the translator.
-import { AUTO, approvalStamp, approved, maskCue, saysBleeped, trVisible, withCovered, type Cue, type Orphans, type Word } from './subtitles'
+import { AUTO, approvalStamp, approved, maskCue, maskWarning, saysBleeped, trVisible, withCovered, type Cue, type Orphans, type Word } from './subtitles'
 import { lostWords } from './knownwords'
 import { translatableFrom, guessLang } from './translate'
 
@@ -24,8 +24,13 @@ export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engi
     const stale = !now.includes('****') && c.tr.includes('**') && (!!c.trs?.includes('****') || was.includes('****'))
     const outdated = stale || (!!c.trs?.includes('****') && c.trs !== now)
     if (!outdated && showsTr(with_, after, cues)) return { ...with_, pend: undefined }
+    // What a person wrote stays theirs: nothing kept from before takes its place. After an un-bleep it is only checked (or
+    // asked about); else it is made again from the masked text, which is said.
+    const byHand = !c.trs && !c.trm
+    const mine = byHand && !c.pend && !c.tr.includes('**') && onlyUnmasked(was, now)
     // Only when the subtitle's text is another one now: with the same text what is there stays (a correction typed since).
-    const back = now !== was || stale ? [...(kept ?? [])].reverse().find((k) => k.src === now) : undefined
+    const prior = now !== was || stale ? [...(kept ?? [])].reverse().find((k) => k.src === now) : undefined
+    const back = prior && (!byHand || prior.tr === c.tr) ? prior : undefined
     if (back) {
       // An approval does not come back with it: what was approved is checked (or asked about) again.
       const q: Cue = { ...with_, tr: back.tr, trs: back.trs, trm: back.trm, ok: undefined, pend: undefined }
@@ -34,9 +39,30 @@ export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engi
     // Hidden before the change too: it stays as it was.
     if (!shown && !c.pend && !stale) return with_
     const can = engine && !!c.text.trim() && translatableFrom(guessLang(c.text))
-    return { ...with_, pend: !can ? undefined : now !== was || stale || c.pend === 'translate' ? 'translate' : 'check' }
+    return { ...with_, pend: !can ? undefined : !mine && (now !== was || stale || c.pend === 'translate') ? 'translate' : 'check' }
   })
 }
+
+/** Whether [now] is [was] with some of its masked words said again, and nothing else masked or changed. */
+function onlyUnmasked(was: string, now: string): boolean {
+  if (now.split('****').length >= was.split('****').length) return false
+  const m = new RegExp('^' + was.split('****').map(literal).join('([\\s\\S]*?)') + '$').exec(now)
+  return !!m && m.slice(1).every((part) => !part.includes('****'))
+}
+const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** What waits to be written out, and what it was confirmed with: see [worseThan]. */
+export type MaskGate = { warned: string[]; shown: number[] }
+
+/** What of the video may show a bleeped word now: the subtitles the warning is about, and, with hiding off, the bleeped words. */
+export const maskGate = (cues: Cue[], x: BleepCtx, maskOn: boolean): MaskGate => ({
+  warned: maskOn ? cues.filter((c) => maskWarning(c, x.words, x.bleeped, x.orphans)).map((c) => c.id + '\n' + c.text) : [],
+  shown: maskOn ? [] : [...x.bleeped],
+})
+
+/** Whether [now] may show more than what [confirmed] was asked about: then it is asked again, and nothing is written. */
+export const worseThan = (now: MaskGate, confirmed: MaskGate) =>
+  now.warned.some((w) => !confirmed.warned.includes(w)) || now.shown.some((k) => !confirmed.shown.includes(k))
 
 /** A subtitle to translate again from [source] (masked); [byHand]: a person wrote the translation it had. */
 export type AutoItem = { id: number; source: string; was: string; byHand: boolean }
@@ -80,7 +106,7 @@ export function knownFromMasked(cues: Cue[], x: BleepCtx): string[] {
   return cues.flatMap((c) => {
     const src = source(c, x)
     if (!src.includes('****') || c.trs !== src || !c.tr) return []
-    const pattern = new RegExp('^' + src.split('****').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*?') + '$')
+    const pattern = new RegExp('^' + src.split('****').map(literal).join('[\\s\\S]*?') + '$')
     return (c.kept ?? []).filter((k) => k.src !== src && pattern.test(k.src)).flatMap((k) => lostWords(k.tr, c.tr!))
   })
 }

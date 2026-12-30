@@ -733,6 +733,13 @@ fun EditorScreen(
 
     if (ctrl.cueEditor) CueEditorDialog(ctrl, subStyle)
 
+    SrtSaveDialogs(ctrl)
+    LaunchedEffect(ctrl.askExportAgain) {
+        if (ctrl.askExportAgain) {
+            exportSheet = true
+            ctrl.askExportAgain = false
+        }
+    }
     if (exportSheet) {
         ExportSheet(
             ctrl.session.info, export, onExportChange,

@@ -9,6 +9,7 @@ internal val English: Map<String, String> = mapOf(
     "התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. אין תרגום מפרסית, אז בטל את הצפצוף הזה." to "The translation is not shown in the video and can't be approved: a bleep covers a word that isn't known. Persian can't be translated, so take that bleep off.",
     "תרגום שתוקן ביד הוחלף בתרגום חדש, כי אי אפשר לדעת שהוא לא מציג את המילה המצופצפת." to "A translation corrected by hand was replaced by a new one, as there is no telling it doesn't show the bleeped word.",
     "מחכה לתרגום…" to "Waiting for the translation…",
+    "בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב." to "Something changed while waiting, and a bleeped word may show. Check and confirm again.",
     "התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל." to "The translation of one sentence was not ready, so it was left out.",
     "התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל." to "The translation of %d sentences was not ready, so it was left out.",
     "התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, והצג אותו." to "The translation is not shown in the video: it could give a bleeped word away. Translate again, or check that none of the video's bleeped words, nor their translations, are in it, and show it.",

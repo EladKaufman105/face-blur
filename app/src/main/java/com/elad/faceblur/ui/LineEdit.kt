@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +74,7 @@ import kotlinx.coroutines.delay
 /** The open line's buttons hold little room of their own, so they sit in one row on a 360 dp phone (as the web's). */
 private val TightButton = PaddingValues(horizontal = Space.S, vertical = Space.S)
 private val WordChipHeight = 38.dp
+private val WordTouch = 48.dp
 
 /** Split, join and delete: tighter still, so the three share a row in English too. */
 private val ToolButton = PaddingValues(horizontal = Space.XS, vertical = Space.S)
@@ -200,7 +204,7 @@ private fun LineMarks(c: LineData) {
     val colors = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalAlignment = Alignment.CenterVertically) {
         if (c.cutN > 0) Mark(colors.error, colors.onError, cutWordsText(c.cutN), "${c.cutN}", icon = true)
-        if (c.beepN > 0) Mark(Feature.SUBTITLES.tint, Color(0xFF1B1B1B), bleepedWordsText(c.beepN), "♪ ${c.beepN}")
+        if (c.beepN > 0) Mark(Feature.SUBTITLES.tint, Feature.SUBTITLES.onTint, bleepedWordsText(c.beepN), "♪ ${c.beepN}")
         if (c.warn) Mark(colors.primary, colors.onPrimary, t("בדוק את הכתובית"), "!")
     }
 }
@@ -454,7 +458,7 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
             }
         }
         CompositionLocalProvider(LocalLayoutDirection provides if (data.ltr) LayoutDirection.Ltr else LayoutDirection.Rtl) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (w in data.words) {
                     WordChip(w, chosen == w.k && !quick) {
                         if (quick) {
@@ -500,35 +504,45 @@ private fun WordChip(w: WordData, chosen: Boolean, onClick: () -> Unit) {
     val amber = Feature.SUBTITLES.tint
     val shape = RoundedCornerShape(Radius.Control)
     val state = listOfNotNull(cutWordsText(1).takeIf { w.cut }, bleepedWordsText(1).takeIf { w.beeped }).joinToString(", ")
-    // Compact, close chips, as the subtitle window's; the chosen one has a thick ring, a bleeped one the bleeps' color all round it.
-    Surface(
-        color = if (w.cut) colors.error else colors.outlineVariant,
-        contentColor = if (w.cut) colors.onError else colors.onSurface,
-        shape = shape,
-        border = BorderStroke(
-            if (chosen || w.beeped) 2.dp else 1.dp,
-            if (chosen) colors.onSurface else if (w.beeped) amber else if (w.cut) colors.error else colors.outline,
-        ),
-        modifier = Modifier.testTag(Tags.word(w.k)),
+    // Compact, close chips, as the subtitle window's, each in a target of a finger's size; the chosen one has a thick ring, a
+    // bleeped one the bleeps' color all round it.
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .testTag(Tags.word(w.k))
+            .selectable(selected = chosen, interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { if (state.isNotEmpty()) stateDescription = state }
+            .heightIn(min = WordTouch)
+            .widthIn(min = WordTouch),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .clip(shape)
-                .selectable(selected = chosen, role = Role.Button, onClick = onClick)
-                .semantics { if (state.isNotEmpty()) stateDescription = state }
-                // A bleeped word is underlined in the bleeps' color (the web's `.word.beep`).
-                .drawBehind {
-                    if (w.beeped) {
-                        val h = 3.dp.toPx()
-                        drawRect(amber, Offset(0f, size.height - h), Size(size.width, h))
-                    }
-                }
-                .heightIn(min = WordChipHeight)
-                .widthIn(min = WordChipHeight)
-                .padding(horizontal = Space.M),
-            contentAlignment = Alignment.Center,
+        Surface(
+            color = if (w.cut) colors.error else colors.outlineVariant,
+            contentColor = if (w.cut) colors.onError else colors.onSurface,
+            shape = shape,
+            border = BorderStroke(
+                if (chosen || w.beeped) 2.dp else 1.dp,
+                if (chosen) colors.onSurface else if (w.beeped) amber else if (w.cut) colors.error else colors.outline,
+            ),
         ) {
-            Text(w.text, style = MaterialTheme.typography.bodyMedium, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
+            Box(
+                Modifier
+                    .clip(shape)
+                    .indication(press, ripple())
+                    // A bleeped word is underlined in the bleeps' color (the web's `.word.beep`).
+                    .drawBehind {
+                        if (w.beeped) {
+                            val h = 3.dp.toPx()
+                            drawRect(amber, Offset(0f, size.height - h), Size(size.width, h))
+                        }
+                    }
+                    .heightIn(min = WordChipHeight)
+                    .widthIn(min = WordChipHeight)
+                    .padding(horizontal = Space.M),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(w.text, style = MaterialTheme.typography.bodyMedium, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
+            }
         }
     }
 }

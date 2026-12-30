@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { canTranslate, guessLang, translatableFrom, translateAll } from '../lib/translate'
 import { lineTarget } from '../lib/linetranslate'
-import { mentions, knownOf } from '../lib/knownwords'
+import { mentions, knownOf, usableAnswer } from '../lib/knownwords'
 import { arrived, autoWork, bleepedTexts, checked, knownFromMasked, stopWaiting, type BleepCtx } from '../lib/retranslate'
 import type { Cue } from '../lib/subtitles'
 
@@ -115,7 +115,7 @@ export function useRetranslate(cues: Cue[], x: BleepCtx, maskOn: boolean, hidden
       const lost = knownFromMasked(latest.current.cues, latest.current.x)
       for (const c of check) {
         const got = c.ask.map((l) => answers.get(key(l)))
-        const passed = got.every((g) => !!g?.trim()) && !mentions(c.item.translation, [...knownOf([...c.same, ...(got as string[])]), ...lost])
+        const passed = got.every((g, i) => usableAnswer(g ?? '', c.ask[i].text, c.ask[i].to)) && !mentions(c.item.translation, [...knownOf([...c.same, ...(got as string[])]), ...lost])
         put(checked(latest.current.cues, c.item, passed, latest.current.x))
       }
       if (replaced) latest.current.notify(t('תרגום שתוקן ביד הוחלף בתרגום חדש, כי אי אפשר לדעת שהוא לא מציג את המילה המצופצפת.'))

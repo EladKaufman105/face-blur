@@ -139,7 +139,7 @@ class AutoTranslate(
             val lost = model.maskedPairs().flatMap { (before, after) -> KnownWords.lost(before, after) }
             for (c in plan.check) {
                 val answers = c.ask.map { alone[it] }
-                val passed = answers.all { it != null } &&
+                val passed = c.ask.indices.all { i -> answers[i]?.let { KnownWords.usableAnswer(it, c.ask[i].text, c.ask[i].to) } == true } &&
                     !KnownWords.mentions(c.work.translation, KnownWords.of(c.same + answers.filterNotNull()) + lost)
                 model.checked(c.work, passed)
             }

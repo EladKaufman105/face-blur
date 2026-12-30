@@ -152,7 +152,10 @@ object Align {
     fun says(text: String, words: List<SpokenWord>, bleeped: Set<Int>): Boolean {
         fun now(): Boolean {
             val keys = bleeped.mapNotNull { words.getOrNull(it) }.mapTo(HashSet()) { keyOf(it.text) }
-            return keys.isNotEmpty() && tokensOf(text).any { hit(it.t, keys) }
+            if (keys.isEmpty()) return false
+            // A number said with its digits apart ("050-1234567") is the same number.
+            val bare = keys.map { KnownWords.numbersOf(it).joinToString("") }.filter { it.length >= 4 }
+            return tokensOf(text).any { hit(it.t, keys) } || (bare.isNotEmpty() && KnownWords.numbersOf(text).any { n -> bare.any { it in n } })
         }
         return now() || inLegacy { now() }
     }

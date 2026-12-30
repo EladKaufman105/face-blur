@@ -2792,6 +2792,71 @@ class EditorController(
         return model.automaticSrtLeftOut()
     }
 
+    /** What of the video may show a bleeped word now: asked about before an export or a save, and again when the wait is over. */
+    fun maskGate() = MaskGate(
+        warned = maskWarned.mapTo(HashSet()) { "${it.id}\n${it.he}\n${it.en}" },
+        shown = if (audio.maskWords) emptySet() else model.bleeps.map { it.key to it.value }.toSet(),
+    )
+
+    /**
+     * Waits for the translations on their way, then asks again of what will be written.
+     * @return how many are left out, or null when it may show more than [confirmed] was asked about: then nothing is written.
+     */
+    suspend fun settleThenCheck(confirmed: MaskGate): Int? {
+        val left = autoTranslate.settle()
+        return left.takeUnless { maskGate().worseThan(confirmed) }
+    }
+
+    /** A video export held back because of [settleThenCheck]: the export sheet opens again. */
+    var askExportAgain by mutableStateOf(false)
+
+    /** "Save SRT" of the panel: here, so that it goes on when the panel is closed. */
+    var srtWaiting by mutableStateOf(false)
+        private set
+
+    /** How many subtitles the question before saving is about (0: bleeped words shown as they are); null: not asked. */
+    var srtAsk by mutableStateOf<Int?>(null)
+
+    /** What was saved (ok, what to say), or null. */
+    var srtResult by mutableStateOf<Pair<Boolean, String>?>(null)
+    private var srtJob: kotlinx.coroutines.Job? = null
+
+    fun askSrt() {
+        val warned = maskWarned.size
+        if (warned > 0 || srtShowsBleeps) srtAsk = warned
+    }
+
+    /**
+     * Saves the .srt files with [write] once the translations on their way are in; [confirmed]: what the person said yes to.
+     * [leftOut] words the note about translations that did not come.
+     */
+    fun saveSrtNow(confirmed: MaskGate, leftOut: (Int) -> String, write: suspend (String, List<com.elad.faceblur.subs.Srt.SrtFile>) -> Pair<Boolean, String>) {
+        srtAsk = null
+        if (srtJob?.isActive == true) return
+        srtJob = scope.launch {
+            srtWaiting = autoTranslate.coming.isNotEmpty()
+            val left = try { settleThenCheck(confirmed) } finally { srtWaiting = false }
+            if (left == null) {
+                srtAsk = maskWarned.size
+                return@launch
+            }
+            // Read in the same breath as the question was asked again.
+            val files = srtFiles()
+            val name = srtSaveName
+            srtResult = if (files.isEmpty()) {
+                false to t("אין טקסט בכתוביות לשמירה.")
+            } else {
+                val saved = write(name, files)
+                if (left > 0) saved.first to saved.second + "\n" + leftOut(left) else saved
+            }
+        }
+    }
+
+    fun cancelSrt() {
+        srtJob?.cancel()
+        srtWaiting = false
+    }
+
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
     val srtShowsBleeps get() = !audio.maskWords && model.bleeps.isNotEmpty()
 

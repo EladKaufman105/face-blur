@@ -55,6 +55,13 @@ const off = bleep(approved, [1], []).map((c) => (c.ok && !S.approved(c, words, n
 eq('2: forgotten while off', off[0].ok, undefined)
 const offOn = bleep(off, [], [1])
 eq('2: no approval comes back', [offOn[0].tr, offOn[0].ok, offOn[0].pend, shows(offOn, [1], 0)], ['my words', undefined, 'check', false])
+// A correction typed (and approved) while bleeped is not replaced by what was kept from before, when another bleep stays.
+let two = bleep(start, [], [1, 4])
+two = two.map((c) => (c.id === 1 ? { ...c, ...S.typedTr('Hello my dear friend') } : c))
+two = two.map((c) => (c.id === 1 ? { ...c, ok: S.approvalStamp(c, words, new Set([1, 4]), undefined, two) } : c))
+const one = bleep(two, [1, 4], [4])
+eq('2: the newer text stays', [one[0].tr, one[0].pend, shows(one, [4], 0)], ['Hello my dear friend', 'check', false])
+eq('2: and stays with no bleep left', bleep(one, [4], [])[0].tr, 'Hello my dear friend')
 // ---- 3: the typed one shows only after the check passes, and a new bleep runs it again
 const check = R.autoWork(done, x([1])).check[0]
 eq('3: fail keeps it hidden', [shows(R.checked(done, check, false, x([1])), [1], 1)], [false])
@@ -95,4 +102,19 @@ for (const t of ["Danny's here", 'say hi to DANNY!', 'Dani is late']) eq('mentio
 eq('stem', [K.mentions('The secrets are out', ['secret']), K.mentions('והסודות שלנו', ['סודות']), K.mentions('category', ['cat']), K.mentions('See you tomorrow', ['Danny', 'secret'])], [true, true, false, false])
 // ---- the mask to the translator
 eq('protect', [G.protectMask('שלום **** היקר'), G.restoreMask('**** x', 'to XXXX now'), G.restoreMask('**** x', 'to ***** now'), G.restoreMask('גודל', 'size XXXL')], ['שלום XXXX היקר', 'to **** now', 'to **** now', 'size XXXL'])
+// Joining a sentence that waits keeps it waiting (nothing stays hidden with nothing queued).
+const joined = S.mergeCues(now[0], now[1])
+eq('a joined waiting sentence waits', [joined.pend, !!joined.tr], ['translate', true])
+
+// ---- the check's words, with the vectors the app's KnownWordsTest reads too
+const V = JSON.parse(fs.readFileSync(path.join(__dirname, '../../shared/vectors/knownwords/check.json'), 'utf8'))
+const caught = ([a, t]) => K.mentions(t, K.knownOf([a]))
+eq('vectors: mentioned', V.mentioned.filter((p) => !caught(p)), [])
+eq('vectors: clear', V.clear.filter(caught), [])
+const spoken = (w) => [{ text: ' ' + w, start: 0, end: 1 }]
+eq('vectors: says', V.says.filter(([w, t]) => !S.saysBleeped(t, spoken(w), new Set([0]))), [])
+eq('vectors: says not', V.saysNot.filter(([w, t]) => S.saysBleeped(t, spoken(w), new Set([0]))), [])
+eq('vectors: usable answers', V.answers.usable.filter(([a, w, to]) => !K.usableAnswer(a, w, to)), [])
+eq('vectors: unusable answers', V.answers.unusable.filter(([a, w, to]) => K.usableAnswer(a, w, to)), [])
+
 console.log('retranslate ok')

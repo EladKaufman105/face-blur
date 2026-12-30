@@ -911,6 +911,7 @@ const EN: Record<string, string> = {
   'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. בטל את הצפצוף הזה.': 'The translation is not shown in the video and can\'t be approved: a bleep covers a word that isn\'t known. Take that bleep off.',
   'תרגום שתוקן ביד הוחלף בתרגום חדש, כי אי אפשר לדעת שהוא לא מציג את המילה המצופצפת.': 'A translation corrected by hand was replaced by a new one, as there is no telling it doesn\'t show the bleeped word.',
   'מחכה לתרגום…': 'Waiting for the translation…',
+  'בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.': 'Something changed while waiting, and a bleeped word may show. Check and confirm again.',
   'התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.': 'The translation of one sentence was not ready, so it was left out.',
   'התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.': 'The translation of %d sentences was not ready, so it was left out.',
   'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.': 'The translation is not shown in the video: the bleeped word appears in it. Fix it, or translate again.',

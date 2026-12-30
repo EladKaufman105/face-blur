@@ -72,6 +72,10 @@ val ColorScheme.isLight get() = background.luminance() > 0.5f
 val Feature.tint: Color
     @Composable get() = if (MaterialTheme.colorScheme.isLight) deep else color
 
+/** Text and icons on a fill of [tint]: white on the dark shade of the light theme, dark on the bright one. */
+val Feature.onTint: Color
+    @Composable get() = if (MaterialTheme.colorScheme.isLight) Color.White else Color(0xFF1B1B1B)
+
 /** Done, fine (the web's `--ok`). */
 val ColorScheme.ok: Color get() = if (isLight) Color(0xFF0B7A4B) else Color(0xFF4ADE9A)
 

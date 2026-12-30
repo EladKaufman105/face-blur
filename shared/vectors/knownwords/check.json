@@ -1,0 +1,22 @@
+{
+  "note": "The check of a translation after a bleep (web lib/knownwords.ts, app subs/KnownWords.kt). mentioned: [the engine's answer for the bleeped word, a translation that must be seen to mention it]. clear: pairs that must pass. says: [bleeped word as said, text that says it] for the older exact rule.",
+  "mentioned": [
+    ["Маша", "Я сказал Маше прийти"], ["Анна", "Я видел Анну"], ["Рон", "Я видел Рона"], ["Иван", "у Ивана дома"],
+    ["сука", "эти суки ушли"], ["сука", "сукой был"], ["блядь", "бляди"], ["собака", "собаку"], ["Аня", "у Ани дома"],
+    ["זונה", "אלה זונות"], ["כלבה", "איזה כלבות"], ["שרמוטה", "שרמוטות"], ["חברה", "חברת הייטק"], ["דני", "לדני יש"], ["ילדה", "הילדות"], ["מלך", "המלכים באו"], ["דן", "אמרתי לדן"],
+    ["whore", "those whores"], ["gay", "two gays"], ["cop", "the cops came"], ["Jew", "the Jews"], ["Ron", "Ron'll come"], ["Ron", "ask Ron—he knows"], ["Danny", "you know—Danny came"], ["Danny", "you know – Danny came"], ["Danny", "you know–Danny came"], ["Danny", "Danny's car"], ["Danny", "I saw Dani there"], ["Jean-Luc", "Jeanluc left"], ["Smith", "the Smith-Jones family"],
+    ["party", "the parties"], ["bitch", "bitches"], ["ass", "asses"], ["Al", "Al's car"],
+    ["مدرسة", "مدرستنا"], ["سارة", "قلت لسارة"], ["عاهرة", "عاهرات"], ["أحمد", "واحمد هنا"],
+    ["0501234567", "call 050-1234567"], ["050-1234567", "call 0501234567"], ["0501234567", "call 050 123 4567"], ["0501234567", "اتصل ٠٥٠١٢٣٤٥٦٧"]
+  ],
+  "clear": [
+    ["Danny", "See you tomorrow morning"], ["Маша", "Я сказал ему прийти"], ["דני", "נתראה מחר בבוקר"], ["محمد", "سنلتقي غدا صباحا"],
+    ["Police", "Please pay the bill"], ["secret", "a second chance"], ["Ann", "an apple"], ["Ron", "the rain stopped"], ["0501234567", "he is 5 and we are 12"], ["dog", "the door is open"], ["Иван", "иду домой"]
+  ],
+  "says": [["0501234567", "call 050-1234567"], ["050-1234567", "call 0501234567"], ["0501234567", "call 050 123 4567 now"]],
+  "saysNot": [["0501234567", "call 050-7654321"], ["12", "I have 1 or 2"]],
+  "answers": {
+    "usable": [["Danny", "דני", "en"], ["Маша", "מאשה", "ru"]],
+    "unusable": [["", "דני", "en"], ["123", "דני", "en"], ["דני", "דני", "en"], ["Danny דני", "דני", "en"], ["Danny", "Danny", "en"], ["...", "סוד", "en"]]
+  }
+}

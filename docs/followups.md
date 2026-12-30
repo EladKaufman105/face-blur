@@ -948,5 +948,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Translations after a bleep
 
-- A name written another way can pass the check of a typed translation (a transliteration the engine didn't pick: the check knows the engine's own translations of the bleeped words, the words that went from translations made again, and a capitalized Latin name's consonants). [app, web] (`subs/KnownWords.kt`, `lib/knownwords.ts`)
+- The check of a typed translation still passes: a bleeped word said by another word ("five" for 5, "slut" for שרמוטה, "wave" for the name Gal), an English irregular form, a name transliterated another way (the check knows the engine's own translations, the words that went from translations made again, and a capitalized Latin name's consonants), a form that differs in its first letter, and a number split over two bleeped words. [app, web] (`subs/KnownWords.kt`, `lib/knownwords.ts`)
 - A "Translate again" of the whole video that is running while a word is bleeped keeps its answers as made from the old text: they are hidden, and not queued again. [app, web] — queue them like the others.

@@ -1266,8 +1266,12 @@ class EditModel(
                 cs.forEach { it.pend = 0 }
                 continue
             }
+            // What a person wrote stays theirs: nothing kept from before takes its place. After an un-bleep it is only checked (or
+            // asked about); else it is made again from the masked text, which is said.
+            val byHand = cs.any { it.otherText.isNotBlank() && it.trm == null }
+            val mine = byHand && was.pend == 0 && cs.none { "**" in it.otherText } && onlyUnmasked(was.source, source)
             // Only when the sentence's text is another one now: with the same text what is there stays (a correction typed since).
-            val back = cs.map { c -> c.kept.lastOrNull { it.src == source } }
+            val back = cs.map { c -> c.kept.lastOrNull { it.src == source }?.takeIf { !byHand || it.tr == c.otherText } }
             if ((source != was.source || stale) && back.all { it != null }) {
                 for ((c, k) in cs.zip(back)) {
                     c.setOther(k!!.tr)
@@ -1286,11 +1290,45 @@ class EditModel(
             val spoken = cs.joinToString(" ") { it.srcText }.trim()
             val pend = when {
                 spoken.isEmpty() || !SubLanguages.translatesFrom(first.src, spoken, persian) -> 0
-                source != was.source || stale || was.pend == PEND_TRANSLATE -> PEND_TRANSLATE
+                !mine && (source != was.source || stale || was.pend == PEND_TRANSLATE) -> PEND_TRANSLATE
                 else -> PEND_CHECK
             }
             cs.forEach { it.pend = pend }
         }
+    }
+
+    /** Whether [now] is [was] with some of its masked words said again, and nothing else masked or changed. */
+    private fun onlyUnmasked(was: String, now: String): Boolean {
+        fun masks(s: String) = s.split(MASK).size
+        if (masks(now) >= masks(was)) return false
+        val m = Regex(was.split(MASK).joinToString("(.*?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL).matchEntire(now)
+        return m != null && m.groupValues.drop(1).none { MASK in it }
+    }
+
+    /**
+     * After the subtitles were cut or joined anew: a sentence that was waiting for its translation goes on waiting, so that
+     * nothing stays hidden with nothing queued. [waiting]: what [waitingNow] said before.
+     */
+    private fun requeue(waiting: List<Pair<Set<Int>, Before>>) {
+        if (waiting.isEmpty()) return
+        dirty()
+        val persian = persianDocument()
+        for (cs in sentences()) {
+            val words = cs.flatMap { it.wi.orEmpty() }.toSet()
+            val was = waiting.filter { (held, _) -> held.any { it in words } }.map { it.second }
+            if (was.isEmpty() || cs.none { it.otherText.isNotBlank() }) continue
+            val source = maskedSentence(cs.first(), true)
+            if (cs.all { it.otherText.isBlank() || translationShown(it, true) }) continue
+            val spoken = cs.joinToString(" ") { it.srcText }.trim()
+            val pend = if (spoken.isEmpty() || !SubLanguages.translatesFrom(cs.first().src, spoken, persian)) 0
+                else if (was.any { it.source == source && it.pend == PEND_CHECK }) PEND_CHECK else PEND_TRANSLATE
+            cs.forEach { it.pend = pend }
+        }
+    }
+
+    /** The waiting sentences, each by the recording's words it holds. */
+    private fun waitingNow(): List<Pair<Set<Int>, Before>> = sentences().filter { cs -> cs.any { it.pend != 0 } }.map { cs ->
+        cs.flatMap { it.wi.orEmpty() }.toSet() to Before(false, maskedSentence(cs.first(), true), cs.maxOf { it.pend })
     }
 
     /** A sentence of the automatic work: [source] masked, the translation it had ([other]), whether a person wrote that. */
@@ -1907,6 +1945,9 @@ class EditModel(
         if (cues.isEmpty()) return 0
         var kept = 0
         if (undoable) snapshot()
+        val waiting = waitingNow()
+        // What showed before a bleep stays with its sentence.
+        val keptTr = cues.groupBy { it.group }.mapValues { (_, cs) -> cs.sortedBy { it.startMs } }
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         val sorted = cues.sortedBy { it.startMs }
         for (c in sorted) groups.getOrPut(c.group) { ArrayList() } += c
@@ -1931,8 +1972,39 @@ class EditModel(
         }
         cues.clear()
         cues += out.sortedBy { it.startMs }
+        carryKept(keptTr)
+        requeue(waiting)
         changed()
         return kept
+    }
+
+    /**
+     * [Cue.kept] after a regrouping: it is each subtitle's part of a translation, so the parts that every old subtitle of a
+     * sentence has for one masked text are joined and shared out again over the new ones, by their words.
+     */
+    private fun carryKept(before: Map<Int, List<Cue>>) {
+        for ((group, old) in before) {
+            val now = cues.filter { it.group == group }.sortedBy { it.startMs }
+            if (now.isEmpty()) continue
+            // Cut as it was: as it was.
+            if (now.size == old.size && now.indices.all { now[it].srcText == old[it].srcText }) {
+                for ((c, o) in now.zip(old)) {
+                    c.kept = o.kept
+                    c.pend = o.pend
+                }
+                continue
+            }
+            val whole = old.first().kept.mapNotNull { k ->
+                val parts = old.map { c -> c.kept.lastOrNull { it.src == k.src } }
+                if (parts.any { it == null }) null else k.src to parts.map { it!! }
+            }
+            val sizes = now.map { Subtitles.words(it.srcText).size }
+            for (c in now) c.kept = emptyList()
+            for ((src, parts) in whole) {
+                val shared = Subtitles.spread(Subtitles.words(parts.joinToString(" ") { it.tr }), sizes)
+                now.forEachIndexed { i, c -> c.kept = (c.kept + Cue.Kept(src, shared[i], parts.first().trm, null)).takeLast(KEPT_MAX) }
+            }
+        }
     }
 
     /** Whether [pieces] are not the subtitles of [run] as they are (another count, text, time or words). */
@@ -1966,6 +2038,7 @@ class EditModel(
             if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans, x.said, x.off, x.over)) return -1
         }
         snapshot()
+        val waiting = waitingNow()
         // Splitting by hand ends the sentence there: what follows becomes a sentence of its own
         // (it keeps its own words per subtitle, and can get another speaker).
         val second = parts.last()
@@ -1974,6 +2047,7 @@ class EditModel(
         cues.remove(c)
         cues += parts
         cues.sortBy { it.startMs }
+        requeue(waiting)
         changed()
         return parts.last().id
     }
@@ -2054,6 +2128,7 @@ class EditModel(
         val i = sorted.indexOfFirst { it.id == id }
         if (i < 0 || i + 1 >= sorted.size) return false
         snapshot()
+        val waiting = waitingNow()
         val a = sorted[i]
         val b = sorted[i + 1]
         val m = Subtitles.merge(listOf(a, b))
@@ -2070,6 +2145,7 @@ class EditModel(
         a.words = m.words
         a.wi = m.wi
         cues.remove(b)
+        requeue(waiting)
         changed()
         return true
     }

@@ -18,6 +18,7 @@ import { giveUpHebrew } from '../lib/hebrewoffer'
 import { useTask } from '../lib/tasks'
 import { hiddenKind } from '../lib/linetranslate'
 import { afterBleeps, showsTr } from '../lib/retranslate'
+import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
 import { useRetranslate } from './useRetranslate'
 import { useLineTranslate } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
@@ -2334,10 +2335,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       : { ...c, ok: undefined, pend: c.ok.startsWith(AUTO) && c.tr && canTranslate() ? c.pend ?? 'check' : c.pend })))
   }, [cues, words, bleeped, orphans])
   // Read again after a wait, so the export is of what is there then.
-  const startExport = useRef<(left?: number) => void>(() => {})
+  const startExport = useRef<(left?: number, confirmed?: MaskGate) => void>(() => {})
+  const gate = () => maskGate(cues, { words, bleeped, orphans }, subStyle.maskBleeped !== false)
   const [waitingExport, setWaitingExport] = useState(false)
   useTask('retranslate-wait', waitingExport ? { kind: 'translate', label: t('מחכה לתרגום…'), progress: null } : null)
-  startExport.current = (left) => {
+  startExport.current = (left, confirmed) => {
       // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
       // Face detection still running (blur on): nothing partly blurred is ever exported, the button waits for it.
       if (tplBusy || soundBlocked || rerunProgress !== null) { setExportOpen(false); return }
@@ -2345,11 +2347,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
       setExportOpen(false)
       saveExportOptions(exportOpts)
-      // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one.
-      if (left === undefined && retr.coming.size > 0) {
+      // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one. (An MP3 has no text.)
+      if (left === undefined && retr.coming.size > 0 && exportOpts.format !== 'mp3') {
         if (waitingExport) return
+        const asked = gate()
         setWaitingExport(true)
-        void retr.settle().then((n) => { setWaitingExport(false); startExport.current(n) })
+        void retr.settle().then((n) => { setWaitingExport(false); startExport.current(n, asked) })
+        return
+      }
+      // The editor stayed open while it waited: asked again of what would be written now.
+      if (confirmed && worseThan(gate(), confirmed)) {
+        setExportOpen(true)
+        setNotice(t('בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.'))
         return
       }
       onExport({ translationsLeft: left, blur: analyzed, file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })

@@ -17,7 +17,7 @@ const STUB = () => {
     create: async () => ({ translate: async (s) => {
       window.__tr.push(s)
       const n = window.__tr.length
-      await new Promise((r) => setTimeout(r, localStorage.slow ? 8000 : 600))
+      await new Promise((r) => setTimeout(r, +localStorage.slow > 1 ? +localStorage.slow : localStorage.slow ? 8000 : 600))
       // A word on its own, as the check asks for it.
       if (!s.includes(' ')) return s.includes('סודות') ? 'secrets' : 'word' + n
       return 'english ' + n + (s.includes('XXXX') ? ' XXXX' : '')
@@ -132,6 +132,52 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await settled()
     if (!(await value()).includes('****')) fail('after reopening: ' + (await value()))
     has(await srt(), ['****'], ['סודות', 'נדבר', 'secrets'], 'reopened')
+    // ---- an edit while the .srt waits: asked again of what would be saved now, nothing downloaded
+    // The first line's words were never bleeped: each call here is a set of bleeps it has not had, so nothing kept comes back and
+    // its translation is made again (slowly).
+    const slowBleep = async (k) => {
+      await p.evaluate(() => { delete localStorage.slow })
+      await line(0)
+      await settled()
+      // (A translation the line shows, to start with.)
+      if (await p.$(open + ' .cue-tr-hidden')) {
+        await p.click(open + ' .tr-line')
+        await p.waitForFunction(() => !document.querySelector('.clip.open .cue-tr-hidden'))
+      }
+      await p.evaluate(() => { localStorage.slow = '1' })
+      await word(k)
+      await p.waitForFunction(() => document.querySelector('.clip.open .cue-tr-hidden')?.textContent.includes('מתרגם'))
+    }
+    // (The line's own words, each a letter short: whichever of them is bleeped, the warning is up.)
+    const misspell = async () => { await line(0); await p.fill(open + ' textarea >> nth=0', 'שלו לכול') }
+    let downloads = 0
+    await slowBleep(0)
+    p.on('download', () => downloads++)
+    await p.click('.srt-save')
+    await p.waitForTimeout(500)
+    await misspell()
+    await p.waitForSelector('.srt-ask', { timeout: 30000 })
+    if (downloads !== 0) fail('a .srt was saved without asking again')
+    await p.click('.srt-ask-no')
+    await p.click('.edit-tools .undo-btn')
+    // ---- the same while the video waits: the export sheet opens again with the warning, nothing exported
+    await slowBleep(1)
+    await p.click('button:has(.exp-label)')
+    await p.click('.export-go')
+    await p.waitForTimeout(500)
+    await misspell()
+    await p.waitForSelector('.export-sheet .mask-warn-ok', { timeout: 30000 })
+    if (!(await p.$('.editor'))) fail('the video was exported without asking again')
+    await F.closeSheet(p)
+    await p.click('.edit-tools .undo-btn')
+    // ---- an MP3 has no text: it does not wait
+    await slowBleep(0)
+    await p.click('button:has(.exp-label)')
+    await p.click('.export-sheet [role=radio]:has-text("MP3")')
+    // (A translation that takes longer than the wait for it: the MP3 is there all the same.)
+    await p.evaluate(() => { localStorage.slow = '120000' })
+    await p.click('.export-go')
+    await p.waitForSelector('.done-file', { timeout: 14000 })
     console.log('retranslate-ui ok')
   } catch (e) {
     console.log(logs.slice(-20).join('\n'))

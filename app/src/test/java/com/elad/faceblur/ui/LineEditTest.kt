@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import com.elad.faceblur.prefs.ThemeMode
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +53,26 @@ class LineEditTest {
 
     private fun setOpen() {
         rule.setContent { EditorTheme { Column(Modifier.verticalScroll(rememberScrollState())) { OpenLine(open, quick, actions()) } } }
+    }
+
+    @Test fun aWordIsAFingersTarget() {
+        setOpen()
+        for (k in 0..1) {
+            val b = rule.onNodeWithTag(Tags.word(k)).getBoundsInRoot()
+            assertTrue("word $k under 48 dp: $b", b.bottom - b.top >= 47.9.dp && b.right - b.left >= 47.9.dp)
+        }
+    }
+
+    /** Text on a button filled with a feature's color keeps 4.5:1, in the dark theme and in the light one. */
+    @Test fun textOnAFeaturesColorIsReadable() {
+        fun contrast(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+        val pairs = ArrayList<Pair<Color, Color>>()
+        rule.setContent {
+            for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) FaceBlurTheme(mode) { for (f in Feature.entries) pairs += f.tint to f.onTint }
+        }
+        rule.waitForIdle()
+        assertTrue(pairs.size >= Feature.entries.size * 2)
+        for ((fill, text) in pairs) assertTrue("$text on $fill: ${contrast(fill, text)}", contrast(fill, text) >= 4.5f)
     }
 
     @Test fun aLineIsOneTapTargetThatOpens() {

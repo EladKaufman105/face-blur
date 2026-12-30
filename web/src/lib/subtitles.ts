@@ -1,3 +1,4 @@
+import { numbersOf } from './knownwords'
 import type { CutMap } from './cutmap'
 import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_SAID_MIN_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
 import type { Envelope } from './silence'
@@ -77,7 +78,9 @@ export function mergeCues(a: Cue, b: Cue): Cue {
   const ma = made(a), mb = made(b)
   delete merged.trm
   delete merged.ok
-  delete merged.pend
+  // A translation on its way stays on its way: it is made again of the joined text.
+  if ((a.pend || b.pend) && tr) merged.pend = 'translate'
+  else delete merged.pend
   delete merged.kept
   if (tr !== undefined && ma !== undefined && mb !== undefined) merged.trs = [ma, mb].join(' ').trim()
   else delete merged.trs
@@ -575,7 +578,10 @@ export function approvalStamp(c: Cue, words: Word[], bleeped: Set<number>, orpha
 /** Whether [text] says a bleeped word of the video (a covered one too): a translation that does can't be approved. */
 export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): boolean {
   const keys = new Set([...withCovered(words, bleeped)].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
-  return keys.size > 0 && tokensOf(text).some((x) => hit(x.t, keys))
+  if (keys.size === 0) return false
+  // A number said with its digits apart ("050-1234567") is the same number.
+  const bare = [...keys].map((k) => numbersOf(k).join('')).filter((d) => d.length >= 4)
+  return tokensOf(text).some((x) => hit(x.t, keys)) || (bare.length > 0 && numbersOf(text).some((n) => bare.some((d) => n.includes(d))))
 }
 
 /**

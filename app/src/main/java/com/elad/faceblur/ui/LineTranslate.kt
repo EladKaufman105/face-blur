@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -93,7 +92,7 @@ internal fun TranslationLabelRow(state: LineTranslate, onTranslate: () -> Unit, 
             enabled = state == LineTranslate.READY,
             shape = PanelCorners,
             contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.XS),
-            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Feature.SUBTITLES.tint, contentColor = Color(0xFF1B1B1B)),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Feature.SUBTITLES.tint, contentColor = Feature.SUBTITLES.onTint),
             modifier = (if (shown) Modifier.testTag(Tags.LINE_TRANSLATE) else Modifier.alpha(0f).clearAndSetSemantics {}).heightIn(min = ButtonHeight),
         ) {
             Icon(AppIcons.Translate, null, Modifier.size(18.dp))

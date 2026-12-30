@@ -13,6 +13,7 @@ import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
+import { maskGate, worseThan } from '../lib/retranslate'
 import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, typedTr, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { hiddenKind } from '../lib/linetranslate'
 import { TrHidden, TrLabel, type LineTranslate } from './LineTranslate'
@@ -583,14 +584,19 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   const edit = (id: number, patch: Partial<Cue>) => onCues(cues.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   // The file has every word as typed: with bleeped words it asks first.
   const [srtAsk, setSrtAsk] = useState<false | 'edit' | 'shown' | 'mask'>(false)
-  const latestSrt = useRef(srtCues)
-  latestSrt.current = srtCues
+  // What the file is made of and asked about, as it is when the wait is over (the editor stays open meanwhile).
+  const latestSrt = useRef({ cues: srtCues, gate: () => maskGate(cues, { words, bleeped, orphans }, style.maskBleeped !== false) })
+  latestSrt.current = { cues: srtCues, gate: () => maskGate(cues, { words, bleeped, orphans }, style.maskBleeped !== false) }
   /** The file as the export has it, after the translations on their way. */
   const saveExported = async () => {
     setSrtAsk(false)
     if (!onSrtWait) return saveSrt(srtCues())
+    const asked = latestSrt.current.gate()
     await onSrtWait()
-    saveSrt(latestSrt.current())
+    const now = latestSrt.current.gate()
+    // It may show more than was asked about: asked again, nothing is saved.
+    if (worseThan(now, asked)) return setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
+    saveSrt(latestSrt.current.cues())
   }
   const saveSrt = (list: Cue[]) => {
     setSrtAsk(false)
