@@ -1679,7 +1679,8 @@ class EditModel(
         val parts = Subtitles.spread(Subtitles.words(translated), cs.map { Subtitles.words(it.srcText).size })
         cs.forEachIndexed { i, c ->
             // A manual subtitle (no language) gets one from the side it's written on.
-            if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).takeIf { it != "en" && it != "" } ?: "he" else "en"
+            // Persian is never translated, so a line that alone looks Persian here is Arabic.
+            if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }.takeIf { it != "en" && it != "" } ?: "he" else "en"
             if (intoEnglish) c.en = parts[i] else c.he = parts[i]
             c.trm = source
         }
