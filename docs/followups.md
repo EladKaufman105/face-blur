@@ -43,6 +43,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 
+- **Privacy.** iOS still has the web's old rules for translations: with a bleeped word, one the translator did not make from the text of now (typed or edited by hand, or with no source) can show, and merging subtitles gives an unknown or stale one a source (`trVisible` in `ios/ONIT/Features/Subs/SubsDerived.swift`, merge in `SubsAlign.swift`). The web and the app no longer do. [ios] (from #203, rounds 1 and 2) — port `trVisible` and the merge from `web/src/lib/subtitles.ts` (hand edits drop the source) and regenerate the fixtures.
+
 - Liquid Glass is off (`UIDesignRequiresCompatibility: true` in `ios/project.yml`) although the app is built with the iOS 26 SDK: the new look was never checked. [ios] — check the screens without the key and remove it (a later SDK ignores it).
 - Background processing (iOS 26) was never run on a device: the Live Activity, the software renderer's and the encoder's behaviour in the background, whisper.cpp on the CPU (speed, progress often enough not to be ended as stuck), memory. [ios] — test on an iPhone with iOS 26.
 - A mask can be picked from across a cut on the web (`maskIndex`), and on iOS when no face search was made (cuts are known only from the face analysis). [both] — never pick a mask from across a cut; find cuts without the face search.
@@ -186,16 +188,16 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
+- In a video with a bleep, a translation line corrected by hand is hidden, with no way to vouch for it and no count before export. [app] (from #203, round 2) — an explicit "I checked it, show it" per line, and a count on the export sheet.
+- After "Continue without translation" in a batch or template, a translation pack queued earlier for Wi-Fi stays queued (`ModelDownloads.kt:342`). [app] (from #203, round 2) — decide whether the answer should drop it.
+- `ModelDownloads.answer()` clears the question before it enqueues, so a waiter can see neither for a moment. [app] (from #203, round 2) — enqueue first, then clear.
+- Closing the editor in mid-translation leaves the subtitle choice "as spoken" when the project is opened again. [app] (from #203, round 2) — save the wanted choice when the translation is asked for.
+- No test drives `MainViewModel`: that closing the translation pack question starts neither a batch nor a template, a template's burn choice, and the saved subtitle choice read back on reopen. [app] (from #203, round 1) — a test that sets the batch setup state.
+- A batch in "auto" language (and a template applied in the editor) asks only for the Hebrew translation pack: on mobile data, where the rule does not let it through, an Arabic or Persian video is exported untranslated and flagged (the question is never asked mid-batch: it would stall it). [app] (from #201, round 2) — find the videos' languages before the start, or let the start question offer the other packs.
 - One-word subtitles in two languages lay out every word of both on each draw. [app] (from #204, round 1) — lay out only words wider than the line, or cache the heights per cue, style and size.
 - In one-word mode with two languages, a word that wraps over most of the frame (a 50-letter link at the largest size) keeps the other language's line off the frame for the whole subtitle. [app] (from #204, round 1) — cap the kept height so both places fit.
 - With subtitles split to one word and a translation of fewer words, a spoken word without a translated one is drawn a little lower or higher than its neighbours. [app] (from #204) — keep the translation's place empty there.
 - A one-word subtitle wider than the frame wraps on Android and runs past the sides on the web. [web] (from #204, round 1) — wrap it on the web too.
-- Closing the "Download on mobile data?" question without an answer starts the batch anyway, and its videos are exported untranslated (each one says so). [app] (from #201, round 2) — treat a close without an answer as "don't start", or say in the dialog that the batch runs without translation.
-- A batch in "auto" language asks only for the Hebrew translation pack, so on mobile data an Arabic video whose pack is over the limit is exported untranslated and flagged. [app] (from #201, round 2) — ask for the packs of all four languages at once, or ask per language when it is found.
-- "Some subtitles stayed in the spoken language" is also said when all of them did (a stopped translation; a line without letters counts as translated). [app] (from #201, round 2) — count only lines that were really translated and pass `partly` to `stopped()` in `EditorController.translateMissing`.
-- A late translation dropped because the sentence was edited or bleeped meanwhile isn't mentioned in the "Subtitles are ready" notice (the panel's untranslated count shows it). [app] (from #201, round 2) — count the drops with the skipped lines.
-- Running out of memory in the native translation engine is treated as a bad line, so the run goes on slowly line by line. [app] (from #201, round 2) — map `std::bad_alloc` to `OutOfMemoryError` in `translate_jni.cpp`.
-- The licence note says Bergamot is unmodified but for build files, but `ci/fetch-bergamot.sh` also removes one line of Marian's `logging.cpp`. [app] (from #201, round 2) — say so in the "bergamot" and Marian entries of `components.json` and in the script's header.
 - The home's projects section measures every visible row's date on each recomposition, also on each step of a running batch. [app] (from #162, round 2) — `remember` it by rows, width, density and language.
 - The home screen's contrast test compares the inherited text colour only with the page: not with the cards (`surfaceContainer`), and not the title's or the gear's drawn colour. [app] (from #160, round 1) — add the card pair and read the drawn colours.
 - An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
@@ -210,7 +212,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## CI & tests
 
 - `TwoLanguageWordsTest`'s picture strip asserts nothing and sorts after the 240 pictures the CI log prints. [app] (from #204, round 1) — give it an earlier name or drop it.
-- No test fails if `BatchRunner` stops turning off the per-video pack question or `TemplateRunner` stops carrying the translation note. [app] (from #201, round 2) — one batch or `applyProcessing` test with a missing pack.
 - `CLAUDE.md`'s Android build command lacks `bash ci/fetch-bergamot.sh`: the native build stops without it. [app] (from PR #201) — add it to the command.
 - The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
 - The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
@@ -867,6 +868,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - With the guides' menu open, a tap on the black area closes the menu but probably doesn't clear the selection, as a tap on the video does (`ClearTap.kt` keyed on `menu`). [app] — read the menu's state without restarting the gesture.
 - What counts as empty differs a little: on the black area a playing video goes on when a tap clears, a tap on a disabled button clears, and empty parts of the top bar and the strips don't. [app] — make them the same, or say so in `docs/parity.md`.
 - Not tested: the tablet layout, coming back from the background, leaving the full screen at the end, a rotated clip, the lower effect levels; and `tapclear.cjs` doesn't check that a tap on a timeline clip, subtitle or sound still selects it. [both] — add the cases.
+
+## Translation shown and hidden with bleeps (PR #203, review round 3): not fixed in the PR
+
+- No browser test types into a translation box (`Editor.tsx`, `EditorTabs.tsx`): going back to `{ tr }` there would bring back a privacy leak that `splitmask.cjs` (library only) wouldn't catch. [web] — with a stubbed translator, type in both boxes, bleep a word, check the note and the .srt. Do this one first.
+- Without a bleep, an outdated (hidden) translation can show again after its subtitle is joined with one of unknown source (`mergeCues`). [web] — keep a joined `trm` for the no-bleep check only.
+- Where the browser has no translator the note always blames a bleeped word, also when the translation is hidden because the text changed. [web] — word it by whether anything is bleeped.
+- `ios/scripts/make_fixtures_subs_speak_translate.mjs` still calls the web's old signature without `bleeped`, and its cases set only `trm`: a regeneration would test only the no-bleep rule. [ios] — part of the port of the rule (see Privacy).
+- The comment "Stricter than the web app's `trVisible`" (`EditModel.kt`) is out of date: the rule is the same now. [app] — reword.
 
 ## The small speech models' phone trial (PR #202): not fixed in the PR
 

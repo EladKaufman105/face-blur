@@ -1,6 +1,7 @@
 package com.elad.faceblur.project
 
 import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.edit.SubTiming
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.subs.SubtitleStyle
@@ -35,7 +36,11 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     // The safe zone's view aid stays as it was left, per project: on or off, and the platform (never in the export).
     .put("safeZone", JSONObject().put("on", safeZoneOn).put("platform", safePlatform.name).put("mirrored", safeMirrored))
     // What the subtitles are translated into (kept so "complete translation" after reopening keeps the language).
-    .also { o -> translateTo?.let { o.put("translateTo", it) } }
+    // (Saving keeps the fields it isn't given: a choice that was taken back is written as "".)
+    .put("translateTo", translateTo.orEmpty())
+    // Which subtitles this video shows, when it has a choice of its own, and whether the person picked it.
+    .put("subsShow", subsShow?.name.orEmpty())
+    .put("subsPicked", subsPicked)
     // The decoded sound's name (a file in the cache with the original voice): kept so deleting the project deletes it, whether or not the video can still be opened.
     .also { o -> soundKey?.let { o.put("soundKey", it) } }
 
@@ -43,6 +48,9 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
 fun subTimingOf(j: JSONObject): SubTiming = j.optJSONObject("timing").let { o ->
     SubTiming(SubTiming.snapShift((o?.optInt("shiftMs") ?: 0).toFloat()), o?.optBoolean("noGaps") == true)
 }
+
+/** The video's own subtitle choice, as [projectFields] wrote it (null: none). */
+fun subsShowOf(j: JSONObject): SubLang? = SubLang.entries.firstOrNull { it.name == j.optString("subsShow") }
 
 /** The holes seen, as [projectFields] wrote them. */
 fun seenHolesOf(j: JSONObject): List<List<Int>> = j.optJSONArray("seenHoles")?.let { a ->

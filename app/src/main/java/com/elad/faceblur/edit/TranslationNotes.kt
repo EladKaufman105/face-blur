@@ -20,10 +20,13 @@ object TranslationNotes {
             Translator.Reason.DOWNLOAD -> t("התרגום לא נוצר: הורדת חבילת התרגום לא הצליחה.")
             else -> t("התרגום לא הצליח.")
         }
-        return why + " " + if (partly) t("חלק מהכתוביות נשארו בשפת הדיבור.") else t("הכתוביות נשארו בשפת הדיבור.")
+        return why + " " + left(partly)
     }
 
-    fun stopped(): String = t("התרגום נעצר.") + " " + t("חלק מהכתוביות נשארו בשפת הדיבור.")
+    /** [partly]: as in [failed]. */
+    fun stopped(partly: Boolean): String = t("התרגום נעצר.") + " " + left(partly)
+
+    private fun left(partly: Boolean) = if (partly) t("חלק מהכתוביות נשארו בשפת הדיבור.") else t("הכתוביות נשארו בשפת הדיבור.")
 
     fun skipped(n: Int): String =
         if (n == 1) t("משפט אחד לא תורגם, והוא נשאר בשפת הדיבור.") else t("%d משפטים לא תורגמו, והם נשארו בשפת הדיבור.").format(n)

@@ -41,10 +41,15 @@ object TemplateRunner {
                     notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
                 } else {
                     // Skipped or cancelled: the run is this video's own, it stops with it.
-                    ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
-                        // The default tier, only if its file is installed (a template or a batch never downloads).
-                        ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
-                        ctrl.awaitIdle()
+                    ctrl.showNewTranslations = false
+                    try {
+                        ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
+                            // The default tier, only if its file is installed (a template or a batch never downloads).
+                            ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
+                            ctrl.awaitIdle()
+                        }
+                    } finally {
+                        ctrl.showNewTranslations = true
                     }
                     if (ctrl.model.cues.isEmpty()) {
                         notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")

@@ -21,8 +21,14 @@ export interface Cue {
    */
   wi?: number[]
   /**
-   * The text its translation was made from (the masked text, as the video shows it). The translation shows only while that is
-   * what the subtitle shows now (see [trVisible]); with no bleeped words that is the text itself.
+   * The text the translator made its translation from (the masked text, as the video showed it). Only the translator
+   * writes it (and [mergeCues] of two such); typing in the translation takes it away (see [typedTr]). In a video with
+   * a bleep the translation shows only while this is what the subtitle shows (see [trVisible]).
+   */
+  trs?: string
+  /**
+   * The source as projects saved before [trs] kept it. Hand edits left it standing, so it is not believed once the
+   * video has a bleep; with none, it still tells a translation of an older text.
    */
   trm?: string
 }
@@ -51,14 +57,18 @@ export function cueRoom(cues: Cue[], c: Cue, duration: number): [number, number]
 }
 
 /**
- * [a] and the cue after it as one: the text and the words of both. The translation is joined with the texts it was made
- * from, so it shows only if the masked text of the result is what they make together (see [trVisible]).
+ * [a] and the cue after it as one: the text and the words of both. The joined translation says what it was made from
+ * only if the translator made every translated piece of it ([Cue.trs]; a piece without a translation gives its text);
+ * otherwise it has no source, and a bleep hides it (see [trVisible]).
  */
 export function mergeCues(a: Cue, b: Cue): Cue {
   const tr = a.tr || b.tr ? [a.tr ?? '', b.tr ?? ''].join(' ').trim() : undefined
   const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...new Set([...cueWi(a), ...cueWi(b)])] }
-  if (tr !== undefined) merged.trm = [a.trm ?? a.text, b.trm ?? b.text].join(' ').trim()
-  else delete merged.trm
+  const made = (c: Cue) => (c.tr ? c.trs : c.text)
+  const ma = made(a), mb = made(b)
+  delete merged.trm
+  if (tr !== undefined && ma !== undefined && mb !== undefined) merged.trs = [ma, mb].join(' ').trim()
+  else delete merged.trs
   return merged
 }
 
@@ -361,7 +371,7 @@ export const mendedSpan = (w: Word): [number, number] => [w.start, Math.max(w.en
  */
 export function dropCutWords(cues: Cue[], cuts: CutMap, words: Word[] = [], textOf?: (c: Cue) => string): Cue[] {
   // The text swapped for the masked one keeps what the translation was made from (so it shows only where it can't give a word away).
-  const as = (c: Cue, text: string): Cue => (text === c.text ? c : { ...c, text, trm: c.tr ? (c.trm ?? c.text) : c.trm })
+  const as = (c: Cue, text: string): Cue => (text === c.text ? c : { ...c, text, trm: c.tr ? (c.trs ?? c.trm ?? c.text) : c.trm })
   if (cuts.empty) return textOf ? cues.map((c) => as(c, textOf(c))) : cues
   const out: Cue[] = []
   for (const c of cues) {
@@ -379,7 +389,7 @@ export function dropCutWords(cues: Cue[], cuts: CutMap, words: Word[] = [], text
     const bt = shown.length === toks.length ? shown : toks
     let text = ''
     keep.forEach((i, j) => { text += (j > 0 ? base.slice(i > 0 ? bt[i - 1].i + bt[i - 1].t.length : 0, bt[i].i) : '') + bt[i].t })
-    out.push({ ...c, text, tr: undefined, trm: undefined, wi })
+    out.push({ ...c, text, tr: undefined, trs: undefined, trm: undefined, wi })
   }
   return out
 }
@@ -489,15 +499,22 @@ export function toSrt(cues: Cue[]): string {
  * What the video shows of [c] ([text]: its text with the bleeped words masked): the text, the translation or both. The
  * translation shows only where it can't give a masked word away (see [trVisible]; [maskOn] false: the words show as said).
  */
-export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn = true): string {
+export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn: boolean, bleeped: boolean): string {
   const tr = c.tr?.trim()
   if (!tr || !show || show === 'src') return text
-  if (maskOn && !trVisible(c, text)) return text
+  if (maskOn && !trVisible(c, text, bleeped)) return text
   return show === 'tr' ? tr : text + '\n' + tr
 }
 
-/** Whether [c]'s translation may show next to [masked] (what the subtitle shows now): it was made from exactly that text. */
-export const trVisible = (c: Cue, masked: string) => !c.tr || (c.trm ?? c.text) === masked
+/**
+ * Whether [c]'s translation may show next to [masked] (what the subtitle shows now). [bleeped]: the video has a bleeped
+ * word; then only one the translator made from exactly that text ([Cue.trs]), as the app's: any other may say the word.
+ * With no bleep, one without a source (typed by hand) shows too.
+ */
+export const trVisible = (c: Cue, masked: string, bleeped: boolean) => !c.tr || (bleeped ? c.trs : c.trs ?? c.trm ?? c.text) === masked
+
+/** What typing [tr] as a subtitle's translation changes: it is no longer the translator's. */
+export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined })
 
 /**
  * A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case.
@@ -1247,8 +1264,8 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   const next = w2.map((k) => words[k]?.start).find((x) => x !== undefined && x > cue.start && x < cue.end)
   let t = next ?? cue.start + len * (textA.length / (textA.length + textB.length))
   t = Math.min(cue.end - 0.2, Math.max(cue.start + 0.2, t))
-  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trm: undefined, wi: w1 }
-  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trm: undefined, wi: w2, speaker: cue.speaker }
+  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trs: undefined, trm: undefined, wi: w1 }
+  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trs: undefined, trm: undefined, wi: w2, speaker: cue.speaker }
   if (bleeped && bleeped.size > 0) {
     const was = analyse(cue, words, bleeped, orphans)
     const a = analyse(first, words, bleeped, orphans), b = analyse(second, words, bleeped, orphans)
