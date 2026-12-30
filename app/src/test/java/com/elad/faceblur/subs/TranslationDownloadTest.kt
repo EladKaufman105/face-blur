@@ -236,9 +236,9 @@ class TranslationDownloadTest {
         assertEquals("Hello", ctrl.model.exportCues(true).single().en)
     }
 
-    /** The bleeped word typed a letter short: the warning's case. */
+    /** The bleeped word typed another way: the warning's case. */
     private fun misspell(ctrl: EditorController) {
-        ctrl.model.setCueTexts(ctrl.model.cues.single().id, "שלום דנ", ctrl.model.cues.single().en)
+        ctrl.model.setCueTexts(ctrl.model.cues.single().id, "שלום היי לדן", ctrl.model.cues.single().en)
         assertTrue(ctrl.maskGate().warned.isNotEmpty())
     }
 
@@ -523,6 +523,8 @@ class TranslationDownloadTest {
         val group = whole.group
         ctrl.model.toggleBleep(whole.id, 1)
         ctrl.model.regroup(SplitRule(words = 1))
+        // It goes on waiting for its automatic translation after the regroup; the button is what is tested here.
+        ctrl.model.cues.forEach { it.pend = 0 }
         val sentence = ctrl.model.cues.filter { it.group == group }
         // (Regrouping makes new subtitles: the one tapped is the sentence's first.)
         val id = sentence.minBy { it.startMs }.id
