@@ -12,7 +12,7 @@ enum class Plural { ZERO, ONE, TWO, FEW, MANY, OTHER }
 
 /**
  * A UI language and everything that differs between languages. The app is written in Hebrew, so Hebrew has no table; every other
- * language is a table keyed by the Hebrew text (English.kt, Arabic.kt) and an entry here. Nothing else should ask which language
+ * language is a table keyed by the Hebrew text (English.kt, Arabic.kt, Russian.kt) and an entry here. Nothing else should ask which language
  * it is, unless the question is really about that language (e.g. the Hebrew speech model).
  */
 enum class Lang(
@@ -51,6 +51,11 @@ enum class Lang(
         "ar", "العربية", true, "#ar", { Arabic },
         plural = ::arabicPlural, forms = { ArabicPlurals }, uiFont = "fonts/rubik_arabic.ttf", formatLocale = Locale.US, joinedLetters = true,
         dateLocale = Locale("ar"), dayPattern = "d MMM", dayYearPattern = "d MMM yyyy",
+    ),
+    RU(
+        "ru", "Русский", false, "#ru", { Russian },
+        plural = ::russianPlural, forms = { RussianPlurals },
+        dateLocale = Locale("ru"), dayPattern = "d MMM", dayYearPattern = "d MMM yyyy", batchDayPattern = "d MMM" to "d MMM yyyy",
     ),
     ;
 
@@ -91,6 +96,13 @@ private fun arabicPlural(n: Int): Plural = when {
     else -> Plural.OTHER
 }
 
+/** Russian's rule (CLDR, whole numbers): 1, 21, 31…; 2-4, 22-24…; all the rest. 11-14 count with the rest. */
+private fun russianPlural(n: Int): Plural = when {
+    n % 10 == 1 && n % 100 != 11 -> Plural.ONE
+    n % 10 in 2..4 && n % 100 !in 12..14 -> Plural.FEW
+    else -> Plural.MANY
+}
+
 /**
  * UI language. The app is written in Hebrew: every user-facing string is its own Hebrew text,
  * passed through [t], which looks up the selected language's version. Reading
@@ -125,4 +137,8 @@ fun t(he: String): String {
  * count), in the form the language has for [n]. Both are Hebrew texts with their entries in the tables; [args] fill any other `%s`.
  */
 fun tn(n: Int, one: String, many: String, vararg args: Any): String =
-    if (n == 1) t(one).format(*args) else (I18n.lang.countForm(many, n) ?: t(many)).also { I18n.keepDigits() }.format(n, *args)
+    if (n == 1) t(one).format(*args) else tc(n, many, *args)
+
+/** A count that has no text of its own for 1: [many] (which has `%d` for [n]), in the form the language has for [n]. */
+fun tc(n: Int, many: String, vararg args: Any): String =
+    (I18n.lang.countForm(many, n) ?: t(many)).also { I18n.keepDigits() }.format(n, *args)

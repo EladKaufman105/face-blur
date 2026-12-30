@@ -2,6 +2,7 @@ package com.elad.faceblur.ui
 
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.i18n.tn
 import com.elad.faceblur.project.ProjectMeta
 import java.util.Calendar
 import java.util.Date
@@ -19,21 +20,20 @@ internal data class PillSpec(val kind: PillKind, val text: String)
  */
 internal fun projectPills(p: ProjectMeta): List<PillSpec> {
     val out = ArrayList<PillSpec>()
-    fun count(n: Int, one: String, many: String) = if (n == 1) one else many.format(n)
     if (p.unfinished) out += PillSpec(PillKind.UNFINISHED, t("זיהוי הפנים לא הסתיים"))
     // Without face detection and no blur added by hand: "subtitles only" when it has subtitles.
     if (p.subtitlesOnly && p.blurs == 0) {
         if (p.cues > 0) out += PillSpec(PillKind.SUBS, t("כתוביות בלבד"))
     } else {
-        if (p.blurs > 0) out += PillSpec(PillKind.BLURS, count(p.blurs, t("טשטוש אחד"), t("%d טשטושים")))
-        if (p.cues > 0) out += PillSpec(PillKind.SUBS, count(p.cues, t("כתובית אחת"), t("%d כתוביות")))
+        if (p.blurs > 0) out += PillSpec(PillKind.BLURS, tn(p.blurs, "טשטוש אחד", "%d טשטושים"))
+        if (p.cues > 0) out += PillSpec(PillKind.SUBS, tn(p.cues, "כתובית אחת", "%d כתוביות"))
     }
-    if (p.bleeped > 0) out += PillSpec(PillKind.BLEEPED, count(p.bleeped, t("מילה מצופצפת"), t("%d מצופצפות")))
+    if (p.bleeped > 0) out += PillSpec(PillKind.BLEEPED, tn(p.bleeped, "מילה מצופצפת", "%d מצופצפות"))
     // "\u200F" (invisible) keeps these apart from "רקע" and "שינוי קול" elsewhere, which read differently in English.
     if (p.voice) out += PillSpec(PillKind.VOICE, t("שינוי קול\u200F"))
-    if (p.sounds > 0) out += PillSpec(PillKind.SOUNDS, count(p.sounds, t("צליל אחד"), t("%d צלילים")))
+    if (p.sounds > 0) out += PillSpec(PillKind.SOUNDS, tn(p.sounds, "צליל אחד", "%d צלילים"))
     if (p.background) out += PillSpec(PillKind.BACKGROUND, t("רקע\u200F"))
-    if (p.removed > 0) out += PillSpec(PillKind.CUTS, count(p.removed, t("חיתוך אחד"), t("%d חיתוכים")))
+    if (p.removed > 0) out += PillSpec(PillKind.CUTS, tn(p.removed, "חיתוך אחד", "%d חיתוכים"))
     if (out.isEmpty()) out += PillSpec(PillKind.NONE, t("עדיין בלי עריכות"))
     return out
 }

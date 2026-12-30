@@ -68,7 +68,7 @@ object Srt {
         val h = ms / 3_600_000
         val m = ms / 60_000 % 60
         val s = ms / 1000 % 60
-        return "%02d:%02d:%02d,%03d".format(h, m, s, ms % 1000)
+        return String.format(java.util.Locale.US, "%02d:%02d:%02d,%03d", h, m, s, ms % 1000)
     }
 
     /** SubRip text for one language (cues without text in it are skipped). */

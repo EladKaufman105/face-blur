@@ -24,6 +24,15 @@ class AppPrefs(context: Context) {
     companion object {
         private const val FILE = "faceblur"
 
+        /**
+         * What a run of the app leaves in its files (the models folder: every run since it exists; the rest: older ones). Only
+         * the app's own names: libraries write there too, also before the first open.
+         */
+        private val LEFT_BY_A_RUN = setOf(
+            "models", "projects", "fonts", "sfx", "backgrounds", "subs-jobs", "watermark.png", "last_crash.txt",
+            "retinaface_mv2.onnx", "face_detection_yunet_2023mar.onnx", "human_segmentation_pphumanseg_2023mar.onnx",
+        )
+
         /** For a service that runs with no screen (the process was restarted): the saved language, when there is one. Decides nothing. */
         fun applySavedLang(context: Context) {
             val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("lang", null)
@@ -161,9 +170,13 @@ class AppPrefs(context: Context) {
         return chosen
     }
 
-    /** Anything saved by an earlier run, or the app was updated since it was installed. */
+    /**
+     * A setting saved by an earlier run, or an update of an app that has run: an update or "clear data" before the first open
+     * leaves no trace of a run, and then the phone's language counts.
+     */
     private fun usedBefore(context: Context): Boolean = sp.all.isNotEmpty() || runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime }
+        context.packageManager.getPackageInfo(context.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } &&
+            context.filesDir.list().orEmpty().any { it in LEFT_BY_A_RUN }
     }.getOrDefault(false)
 
     /** The phone's languages in the order set on it (not the app process's, which follows nothing of ours). */

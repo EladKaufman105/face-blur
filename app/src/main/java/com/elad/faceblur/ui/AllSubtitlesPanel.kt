@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.i18n.tc
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -200,9 +201,9 @@ private fun SplitUnit(byChars: Boolean, width: Dp, style: TextStyle, onPick: (Bo
 /** What a chip says to a screen reader: its number alone doesn't name the unit. */
 private fun lengthName(rule: SplitRule): String = when {
     rule.isSentence -> t("משפט שלם")
-    rule.chars > 0 -> t("עד %d תווים").format(rule.chars)
+    rule.chars > 0 -> tc(rule.chars, "עד %d תווים")
     rule.words == 1 -> t("עד מילה אחת")
-    else -> t("עד %d מילים").format(rule.words)
+    else -> tc(rule.words, "עד %d מילים")
 }
 
 /**

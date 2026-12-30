@@ -49,8 +49,8 @@ android {
         versionName = (findProperty("versionName") as String?) ?: "0.0.0-dev"
         ndk { abiFilters += abiList }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The app speaks Hebrew, English and Arabic: other languages' library strings are left out.
-        resourceConfigurations += listOf("en", "iw", "he", "ar")
+        // The app speaks Hebrew, English, Arabic and Russian: other languages' library strings are left out.
+        resourceConfigurations += listOf("en", "iw", "he", "ar", "ru")
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_static")
