@@ -535,6 +535,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .clip.closed { padding: 0; background: none; gap: 0; }
 .clip.closed.now { outline: none; }
 .clip.closed .cue-mask-warn, .clip.closed .cue-tr-hidden { padding-inline: 4px; }
+.clip.closed .cue-tr-hidden { margin-top: 4px; }
 .word-pick { display: grid; gap: var(--space-2); }
 .word-pick-head { display: flex; align-items: center; gap: var(--space-2); }
 .word-pick-head .grow { flex: 1; min-width: 0; }
@@ -1178,6 +1179,15 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .cue-props.in-sheet { background: none; border: 0; padding: 0; }
 .cue-field { display: grid; gap: 4px; }
 .cue-prop-row { gap: var(--space-2); align-items: center; }
+/* The translation field's label, with "Translate" at its end; the split card's word chips. */
+.tr-label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: 2px; }
+.tr-label .small-btn, .cue-tr-hidden .small-btn { display: inline-flex; align-items: center; gap: 6px; }
+.cue-tr-hidden .small-btn { margin-top: 6px; }
+.cue-split-card { display: grid; gap: 6px; background: var(--surface-2); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); padding: var(--space-2); }
+.cue-split-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.cue-split-word { min-height: 38px; min-width: 38px; padding: 4px 10px; border: 1px solid var(--outline); border-radius: var(--radius-control); background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+.cue-split-word:disabled { color: var(--text-2); border-style: dashed; }
+.cue-sheet-head { gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .cue-props.in-side { background: none; border: 0; padding: 0; }
 .cue-side { display: grid; gap: var(--space-3); }
 .btn.danger { color: #e5484d; }

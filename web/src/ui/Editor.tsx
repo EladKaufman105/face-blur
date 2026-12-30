@@ -16,6 +16,8 @@ import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } 
 import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
 import { giveUpHebrew } from '../lib/hebrewoffer'
 import { useTask } from '../lib/tasks'
+import { hiddenKind } from '../lib/linetranslate'
+import { useLineTranslate } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -50,7 +52,7 @@ import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, typedTr, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCue, splitCueAtTime, approvalStamp, approved, typedTr, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -770,7 +772,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         // What is hidden is decided on the stored subtitle (a typed line's words go by its time); only its times here are the shown ones.
         const own = state.current.cues.find((c) => c.id === cue.id) ?? cue
         const text = state.current.subStyle.maskBleeped === false ? own.text : maskCue(own, state.current.words, state.current.bleeped, state.current.orphans)
-        const blocks = shownText(own, text, st.show, st.maskBleeped !== false, state.current.bleeped.size > 0).split('\n')
+        const blocks = shownText(own, text, st.show, st.maskBleeped !== false, state.current.bleeped.size > 0, approved(own, state.current.words, state.current.bleeped, state.current.orphans, state.current.cues)).split('\n')
         const sayEnd = cue.shown?.sayEnd ?? cue.end
         const said = st.show === 'tr' ? null : cueWordTimes(text, own.wi, state.current.words, own.start, own.end)
         const times = st.show === 'tr' ? [] : [said && state.current.showView.words(said, { start: cue.start, end: cue.end, sayEnd })]
@@ -2051,6 +2053,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const n = cueWi(selCue).filter((k) => bleeped.has(k) && !cues.some((c) => c.id !== selCue.id && cueWi(c).includes(k))).length
     if (n > 0) setNotice(n === 1 ? t('הכתובית נמחקה. מילה מצופצפת אחת נשארת מצופצפת בסאונד.') : t('הכתובית נמחקה. %d מילים מצופצפות נשארות מצופצפות בסאונד.', n))
   }
+  /** Split before the word at [at] of the selected subtitle's text (its properties' word chips). */
+  const splitSelAt = (at: number) => {
+    if (!selCue) return
+    const parts = splitCue(selCue, at, words, bleeped, orphans)
+    if (!parts) { setNotice(t('אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת')); return }
+    setCuesH(cues.flatMap((c) => (c.id === selCue.id ? parts : [c])), true)
+  }
   const patchCue = (patch: Partial<Cue>) => { if (selCue) setCuesH(cues.map((c) => (c.id === selCue.id ? { ...c, ...patch } : c))) }
   const bleepMarks = useMemo(() => bleepRanges(words, bleeped), [words, bleeped])
   const cueSpeakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
@@ -2279,11 +2288,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** A subtitle's text with the bleeped words hidden (unless they're to show as said). */
   const masked = (c: Cue) => (subStyle.maskBleeped === false ? c.text : maskCue(c, words, bleeped, orphans))
   /** What the video shows of a subtitle: its masked text, and its translation where that can't give a masked word away. */
-  const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0)
+  const okd = (c: Cue) => approved(c, words, bleeped, orphans, cues)
+  const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0, okd(c))
   /** The subtitles as the video and the .srt file have them: the words cut out of the video taken out first (a translation goes with them), then what shows. */
-  const exportedCues = () =>
+  const exportedCues = () => {
+    // An approval is of the whole subtitle: asked before its text is swapped for the masked one.
+    const ok = new Set(cues.filter(okd).map((c) => c.id))
     // The masking is the preview's (decided on the whole subtitle); the cut words are taken out of that, and it is never masked again.
-    atShownTimes(dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0) })), cues, words, cuts, subTiming, dur)
+    return atShownTimes(dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0, ok.has(c.id)) })), cues, words, cuts, subTiming, dur)
+  }
   /** The subtitles whose text was edited so that a bleeped word of theirs may show (see [maskWarning]). */
   // Only the subtitles that changed are checked again (a cue object is replaced when it is edited).
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
@@ -2294,6 +2307,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const by = warnCache.current.byCue
     return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
   }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
+  const lineCtx = { cues, words, bleeped, maskOn: subStyle.maskBleeped !== false, orphans }
+  const lineTr = useLineTranslate(lineCtx, subsBusy || tplBusy, (next) => setCuesH(next, true), setNotice)
+  /** "I checked, show it": this translation as it is now, one undo step. */
+  const approveTr = (id: number) => setCuesH(cues.map((c) => (c.id === id ? { ...c, ok: approvalStamp(c, words, bleeped, orphans, cues) } : c)), true)
+  // An approval that no longer matches is forgotten, so going back to what was approved asks again.
+  useLayoutEffect(() => {
+    if (cues.every((c) => !c.ok || approved(c, words, bleeped, orphans, cues))) return
+    setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans, cues) ? c : { ...c, ok: undefined })))
+  }, [cues, words, bleeped, orphans])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: atShown(selCue),
@@ -2305,7 +2327,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     sheet: phone,
     speakers: cueSpeakers > 1 ? cueSpeakers : 0,
     warn: maskWarned.some((c) => c.id === selCue.id),
-    trHidden: subStyle.maskBleeped !== false && !!selCue.tr && !trVisible(selCue, maskCue(selCue, words, bleeped, orphans), bleeped.size > 0),
+    trHidden: hiddenKind(selCue, lineCtx),
+    trState: lineTr.state(selCue),
+    onTranslate: () => lineTr.run(selCue.id),
+    onApprove: () => approveTr(selCue.id),
+    onSplitAt: (at: number) => splitSelAt(at),
     color: subStyle.color,
     chosen: subStyle.speakerColors,
     onStart: () => cueEdgeHere(true),
@@ -2624,6 +2650,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             file={file}
             cues={cues}
             onCues={setCuesH}
+            line={lineTr}
+            onApprove={approveTr}
             words={words}
             onReplace={replaceSubs}
             bleeped={bleeped}

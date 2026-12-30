@@ -148,6 +148,15 @@ object Align {
         return (listOf(n) + parts(n).filter { it.isNotEmpty() }).any { p -> hitForms(p).any { f -> keys.contains(f) } }
     }
 
+    /** Whether [text] says one of the [bleeped] words of [words] as it is (with a Hebrew prefix too): the web's `says`. */
+    fun says(text: String, words: List<SpokenWord>, bleeped: Set<Int>): Boolean {
+        fun now(): Boolean {
+            val keys = bleeped.mapNotNull { words.getOrNull(it) }.mapTo(HashSet()) { keyOf(it.text) }
+            return keys.isNotEmpty() && tokensOf(text).any { hit(it.t, keys) }
+        }
+        return now() || inLegacy { now() }
+    }
+
     /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
     private fun near(a: String, b: String): Boolean {
         if (a.isEmpty() || b.isEmpty() || a == b) return false

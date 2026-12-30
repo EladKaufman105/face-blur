@@ -106,6 +106,7 @@ object ProjectStore {
     private const val WORDS_MAGIC = 0x57445331
     /** The guessed boxes (see HoleCover), the last section of both files: an older app stops reading before it; a file without it has none. */
     private const val COVER_MAGIC = 0x43565231
+    private const val APPROVED_MAGIC = 0x4f4b5431
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -654,6 +655,14 @@ object ProjectStore {
             o.writeInt(pieces.size)
             for (t in pieces) o.writeInt(t.id)
         }
+        // Translations the person checked and approved (cue id, what the approval was given for), last of all and only when there are some.
+        // A file without them, or an older app, has none approved.
+        val approved = e.cues.filter { it.ok != null }
+        if (approved.isNotEmpty()) {
+            o.writeInt(APPROVED_MAGIC)
+            o.writeInt(approved.size)
+            for (c in approved) { o.writeInt(c.id); o.str(c.ok!!) }
+        }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -733,10 +742,19 @@ object ProjectStore {
             val pieces = List(i.readInt()) { i.readInt() }.toHashSet()
             for (t in tracks) t.piece = t.id in pieces
         }
+        fun readApproved() {
+            val of = HashMap<Int, String>()
+            repeat(i.readInt()) { val id = i.readInt(); of[id] = i.str() }
+            for (c in cues) c.ok = of[c.id]
+        }
         runCatching {
-            val magic = i.readInt()
-            // (No words section: the guessed boxes follow at once.)
-            if (magic == COVER_MAGIC) readCover()
+            var magic = i.readInt()
+            // (No words section: the guessed boxes and the approvals follow at once.)
+            if (magic == COVER_MAGIC) {
+                readCover()
+                magic = i.readInt()
+            }
+            if (magic == APPROVED_MAGIC) readApproved()
             if (magic != WORDS_MAGIC) return@runCatching
             val ws = List(i.readInt()) {
                 val text = i.str()
@@ -770,7 +788,11 @@ object ProjectStore {
                 times = LongArray(i.readInt()) { i.readLong() }
                 magic = i.readInt()
             }
-            if (magic == COVER_MAGIC) readCover()
+            if (magic == COVER_MAGIC) {
+                readCover()
+                magic = i.readInt()
+            }
+            if (magic == APPROVED_MAGIC) readApproved()
         }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null

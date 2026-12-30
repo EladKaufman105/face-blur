@@ -168,12 +168,18 @@ class Cue(
      */
     var keptFrom: Pair<Long, Long>? = null
 
+    /**
+     * The person's "I checked, show it" for this subtitle's translation: everything it was given for (see [EditModel.approvalStamp]);
+     * null: not approved. It holds only while all of that is as it was, and [EditModel] drops it at the first change.
+     */
+    var ok: String? = null
+
     /** On a copy made for the export or the .srt files ([EditModel.exportCues]): its times are the shown ones, and this goes with them. */
     class Shown(val sayEndMs: Long, val wordsUs: LongArray?)
 
     var shownAs: Shown? = null
 
-    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom }
+    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom; it.ok = ok }
 
     /** The text in the spoken language (Hebrew if unknown). */
     val srcText get() = when (src) {
@@ -717,8 +723,12 @@ class EditModel(
 
     private fun snapshot() = push(current())
 
+    /** While true ([saveThen]), the steps inside make no undo steps of their own. */
+    private var grouped = false
+
     /** One undo step back to [was] (taken before the change). */
     private fun push(was: Snap) {
+        if (grouped) return
         undo.addLast(was)
         while (undo.size > MAX_UNDO) undo.removeFirst()
         redo.clear()
@@ -770,6 +780,11 @@ class EditModel(
         splitClashingPeople()
         version++
         ctxVersion = -1
+        // An approval holds only for exactly what it was given for: the first change of any of it takes it away, for good.
+        if (cues.any { it.ok != null }) {
+            val keys = bleepedKeys()
+            for (c in cues) if (c.ok != null && !holds(c, keys)) c.ok = null
+        }
     }
 
     /** Puts [c]'s spoken words in the recording's list (timed by [Subtitles.timedWords]) and makes them its own ([Cue.wi]). */
@@ -1086,12 +1101,83 @@ class EditModel(
     /**
      * Whether [c]'s translation may show. With no bleep in the video, or with the words shown as said
      * ([maskWords] false), any translation does. Else only one made from exactly the masked text of its
-     * sentence that shows now: any other could carry a bleeped word (an old translation, one typed by hand,
-     * or the text edited, split off or deleted since), also when no word of the sentence is masked any more.
-     * So it is hidden, not deleted. Stricter than the web app's `trVisible`.
+     * sentence that shows now, or one the person checked and approved as it is ([approved]): any other could carry
+     * a bleeped word (an old translation, one typed by hand, or the text edited, split off or deleted since), also
+     * when no word of the sentence is masked any more. So it is hidden, not deleted. The web app's `trVisible`.
      */
     fun translationShown(c: Cue, maskWords: Boolean): Boolean =
-        !maskWords || bleeps.isEmpty() || c.trm == maskedSentence(c, maskWords)
+        !maskWords || bleeps.isEmpty() || c.trm == maskedSentence(c, maskWords) || approved(c)
+
+    /**
+     * The bleeped words of the whole video as an approval records them: every word a bleep covers (a neighbour's included), and what
+     * any subtitle hides as one (so a bleeped word whose text was edited counts as a word of its own). Null: a bleeped word's text
+     * isn't known (a bleep over no word too), and nothing can be approved. The web app's `bleepedKeys`.
+     */
+    private fun bleepedKeys(): Set<String>? {
+        if (bleeps.isEmpty()) return emptySet()
+        val bleeped = bleepedSet()
+        if (bleeped.any { words[it].text.isBlank() }) return null
+        val spans = bleeped.map { Subtitles.bleepSpanMsOf(words[it].t) }
+        if (bleeps.entries.any { (a, b) -> spans.none { (x, y) -> x < b && y > a } }) return null
+        val keys = sortedSetOf<String>()
+        for (k in bleeped) keys += Align.keyOf(words[k].text)
+        for (c in cues) {
+            val tokens = Subtitles.words(c.srcText)
+            for (i in bleepedWords(c)) tokens.getOrNull(i)?.let { keys += Align.keyOf(it) }
+        }
+        return keys
+    }
+
+    /** What an approval holds only for exactly: [c]'s sentence's masked text, its own text, the sentence's translations, and what is bleeped in the sentence. */
+    private fun approvalOwn(c: Cue): List<String> {
+        val group = cues.filter { it.group == c.group }.sortedBy { it.startMs }
+        val from = group.minOfOrNull { it.startMs } ?: c.startMs
+        val to = group.maxOfOrNull { it.endMs } ?: c.endMs
+        val bleeped = bleepedSet()
+        val words = group.flatMap { it.wi.orEmpty() }.filter { it in bleeped }.distinct().sorted()
+        val over = bleeps.entries.filter { (a, b) -> a < to && b > from }.map { "${it.key}-${it.value}" }
+        return listOf(maskedSentence(c, true), c.srcText, c.otherText, group.joinToString("\n") { it.otherText }, words.joinToString(","), over.joinToString(","))
+    }
+
+    /**
+     * What an approval of [c]'s translation is given for: what is its own ([approvalOwn]) and the bleeped words of the whole video
+     * ([bleepedKeys]). Empty when there is nothing it can be given for.
+     */
+    fun approvalStamp(c: Cue): String {
+        val keys = bleepedKeys() ?: return ""
+        return (approvalOwn(c) + keys.joinToString("\u0002")).joinToString("\u0001")
+    }
+
+    /**
+     * Whether [c]'s approval still holds: what is its own is as it was, and every word bleeped now anywhere in the video ([keys]) was
+     * bleeped when it was given (so a bleep removed, or one more of the same word, keeps it, and any other new word voids it).
+     */
+    private fun holds(c: Cue, keys: Set<String>? = bleepedKeys()): Boolean {
+        val was = c.ok?.split("\u0001") ?: return false
+        if (keys == null || was.size != 7 || was.subList(0, 6) != approvalOwn(c)) return false
+        return was[6].split("\u0002").toSet().containsAll(keys)
+    }
+
+    /** Whether [c]'s translation says a bleeped word of the video as text: such a one can't be approved. */
+    fun translationSaysBleeped(c: Cue): Boolean = c.otherText.isNotBlank() && Align.says(c.otherText, words, bleepedSet())
+
+    /** Whether the person approved [c]'s translation and nothing it was approved for has changed since. */
+    private fun approved(c: Cue): Boolean {
+        val own = cue(c.id) ?: return false
+        return own.ok != null && holds(own) && !translationSaysBleeped(own)
+    }
+
+    /** "I checked, show it": approves [id]'s hidden translation as it is now (one undo step). False: there is nothing to approve. */
+    fun approveTranslation(id: Int, maskWords: Boolean): Boolean {
+        val c = cue(id) ?: return false
+        if (c.otherText.isBlank() || translationShown(c, maskWords) || translationSaysBleeped(c)) return false
+        val stamp = approvalStamp(c)
+        if (stamp.isEmpty()) return false
+        snapshot()
+        c.ok = stamp
+        changed()
+        return true
+    }
 
     /**
      * A sentence to translate: (spoken-side text, English-side text) of which one is empty, its spoken
@@ -1119,21 +1205,76 @@ class EditModel(
      * sentence with only a translation and no spoken text is left alone.
      */
     fun translationJobs(maskWords: Boolean): List<TranslationJob> {
+        val persian = persianDocument()
+        return sentences().mapNotNull { cs ->
+            val job = jobOf(cs, persian, maskWords) ?: return@mapNotNull null
+            job.takeIf { it.other.isBlank() || cs.any { c -> !translationShown(c, maskWords) } }
+        }
+    }
+
+    private fun sentences(): Collection<List<Cue>> {
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
-        val persian = persianDocument()
-        return groups.mapNotNull { (g, cs) ->
-            val first = cs.first()
-            val he = cs.joinToString(" ") { it.he.trim() }.trim()
-            val en = cs.joinToString(" ") { it.en.trim() }.trim()
-            val english = first.src == "en" || (first.src == "" && first.he.isBlank())
-            val spokenText = if (english) en else he
-            val otherText = if (english) he else en
-            val stale = otherText.isNotBlank() && cs.any { !translationShown(it, maskWords) }
-            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale) || !SubLanguages.translatesFrom(first.src, spokenText, persian)) return@mapNotNull null
-            val masked = maskedSentence(first, maskWords)
-            TranslationJob(g, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank(), other = otherText)
-        }
+        return groups.values
+    }
+
+    private fun sentence(group: Int) = cues.filter { it.group == group }.sortedBy { it.startMs }
+
+    private fun englishSpoken(first: Cue) = first.src == "en" || (first.src == "" && first.he.isBlank())
+
+    /** The job of the sentence [cs] whatever translation it has; null: no spoken text, or one that isn't translated. */
+    private fun jobOf(cs: List<Cue>, persian: Boolean, maskWords: Boolean): TranslationJob? {
+        val first = cs.first()
+        val he = cs.joinToString(" ") { it.he.trim() }.trim()
+        val en = cs.joinToString(" ") { it.en.trim() }.trim()
+        val english = englishSpoken(first)
+        val spokenText = if (english) en else he
+        val otherText = if (english) he else en
+        if (spokenText.isBlank() || !SubLanguages.translatesFrom(first.src, spokenText, persian)) return null
+        val masked = maskedSentence(first, maskWords)
+        return TranslationJob(first.group, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank(), other = otherText)
+    }
+
+    /** The job of the sentence subtitle [id] is in, whatever translation it has (null: it can't be translated). */
+    fun sentenceJob(id: Int, maskWords: Boolean): TranslationJob? {
+        val c = cue(id) ?: return null
+        return jobOf(sentence(c.group), persianDocument(), maskWords)
+    }
+
+    /**
+     * Whether "Translate" has something to do for [id]'s sentence: it has no translation, or one that was not made from exactly the
+     * masked text shown now ([Cue.trm]).
+     */
+    fun needsTranslation(id: Int, maskWords: Boolean): Boolean {
+        val job = sentenceJob(id, maskWords) ?: return false
+        return job.other.isBlank() || sentence(job.group).any { it.trm != job.source }
+    }
+
+    /**
+     * The language a single sentence is translated into: the one the other translations are in (those of sentences in the same
+     * spoken language first), never the sentence's own; with none to go by, [pick] as "Translate again" reads it.
+     */
+    fun translationTarget(job: TranslationJob, pick: String?): String {
+        val own = sentence(job.group)
+        val spoken = own.firstOrNull()?.srcText.orEmpty()
+        fun written(text: String) = SubLanguages.scriptLang(text).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }
+        val from = if (SubLanguages.translatable(job.src)) job.src else written(spoken).ifEmpty { if (job.pair.first.isBlank()) "en" else "he" }
+        fun language(c: Cue) = written(c.otherText).takeIf { c.otherText.isNotBlank() && SubLanguages.translatable(it) && it != from }
+        val others = cues.filter { it.group != job.group }
+        val votes = others.filter { it.src == job.src }.mapNotNull(::language)
+            .ifEmpty { others.mapNotNull(::language) }
+            .ifEmpty { own.mapNotNull(::language) }
+        val preferred = SubLanguages.target(from, pick)
+        return votes.groupingBy { it }.eachCount().entries.maxWithOrNull(compareBy<Map.Entry<String, Int>>({ it.value }, { it.key == preferred }))?.key ?: preferred
+    }
+
+    /** Whether the sentence is still what [job] was made from, with the translation it had then. */
+    private fun fits(job: TranslationJob, maskWords: Boolean): Boolean {
+        val cs = sentence(job.group)
+        if (cs.isEmpty()) return false
+        val english = job.pair.first.isBlank()
+        val other = cs.joinToString(" ") { (if (english) it.he else it.en).trim() }.trim()
+        return other == job.other && maskedSentence(cs.first(), maskWords) == job.source
     }
 
     /**
@@ -1141,13 +1282,97 @@ class EditModel(
      * from and no translation was typed meanwhile (a pack's download can take minutes). True if it did.
      */
     fun fillIfUnchanged(job: TranslationJob, translated: String, maskWords: Boolean): Boolean {
-        val cs = cues.filter { it.group == job.group }.sortedBy { it.startMs }
-        if (cs.isEmpty()) return false
-        val english = job.pair.first.isBlank()
-        val other = cs.joinToString(" ") { (if (english) it.he else it.en).trim() }.trim()
-        if (other != job.other || maskedSentence(cs.first(), maskWords) != job.source) return false
-        fillGroup(job.group, translated, intoEnglish = !english, source = job.source)
+        if (!fits(job, maskWords)) return false
+        fillGroup(job.group, translated, intoEnglish = job.pair.first.isNotBlank(), source = job.source)
         return true
+    }
+
+    /** [fillIfUnchanged] as one undo step of its own (one sentence translated by its button). */
+    fun fillAsStep(job: TranslationJob, translated: String, maskWords: Boolean): Boolean {
+        if (!fits(job, maskWords)) return false
+        snapshot()
+        return fillIfUnchanged(job, translated, maskWords)
+    }
+
+    // ------------------------------------------------------------------ the line editor's draft
+
+    /** A sentence's translation not saved yet: each subtitle's part, the masked text it was made from and its side. */
+    class Fill(val source: String?, val parts: Map<Int, String>, val intoEnglish: Boolean)
+
+    /** What a line editor with a Save button holds of subtitle [id]; [speaker] null: not changed. */
+    data class LineDraft(val id: Int, val spoken: String, val translation: String, val fill: Fill? = null, val approved: String? = null, val speaker: Int? = null)
+
+    /** The translation [translated] of [job]'s sentence, ready for a draft. */
+    fun fillOf(job: TranslationJob, translated: String) =
+        Fill(job.source, parts(job.group, translated), intoEnglish = job.pair.first.isNotBlank())
+
+    private fun parts(group: Int, translated: String): Map<Int, String> {
+        val cs = sentence(group)
+        val parts = Subtitles.spread(Subtitles.words(translated), cs.map { Subtitles.words(it.srcText).size })
+        return cs.indices.associate { cs[it].id to parts[it] }
+    }
+
+    private fun changes(d: LineDraft): Boolean {
+        val c = cue(d.id) ?: return false
+        return d.spoken != c.srcText || d.translation != c.otherText || d.fill != null || (d.approved != null && d.approved != c.ok) ||
+            (d.speaker != null && d.speaker != c.speaker)
+    }
+
+    private fun applyDraft(d: LineDraft) {
+        val c = cue(d.id) ?: return
+        d.fill?.let { putParts(c.group, it.parts, it.intoEnglish, it.source) }
+        // (Only what changed: a text typed over takes the translation's source away.)
+        if (d.spoken != c.srcText || d.translation != c.otherText) c.setTexts(d.spoken, d.translation)
+        d.speaker?.let { s -> for (o in cues) if (o.group == c.group) o.speaker = s.coerceIn(0, Speakers.MAX) }
+        ctxVersion = -1
+        if (d.approved != null && d.approved == approvalStamp(c)) c.ok = d.approved
+    }
+
+    /** [block] with subtitle [d].id as saving [d] would leave it; the model is as before afterwards. */
+    fun <T> withDraft(d: LineDraft, block: (Cue) -> T): T? {
+        val c = cue(d.id) ?: return null
+        val saved = sentence(c.group).map { it to it.copy() }
+        try {
+            applyDraft(d)
+            ctxVersion = -1
+            return block(c)
+        } finally {
+            for ((cc, was) in saved) {
+                cc.he = was.he
+                cc.en = was.en
+                cc.src = was.src
+                cc.trm = was.trm
+                cc.ok = was.ok
+                cc.speaker = was.speaker
+            }
+            ctxVersion = -1
+        }
+    }
+
+    /** Saves [d] (one undo step; nothing changed: none). */
+    fun saveDraft(d: LineDraft): Boolean {
+        if (!changes(d)) return false
+        snapshot()
+        applyDraft(d)
+        changed()
+        return true
+    }
+
+    /** Saves [d], then does [action] (a split, a merge), all in one undo step. False: [action] refused, and nothing changed. */
+    fun saveThen(d: LineDraft, action: () -> Boolean): Boolean {
+        val was = current()
+        grouped = true
+        val done = try {
+            if (changes(d)) {
+                applyDraft(d)
+                changed()
+            }
+            action()
+        } finally {
+            grouped = false
+        }
+        if (done) push(was) else put(was)
+        return done
     }
 
     /** Starts one undo step for a batch of translations arriving (they replace hidden ones, which are then restorable). */
@@ -1637,6 +1862,7 @@ class EditModel(
         a.he = m.he
         a.en = m.en
         a.trm = m.trm
+        a.ok = null
         a.src = m.src
         a.words = m.words
         a.wi = m.wi
@@ -1671,17 +1897,20 @@ class EditModel(
      * it was made from (see [maskedSentence]), kept in each subtitle as [Cue.trm].
      */
     fun fillGroup(group: Int, translated: String, intoEnglish: Boolean, source: String?) {
-        val cs = cues.filter { it.group == group }.sortedBy { it.startMs }
-        if (cs.isEmpty()) return
-        val parts = Subtitles.spread(Subtitles.words(translated), cs.map { Subtitles.words(it.srcText).size })
-        cs.forEachIndexed { i, c ->
+        if (cues.none { it.group == group }) return
+        putParts(group, parts(group, translated), intoEnglish, source)
+        changed()
+    }
+
+    private fun putParts(group: Int, parts: Map<Int, String>, intoEnglish: Boolean, source: String?) {
+        for (c in sentence(group)) {
+            val part = parts[c.id] ?: continue
             // A manual subtitle (no language) gets one from the side it's written on.
             // Persian is never translated, so a line that alone looks Persian here is Arabic.
             if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }.takeIf { it != "en" && it != "" } ?: "he" else "en"
-            if (intoEnglish) c.en = parts[i] else c.he = parts[i]
+            if (intoEnglish) c.en = part else c.he = part
             c.trm = source
         }
-        changed()
     }
 
     fun editCue(id: Int, he: String, en: String) {

@@ -1267,6 +1267,122 @@ class EditorController(
     /** Whether [c]'s translation is hidden in the video: it may carry a bleeped word (see [EditModel.translationShown]). */
     fun translationHidden(c: Cue) = c.otherText.isNotBlank() && !model.translationShown(c, audio.maskWords)
 
+    /** A line editor's Save: its draft, one undo step. */
+    fun saveLine(draft: EditModel.LineDraft) {
+        if (model.saveDraft(draft)) sync()
+    }
+
+    /** Split from a line editor: the draft is saved and split before word [k], in one undo step. False: it can't be split there. */
+    fun saveAndSplit(draft: EditModel.LineDraft, k: Int): Boolean {
+        val done = model.saveThen(draft) { model.splitCueAtWord(draft.id, k) >= 0 }
+        sync()
+        if (!done) notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
+        return done
+    }
+
+    /** Merge from a line editor, with the one before or after: the draft is saved and merged, in one undo step. */
+    fun saveAndMerge(draft: EditModel.LineDraft, previous: Boolean) {
+        model.saveThen(draft) { if (previous) model.mergeWithPrevious(draft.id) else model.mergeWithNext(draft.id) }
+        sync()
+    }
+
+    // ------------------------------------------------------------------ one sentence ("Translate" under a line edited by hand)
+
+    /** What the "Translate" button of a subtitle's line does now. */
+    enum class LineTranslate {
+        /** Nothing to translate: no button. */
+        HIDDEN,
+        READY,
+        RUNNING,
+
+        /** Another subtitle or translation job runs. */
+        BLOCKED,
+    }
+
+    /** The sentence (group) being translated by its own button. */
+    private var translatingGroup by mutableStateOf<Int?>(null)
+
+    /** [draft]: what a line editor holds that is not saved yet. */
+    fun lineTranslate(id: Int, draft: EditModel.LineDraft? = null): LineTranslate {
+        val c = model.cue(id) ?: return LineTranslate.HIDDEN
+        if (!hasTranslation) return LineTranslate.HIDDEN
+        if (translatingGroup == c.group && subsProgress != null) return LineTranslate.RUNNING
+        val needs = if (draft == null) model.needsTranslation(id, audio.maskWords) else model.withDraft(draft) { model.needsTranslation(id, audio.maskWords) } == true
+        return when {
+            !needs -> LineTranslate.HIDDEN
+            subsBusy -> LineTranslate.BLOCKED
+            else -> LineTranslate.READY
+        }
+    }
+
+    /** Translates the sentence of subtitle [id] again, from its masked text; one undo step brings the old translation back. */
+    fun translateLine(id: Int) {
+        val job = model.sentenceJob(id, audio.maskWords) ?: return
+        translateSentence(job, model.translationTarget(job, translateTo)) { out ->
+            if (model.fillAsStep(job, out, audio.maskWords)) sync()
+        }
+    }
+
+    /**
+     * The same for a line editor's [draft]: [onDone] gets the translation, for the draft (nothing is changed here), or why there is none.
+     * Returns the run, for the editor to cancel when it closes; null when none started.
+     */
+    fun translateDraft(draft: EditModel.LineDraft, onDone: (EditModel.Fill?, String?) -> Unit): Job? {
+        val mask = audio.maskWords
+        val job = model.withDraft(draft) { model.sentenceJob(draft.id, mask) } ?: return null
+        val pick = model.withDraft(draft) { model.translationTarget(job, translateTo) } ?: return null
+        return translateSentence(job, pick, { onDone(null, it) }) { out ->
+            model.withDraft(draft) { model.fillOf(job, out) }?.let { onDone(it, null) }
+        }
+    }
+
+    /** One sentence through the engine, as [translateMissing] does them all: it asks about a missing pack, then goes on by itself. */
+    private fun translateSentence(job: EditModel.TranslationJob, pick: String, onFailed: (String) -> Unit = {}, onLine: (String) -> Unit): Job? {
+        val ctx = appContext ?: return null
+        if (subsJob?.isActive == true) return null
+        translatingGroup = job.group
+        subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
+        // (Atomic: a run cancelled before it starts still takes its progress down.)
+        return scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            try {
+                val skipped = SubtitleEngine.translateLines(
+                    ctx,
+                    listOf(job.pair),
+                    listOf(job.src),
+                    pick,
+                    { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
+                    true,
+                    model.persianDocument(),
+                ) { _, he, en ->
+                    val out = if (job.pair.first.isBlank()) he else en
+                    main.post { if (translatingGroup == job.group) onLine(out) }
+                }
+                // The post above, before the run is over.
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c -> main.post { c.resumeWith(Result.success(Unit)) } }
+                if (skipped > 0) {
+                    notice = TranslationNotes.skipped(skipped)
+                    onFailed(TranslationNotes.skipped(skipped))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val why = translationFailed(e)
+                notice = why
+                onFailed(why)
+                android.util.Log.w("FaceBlur", "translation failed", e)
+            } finally {
+                translatingGroup = null
+                subsProgress = null
+                sync()
+            }
+        }.also { subsJob = it }
+    }
+
+    /** "I checked, show it" under a hidden translation. */
+    fun approveTranslation(id: Int) {
+        if (model.approveTranslation(id, audio.maskWords)) sync()
+    }
+
     /** Translates the subtitles that have only one language (again, after a failure). */
     fun translateSubtitles() {
         if (subsJob?.isActive == true || jobs().isEmpty()) return

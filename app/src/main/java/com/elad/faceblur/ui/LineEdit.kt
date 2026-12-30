@@ -86,6 +86,8 @@ internal data class LineData(
     val speaker: Int,
     /** Old Persian, whose hidden translation can't be made again. */
     val persian: Boolean = false,
+    /** The hidden translation says a bleeped word. */
+    val says: Boolean = false,
 )
 
 /** A spoken word of the open line, as its chip shows it. [k]: its place in the recording's words. */
@@ -102,6 +104,9 @@ internal data class OpenLineData(
     val words: List<WordData>,
     /** The line's whole stretch is cut ("Bring back the whole line"). */
     val allCut: Boolean,
+    val translate: com.elad.faceblur.edit.EditorController.LineTranslate = com.elad.faceblur.edit.EditorController.LineTranslate.HIDDEN,
+    /** Why the translation is hidden in the video (null: it isn't). */
+    val hidden: HiddenKind? = null,
 )
 
 /** What the open line's controls do. */
@@ -118,6 +123,8 @@ internal class LineActions(
     val onSplit: (caret: Int) -> Unit,
     val onMerge: () -> Unit,
     val onDelete: () -> Unit,
+    val onTranslate: () -> Unit = {},
+    val onApprove: () -> Unit = {},
 )
 
 /**
@@ -173,7 +180,7 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
             }
         }
         if (c.warn) MaskWarnText()
-        if (c.translationHidden) HiddenTranslationText(c.persian)
+        if (c.translationHidden) HiddenTranslationText(hiddenKindOf(c.says, c.persian))
     }
 }
 
@@ -213,10 +220,9 @@ private fun MaskWarnText() {
 }
 
 @Composable
-private fun HiddenTranslationText(persian: Boolean) {
+private fun HiddenTranslationText(kind: HiddenKind) {
     Text(
-        if (persian) com.elad.faceblur.edit.TranslationNotes.persianHidden()
-        else t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
+        hiddenText(kind),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = Space.XS),
@@ -289,9 +295,10 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             }
             LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.ltr, actions.onTextFocus, { caret = it }) { actions.onText(it, data.translation) }
             if (data.showTranslation) {
+                TranslationLabelRow(data.translate, actions.onTranslate)
                 LineField(id, data.translation, t("תרגום"), Tags.LINE_TRANSLATION, rtl = null, actions.onTextFocus, {}) { actions.onText(data.spoken, it) }
             }
-            if (data.line.translationHidden) HiddenTranslationText(data.line.persian)
+            data.hidden?.let { HiddenTranslation(it, actions.onApprove) }
             WordPicker(data, quick, actions)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
