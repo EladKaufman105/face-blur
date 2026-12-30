@@ -969,4 +969,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A word bleeped just before the whole video's answer arrives: the line stays hidden, with its Translate button, and is not translated by itself. [web]
 - Many lines waiting for a new translation at once (after find and replace): choosing their languages is slow, up to seconds for 500 lines in Arabic. [app, web] (`useRetranslate.ts`, `linetranslate.ts` `lineTarget`; `edit/AutoTranslate.kt` `review`)
 - "Replace all" in the spoken text makes a translation count as edited by hand, so a bleep elsewhere hides it instead of translating it again. [app] (`EditModel.replaceAll`)
-- After an un-bleep, an older typed translation that comes back hidden is not counted in the notice; a line with a cleared translation in one part is not translated again. [app, web]
+- After an un-bleep, an older typed translation that comes back hidden is not counted in the notice. [app, web]
+- A sentence with a cleared translation in one of its parts is not translated again when a bleep elsewhere hides it. [app] (`EditModel.kt`, `older`)
+- A translation approved while it still has `****` is hidden without a notice when the last bleep is removed. [app]
+- Empty translation fields ("add by hand") deleted while the video is being translated come back with the answer. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
