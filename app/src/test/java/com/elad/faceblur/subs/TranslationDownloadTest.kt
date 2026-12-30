@@ -11,6 +11,8 @@ import com.elad.faceblur.batch.BatchTranslation
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.NewCue
+import com.elad.faceblur.edit.SplitRule
+import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.edit.TranslationNotes
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.models.Downloader
@@ -74,11 +76,17 @@ class TranslationDownloadTest {
 
     private val big = ByteArray(4 shl 20) { it.toByte() }
 
+    /** Every line the engine was given. */
+    private val sent = java.util.Collections.synchronizedList(ArrayList<String>())
+
     private val engine = object : TranslationEngine {
         override fun open(first: String, second: String?): TranslationEngine.Session {
             if (broken) throw RuntimeException("no engine")
             return object : TranslationEngine.Session {
-                override fun translate(line: String) = "Hello"
+                override fun translate(line: String): String {
+                    sent += line
+                    return "Hello"
+                }
                 override fun close() {}
             }
         }
@@ -369,6 +377,47 @@ class TranslationDownloadTest {
         // (The download ahead took longer than the stall time: the test is about that.)
         assertTrue(System.currentTimeMillis() - started > 1_000)
         assertTranslated(ctrl)
+    }
+
+    /**
+     * "Translate" under one line: only its sentence, from the masked text, across the sentence's subtitles, in one undo step; and
+     * dropped when the line was edited while it was on its way.
+     */
+    @Test
+    fun oneSentenceIsTranslatedByItsButton() {
+        downloads(unmetered = true)
+        val ctrl = controller()
+        val three = listOf(TimedWord(0, 1000), TimedWord(1000, 2000), TimedWord(2000, 3000))
+        ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום עולם יפה", "Old words here", "he", three), NewCue(4000, 6000, "להתראות", "", "he", null)))
+        val id = ctrl.model.cues.first().id
+        ctrl.model.toggleBleep(id, 1)
+        ctrl.model.regroup(SplitRule(words = 1))
+        val sentence = ctrl.model.cues.filter { it.group == ctrl.model.cue(id)!!.group }
+        assertEquals(3, sentence.size)
+        fun translations() = ctrl.model.cues.sortedBy { it.startMs }.map { it.en }
+        val before = translations()
+        fun run(meanwhile: () -> Unit = {}) {
+            ctrl.translateLine(id)
+            assertEquals(EditorController.LineTranslate.RUNNING, ctrl.lineTranslate(id))
+            meanwhile()
+            until("translation") { ctrl.subsProgress == null }
+            repeat(5) { turn() }
+        }
+
+        // Edited meanwhile: nothing comes in, and the button stays.
+        run { ctrl.model.setCueTexts(id, "היי", ctrl.model.cue(id)!!.en) }
+        assertEquals(before, translations())
+        assertEquals(EditorController.LineTranslate.READY, ctrl.lineTranslate(id))
+
+        sent.clear()
+        run()
+        assertTrue(sent.isNotEmpty() && sent.none { "עולם" in it || "להתראות" in it })
+        // The other sentence is left alone, and every subtitle of this one has its source.
+        assertEquals("", translations().last())
+        assertTrue(ctrl.model.cues.filter { it.group == ctrl.model.cue(id)!!.group }.all { it.trm != null })
+        assertEquals(EditorController.LineTranslate.HIDDEN, ctrl.lineTranslate(id))
+        ctrl.model.undo()
+        assertEquals(before, translations())
     }
 
     /** A translation that was asked for is shown with the spoken text, in this video only. */

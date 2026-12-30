@@ -2366,6 +2366,7 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     cue != null -> {
                         CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
                         if (ctrl.hasTranslation) {
+                            TranslationLabelRow(ctrl.lineTranslate(cue.id), { ctrl.translateLine(cue.id) })
                             CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
                             HiddenTranslationNote(ctrl, cue)
                         }

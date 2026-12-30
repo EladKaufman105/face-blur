@@ -102,6 +102,9 @@ internal data class OpenLineData(
     val words: List<WordData>,
     /** The line's whole stretch is cut ("Bring back the whole line"). */
     val allCut: Boolean,
+    val translate: com.elad.faceblur.edit.EditorController.LineTranslate = com.elad.faceblur.edit.EditorController.LineTranslate.HIDDEN,
+    /** Why the translation is hidden in the video (null: it isn't). */
+    val hidden: HiddenKind? = null,
 )
 
 /** What the open line's controls do. */
@@ -118,6 +121,8 @@ internal class LineActions(
     val onSplit: (caret: Int) -> Unit,
     val onMerge: () -> Unit,
     val onDelete: () -> Unit,
+    val onTranslate: () -> Unit = {},
+    val onApprove: () -> Unit = {},
 )
 
 /**
@@ -289,9 +294,10 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             }
             LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.ltr, actions.onTextFocus, { caret = it }) { actions.onText(it, data.translation) }
             if (data.showTranslation) {
+                TranslationLabelRow(data.translate, actions.onTranslate)
                 LineField(id, data.translation, t("תרגום"), Tags.LINE_TRANSLATION, rtl = null, actions.onTextFocus, {}) { actions.onText(data.spoken, it) }
             }
-            if (data.line.translationHidden) HiddenTranslationText(data.line.persian)
+            data.hidden?.let { HiddenTranslation(it, actions.onApprove) }
             WordPicker(data, quick, actions)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }

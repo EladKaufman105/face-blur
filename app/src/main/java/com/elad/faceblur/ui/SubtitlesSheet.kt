@@ -1,31 +1,23 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import com.elad.faceblur.edit.Subtitles
-import androidx.compose.material3.AssistChip
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,12 +47,8 @@ import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.subs.TierDefault
 import com.elad.faceblur.edit.Speakers
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Color
 import com.elad.faceblur.models.Job
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
 /** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Russian). */
@@ -92,19 +80,11 @@ internal fun TranslateToPicker(ctrl: EditorController, enabled: Boolean) {
     }
 }
 
-/** Said under a subtitle whose translation is hidden in the video because it may carry a bleeped word. */
+/** Said under a subtitle whose translation is hidden in the video because it may carry a bleeped word, with "I checked, show it". */
 @Composable
 internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.edit.Cue) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-    if (ctrl.translationHidden(c)) {
-        Text(
-            // Persian can't be translated again.
-            if (ctrl.isPersian(c)) com.elad.faceblur.edit.TranslationNotes.persianHidden()
-            else t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
+    hiddenKind(ctrl, c)?.let { HiddenTranslation(it, { ctrl.approveTranslation(c.id) }) }
 }
 
 
@@ -472,90 +452,6 @@ fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions)
             Switch(checked = export.saveSrt, onCheckedChange = { onExportChange(export.copy(saveSrt = it)) })
         }
     }
-}
-
-/**
- * Edit the selected subtitle's text (and its translation, if there are translations), split it
- * at a word or join it with a neighbor.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle()) {
-    val c = ctrl.selectedCue
-    if (c == null) {
-        LaunchedEffect(Unit) { ctrl.cueEditor = false }
-        return
-    }
-    var spoken by remember(c.id) { mutableStateOf(c.srcText) }
-    var translation by remember(c.id) { mutableStateOf(c.otherText) }
-    val showTranslation = ctrl.hasTranslation
-    val dismiss = {
-        ctrl.cueEditor = false
-        // A new subtitle left empty isn't kept.
-        if (c.he.isBlank() && c.en.isBlank()) ctrl.deleteSelectedCue()
-    }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(t("עריכת כתובית")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(spoken, { spoken = it }, label = { Text(t("טקסט")) }, modifier = Modifier.fillMaxWidth())
-                if (showTranslation) {
-                    OutlinedTextField(translation, { translation = it }, label = { Text(t("תרגום")) }, modifier = Modifier.fillMaxWidth())
-                    HiddenTranslationNote(ctrl, c)
-                }
-                // Who says it.
-                @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-                Text(t("דובר"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row {
-                    for (n in 1..Speakers.MAX) {
-                        val on = c.speaker.coerceAtLeast(1) == n
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
-                                .clickable { ctrl.setSpeaker(c.id, n) }
-                                .semantics { contentDescription = t("דובר %d").format(n) },
-                            contentAlignment = Alignment.Center,
-                        ) { SpeakerDot(n, style, 26.dp) }
-                    }
-                }
-                // The words: tap one to start a new subtitle there (at its own time). Cutting and bleeping words are in the list.
-                val words = Subtitles.words(c.srcText)
-                if (words.size >= 2 && spoken.trim() == c.srcText.trim()) {
-                    Text(
-                        t("הקש על המילה שתתחיל כתובית חדשה"),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        words.forEachIndexed { i, w ->
-                            AssistChip(
-                                onClick = {
-                                    ctrl.cueEditor = false
-                                    ctrl.splitCueAtWord(c.id, i)
-                                },
-                                enabled = i > 0,
-                                label = { Text(w) },
-                            )
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { ctrl.cueEditor = false; ctrl.mergeCueWithPrevious(c.id) }) { Text(t("מזג עם הקודמת")) }
-                    TextButton(onClick = { ctrl.cueEditor = false; ctrl.mergeCueWithNext(c.id) }) { Text(t("מזג עם הבאה")) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                ctrl.editSelectedCueTexts(spoken.trim(), translation.trim())
-                ctrl.cueEditor = false
-                if (spoken.isBlank() && translation.isBlank()) ctrl.deleteSelectedCue()
-            }) { Text(t("שמור")) }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text(t("ביטול")) } },
-    )
 }
 
 /**

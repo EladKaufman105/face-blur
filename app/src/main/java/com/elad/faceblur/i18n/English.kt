@@ -2,6 +2,12 @@ package com.elad.faceblur.i18n
 
 /** English UI text, keyed by the Hebrew original (see [t]). */
 internal val English: Map<String, String> = mapOf(
+    // "Translate" under a line edited by hand, "I checked, show it" and the subtitle editor.
+    "תרגם" to "Translate",
+    "בדקתי, להציג" to "I checked, show it",
+    "התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת לא מופיעה בו והצג אותו." to "The translation is not shown in the video: it could give a bleeped word away. Translate again, or check that the bleeped word doesn't appear in it and show it.",
+    "התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב." to "The translation is not shown in the video: the bleeped word appears in it. Fix it, or translate again.",
+    "התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת לא מופיעה בו, ואז אפשר להציג אותו." to "The translation is not shown in the video: it could give a bleeped word away. Persian can't be translated. Check that the bleeped word doesn't appear in it, and then you can show it.",
     // Subtitle timing and "no gaps".
     "תזמון הכתוביות" to "Subtitle timing",
     "%s שנ׳ מוקדם יותר" to "%s s earlier",
@@ -394,7 +400,6 @@ internal val English: Map<String, String> = mapOf(
     "פיצול" to "Split",
     "צפצוף" to "Bleep",
     "הקש על מילה כדי לצפצף אותה בסאונד" to "Tap a word to bleep it out of the sound",
-    "הקש על המילה שתתחיל כתובית חדשה" to "Tap the word that starts a new subtitle",
     "רגיל" to "Normal",
     "נמוך" to "Deep",
     "גבוה" to "High",

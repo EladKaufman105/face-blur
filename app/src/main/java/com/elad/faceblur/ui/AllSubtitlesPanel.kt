@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.edit.Speakers
+import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleStyle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -538,6 +539,8 @@ internal fun openLineData(ctrl: EditorController, id: Int): OpenLineData? {
         ltr = c.spokenLtr,
         words = c.wi.orEmpty().filter { it in m.words.indices }.map { WordData(it, m.words[it].text.trim(), m.wordCut(it), it in bleeped) },
         allCut = m.lineCut(c),
+        translate = ctrl.lineTranslate(id),
+        hidden = hiddenKind(ctrl, c),
     )
 }
 
@@ -580,6 +583,8 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
                 ctrl.openLineId = null
                 ctrl.deleteCue(id)
             },
+            onTranslate = { ctrl.translateLine(id) },
+            onApprove = { ctrl.approveTranslation(id) },
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -659,6 +664,10 @@ fun SpeakerDot(n: Int, style: SubtitleStyle, size: androidx.compose.ui.unit.Dp) 
     }
 }
 
+/** Whether [text] reads right to left by its first letter; null: it has none. */
+internal fun isRtlByFirstLetter(text: String): Boolean? =
+    text.firstOrNull { it.isLetter() }?.let { SubLanguages.isRtlText(it.toString()) }
+
 /**
  * A compact text field that follows outside changes (undo, find and replace) without
  * moving the cursor while typing. [rtl] null: by the text.
@@ -677,6 +686,8 @@ internal fun CueField(
     onChange: (String) -> Unit,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
+    // (By its first letter: an English translation under a Hebrew screen starts on the left, with its period at its end.)
+    @Suppress("NAME_SHADOWING") val rtl = rtl ?: isRtlByFirstLetter(text)
     LaunchedEffect(text) {
         if (value.text != text) value = TextFieldValue(text, TextRange(text.length))
     }
