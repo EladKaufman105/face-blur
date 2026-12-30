@@ -72,7 +72,7 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
     const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const all = await new Promise((res) => { const g = db.transaction('state').objectStore('state').getAll(); g.onsuccess = () => res(g.result) })
     db.close()
-    return all.map((s) => (s?.cues ?? []).map((c) => ({ text: c.text, tr: c.tr, trm: c.trm })))
+    return all.map((s) => (s?.cues ?? []).map((c) => ({ text: c.text, tr: c.tr, trs: c.trs })))
   })
   const sep = base.includes('?') ? '&' : '?'
   const url = `${base}${sep}subswatch=30`

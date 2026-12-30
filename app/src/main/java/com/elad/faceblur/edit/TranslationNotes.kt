@@ -8,6 +8,9 @@ import com.elad.faceblur.subs.Translator
  * or the editor's "template applied"). The web's is translateNote (web/src/lib/translate.ts).
  */
 object TranslationNotes {
+    /** Instead of translating: the speech is Persian from an older version (the web says the same). */
+    fun persian(): String = t("אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.")
+
     /** [partly]: some subtitles did get a translation before it failed. */
     fun failed(reason: Translator.Reason?, partly: Boolean = false): String {
         val why = when (reason) {
@@ -17,10 +20,13 @@ object TranslationNotes {
             Translator.Reason.DOWNLOAD -> t("התרגום לא נוצר: הורדת חבילת התרגום לא הצליחה.")
             else -> t("התרגום לא הצליח.")
         }
-        return why + " " + if (partly) t("חלק מהכתוביות נשארו בשפת הדיבור.") else t("הכתוביות נשארו בשפת הדיבור.")
+        return why + " " + left(partly)
     }
 
-    fun stopped(): String = t("התרגום נעצר.") + " " + t("חלק מהכתוביות נשארו בשפת הדיבור.")
+    /** [partly]: as in [failed]. */
+    fun stopped(partly: Boolean): String = t("התרגום נעצר.") + " " + left(partly)
+
+    private fun left(partly: Boolean) = if (partly) t("חלק מהכתוביות נשארו בשפת הדיבור.") else t("הכתוביות נשארו בשפת הדיבור.")
 
     fun skipped(n: Int): String =
         if (n == 1) t("משפט אחד לא תורגם, והוא נשאר בשפת הדיבור.") else t("%d משפטים לא תורגמו, והם נשארו בשפת הדיבור.").format(n)

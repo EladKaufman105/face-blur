@@ -148,8 +148,8 @@ class Cue(
     var speaker: Int = 0,
     /**
      * The sentence's spoken text, with its bleeped words masked, that the translation was made from
-     * (null: made from the raw text, by hand, or by an older version). A translation shows over
-     * hidden words only while this is the text that shows (see [EditModel.translationShown]).
+     * (null: made by hand, or by an older version). In a video with a bleep, a translation shows only while
+     * this is the text that shows (see [EditModel.translationShown]).
      */
     var trm: String? = null,
     /**
@@ -1083,18 +1083,15 @@ class EditModel(
     private fun cutOf(c: Cue, cm: CutMap): Align.Gone? =
         Align.cutTokens(Align.tokensOf(c.srcText).map { it.t }, c.wi.orEmpty(), c.startMs, c.endMs, words, cm)
 
-    /** Whether a word of [c]'s sentence is masked (given [maskWords]). */
-    fun masksWords(c: Cue, maskWords: Boolean): Boolean =
-        maskWords && cues.any { it.group == c.group && bleepedWords(it).isNotEmpty() }
-
     /**
-     * Whether [c]'s translation may show: nothing of its sentence is masked, or the translation was
-     * made from exactly the masked text that shows now. Otherwise it could carry a bleeped word
-     * (an old translation, one typed by hand, or text edited or bleeped after translating), so it is
-     * hidden (not deleted). As the web app does (`trVisible`).
+     * Whether [c]'s translation may show. With no bleep in the video, or with the words shown as said
+     * ([maskWords] false), any translation does. Else only one made from exactly the masked text of its
+     * sentence that shows now: any other could carry a bleeped word (an old translation, one typed by hand,
+     * or the text edited, split off or deleted since), also when no word of the sentence is masked any more.
+     * So it is hidden, not deleted. Stricter than the web app's `trVisible`.
      */
     fun translationShown(c: Cue, maskWords: Boolean): Boolean =
-        !masksWords(c, maskWords) || c.trm == maskedSentence(c, maskWords)
+        !maskWords || bleeps.isEmpty() || c.trm == maskedSentence(c, maskWords)
 
     /**
      * A sentence to translate: (spoken-side text, English-side text) of which one is empty, its spoken
@@ -1110,15 +1107,21 @@ class EditModel(
         val other: String = "",
     )
 
+    private fun persianDocument() = SubLanguages.persianDocument(cues.map { it.src }, cues.map { it.he.ifBlank { it.en } })
+
+    /** Whether [c] is Persian from an older version, which is never translated (the panel says so). */
+    fun isPersian(c: Cue) = !SubLanguages.translatesFrom(c.src, c.he.ifBlank { c.en }, persianDocument())
+
     /**
      * What needs translating: the sentences with a spoken text and no translation, and those whose
-     * translation is hidden over bleeped words in any of their subtitles (see [translationShown]).
+     * translation is hidden because of a bleep, in any of their subtitles (see [translationShown]).
      * The text to translate is the masked one, so a bleeped word never reaches the translator. A
      * sentence with only a translation and no spoken text is left alone.
      */
     fun translationJobs(maskWords: Boolean): List<TranslationJob> {
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
+        val persian = persianDocument()
         return groups.mapNotNull { (g, cs) ->
             val first = cs.first()
             val he = cs.joinToString(" ") { it.he.trim() }.trim()
@@ -1127,7 +1130,7 @@ class EditModel(
             val spokenText = if (english) en else he
             val otherText = if (english) he else en
             val stale = otherText.isNotBlank() && cs.any { !translationShown(it, maskWords) }
-            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale) || !SubLanguages.translatesFrom(first.src, spokenText)) return@mapNotNull null
+            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale) || !SubLanguages.translatesFrom(first.src, spokenText, persian)) return@mapNotNull null
             val masked = maskedSentence(first, maskWords)
             TranslationJob(g, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank(), other = otherText)
         }
@@ -1673,7 +1676,8 @@ class EditModel(
         val parts = Subtitles.spread(Subtitles.words(translated), cs.map { Subtitles.words(it.srcText).size })
         cs.forEachIndexed { i, c ->
             // A manual subtitle (no language) gets one from the side it's written on.
-            if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).takeIf { it != "en" && it != "" } ?: "he" else "en"
+            // Persian is never translated, so a line that alone looks Persian here is Arabic.
+            if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }.takeIf { it != "en" && it != "" } ?: "he" else "en"
             if (intoEnglish) c.en = parts[i] else c.he = parts[i]
             c.trm = source
         }

@@ -1,22 +1,29 @@
 // JNI for com.elad.faceblur.subs.TranslateNative (the engine: engine.h). No C++ exception leaves a
-// function here: it becomes a Java RuntimeException. Nothing here logs the texts.
+// function here: it becomes a Java RuntimeException (std::bad_alloc: OutOfMemoryError). Nothing
+// here logs the texts.
 #include <dlfcn.h>
 #include <jni.h>
 
 #include <csignal>
 #include <exception>
 #include <memory>
+#include <new>
 #include <string>
 
 #include "engine.h"
 
 namespace {
 
-void fail(JNIEnv *env, const char *what) {
+void raise(JNIEnv *env, const char *type, const char *what) {
     if (env->ExceptionCheck()) return;
-    jclass c = env->FindClass("java/lang/RuntimeException");
+    jclass c = env->FindClass(type);
     if (c) env->ThrowNew(c, what);
 }
+
+void fail(JNIEnv *env, const char *what) { raise(env, "java/lang/RuntimeException", what); }
+
+// Not a RuntimeException: that is one line the engine refused, and the run would go on line by line.
+void noMemory(JNIEnv *env) { raise(env, "java/lang/OutOfMemoryError", "translation engine"); }
 
 // Bytes, not Java's modified UTF-8: emoji stay as they are.
 std::string bytes(JNIEnv *env, jbyteArray a) {
@@ -53,6 +60,8 @@ Java_com_elad_faceblur_subs_TranslateNative_open(JNIEnv *env, jobject, jbyteArra
         const std::string firstConfig = bytes(env, first);
         const std::string secondConfig = second ? bytes(env, second) : std::string();
         return reinterpret_cast<jlong>(new onit::Engine(firstConfig, second ? &secondConfig : nullptr));
+    } catch (const std::bad_alloc &) {
+        noMemory(env);
     } catch (const std::exception &e) {
         fail(env, e.what());
     } catch (...) {
@@ -68,6 +77,8 @@ Java_com_elad_faceblur_subs_TranslateNative_translate(JNIEnv *env, jobject, jlon
         jbyteArray result = env->NewByteArray(static_cast<jsize>(out.size()));
         if (result) env->SetByteArrayRegion(result, 0, static_cast<jsize>(out.size()), reinterpret_cast<const jbyte *>(out.data()));
         return result;
+    } catch (const std::bad_alloc &) {
+        noMemory(env);
     } catch (const std::exception &e) {
         fail(env, e.what());
     } catch (...) {

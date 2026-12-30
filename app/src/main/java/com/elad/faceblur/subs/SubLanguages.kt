@@ -41,9 +41,19 @@ object SubLanguages {
 
     /**
      * Whether a sentence whose spoken language is [src] ("" if unknown) and whose spoken text is [text] may be translated:
-     * not Persian, which would otherwise be read from its letters or taken for Arabic.
+     * not Persian. An unknown Arabic-script sentence goes with its document ([persianDocument]), not with its own few words.
      */
-    fun translatesFrom(src: String, text: String) = src != OLD_PERSIAN && (src.isNotEmpty() || scriptLang(text) != OLD_PERSIAN)
+    fun translatesFrom(src: String, text: String, persianDocument: Boolean) =
+        src != OLD_PERSIAN && !(src.isEmpty() && persianDocument && scriptLang(text).let { it == ARABIC || it == OLD_PERSIAN })
+
+    /**
+     * Whether the Arabic-script text whose language isn't known is Persian, judged over all of it: [srcs] and [texts] are the
+     * document's, one per sentence. With none of it unknown enough to say, a document that has Persian speech and no Arabic is.
+     */
+    fun persianDocument(srcs: List<String>, texts: List<String>): Boolean {
+        if (OLD_PERSIAN in srcs && ARABIC !in srcs) return true
+        return isPersianText(texts.indices.filter { srcs.getOrNull(it).isNullOrEmpty() }.joinToString(" ") { texts[it] })
+    }
 
     /** Whether [lang] is one of the translation languages. */
     fun translatable(lang: String) = lang in TRANSLATION
@@ -66,12 +76,49 @@ object SubLanguages {
     /** A Cyrillic letter (the Cyrillic block and its supplement; not their combining marks or signs). */
     private fun isCyrillicLetter(c: Char) = c in '\u0400'..'\u052F' && Character.isLetter(c)
 
-    /** Letters only Persian has (پ چ ژ گ ک ی): Arabic writes ك and ي instead of ک and ی. */
-    private const val PERSIAN_LETTERS = "پچژگکی"
+    /**
+     * Letters Arabic does not have (پ چ ژ گ; it writes them only in borrowed words). ک and ی are not among them: many
+     * keyboards type Arabic with them instead of ك and ي.
+     */
+    private const val PERSIAN_LETTERS = "پچژگ"
+    /** Common words of Persian that Arabic does not have (with ی and ک). */
+    private val PERSIAN_WORDS = setOf(
+        "را", "است", "برای", "نیست", "هست", "خیلی", "که", "از", "شما", "خوب", "باید", "شده", "شود", "کنیم", "کنید", "آنها", "اینجا", "امروز", "هستم",
+    )
+    /** Common words of Arabic that Persian does not have (with ی for ي and ى). */
+    private val ARABIC_WORDS = setOf(
+        "فی", "علی", "الی", "إلی", "هذا", "هذه", "ذلک", "الذی", "التی", "انا", "أنا", "انت", "أنت", "هو", "هی", "مع", "عن", "لکن", "کیف", "مرحبا", "شکرا", "نعم",
+    )
+    private val ARABIC_MARKS = Regex("[\\u064B-\\u065F\\u0670\\u0640]")
+    private val ARABIC_WORD = Regex("[\\u0620-\\u064A\\u066E-\\u06D3\\u200C]+")
 
     /**
-     * "he", "ar", "fa", "ru" or "en" by which script most of the letters are in (Arabic script with
-     * any Persian-only letter is Persian, so it is never translated as Arabic; Cyrillic is taken as
+     * Whether the Arabic-script words of [text] are Persian: a clear share of them carries Persian evidence (a letter or a common
+     * word Arabic does not have, a half space) and more than carry Arabic evidence. One borrowed word with گ or پ in Arabic does
+     * not make it Persian.
+     */
+    fun isPersianText(text: String): Boolean {
+        var total = 0
+        var persian = 0
+        var arabic = 0
+        for (m in ARABIC_WORD.findAll(text.replace(ARABIC_MARKS, ""))) {
+            val w = m.value.trim('\u200C')
+            if (w.isEmpty()) continue
+            total++
+            val n = w.replace('\u064A', '\u06CC').replace('\u0649', '\u06CC').replace('\u0643', '\u06A9')
+            when {
+                // ة, أ and إ, and the article.
+                w.any { it == '\u0629' || it == '\u0623' || it == '\u0625' } || n in ARABIC_WORDS ||
+                    (w.length > 3 && (w.startsWith("ال") || w.startsWith("وال")) && w != "الان") -> arabic++
+                w.any { it in PERSIAN_LETTERS || it == '\u200C' } || n in PERSIAN_WORDS -> persian++
+            }
+        }
+        return persian > arabic && persian * 5 >= total && (persian >= 2 || persian * 2 >= total)
+    }
+
+    /**
+     * "he", "ar", "fa", "ru" or "en" by which script most of the letters are in (Arabic script is Persian
+     * when [isPersianText] says so, so it is never translated as Arabic; Cyrillic is taken as
      * Russian); "" for text without letters of these scripts.
      */
     fun scriptLang(text: String): String {
@@ -79,11 +126,10 @@ object SubLanguages {
         var ara = 0
         var lat = 0
         var cyr = 0
-        var fa = false
         for (ch in text) {
             when {
                 isHebrewLetter(ch) -> heb++
-                isArabicLetter(ch) -> { ara++; if (ch in PERSIAN_LETTERS) fa = true }
+                isArabicLetter(ch) -> ara++
                 isCyrillicLetter(ch) -> cyr++
                 isLatinLetter(ch) -> lat++
             }
@@ -91,7 +137,7 @@ object SubLanguages {
         return when {
             heb == 0 && ara == 0 && cyr == 0 && lat == 0 -> ""
             heb >= ara && heb >= cyr && heb >= lat -> HEBREW
-            ara >= cyr && ara >= lat -> if (fa) OLD_PERSIAN else ARABIC
+            ara >= cyr && ara >= lat -> if (isPersianText(text)) OLD_PERSIAN else ARABIC
             cyr >= lat -> RUSSIAN
             else -> ENGLISH
         }
