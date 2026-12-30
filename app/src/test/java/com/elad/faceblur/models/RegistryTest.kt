@@ -131,12 +131,12 @@ class RegistryTest {
             assertEquals("CC-BY-4.0", f.licence.licence)
             assertTrue("credit", "Yakov Kolani" in f.licence.copyright && "thewh1teagle" in f.licence.copyright && "ivrit.ai" in f.licence.copyright)
         }
-        for ((pack, lang) in listOf(PackId.SPEECH_AR_FAST to "ar", PackId.SPEECH_FA_FAST to "fa")) {
+        for ((pack, lang) in listOf(PackId.SPEECH_AR_FAST to "ar")) {
             val files = r[pack].files
             assertEquals(listOf("tinyasr-$lang.tzf", com.elad.faceblur.subs.TinyAsrEngine.vadName(lang)), files.map { it.name })
             assertEquals(listOf("Apache-2.0", "MIT"), files.map { it.licence.licence })
         }
-        for (p in listOf(PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST, PackId.SPEECH_FA_FAST)) {
+        for (p in listOf(PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST)) {
             assertNull(r[p].pending)
             assertFalse(r[p].unpinned)
         }
@@ -177,7 +177,7 @@ class RegistryTest {
     @Test
     fun translationPacksHoldBothDirections() {
         val r = shipped()
-        for ((lang, id) in listOf("he" to PackId.TRANSLATE_HE, "ar" to PackId.TRANSLATE_AR, "fa" to PackId.TRANSLATE_FA)) {
+        for ((lang, id) in listOf("he" to PackId.TRANSLATE_HE, "ar" to PackId.TRANSLATE_AR, "ru" to PackId.TRANSLATE_RU)) {
             val p = r[id]
             val legs = listOf(TranslationRoute.Leg(lang, "en"), TranslationRoute.Leg("en", lang))
             assertTrue(legs.all { it.pack == id })
@@ -194,7 +194,7 @@ class RegistryTest {
             assertFalse(p.requiresAcceptance)
         }
         assertTrue(r[PackId.TRANSLATE_HE].recommended)
-        assertFalse(r[PackId.TRANSLATE_AR].recommended || r[PackId.TRANSLATE_FA].recommended)
+        assertFalse(r[PackId.TRANSLATE_AR].recommended || r[PackId.TRANSLATE_RU].recommended)
     }
 
     @Test
@@ -330,7 +330,7 @@ class RegistryTest {
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
         // Models: the registry's, grouped (a translation pack: both directions share their terms, so one entry).
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-fa-0", "speech-he-fast-0", "speech-ar-fast-0", "speech-ar-fast-1", "speech-fa-fast-0", "speech-fa-fast-1"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-ru-0", "speech-he-fast-0", "speech-ar-fast-0", "speech-ar-fast-1"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.none { it.id == "mlkit" })
         for (name in listOf("Bergamot", "Marian", "SentencePiece", "PCRE2", "Ruy", "cpuinfo", "fmt", "sse2neon", "Abseil")) assertTrue("$name listed", list.any { it.info.title.startsWith(name) })
     }

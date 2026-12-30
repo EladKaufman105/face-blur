@@ -117,8 +117,8 @@ class ChunkRunnerTest {
         val (sound, truth) = make(tmp.root, 700)
         val plan = ChunkPlan.plan(sound.durationMs, null, 120)
         val fake = Fake(truth, ArrayDeque(plan.map { it.readStartMs }))
-        ChunkRunner.run(sound, plan, "fa", transcribe = fake::run)
-        assertTrue(fake.langsUsed.all { it == "fa" })
+        ChunkRunner.run(sound, plan, "ru", transcribe = fake::run)
+        assertTrue(fake.langsUsed.all { it == "ru" })
     }
 
     @Test

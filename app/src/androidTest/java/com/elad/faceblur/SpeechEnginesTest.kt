@@ -64,7 +64,4 @@ class SpeechEnginesTest {
 
     @Test
     fun arabic() = run(SpeechVariant.AR_FAST, "ar")
-
-    @Test
-    fun persian() = run(SpeechVariant.FA_FAST, "fa")
 }

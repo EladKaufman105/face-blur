@@ -1,5 +1,5 @@
 // The privacy policy (Google Play asks for it at a public page and inside the app): Settings' row opens privacy/ in a new tab; the page
-// is in Hebrew, English and Arabic with the date and the contact, needs no script and nothing from another site, fits a 390 px phone in light and
+// is in Hebrew, English, Arabic and Russian with the date and the contact, needs no script and nothing from another site, fits a 390 px phone in light and
 // dark, and the app's service worker (which answers pages once it is installed) does not put the app in its place.
 // Run: node tests/privacypolicy.cjs <url> <out dir>
 const { chromium } = require('playwright')
@@ -25,7 +25,7 @@ const MAIL = 'me@EladKaufman.com'
       if (!u.pathname.endsWith('/privacy/') || u.hash !== hash) fail('address: ' + page.url())
       if (await page.$('#app')) fail('the app was served instead of the privacy page')
       if (await page.$('script')) fail('the page has a script')
-      for (const [id, dir, title] of [['he', 'rtl', 'מדיניות פרטיות של ONIT'], ['en', 'ltr', 'ONIT privacy policy'], ['ar', 'rtl', 'سياسة خصوصية ONIT']]) {
+      for (const [id, dir, title] of [['he', 'rtl', 'מדיניות פרטיות של ONIT'], ['en', 'ltr', 'ONIT privacy policy'], ['ar', 'rtl', 'سياسة خصوصية ONIT'], ['ru', 'ltr', 'Политика конфиденциальности ONIT']]) {
         const s = await page.$eval('#' + id, (e) => ({ dir: e.dir, lang: e.lang, h1: e.querySelector('h1').textContent, mail: e.querySelector('a[href^="mailto:"]')?.getAttribute('href') }))
         if (s.dir !== dir || s.lang !== id || s.h1 !== title || s.mail !== 'mailto:' + MAIL) fail(id + ': ' + JSON.stringify(s))
       }
@@ -34,7 +34,7 @@ const MAIL = 'me@EladKaufman.com'
     }
 
     // From Settings, in each language. The service worker is on (no ?coi=0): it controls the page by the time the row is tapped.
-    for (const [lang, title, hash] of [['he', 'מדיניות פרטיות', ''], ['en', 'Privacy policy', '#en'], ['ar', 'سياسة الخصوصية', '#ar']]) {
+    for (const [lang, title, hash] of [['he', 'מדיניות פרטיות', ''], ['en', 'Privacy policy', '#en'], ['ar', 'سياسة الخصوصية', '#ar'], ['ru', 'Политика конфиденциальности', '#ru']]) {
       const ctx = await open({ colorScheme: 'dark' })
       await ctx.addInitScript((l) => { try { if (!localStorage.getItem('onit.lang')) localStorage.setItem('onit.lang', l) } catch {} }, lang)
       const p = await ctx.newPage()
@@ -68,6 +68,8 @@ const MAIL = 'me@EladKaufman.com'
       await p.screenshot({ path: `${out}/en_${scheme}.png` })
       await p.click('nav a[href="#ar"]')
       await p.screenshot({ path: `${out}/ar_${scheme}.png` })
+      await p.click('nav a[href="#ru"]')
+      await p.screenshot({ path: `${out}/ru_${scheme}.png` })
       await ctx.close()
     }
     if (outside.length) fail('requests off the site: ' + outside.join(', '))

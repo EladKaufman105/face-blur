@@ -55,6 +55,7 @@ class PrivacyPolicyTest {
         assertEquals(site + "privacy/", privacyUrl("com.elad.faceblur", Lang.HE))
         assertEquals(site + "privacy/#en", privacyUrl("com.elad.faceblur", Lang.EN))
         assertEquals(site + "privacy/#ar", privacyUrl("com.elad.faceblur", Lang.AR))
+        assertEquals(site + "privacy/#ru", privacyUrl("com.elad.faceblur", Lang.RU))
         assertEquals(site + "beta/privacy/", privacyUrl("com.elad.faceblur.labs", Lang.HE))
         // Any other id (Google Play's) has the release's page.
         assertEquals(site + "privacy/", privacyUrl("com.eladkaufman.onit", Lang.HE))

@@ -20,13 +20,13 @@ class FastSpeechTest {
         assertEquals(SpeechVariant.HE_FAST, fast(he, "auto"))
         assertEquals(SpeechVariant.HE_FAST, fast(multi, "he"))
         assertEquals(SpeechVariant.AR_FAST, fast(multi, "ar"))
-        assertEquals(SpeechVariant.FA_FAST, fast(multi, "fa"))
-        for (other in listOf("auto", "en", "", "fr")) assertEquals(other, SpeechVariant.ANY_FAST, fast(multi, other))
+        // Russian, and Persian (which has no model of its own any more), run whisper small.
+        for (other in listOf("auto", "en", "ru", "fa", "", "fr")) assertEquals(other, SpeechVariant.ANY_FAST, fast(multi, other))
     }
 
     @Test
     fun theOtherTiersAreAsBefore() {
-        for (lang in listOf("auto", "he", "ar", "fa", "en")) {
+        for (lang in listOf("auto", "he", "ar", "ru", "en")) {
             assertEquals(SpeechVariant.ANY_STANDARD, SpeechVariant.of(multi, SpeechTier.STANDARD, lang))
             assertEquals(SpeechVariant.ANY_ACCURATE, SpeechVariant.of(multi, SpeechTier.ACCURATE, lang))
             assertEquals(SpeechVariant.HE_STANDARD, SpeechVariant.of(he, SpeechTier.STANDARD, lang))
@@ -37,7 +37,7 @@ class FastSpeechTest {
     fun fastIsOnlyEverTheUsersPick() {
         val gb = 1L shl 30
         val all = SpeechVariant.entries.toList()
-        for (m in SpeechModel.entries) for (lang in listOf("auto", "ar", "fa")) {
+        for (m in SpeechModel.entries) for (lang in listOf("auto", "ar", "ru")) {
             val offered = all.filter { it.serves(m, lang) }
             assertTrue(TierDefault.pick(m, null, 12 * gb, true, offered, lang) { true }.variant.tier != SpeechTier.FAST)
             assertTrue(TierDefault.forBatch(m, 12 * gb, true) { it.tier == SpeechTier.FAST }.tier == SpeechTier.STANDARD)
@@ -52,7 +52,6 @@ class FastSpeechTest {
     fun eachEngineByItsFile() {
         assertEquals(EngineKind.ZIPFORMER, SpeechEngine.kindOf(java.io.File("/x/he-zipformer-encoder.int8.onnx")))
         assertEquals(EngineKind.TINYASR, SpeechEngine.kindOf(java.io.File("/x/tinyasr-ar.tzf")))
-        assertEquals(EngineKind.TINYASR, SpeechEngine.kindOf(java.io.File("/x/tinyasr-fa.tzf")))
         assertEquals(EngineKind.WHISPER, SpeechEngine.kindOf(java.io.File("/x/ggml-small-q5_1.bin")))
         assertEquals(EngineKind.WHISPER, SpeechEngine.kindOf(java.io.File("/x/ggml-tiny.bin")))
         // Each has its own file name, so a journal of one engine or model never resumes under another.

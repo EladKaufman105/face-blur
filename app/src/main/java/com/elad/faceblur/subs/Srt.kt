@@ -57,10 +57,10 @@ object Srt {
         return out.sortedBy { it.startMs }
     }
 
-    /** Imported subtitles as new ones: Hebrew, Arabic or Persian text is the spoken text in that language, anything else in English. */
+    /** Imported subtitles as new ones: Hebrew, Arabic or Russian (or Persian) text is the spoken text in that language, anything else in English. */
     fun toNewCues(items: List<Item>): List<NewCue> = items.map {
         val lang = SubLanguages.scriptLang(it.text)
-        if (lang == "he" || lang == "ar" || lang == "fa") NewCue(it.startMs, it.endMs, it.text, "", lang, null)
+        if (SubLanguages.inHeSlot(lang)) NewCue(it.startMs, it.endMs, it.text, "", lang, null)
         else NewCue(it.startMs, it.endMs, "", it.text, "en", null)
     }
 
@@ -68,7 +68,7 @@ object Srt {
         val h = ms / 3_600_000
         val m = ms / 60_000 % 60
         val s = ms / 1000 % 60
-        return "%02d:%02d:%02d,%03d".format(h, m, s, ms % 1000)
+        return String.format(java.util.Locale.US, "%02d:%02d:%02d,%03d", h, m, s, ms % 1000)
     }
 
     /** SubRip text for one language (cues without text in it are skipped). */
@@ -84,8 +84,8 @@ object Srt {
     }
 
     /**
-     * The language in the file's name: the script most of the subtitles' text is in ("ar", "fa",
-     * "he", "en"; text without letters is skipped), else the slot's ("en" or "he").
+     * The language in the file's name: the script most of the subtitles' text is in ("ar", "ru",
+     * "fa", "he", "en"; text without letters is skipped), else the slot's ("en" or "he").
      */
     fun tag(cues: List<Cue>, english: Boolean): String {
         val counts = LinkedHashMap<String, Int>()

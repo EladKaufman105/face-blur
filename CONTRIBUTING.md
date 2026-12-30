@@ -27,7 +27,7 @@ With the repository setting "Automatically delete head branches" on, a feature b
 
 Commit messages are one short plain sentence about the user-visible effect. An area prefix is optional (`Editor: ...`, `Web: ...`).
 
-Every user-visible string needs its English and Arabic text. The UI is Hebrew, English and Arabic. Check with `python3 ci/i18n_check.py` (the app) and `python3 ci/web_i18n_check.py` (the web app).
+Every user-visible string needs its English, Arabic and Russian text. The UI is Hebrew, English, Arabic and Russian. Check with `python3 ci/i18n_check.py` (the app) and `python3 ci/web_i18n_check.py` (the web app).
 
 Definitions both apps use live in `shared/` (see `docs/shared-code.md`): today the safe zones (`shared/catalog/safezones.json`) and face detection's constants (`shared/detect/detect.json`). Edit the JSON, then run `python3 ci/shared_gen.py` (python3, standard library only) and commit what it writes in `app/src/main/java/com/elad/faceblur/gen/` and `web/src/gen/`. Never edit those by hand: `python3 ci/shared_gen.py --check` fails the PR checks when they differ. The web build runs the generator itself.
 

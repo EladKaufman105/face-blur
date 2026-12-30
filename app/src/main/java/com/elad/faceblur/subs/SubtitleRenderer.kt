@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.fonts.Font
+import android.graphics.fonts.FontFamily
 import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.SpannableString
@@ -46,9 +48,16 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
                 Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             } else {
                 try {
-                    val b = Typeface.Builder(assets, asset)
-                    if (f.variable) b.setFontVariationSettings(if (f.rounded) "'wght' $w, 'ROND' $r" else "'wght' $w")
-                    b.build() ?: Typeface.DEFAULT_BOLD
+                    val settings = if (!f.variable) null else if (f.rounded) "'wght' $w, 'ROND' $r" else "'wght' $w"
+                    if (f.cyrillic) {
+                        val b = Typeface.Builder(assets, asset)
+                        if (settings != null) b.setFontVariationSettings(settings)
+                        b.build() ?: Typeface.DEFAULT_BOLD
+                    } else {
+                        val b = Font.Builder(assets, asset)
+                        if (settings != null) b.setFontVariationSettings(settings).setWeight(w)
+                        withCyrillic(b.build(), if (f.variable) w else f.cyrillicWeight)
+                    }
                 } catch (e: Exception) {
                     Typeface.DEFAULT_BOLD
                 }
@@ -65,12 +74,24 @@ class SubtitleRenderer private constructor(private val assets: AssetManager?, pr
             } else {
                 try {
                     // Bold for variable fonts; static ones ignore it.
-                    Typeface.Builder(f).setFontVariationSettings("'wght' 700").build()
+                    withCyrillic(Font.Builder(f).setFontVariationSettings("'wght' 700").build(), 700)
                 } catch (e: Exception) {
                     null
                 }
             }
         }
+    }
+
+    /**
+     * [font] with Russian drawn by the bundled Cyrillic letters at [weight] where the font has none (that file has nothing else, so
+     * every other letter is drawn as before). The same typeface draws the preview and the export.
+     */
+    private fun withCyrillic(font: Font, weight: Int): Typeface {
+        val own = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style)
+        val a = assets ?: return own.build()
+        val w = weight.coerceIn(300, 900)
+        val cyrillic = Font.Builder(a, SubFont.CYRILLIC_ASSET).setFontVariationSettings("'wght' $w").setWeight(font.style.weight).build()
+        return own.addCustomFallback(FontFamily.Builder(cyrillic).build()).build()
     }
 
     /** Forget a deleted / replaced imported font. */

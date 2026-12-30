@@ -1,11 +1,11 @@
 import { signal } from '@preact/signals'
 import { BETA, storageKey } from './lib/channel'
-import { AR, AR_PLURALS } from './lang/ar'
 
 // The app is written in Hebrew (the strings are the keys); every other language is a table keyed by the Hebrew, as in the
 // Android app (i18n/I18n.kt). A language is one table and one entry in LANGS; nothing else should ask which language it is,
-// unless the question is really about that language (e.g. the Hebrew speech model).
-export type Lang = 'he' | 'en' | 'ar'
+// unless the question is really about that language (e.g. the Hebrew speech model). Hebrew and English are in the main bundle
+// (English also fills in for another table's missing string); every other table is its own file, loaded when its language is chosen.
+export type Lang = 'he' | 'en' | 'ar' | 'ru'
 
 export interface Language {
   /** The language's name in itself, for the picker. */
@@ -14,20 +14,29 @@ export interface Language {
   /** For dates and times (Western digits). */
   locale: string
   /** The speech language "Automatic" decodes (lib/speech.ts). */
-  speech: 'hebrew' | 'english' | 'arabic'
+  speech: 'hebrew' | 'english' | 'arabic' | 'russian'
   /** The privacy page in this language. */
   privacy: string
-  /** The UI strings by their Hebrew text; none for Hebrew itself. */
-  table?: () => Record<string, string>
+  /** The language's own file, for a language whose table isn't in the main bundle. */
+  load?: () => Promise<Table>
+}
+
+export interface Table {
+  /** The UI strings by their Hebrew text. */
+  table: Record<string, string>
   /** Counts whose words change with the number: the forms by the locale's plural category. */
   forms?: Record<string, Partial<Record<Intl.LDMLPluralRule, string>>>
 }
 
 export const LANGS: Record<Lang, Language> = {
   he: { name: 'עברית', dir: 'rtl', locale: 'he-IL', speech: 'hebrew', privacy: 'privacy/' },
-  en: { name: 'English', dir: 'ltr', locale: 'en-US', speech: 'english', privacy: 'privacy/#en', table: () => EN },
-  ar: { name: 'العربية', dir: 'rtl', locale: 'ar-u-nu-latn', speech: 'arabic', privacy: 'privacy/#ar', table: () => AR, forms: AR_PLURALS },
+  en: { name: 'English', dir: 'ltr', locale: 'en-US', speech: 'english', privacy: 'privacy/#en' },
+  ar: { name: 'العربية', dir: 'rtl', locale: 'ar-u-nu-latn', speech: 'arabic', privacy: 'privacy/#ar', load: () => import('./lang/ar').then((m) => ({ table: m.AR, forms: m.AR_PLURALS })) },
+  ru: { name: 'Русский', dir: 'ltr', locale: 'ru-RU', speech: 'russian', privacy: 'privacy/#ru', load: () => import('./lang/ru').then((m) => ({ table: m.RU, forms: m.RU_PLURALS })) },
 }
+
+/** The loaded tables of the languages that have their own file. */
+const tables: Partial<Record<Lang, Table>> = {}
 
 const isLang = (v: unknown): v is Lang => typeof v === 'string' && Object.hasOwn(LANGS, v)
 
@@ -74,11 +83,28 @@ export const lang = signal<Lang>(initial())
 /** The current language's entry. */
 export const language = (): Language => LANGS[lang.value]
 
-export function setLang(l: Lang) {
-  lang.value = l
-  try { localStorage.setItem(storageKey('lang'), l) } catch {}
-  document.documentElement.lang = l
-  document.documentElement.dir = LANGS[l].dir
+/** The language asked for last: a table that arrives after a later choice doesn't switch back to its language. */
+let wanted: Lang = lang.value
+
+/**
+ * Switches to [l], at once when its strings are already here. Else its file is loaded first, so the screen never shows a half
+ * of it; if the file can't be loaded, the current language stays (at startup: English stands in).
+ */
+export function setLang(l: Lang): Promise<void> {
+  wanted = l
+  const apply = () => {
+    if (wanted !== l) return
+    lang.value = l
+    try { localStorage.setItem(storageKey('lang'), l) } catch {}
+    document.documentElement.lang = l
+    document.documentElement.dir = LANGS[l].dir
+  }
+  const load = tables[l] ? undefined : LANGS[l].load
+  if (!load) {
+    apply()
+    return Promise.resolve()
+  }
+  return load().then((got) => { tables[l] = got; apply() }, () => { if (lang.value === l) apply() })
 }
 
 const EN: Record<string, string> = {
@@ -222,7 +248,8 @@ const EN: Record<string, string> = {
   'עברית': 'Hebrew',
   'ערבית': 'Arabic',
   'אנגלית': 'English',
-  'פרסית': 'Persian',
+  'רוסית': 'Russian',
+  'אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.': 'Persian can\'t be translated. You can write the translation here by hand.',
   'צור כתוביות': 'Create subtitles',
   'מודל עברית': 'Hebrew model',
   'מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".': 'The Hebrew model (ivrit.ai) is big and needs a lot of memory. If the page closes or hangs, choose "Faster".',
@@ -962,10 +989,11 @@ export function t(he: string, ...args: (string | number)[]): string {
   const l = language()
   let s = he
   // Another language: its own text, else the English, else the Hebrew; a count takes the language's form for that number.
-  if (l.table) {
+  if (lang.value !== 'he') {
+    const own = tables[lang.value]
     const n = args[0]
-    const form = typeof n === 'number' && l.forms?.[he]?.[new Intl.PluralRules(l.locale).select(n)]
-    s = form || (l.table()[he] ?? EN[he] ?? he)
+    const form = typeof n === 'number' && own?.forms?.[he]?.[new Intl.PluralRules(l.locale).select(n)]
+    s = form || (own?.table[he] ?? EN[he] ?? he)
   }
   for (const a of args) s = s.replace(/%[sd]/, String(a))
   return s

@@ -84,7 +84,13 @@
     d.lang = l; d.dir = l === 'he' ? 'rtl' : 'ltr'; d.dataset.lang = l
     document.title = titles[l]; $('meta[name=description]').content = descs[l]
     var b = $('#lang'); b.textContent = l === 'he' ? 'EN' : 'עב'; b.setAttribute('aria-label', l === 'he' ? 'English' : 'עברית')
-    if (save) { try { localStorage.setItem((self.ONIT_STORE || 'onit') + '.lang', l) } catch (e) {} }
+    // The app's language too, unless it is one this page hasn't got (Arabic, Russian): that one is changed only in the app.
+    if (save) {
+      try {
+        var k = (self.ONIT_STORE || 'onit') + '.', app = localStorage.getItem(k + 'lang')
+        localStorage.setItem(k + (app && app !== 'he' && app !== 'en' ? 'home.lang' : 'lang'), l)
+      } catch (e) {}
+    }
     splitAll(); ribbon(l)
   }
 

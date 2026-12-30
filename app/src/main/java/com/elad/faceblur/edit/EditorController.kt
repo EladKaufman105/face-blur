@@ -322,7 +322,7 @@ class EditorController(
     var translateOnCreate by mutableStateOf(prefs?.subsTranslate ?: false)
         private set
 
-    /** What subtitles are translated into: "he", "en", "ar" or "fa"; null: English (Hebrew for English speech). This session only. */
+    /** What subtitles are translated into: "he", "en", "ar" or "ru"; null: English (Hebrew for English speech). This session only. */
     var translateTo by mutableStateOf<String?>(null)
         private set
     private var pendingTextSnapshot = false
@@ -856,7 +856,7 @@ class EditorController(
     /**
      * Transcribes the video with [m], once it is downloaded (the panel shows the model's download
      * card until then). [lang]: the spoken language the person picked for the multilingual model
-     * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
+     * ("he", "ar", "en", "ru"; null or "auto": detect it); the Hebrew model is always Hebrew.
      */
     fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return
@@ -891,7 +891,7 @@ class EditorController(
      */
     fun betterSpeech(): Pair<SpeechVariant, String>? {
         val mm = models ?: return null
-        val lang = model.cues.map { it.src }.filter { it == "he" || it == "ar" || it == "fa" }
+        val lang = model.cues.map { it.src }.filter { it == "he" || it == "ar" || it == "ru" || it == "fa" }
             .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return null
         val families = if (lang == "he") listOf(SpeechModel.HEBREW, SpeechModel.MULTILINGUAL) else listOf(SpeechModel.MULTILINGUAL)
         for (m in families) for (tier in listOf(SpeechTier.ACCURATE, SpeechTier.STANDARD)) {

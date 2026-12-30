@@ -46,7 +46,7 @@ interface TranslationPackAccess {
 }
 
 /**
- * Translation between Hebrew, English, Arabic and Persian on the device, with Mozilla's Firefox
+ * Translation between Hebrew, English, Arabic and Russian on the device, with Mozilla's Firefox
  * Translations models (a pack per language, downloaded once like the other models). Every step has a
  * time limit, so a stalled download or translation fails instead of hanging.
  */

@@ -81,10 +81,10 @@ jobs:
           set -euo pipefail
           D=app/src/androidTest/assets/speech
           mkdir -p "$D" "$RUNNER_TEMP/fleurs"
-          bash ci/fetch-models.sh --out "$D" speech-he-fast speech-ar-fast speech-fa-fast
+          bash ci/fetch-models.sh --out "$D" speech-he-fast speech-ar-fast
           SHA=$(curl -sSfL https://huggingface.co/api/datasets/google/fleurs | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
           echo "FLEURS at $SHA"
-          for pair in he:he_il ar:ar_eg fa:fa_ir; do
+          for pair in he:he_il ar:ar_eg; do
             lang=${pair%:*}; set=${pair#*:}; base="https://huggingface.co/datasets/google/fleurs/resolve/$SHA/data/$set"
             curl -sSfL --retry 3 -o "$RUNNER_TEMP/fleurs/$lang.tsv" "$base/dev.tsv"
             curl -sSfL --retry 3 -o "$RUNNER_TEMP/fleurs/$lang.tar.gz" "$base/audio/dev.tar.gz"
@@ -142,4 +142,4 @@ jobs:
             adb logcat -c
             adb shell am instrument -w -e class com.elad.faceblur.SpeechEnginesTest,com.elad.faceblur.HoldEffectTest com.elad.faceblur.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
             adb logcat -d -v time -s SPEECHTEST:I ONIT:I AndroidRuntime:E DEBUG:F
-            grep -qE "^OK \(4 tests\)" instrument.txt
+            grep -qE "^OK \(3 tests\)" instrument.txt

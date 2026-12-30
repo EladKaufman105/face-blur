@@ -23,7 +23,7 @@ class I18nTest {
 
     @Test
     fun eachLanguageHasItsDirection() {
-        assertEquals(listOf(Lang.HE to true, Lang.EN to false, Lang.AR to true), Lang.entries.map { it to it.rtl })
+        assertEquals(listOf(Lang.HE to true, Lang.EN to false, Lang.AR to true, Lang.RU to false), Lang.entries.map { it to it.rtl })
         I18n.lang = Lang.AR
         assertTrue(I18n.rtl)
     }
@@ -43,6 +43,7 @@ class I18nTest {
     @Test
     fun everyLanguageHasEveryString() {
         assertEquals(emptySet<String>(), English.keys - Arabic.keys)
+        assertEquals(emptySet<String>(), English.keys - Russian.keys)
     }
 
     @Test
@@ -51,8 +52,10 @@ class I18nTest {
         assertEquals(Lang.HE, I18n.forDevice(listOf("iw-IL")))
         assertEquals(Lang.AR, I18n.forDevice(listOf("ar-EG")))
         assertEquals(Lang.EN, I18n.forDevice(listOf("en-GB", "he-IL")))
-        assertEquals(Lang.HE, I18n.forDevice(listOf("ru-RU", "he-IL")))
-        assertEquals(Lang.EN, I18n.forDevice(listOf("fr-FR", "ru-RU")))
+        assertEquals(Lang.RU, I18n.forDevice(listOf("ru-RU", "he-IL")))
+        assertEquals(Lang.RU, I18n.forDevice(listOf("fr-FR", "ru")))
+        assertEquals(Lang.HE, I18n.forDevice(listOf("de-DE", "he-IL")))
+        assertEquals(Lang.EN, I18n.forDevice(listOf("fr-FR", "de-DE")))
         assertEquals(Lang.EN, I18n.forDevice(emptyList()))
         assertNull(Lang.ofTag("fa-IR"))
     }
@@ -69,6 +72,25 @@ class I18nTest {
         assertEquals("نحو دقيقتين", minutes(2))
         assertEquals("نحو 5 دقائق", minutes(5))
         assertEquals("نحو 25 دقيقة", minutes(25))
+    }
+
+    @Test
+    fun russianPluralForms() {
+        val expected = mapOf(
+            0 to Plural.MANY, 1 to Plural.ONE, 2 to Plural.FEW, 4 to Plural.FEW, 5 to Plural.MANY, 11 to Plural.MANY, 12 to Plural.MANY,
+            14 to Plural.MANY, 21 to Plural.ONE, 22 to Plural.FEW, 25 to Plural.MANY, 101 to Plural.ONE, 111 to Plural.MANY, 112 to Plural.MANY,
+        )
+        for ((n, form) in expected) assertEquals("$n", form, Lang.RU.plural(n))
+        I18n.lang = Lang.RU
+        fun blurs(n: Int) = tn(n, "טשטוש אחד", "%d טשטושים")
+        assertEquals("1 размытие", blurs(1))
+        assertEquals("2 размытия", blurs(2))
+        assertEquals("5 размытий", blurs(5))
+        assertEquals("11 размытий", blurs(11))
+        assertEquals("21 размытие", blurs(21))
+        assertEquals("До 3 слов", tc(3, "עד %d מילים"))
+        // A count whose wording fits every number has no forms.
+        assertEquals("Лиц: 5", t("%d פנים").format(5))
     }
 
     @Test

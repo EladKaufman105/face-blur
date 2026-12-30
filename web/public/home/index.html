@@ -24,9 +24,13 @@
     try { theme = localStorage.getItem(k + 'theme') || 'dark'; lang = localStorage.getItem(k + 'lang') } catch (e) {}
     if (theme === 'system') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
     d.dataset.theme = theme === 'light' ? 'light' : 'dark'
-    // This page has Hebrew and English: the app's other languages get the English one; with no choice yet, Hebrew.
-    lang = lang && lang !== 'he' ? 'en' : 'he'
-    d.dataset.lang = lang
+    // This page has Hebrew and English: the app's other languages get the English one; with no choice yet, Hebrew. For them
+    // this page's button keeps its own choice (home.js), so the app's language stays as it was picked there.
+    if (lang && lang !== 'he' && lang !== 'en') {
+      var own = null
+      try { own = localStorage.getItem(k + 'home.lang') } catch (e) {}
+      d.dataset.lang = own === 'he' ? 'he' : 'en'
+    } else d.dataset.lang = lang === 'en' ? 'en' : 'he'
   })()
 </script>
 <link rel="stylesheet" href="home.css">
