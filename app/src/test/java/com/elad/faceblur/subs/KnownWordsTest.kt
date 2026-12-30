@@ -26,7 +26,7 @@ class KnownWordsTest {
 
     private fun caught(r: List<String>) = KnownWords.mentions(r[1], KnownWords.of(listOf(r[0])))
 
-    private fun says(r: List<String>) = Align.says(r[1], listOf(SpokenWord(TimedWord(0, 900), r[0])), setOf(0))
+    private fun says(r: List<String>) = Align.says(r[1], listOf(SpokenWord(r[0], TimedWord(0, 900))), setOf(0))
 
     @Test
     fun everyVector() {
