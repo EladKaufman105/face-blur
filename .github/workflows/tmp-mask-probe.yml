@@ -1,0 +1,81 @@
+# Temporary: what the translation engine makes of ****. Lives on tmp/mask-probe only.
+name: tmp mask probe
+on:
+  push:
+    branches: [tmp/mask-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+      - name: Sources and models
+        run: |
+          bash ci/fetch-opencv.sh
+          bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
+          bash ci/fetch-models.sh translate-he translate-ar translate-ru
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: ccache
+        id: ccache
+        run: bash ci/ccache.sh setup
+      - uses: actions/cache/restore@v5
+        if: steps.ccache.outputs.ok == 'true'
+        with:
+          path: ~/.ccache
+          key: ccache-test-x86_64-none
+          restore-keys: ccache-test-x86_64-
+      - name: Build test APKs (x86_64)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleDebugAndroidTest -PabiFilters=x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-33-google_apis-x86_64-pixel_6-swiftshader-4c4096M-v1
+      - name: Probe
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_6
+          target: google_apis
+          cores: 4
+          ram-size: 4096M
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb logcat -G 16M
+            adb logcat -c
+            adb shell am instrument -w -e class com.elad.faceblur.MaskProbeTest com.elad.faceblur.test/androidx.test.runner.AndroidJUnitRunner
+            adb logcat -d -s MASKPROBE:I > probe.txt
+            cat probe.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: mask-probe
+          path: probe.txt
