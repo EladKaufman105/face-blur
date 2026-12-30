@@ -74,6 +74,13 @@ class TemplateTest {
     }
 
     @Test
+    fun aTemplateSavedWithPersianDetectsTheLanguage() {
+        val t = Template.fromJson(JSONObject("{\"id\":\"a\",\"name\":\"n\",\"subs\":{\"create\":true,\"language\":\"fa\"}}"))!!
+        assertEquals("auto", t.subs!!.language)
+        assertEquals("ru", roundTrip(t.copy(subs = t.subs!!.copy(language = "ru"))).subs!!.language)
+    }
+
+    @Test
     fun brokenJsonIsNotATemplate() {
         assertNull(Template.fromJson(null))
         assertNull(Template.fromJson(JSONObject("{\"name\":\"no id\"}")))

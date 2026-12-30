@@ -5,19 +5,24 @@ import org.json.JSONObject
 /**
  * Bundled fonts with Hebrew and Latin (SIL Open Font License). [weight] is the default weight of a
  * variable font (0: a static font), adjustable within [minWeight]..[maxWeight]; [rounded]: Allo
- * also has a roundness axis (ROND, 0 sharp .. 100 fully round).
+ * also has a roundness axis (ROND, 0 sharp .. 100 fully round). [cyrillic]: the file has Cyrillic
+ * letters too; else Russian is drawn with [CYRILLIC_ASSET], at this font's weight or, for a static
+ * one, at [cyrillicWeight] (the web app's `substyle.ts` has the same).
  */
-enum class SubFont(val asset: String?, val label: String, val weight: Int, val minWeight: Int = 0, val maxWeight: Int = 0, val rounded: Boolean = false) {
+enum class SubFont(
+    val asset: String?, val label: String, val weight: Int, val minWeight: Int = 0, val maxWeight: Int = 0, val rounded: Boolean = false,
+    val cyrillic: Boolean = false, val cyrillicWeight: Int = 700,
+) {
     RUBIK("fonts/rubik.ttf", "Rubik", 800, 300, 900),
-    ALLO("fonts/allo_hebrew.ttf", "Allo", 800, 100, 900, rounded = true),
+    ALLO("fonts/allo_hebrew.ttf", "Allo", 800, 100, 900, rounded = true, cyrillic = true),
     HEEBO("fonts/heebo.ttf", "Heebo", 800, 100, 900),
     ASSISTANT("fonts/assistant.ttf", "Assistant", 800, 200, 800),
-    SECULAR("fonts/secular_one.ttf", "Secular One", 0),
-    SUEZ("fonts/suez_one.ttf", "Suez One", 0),
-    VARELA("fonts/varela_round.ttf", "Varela Round", 0),
+    SECULAR("fonts/secular_one.ttf", "Secular One", 0, cyrillicWeight = 800),
+    SUEZ("fonts/suez_one.ttf", "Suez One", 0, cyrillicWeight = 800),
+    VARELA("fonts/varela_round.ttf", "Varela Round", 0, cyrillicWeight = 500),
     FREDOKA("fonts/fredoka.ttf", "Fredoka", 700, 300, 700),
     KARANTINA("fonts/karantina.ttf", "Karantina", 0),
-    AMATIC("fonts/amatic_sc.ttf", "Amatic SC", 0),
+    AMATIC("fonts/amatic_sc.ttf", "Amatic SC", 0, cyrillic = true),
     SYSTEM(null, "System", 0),
     ;
 
@@ -27,6 +32,9 @@ enum class SubFont(val asset: String?, val label: String, val weight: Int, val m
     fun weightOf(w: Int) = if (!variable) 0 else if (w <= 0) weight else w.coerceIn(minWeight, maxWeight)
 
     companion object {
+        /** Rubik's Cyrillic letters only (variable, 300..900): Russian in a font that has none, always this one. */
+        const val CYRILLIC_ASSET = "fonts/rubik_cyrillic.ttf"
+
         /** Roundness when none is chosen: Allo's own default. */
         const val ROUND_DEFAULT = 50
     }

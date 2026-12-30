@@ -65,7 +65,7 @@ class ModelsShotsTest {
             }
             File("build/shots").mkdirs()
             rule.onRoot().captureRoboImage("build/shots/00-0-models-he-360-top.png")
-            rule.onNodeWithText(t("תרגום פרסית ↔ אנגלית")).performScrollTo()
+            rule.onNodeWithText(t("תרגום רוסית ↔ אנגלית")).performScrollTo()
             rule.waitForIdle()
             rule.onRoot().captureRoboImage("build/shots/00-0-models-he-360-translation.png")
         } finally {

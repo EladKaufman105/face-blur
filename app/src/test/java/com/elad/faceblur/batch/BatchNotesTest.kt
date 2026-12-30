@@ -46,7 +46,9 @@ class BatchNotesTest {
         val s = com.elad.faceblur.template.TemplateSettings(createSubs = true, translate = true)
         assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_HE), BatchTranslation.packs(s))
         assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_AR), BatchTranslation.packs(s.copy(language = "ar")))
-        assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_FA), BatchTranslation.packs(s.copy(language = "fa")))
+        assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_RU), BatchTranslation.packs(s.copy(language = "ru")))
+        // An old Persian template: the default.
+        assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_HE), BatchTranslation.packs(s.copy(language = "fa")))
         assertEquals(listOf(com.elad.faceblur.models.PackId.TRANSLATE_HE), BatchTranslation.packs(s.copy(language = "auto")))
         assertTrue(BatchTranslation.packs(s.copy(translate = false)).isEmpty())
         assertTrue(BatchTranslation.packs(s.copy(createSubs = false)).isEmpty())

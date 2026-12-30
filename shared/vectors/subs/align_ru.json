@@ -1,0 +1,491 @@
+{
+ "about": "Masking edited Russian subtitles: ё and stress marks are written or not, in any case. Run by the app's AlignVectorsTest and the web's tests/alignvec.cjs (not in align.json, which iOS reads).",
+ "cases": [
+  {
+   "name": "russian as said",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алёна",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": false
+  },
+  {
+   "name": "russian ё typed as е",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алена",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": false
+  },
+  {
+   "name": "russian said with е, typed with ё",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алена",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алёна",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": false
+  },
+  {
+   "name": "russian in capitals",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "МЕНЯ ЗОВУТ АЛЕНА",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "МЕНЯ ЗОВУТ ****",
+   "warn": false
+  },
+  {
+   "name": "russian with a stress mark",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Але́на",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": false
+  },
+  {
+   "name": "russian ё typed decomposed",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алёна",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": false
+  },
+  {
+   "name": "russian in quotes with punctuation",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут «алена»!",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут «****»!",
+   "warn": false
+  },
+  {
+   "name": "russian words reordered",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Алена, меня зовут",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "****, меня зовут",
+   "warn": false
+  },
+  {
+   "name": "russian bleeped word typed twice",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алена Алена",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут **** ****",
+   "warn": false
+  },
+  {
+   "name": "russian inflected respelling",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алёной",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": false
+  },
+  {
+   "name": "russian bleeped word split in two",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут Алё на",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут **** на",
+   "warn": true
+  },
+  {
+   "name": "russian bleeped word spelled with letters",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня зовут А-л-ё-н-а",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня зовут ****",
+   "warn": true
+  },
+  {
+   "name": "russian without word indices",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "я Алена",
+    "wi": null,
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "я ****",
+   "warn": false
+  },
+  {
+   "name": "russian another word edited",
+   "words": [
+    {
+     "text": "Меня",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "зовут",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Алёна",
+     "start": 1,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Меня звали Алена",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    2
+   ],
+   "masked": "Меня звали ****",
+   "warn": false
+  }
+ ]
+}

@@ -25,7 +25,7 @@ export type SubLang = 'NONE' | 'ORIGINAL' | 'TRANSLATED' | 'BOTH'
 
 /** Face blur. An undefined field is left as it is; [none]: no face blur at all. */
 export type BlurPart = { none?: boolean; mode?: BlurMode; strength?: number; padding?: number; sensitive?: boolean; /** Fast detection ([sensitive] wins). */ fast?: boolean; /** Selfie detection ([sensitive] and [fast] win). Older versions don't know it: normal detection there, never weaker. */ selfie?: boolean; /** 0..1 (lib/sensitivity.ts). */ sensitivity?: number }
-/** Subtitles. An undefined field is left as it is. [language]: 'he', 'en', 'ar', 'fa' or 'auto'. */
+/** Subtitles. An undefined field is left as it is. [language]: 'he', 'en', 'ar', 'ru' or 'auto'. */
 export type SubsPart = {
   create?: boolean
   model?: 'HEBREW' | 'MULTILINGUAL'
@@ -113,7 +113,8 @@ export type TemplateSettings = {
 export function savedLanguage(hebrewUi: boolean): string | null {
   try {
     const l = localStorage.getItem(storageKey('subs.lang'))
-    if (l) return l
+    // (Persian isn't offered any more: as no choice.)
+    if (l && l !== 'persian') return l
   } catch {}
   return hebrewUi ? 'hebrew' : null
 }
@@ -157,8 +158,8 @@ export function withExportOptions(s: TemplateSettings, o: ExportOptions): Templa
 }
 
 /** Whisper's name of the app's language code. */
-const LANG_OF: Record<string, string | null> = { he: 'hebrew', en: 'english', ar: 'arabic', fa: 'persian', auto: null }
-const CODE_OF: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', persian: 'fa' }
+const LANG_OF: Record<string, string | null> = { he: 'hebrew', en: 'english', ar: 'arabic', ru: 'russian', auto: null }
+const CODE_OF: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', russian: 'ru' }
 /** The app's language code of Whisper's name (null: it finds it). */
 export const languageCode = (whisper: string | null): string => CODE_OF[whisper ?? ''] ?? 'auto'
 /** Whisper's name of the app's language code. */
@@ -405,7 +406,8 @@ export function templateFromJson(o: any): Template | null {
     const s = o.subs
     t.subs = {
       create: bool(s.create), model: s.model === 'HEBREW' || s.model === 'MULTILINGUAL' ? s.model : undefined,
-      language: typeof s.language === 'string' ? s.language : undefined, translate: bool(s.translate),
+      // (Persian isn't offered any more: a template saved with it detects the language, as the app.)
+      language: typeof s.language === 'string' ? (s.language === 'fa' ? 'auto' : s.language) : undefined, translate: bool(s.translate),
       style: s.style !== undefined ? styleFromJson(s.style) : undefined, splitWords: int(s.splitWords), splitChars: int(s.splitChars), noGaps: bool(s.noGaps),
       burn: ['NONE', 'ORIGINAL', 'TRANSLATED', 'BOTH'].includes(s.burn) ? s.burn : undefined, saveSrt: bool(s.saveSrt),
     }

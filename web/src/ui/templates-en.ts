@@ -85,7 +85,7 @@ addEnglish({
   // A template's translation
   'הוסף תרגום': 'Add a translation',
   'אוטומטי: לאנגלית, ודיבור באנגלית לעברית.': 'Automatic: into English, and English speech into Hebrew.',
-  'עברית, אנגלית, ערבית ופרסית, במכשיר': 'Hebrew, English, Arabic and Persian, on the device',
+  'עברית, אנגלית, ערבית ורוסית, במכשיר': 'Hebrew, English, Arabic and Russian, on the device',
   'הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).': 'This browser doesn’t translate on the device (Chrome and Edge on a computer do).',
   'הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן): הכתוביות יישארו בשפת הדיבור.': 'This browser doesn’t translate on the device (Chrome and Edge on a computer do): the subtitles will stay in the spoken language.',
   'כמו שנאמר': 'As spoken',

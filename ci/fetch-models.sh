@@ -6,8 +6,8 @@
 #
 # Usage, from the repository root:
 #   bash ci/fetch-models.sh [--out DIR] [--with-speech] [PACK...]
-# PACK: faces, people, speakers, selfie, identity, translate-he, translate-ar, translate-fa (the
-# default: these eight), speech-he, speech-any, speech-he-fast, speech-ar-fast, speech-fa-fast.
+# PACK: faces, people, speakers, selfie, identity, translate-he, translate-ar, translate-ru (the
+# default: these eight), speech-he, speech-any, speech-he-fast, speech-ar-fast.
 # DIR: where the files go, by their registry names (default app/src/androidTest/assets/models).
 # The speech models (574 MB, a release asset) are fetched only when named or with --with-speech;
 # the tests use whisper's "tiny" model instead (ci/fetch-test-media.sh).
@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
     *) packs+=("$1"); shift ;;
   esac
 done
-[ ${#packs[@]} -gt 0 ] || packs=(faces people speakers selfie identity translate-he translate-ar translate-fa)
+[ ${#packs[@]} -gt 0 ] || packs=(faces people speakers selfie identity translate-he translate-ar translate-ru)
 [ "$speech" = 1 ] && packs+=(speech-he)
 mkdir -p "$out"
 

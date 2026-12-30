@@ -3,18 +3,26 @@
 // good enough in Hebrew to run in a phone's browser, so where the browser has none, it's said so.
 import { t } from '../i18n'
 
-export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'אנגלית'], ['ar', 'ערבית'], ['fa', 'פרסית']]
+export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'אנגלית'], ['ar', 'ערבית'], ['ru', 'רוסית']]
 
 /** Whether this browser translates on the device. */
 export const canTranslate = () => typeof (globalThis as any).Translator !== 'undefined'
 
-/** The language of [text], from its letters (Hebrew, Persian, Arabic, else English). */
+/**
+ * The language of [text], from its letters (Russian when most of them are Cyrillic, else Hebrew, Persian, Arabic, else
+ * English). Persian isn't offered: it is told apart so that it is never translated as Arabic (see [translatableFrom]).
+ */
 export function guessLang(text: string): string {
+  const cyrillic = text.match(/[\u0400-\u0481\u048a-\u052f]/g)?.length ?? 0
+  if (cyrillic && cyrillic >= (text.match(/[A-Za-z\u05d0-\u05ea\u0620-\u064a\u0671-\u06d3]/g)?.length ?? 0)) return 'ru'
   if (/[֐-׿]/.test(text)) return 'he'
   if (/[پچژگکی]/.test(text)) return 'fa'
   if (/[؀-ۿ]/.test(text)) return 'ar'
   return 'en'
 }
+
+/** Whether subtitles in [from] may be translated: not Persian, which older versions of the app made. */
+export const translatableFrom = (from: string) => from !== 'fa'
 
 /** [p], or an AbortError as soon as [signal] aborts (a stuck call must not hold a cancel). */
 function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -59,7 +67,7 @@ export async function translateAll(texts: string[], from: string, to: string, on
 // ------------------------------------------------------------------ a template's translation
 
 /** Whisper's names of the spoken languages, as the translator's codes. */
-const SPOKEN_CODE: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', persian: 'fa' }
+const SPOKEN_CODE: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', russian: 'ru' }
 
 /** How long a template's translation waits for the browser to say whether it translates. */
 const AVAILABILITY_WAIT_MS = 20000
@@ -91,6 +99,7 @@ export async function translateCues<C extends { text: string; tr?: string; trm?:
   // With no screen to cancel from, a translator that never answers (seen in a headless browser) must not hold the video.
   const T = (globalThis as any).Translator
   if (!T) throw new Error('unsupported')
+  if (!translatableFrom(from)) throw new Error('unavailable')
   let timer = 0
   const known = await abortable(Promise.race([
     Promise.resolve(T.availability({ sourceLanguage: from, targetLanguage: autoTarget(from) })),

@@ -21,8 +21,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * A transcribed sentence: time range (ms), both texts, the spoken language ("he", "ar", "fa", "en"
- * or "") and when each of its spoken words is said. Hebrew, Arabic and Persian speech is in [he],
+ * A transcribed sentence: time range (ms), both texts, the spoken language ("he", "ar", "ru", "en"
+ * or "") and when each of its spoken words is said. Hebrew, Arabic and Russian speech is in [he],
  * English speech in [en] (see [SubLanguages]).
  */
 class SubLine(
@@ -39,7 +39,7 @@ class SubResult(val lines: List<SubLine>, val speechLang: String, val translated
 
 /**
  * Speech -> subtitles, all on the device: decode the audio, transcribe with a [SpeechEngine] (Whisper, or a small model), then
- * translate between Hebrew, English, Arabic and Persian ([Translator]).
+ * translate between Hebrew, English, Arabic and Russian ([Translator]).
  */
 object SubtitleEngine {
     /** AUDIO: decoding; SPEECH: recognition; PACK: downloading the translation pack; TRANSLATE. */
@@ -59,7 +59,7 @@ object SubtitleEngine {
     class ModelLoadException : IllegalStateException("model failed to load")
 
     /**
-     * @param lang language of the speech for the model ("he", "ar", "fa", "en" or "auto"). A language
+     * @param lang language of the speech for the model ("he", "ar", "ru", "en" or "auto"). A language
      *   that is not auto is forced: no detection.
      * @param translate also fill the other language (else lines have only the spoken one).
      * @param speed expected seconds of work per second of audio: recognition reports progress
@@ -202,7 +202,7 @@ object SubtitleEngine {
             val t = s.text
             when (val l = lineLanguage(t, detected)) {
                 "en" -> SubLine(s.startMs, s.endMs, "", t, l, s.words)
-                "he", "ar", "fa" -> SubLine(s.startMs, s.endMs, t, "", l, s.words)
+                "he", "ar", "ru", "fa" -> SubLine(s.startMs, s.endMs, t, "", l, s.words)
                 else -> SubLine(s.startMs, s.endMs, t, t, "", s.words)
             }
         }
@@ -226,14 +226,14 @@ object SubtitleEngine {
         ChunkPlan.plan(sound.durationMs, if (sound.durationMs > ChunkPlan.SINGLE_PASS_SEC * 1000L) sound.envelope() else null, chunkSec)
 
     /**
-     * One text to translate: [text] in [from], into [to] ("he", "en", "ar" or "fa"). [from] "" means
+     * One text to translate: [text] in [from], into [to] ("he", "en", "ar" or "ru"). [from] "" means
      * the text is kept as it is.
      */
     class Item(val text: String, val from: String, val to: String)
 
     /**
      * What to translate for the (spoken-side, English-side) text [pairs] with spoken languages
-     * [srcs] ("he", "ar", "fa", "en" or ""): the pairs with one side empty. The source language
+     * [srcs] ("he", "ar", "ru", "en" or ""): the pairs with one side empty. The source language
      * comes from the line's [srcs] entry, else from the letters of its text; the target is
      * [SubLanguages.target] of it with [pick]. Null entries are pairs with nothing to do.
      */
@@ -243,6 +243,7 @@ object SubtitleEngine {
             if (side.isBlank() == other.isBlank()) return@map null
             val text = side.ifBlank { other }
             val known = srcs.getOrNull(i).orEmpty()
+            if (!SubLanguages.translatesFrom(known, text)) return@map null
             val from = if (SubLanguages.translatable(known)) known else SubLanguages.scriptLang(text).ifEmpty { if (side.isBlank()) "en" else "he" }
             Item(text, from, SubLanguages.target(from, pick))
         }
@@ -281,8 +282,8 @@ object SubtitleEngine {
     }
 
     /**
-     * The spoken language of a line by which script most of its letters are in: "he", "ar", "fa"
-     * or "en"; "" (don't translate) for lines without letters and for English letters in speech
+     * The spoken language of a line by which script most of its letters are in: "he", "ar", "fa",
+     * "ru" or "en"; "" (don't translate) for lines without letters and for English letters in speech
      * that is in another language ([detected]: the Latin letters are then names or noise).
      */
     fun lineLanguage(text: String, detected: String): String {
@@ -294,6 +295,8 @@ object SubtitleEngine {
             (script == "ar" || script == "fa") && (detected == "ar" || detected == "fa") -> detected
             // Arabic letters in another language (Urdu, Pashto, Kurdish, Uyghur...): neither Arabic nor Persian, don't translate as one.
             (script == "ar" || script == "fa") && detected !in listOf("", "auto", "he", "en") -> ""
+            // Cyrillic letters in another language (Ukrainian, Bulgarian, Serbian...): not Russian, don't translate as it.
+            script == "ru" && detected !in listOf("", "auto", "he", "en", "ru") -> ""
             else -> script
         }
     }

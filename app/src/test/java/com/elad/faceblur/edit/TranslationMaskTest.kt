@@ -132,6 +132,21 @@ class TranslationMaskTest {
     }
 
     @Test
+    fun russianSentencesAreMaskedBeforeTranslatingAndPersianIsLeftAlone() {
+        fun sentence(text: String, src: String) = EditModel(LongArray(10) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
+            .also { it.setSentences(listOf(NewCue(0, 3000, text, "", src, three))) }
+        val m = sentence("Меня зовут Алёна", "ru")
+        m.toggleBleep(m.cues[0].id, 2)
+        val j = m.translationJobs(true)[0]
+        assertEquals("Меня зовут ****" to "", j.pair)
+        assertEquals("ru", j.src)
+        // Persian from an older version: shown and exported as it is, never sent to the translator.
+        val fa = sentence("سلام چطوری رفیق", "fa")
+        assertTrue(fa.translationJobs(true).isEmpty())
+        assertEquals("سلام چطوری رفیق", fa.exportCues(true)[0].he)
+    }
+
+    @Test
     fun aSentenceWithNoTranslationYetIsTranslatedFromItsMaskedText() {
         val m = model(bleep = true, en = "")
         val j = m.translationJobs(true)

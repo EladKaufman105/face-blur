@@ -79,6 +79,8 @@ object SilenceFinder {
         "אה", "אהה", "אההה", "אמ", "אממ", "אמממ", "אממממ", "אהם", "אהמ", "המ", "הממ", "הממם", "אמם", "אהממ",
         "um", "umm", "uh", "uhh", "uhm", "erm", "er", "hmm", "hm", "mm", "mmm", "ah", "eh",
         "اه", "امم", "اممم", "ااا",
+        // ("мм" is left out: after a number it is millimetres.)
+        "э", "ээ", "эээ", "эм", "эмм", "эммм", "ммм", "хм", "хмм", "гм",
     )
 
     /** Whether [word] (punctuation and vowel marks aside) is a filler sound. */

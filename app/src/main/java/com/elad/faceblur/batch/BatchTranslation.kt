@@ -14,7 +14,7 @@ object BatchTranslation {
     fun packs(s: TemplateSettings): List<PackId> = if (!s.createSubs || !s.translate) emptyList() else listOf(
         when (s.language) {
             "ar" -> PackId.TRANSLATE_AR
-            "fa" -> PackId.TRANSLATE_FA
+            "ru" -> PackId.TRANSLATE_RU
             else -> PackId.TRANSLATE_HE
         },
     )

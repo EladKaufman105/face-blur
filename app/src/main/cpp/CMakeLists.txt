@@ -80,7 +80,7 @@ target_link_options(onit_mp3 PRIVATE "-Wl,-z,max-page-size=16384")
 
 # Subtitle translation (Bergamot), a library of its own: see translate/CMakeLists.txt.
 add_subdirectory(translate)
-# The small Arabic and Persian speech models: tinyasr (Apache-2.0), a Rust static library that ci/fetch-tinyasr.sh builds.
+# The small Arabic speech model: tinyasr (Apache-2.0), a Rust static library that ci/fetch-tinyasr.sh builds.
 set(TINYASR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tinyasr)
 if (NOT EXISTS ${TINYASR_DIR}/lib/${ANDROID_ABI}/libtinyasr.a)
     message(FATAL_ERROR "tinyasr missing for ${ANDROID_ABI}: run ci/fetch-tinyasr.sh")

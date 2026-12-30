@@ -130,7 +130,7 @@ class LineEditShotsTest {
         spoken = "היום נצלם את החצר האחורית",
         translation = "Today we film the back yard",
         showTranslation = true,
-        english = false,
+        ltr = false,
         words = listOf(
             WordData(0, "היום", cut = false, beeped = false), WordData(1, "נצלם", cut = true, beeped = false),
             WordData(2, "את", cut = false, beeped = false), WordData(3, "החצר", cut = false, beeped = true),
@@ -187,7 +187,7 @@ class LineEditShotsTest {
                         t("מודל זיהוי דיבור"),
                         listOf(
                             OptionRow("he", t("עברית (ivrit.ai)"), ltr("574 MB"), t("מותאם לעברית ומבין גם אנגלית.")),
-                            OptionRow("any", t("רב-לשוני"), t("במכשיר"), t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")),
+                            OptionRow("any", t("רב-לשוני"), t("במכשיר"), t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ורוסית. פחות מדויק בעברית.")),
                         ),
                         "he", { "model.$it" }, {},
                     )
