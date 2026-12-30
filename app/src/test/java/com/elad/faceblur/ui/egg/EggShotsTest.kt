@@ -139,8 +139,13 @@ class EggShotsTest {
         val page = BitmapFactory.decodeFile(file)
         val blurred = blurredPage(page, lift = theme == ThemeMode.DARK)
         val stage = stage(played = true, art)
-        rule.runOnUiThread { game = stage to blurred.asImageBitmap() }
-        frames(2)
+        rule.runOnUiThread {
+            game = stage to blurred.asImageBitmap()
+            // Nothing on the page is animating: the change is announced by hand.
+            Snapshot.sendApplyNotifications()
+        }
+        frames(30)
+        rule.onNodeWithTag(Tags.EGG).assertExists()
         capture("he-6-page-${theme.name.lowercase()}")
     }
 
