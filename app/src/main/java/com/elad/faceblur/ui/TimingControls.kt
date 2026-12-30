@@ -49,7 +49,7 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
         AmountHeader(
             title, value, Modifier.heightIn(min = MinTouch), Modifier.testTag(Tags.SHIFT_VALUE),
             action = if (shiftMs == 0) null else {
-                { SmallButton(t("איפוס"), { onChange(0) }, Modifier.testTag(Tags.SHIFT_RESET)) }
+                { SmallButton(t("איפוס"), { onChange(0) }, Modifier.testTag(Tags.SHIFT_RESET).heightIn(min = MinTouch)) }
             },
         )
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

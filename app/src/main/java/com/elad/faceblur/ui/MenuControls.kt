@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -234,15 +236,34 @@ private fun Chip(label: String, on: Boolean, role: Role, onClick: () -> Unit, ti
 
 // ---------------------------------------------------------------------- how much
 
-/** A control's name at the start and its value in words at the end of the same line. */
+/**
+ * A control's name at the start and its value in words (and [action]) at the end of the same line. Where the name's longest word
+ * does not fit beside them (large text, a narrow screen) they go under it, at the end: a word is never broken.
+ */
 @Composable
 internal fun AmountHeader(name: String, value: String?, modifier: Modifier = Modifier, valueModifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-        Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        if (value != null) {
-            Text(value, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp).tnum(), fontWeight = FontWeight.SemiBold, modifier = valueModifier)
+    Layout(
+        content = {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                if (value != null) {
+                    Text(value, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp).tnum(), fontWeight = FontWeight.SemiBold, modifier = valueModifier)
+                }
+                action?.invoke()
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) { (label, end), constraints ->
+        val width = constraints.maxWidth
+        val trailing = end.measure(Constraints(maxWidth = width))
+        val beside = width - trailing.width - Space.S.roundToPx()
+        val oneLine = beside >= label.minIntrinsicWidth(Constraints.Infinity)
+        val title = label.measure(Constraints(maxWidth = if (oneLine) beside else width))
+        val height = (if (oneLine) maxOf(title.height, trailing.height) else title.height + trailing.height).coerceAtLeast(constraints.minHeight)
+        layout(width, height) {
+            title.placeRelative(0, if (oneLine) (height - title.height) / 2 else 0)
+            trailing.placeRelative(width - trailing.width, if (oneLine) (height - trailing.height) / 2 else title.height)
         }
-        action?.invoke()
     }
 }
 
