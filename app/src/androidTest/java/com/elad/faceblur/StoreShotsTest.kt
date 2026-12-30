@@ -189,6 +189,7 @@ class StoreShotsTest {
                 tap(Tags.group("FACES"))
                 main { c.toggleBlurOff(c.model.tracks.sortedBy { it.id }[1].id) }
                 closeStrip()
+                pump(15_000) // the faces' pictures load one by one
                 shot("03b-choose-faces", c)
             }
             step("speaking") {
@@ -241,6 +242,6 @@ class StoreShotsTest {
     }
 
     private companion object {
-        val LANGS = setOf("AR")
+        val LANGS = setOf("AR", "RU")
     }
 }
