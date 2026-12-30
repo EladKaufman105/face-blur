@@ -1,0 +1,88 @@
+// The translations when the bleeps change: one that showed does not simply go. It is brought back, made again from the masked
+// text, or checked, and until then it is hidden. The app's EditModel.afterBleeps, autoWork, arrived and checked, rule for rule
+// (here a subtitle is its own sentence). ui/useRetranslate.ts runs the translator.
+import { AUTO, approvalStamp, approved, maskCue, saysBleeped, trVisible, withCovered, type Cue, type Orphans, type Word } from './subtitles'
+import { lostWords } from './knownwords'
+import { translatableFrom, guessLang } from './translate'
+
+export type BleepCtx = { words: Word[]; bleeped: Set<number>; orphans?: Orphans }
+
+const KEPT_MAX = 8
+const source = (c: Cue, x: BleepCtx) => maskCue(c, x.words, x.bleeped, x.orphans)
+
+/** Whether [c]'s translation shows in the video with the words masked. */
+export const showsTr = (c: Cue, x: BleepCtx, cues: Cue[]) => trVisible(c, source(c, x), x.bleeped.size > 0, approved(c, x.words, x.bleeped, x.orphans, cues))
+
+/** [cues] after the bleeps changed from [before] to [after] ([engine]: something here can translate). */
+export function afterBleeps(cues: Cue[], before: BleepCtx, after: BleepCtx, engine: boolean): Cue[] {
+  return cues.map((c) => {
+    if (!c.tr?.trim()) return c
+    const shown = !c.pend && showsTr(c, before, cues)
+    const was = source(c, before), now = source(c, after)
+    const kept = shown ? [...(c.kept ?? []).filter((k) => k.src !== was), { src: was, tr: c.tr, trs: c.trs, trm: c.trm, ok: c.ok }].slice(-KEPT_MAX) : c.kept
+    const with_ = kept === c.kept ? c : { ...c, kept }
+    const stale = !now.includes('****') && c.tr.includes('**') && (!!c.trs?.includes('****') || was.includes('****'))
+    const outdated = stale || (!!c.trs?.includes('****') && c.trs !== now)
+    if (!outdated && showsTr(with_, after, cues)) return { ...with_, pend: undefined }
+    // Only when the subtitle's text is another one now: with the same text what is there stays (a correction typed since).
+    const back = now !== was || stale ? [...(kept ?? [])].reverse().find((k) => k.src === now) : undefined
+    if (back) {
+      const q: Cue = { ...with_, tr: back.tr, trs: back.trs, trm: back.trm, ok: back.ok, pend: undefined }
+      return showsTr(q, after, cues) ? q : { ...q, pend: 'check' }
+    }
+    // Hidden before the change too: it stays as it was.
+    if (!shown && !c.pend && !stale) return with_
+    const can = engine && !!c.text.trim() && translatableFrom(guessLang(c.text))
+    return { ...with_, pend: !can ? undefined : now !== was || stale || c.pend === 'translate' ? 'translate' : 'check' }
+  })
+}
+
+/** A subtitle to translate again from [source] (masked); [byHand]: a person wrote the translation it had. */
+export type AutoItem = { id: number; source: string; was: string; byHand: boolean }
+/** A translation to check, as it was with [state] (see [approvalStamp]). */
+export type AutoCheck = { id: number; translation: string; state: string }
+
+/** What waits: what to translate again, and what to check (those waiting, and those a check passed: more may be known now). */
+export function autoWork(cues: Cue[], x: BleepCtx): { translate: AutoItem[]; check: AutoCheck[] } {
+  const translate: AutoItem[] = [], check: AutoCheck[] = []
+  for (const c of cues) {
+    if (c.pend === 'translate') translate.push({ id: c.id, source: source(c, x), was: c.tr ?? '', byHand: !!c.tr?.trim() && !c.trs && !c.trm })
+    else if (c.tr?.trim() && (c.pend === 'check' || (x.bleeped.size > 0 && c.ok?.startsWith(AUTO)))) check.push({ id: c.id, translation: c.tr, state: approvalStamp(c, x.words, x.bleeped, x.orphans, cues) })
+  }
+  return { translate, check }
+}
+
+/** [cues] with [out] for [item] (empty: there is none), or null when the subtitle no longer waits for exactly it. */
+export function arrived(cues: Cue[], item: AutoItem, out: string, x: BleepCtx): Cue[] | null {
+  const c = cues.find((q) => q.id === item.id)
+  if (!c || c.pend !== 'translate' || (c.tr ?? '') !== item.was || source(c, x) !== item.source) return null
+  return cues.map((q) => (q.id !== item.id ? q : out.trim() ? { ...q, tr: out, trs: item.source, trm: undefined, ok: undefined, pend: undefined } : { ...q, pend: undefined }))
+}
+
+/** [cues] after the check of [item]: a pass is recorded like an approval, marked automatic; else the translation stays hidden. */
+export function checked(cues: Cue[], item: AutoCheck, passed: boolean, x: BleepCtx): Cue[] | null {
+  const c = cues.find((q) => q.id === item.id)
+  if (!c || !(c.pend === 'check' || c.ok?.startsWith(AUTO)) || c.tr !== item.translation || approvalStamp(c, x.words, x.bleeped, x.orphans, cues) !== item.state) return null
+  const automatic = !!c.ok?.startsWith(AUTO)
+  let q: Cue = { ...c, pend: undefined }
+  if (!passed) { if (automatic) q = { ...q, ok: undefined } }
+  else if (c.pend === 'check' && item.state && !saysBleeped(c.tr ?? '', x.words, x.bleeped) && !showsTr(q, x, cues)) q = { ...q, ok: AUTO + item.state }
+  if (q.pend === c.pend && q.ok === c.ok) return null
+  return cues.map((o) => (o.id === item.id ? q : o))
+}
+
+/** Gives up on what waits for [ids]: the translations stay hidden, as without this. */
+export const stopWaiting = (cues: Cue[], ids: Set<number>) => (cues.some((c) => c.pend && ids.has(c.id)) ? cues.map((c) => (ids.has(c.id) ? { ...c, pend: undefined } : c)) : cues)
+
+/** The words that went from translations made again from a masked text: known translations of the bleeped words. */
+export function knownFromMasked(cues: Cue[], x: BleepCtx): string[] {
+  return cues.flatMap((c) => {
+    const src = source(c, x)
+    if (!src.includes('****') || c.trs !== src || !c.tr) return []
+    const pattern = new RegExp('^' + src.split('****').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*?') + '$')
+    return (c.kept ?? []).filter((k) => k.src !== src && pattern.test(k.src)).flatMap((k) => lostWords(k.tr, c.tr!))
+  })
+}
+
+/** The bleeped words of the video, one a neighbour's bleep covers too. */
+export const bleepedTexts = (x: BleepCtx) => [...withCovered(x.words, x.bleeped)].filter((k) => x.words[k]).map((k) => x.words[k].text)

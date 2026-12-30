@@ -85,9 +85,16 @@ sealed interface UiState {
     /**
      * @param stage 2 export, 3 MP3 (face detection runs in the editor, not here).
      */
-    data class Working(val info: VideoInfo, val stage: Int, val progress: Float, val subsOnly: Boolean = false) : UiState
+    data class Working(
+        val info: VideoInfo,
+        val stage: Int,
+        val progress: Float,
+        val subsOnly: Boolean = false,
+        /** The export waits for the translations made again after a bleep. */
+        val waitingTranslation: Boolean = false,
+    ) : UiState
     data class Editing(val info: VideoInfo, val editor: EditorController) : UiState
-    data class Done(val info: VideoInfo, val result: Outcome.Saved, val canEdit: Boolean, val subsOnly: Boolean = false, /** The faces were found with fast detection: its warning stays on the result. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false) : UiState
+    data class Done(val info: VideoInfo, val result: Outcome.Saved, val canEdit: Boolean, val subsOnly: Boolean = false, /** The faces were found with fast detection: its warning stays on the result. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false, /** Sentences whose translation was not ready, and is not in the video. */ val translationsLeft: Int = 0) : UiState
     /** A saved project whose video can't be read any more: pick it again. [wrong]: the last pick was another video. */
     data class Relink(val project: ProjectMeta, val wrong: Boolean = false) : UiState
     /**
@@ -1164,6 +1171,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val history = com.elad.faceblur.pipeline.ExportHistory()
         // The progress screen speaks of subtitles only where that is what is being made.
         val words = subsOnly && ctrl.model.cues.isNotEmpty()
+        // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one.
+        if (ctrl.autoTranslate.coming.isNotEmpty()) state = UiState.Working(s.info, 2, 0f, words, waitingTranslation = true)
+        val translationsLeft = ctrl.autoTranslate.settle()
         state = UiState.Working(s.info, 2, 0f, words)
         saveProject(ctrl)
         // An export from the editor does not save .srt files by itself (there is no switch): "Save subtitles (SRT)"
@@ -1187,7 +1197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             exportStats = null
         }
         if (s.analysisMs > 0 && saved.renderMs > 0) prefs.renderRatio = saved.renderMs.toFloat() / s.analysisMs
-        state = UiState.Done(s.info, saved, canEdit = true, subsOnly = subsOnly, fast = !subsOnly && s.settings.fast, selfie = !subsOnly && s.settings.selfie)
+        state = UiState.Done(s.info, saved, canEdit = true, subsOnly = subsOnly, fast = !subsOnly && s.settings.fast, selfie = !subsOnly && s.settings.selfie, translationsLeft = translationsLeft)
     }
 
     private suspend fun guard(info: VideoInfo, onCancel: () -> UiState, block: suspend () -> Unit) {

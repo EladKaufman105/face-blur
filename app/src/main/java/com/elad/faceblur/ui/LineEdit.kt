@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -30,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +68,8 @@ import kotlinx.coroutines.delay
 
 /** The open line's buttons hold little room of their own, so they sit in one row on a 360 dp phone (as the web's). */
 private val TightButton = PaddingValues(horizontal = Space.S, vertical = Space.S)
+private val WordChipHeight = 38.dp
+
 /** Split, join and delete: tighter still, so the three share a row in English too. */
 private val ToolButton = PaddingValues(horizontal = Space.XS, vertical = Space.S)
 
@@ -88,6 +91,10 @@ internal data class LineData(
     val persian: Boolean = false,
     /** The hidden translation says a bleeped word. */
     val says: Boolean = false,
+    /** A new translation, or the check of this one, is on its way. */
+    val coming: Boolean = false,
+    /** Nothing can be approved for the hidden translation (a bleep over an unknown word). */
+    val unknown: Boolean = false,
 )
 
 /** A spoken word of the open line, as its chip shows it. [k]: its place in the recording's words. */
@@ -164,7 +171,8 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (c.translation.isNotBlank()) {
+                        // (One on its way is not shown here either.)
+                        if (c.translation.isNotBlank() && !c.coming) {
                             Text(
                                 c.translation,
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, textDirection = TextDirection.Content),
@@ -180,7 +188,7 @@ internal fun LineRow(c: LineData, now: Boolean, onOpen: () -> Unit, modifier: Mo
             }
         }
         if (c.warn) MaskWarnText()
-        if (c.translationHidden) HiddenTranslationText(hiddenKindOf(c.says, c.persian))
+        if (c.translationHidden) HiddenTranslationText(hiddenKindOf(c.says, c.persian, c.coming, c.unknown))
     }
 }
 
@@ -278,12 +286,9 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
         Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = actions.onClose, contentPadding = TightButton, modifier = Modifier.testTag(Tags.LINE_CLOSE).heightIn(min = MinTouch)) {
-                        Text(t("סגור"), color = colors.onSurface, textDecoration = TextDecoration.Underline)
-                    }
-                    TextButton(onClick = actions.onSeek, contentPadding = TightButton, modifier = Modifier.heightIn(min = MinTouch)) {
-                        Text(ltr(mmss(data.line.startMs)), style = MaterialTheme.typography.labelLarge.tnum(), color = colors.onSurface)
-                    }
+                    LineButton(t("סגור"), Tags.LINE_CLOSE, actions.onClose)
+                    Spacer(Modifier.size(Space.XS))
+                    LineButton(ltr(mmss(data.line.startMs)), Tags.LINE_SEEK, actions.onSeek)
                     speaker?.invoke()
                 }
                 LineButton(
@@ -300,10 +305,11 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             }
             data.hidden?.let { HiddenTranslation(it, actions.onApprove) }
             WordPicker(data, quick, actions)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
-                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton) { Icon(AppIcons.MergeDown, null, Modifier.size(18.dp)) }
-                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton) { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)) }
+            // Three equal buttons, the icon over the name (the web's `.p-trio`); one under the other where a word does not fit.
+            PanelPair(wrap = true) {
+                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton, stacked = true) { Icon(EditorIcons.Cut, null, Modifier.size(20.dp)) }
+                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton, stacked = true) { Icon(AppIcons.MergeDown, null, Modifier.size(20.dp)) }
+                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton, stacked = true) { Icon(Icons.Filled.Delete, null, Modifier.size(20.dp)) }
             }
         }
     }
@@ -355,20 +361,32 @@ private fun LineButton(
     filled: Pair<Color, Color>? = null,
     padding: PaddingValues = TightButton,
     modifier: Modifier = Modifier,
+    /** The icon over the name (buttons that share a row). */
+    stacked: Boolean = false,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     FilledTonalButton(
         onClick = onClick,
         contentPadding = padding,
         shape = PanelCorners,
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = filled?.second ?: color),
+        // A clear box on the card (whose tone is the theme's usual button tone): a fill and an outline.
+        border = if (filled == null) BorderStroke(1.dp, colors.outline) else null,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: colors.outlineVariant, contentColor = filled?.second ?: color),
         modifier = modifier.testTag(tag).heightIn(min = MinTouch),
     ) {
-        if (icon != null) {
-            icon()
-            androidx.compose.foundation.layout.Spacer(Modifier.size(Space.XS))
+        if (stacked) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                icon?.invoke()
+                Text(text, textAlign = TextAlign.Center)
+            }
+        } else {
+            if (icon != null) {
+                icon()
+                Spacer(Modifier.size(Space.XS))
+            }
+            Text(text, textAlign = TextAlign.Center)
         }
-        Text(text)
     }
 }
 
@@ -467,38 +485,35 @@ private fun WordChip(w: WordData, chosen: Boolean, onClick: () -> Unit) {
     val amber = Feature.SUBTITLES.tint
     val shape = RoundedCornerShape(Radius.Control)
     val state = listOfNotNull(cutWordsText(1).takeIf { w.cut }, bleepedWordsText(1).takeIf { w.beeped }).joinToString(", ")
-    Box(
-        Modifier
-            .testTag(Tags.word(w.k))
-            // The chosen word's ring, a little outside the chip.
-            .then(if (chosen) Modifier.border(2.dp, colors.onSurface, RoundedCornerShape(Radius.Card)) else Modifier)
-            .padding(2.dp),
+    // Compact, close chips, as the subtitle window's; the chosen one has a thick ring, a bleeped one the bleeps' color all round it.
+    Surface(
+        color = if (w.cut) colors.error else colors.outlineVariant,
+        contentColor = if (w.cut) colors.onError else colors.onSurface,
+        shape = shape,
+        border = BorderStroke(
+            if (chosen || w.beeped) 2.dp else 1.dp,
+            if (chosen) colors.onSurface else if (w.beeped) amber else if (w.cut) colors.error else colors.outline,
+        ),
+        modifier = Modifier.testTag(Tags.word(w.k)),
     ) {
-        Surface(
-            color = if (w.cut) colors.error else colors.surfaceContainerLowest,
-            contentColor = if (w.cut) colors.onError else colors.onSurface,
-            shape = shape,
-            border = BorderStroke(1.dp, if (w.beeped) amber else if (w.cut) colors.error else colors.outline),
-        ) {
-            Box(
-                Modifier
-                    .clip(shape)
-                    .selectable(selected = chosen, role = Role.Button, onClick = onClick)
-                    .semantics { if (state.isNotEmpty()) stateDescription = state }
-                    // A bleeped word is underlined in the bleeps' color (the web's `.word.beep`).
-                    .drawBehind {
-                        if (w.beeped) {
-                            val h = 3.dp.toPx()
-                            drawRect(amber, Offset(0f, size.height - h), Size(size.width, h))
-                        }
+        Box(
+            Modifier
+                .clip(shape)
+                .selectable(selected = chosen, role = Role.Button, onClick = onClick)
+                .semantics { if (state.isNotEmpty()) stateDescription = state }
+                // A bleeped word is underlined in the bleeps' color (the web's `.word.beep`).
+                .drawBehind {
+                    if (w.beeped) {
+                        val h = 3.dp.toPx()
+                        drawRect(amber, Offset(0f, size.height - h), Size(size.width, h))
                     }
-                    .heightIn(min = 44.dp)
-                    .widthIn(min = 44.dp)
-                    .padding(horizontal = Space.M),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(w.text, style = MaterialTheme.typography.bodyLarge, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
-            }
+                }
+                .heightIn(min = WordChipHeight)
+                .widthIn(min = WordChipHeight)
+                .padding(horizontal = Space.M),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(w.text, style = MaterialTheme.typography.bodyMedium, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
         }
     }
 }

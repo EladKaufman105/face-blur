@@ -523,6 +523,8 @@ internal fun lineData(ctrl: EditorController, id: Int): LineData? {
         speaker = c.speaker,
         persian = ctrl.translationHidden(c) && ctrl.isPersian(c),
         says = ctrl.translationHidden(c) && m.translationSaysBleeped(c),
+        coming = ctrl.translationHidden(c) && c.group in ctrl.autoTranslate.coming,
+        unknown = ctrl.translationHidden(c) && m.approvalStamp(c).isEmpty(),
     )
 }
 

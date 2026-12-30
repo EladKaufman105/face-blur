@@ -198,6 +198,71 @@ class TranslationDownloadTest {
         assertEquals("Hello", ctrl.model.cues.single().en)
     }
 
+    /** Two words, the second a name, translated once with the pack already there. */
+    private fun bleepable(): EditorController {
+        val ctrl = controller()
+        ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום דני", "", "he", listOf(TimedWord(0, 900), TimedWord(1500, 2400)))))
+        return ctrl
+    }
+
+    @Test
+    fun afterTheBleepsTheSentenceIsTranslatedAgainFromTheMaskedText() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        sent.clear()
+        // Quick taps: on, off, on. One run, after the last.
+        ctrl.toggleBleepWord(1)
+        ctrl.toggleBleepWord(1)
+        ctrl.toggleBleepWord(1)
+        assertEquals(1, ctrl.autoTranslate.coming.size)
+        assertTrue(ctrl.translationHidden(ctrl.model.cues.single()))
+        assertTrue(sent.isEmpty())
+        until("translated again") { ctrl.autoTranslate.coming.isEmpty() }
+        assertEquals(listOf("שלום XXXX"), sent.toList())
+        assertTrue(!ctrl.translationHidden(ctrl.model.cues.single()))
+    }
+
+    @Test
+    fun anExportWaitsForIt() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        var left: Int? = null
+        scope.launch { left = ctrl.autoTranslate.settle() }
+        until("settled") { left != null }
+        assertEquals(0, left)
+        assertEquals("Hello", ctrl.model.exportCues(true).single().en)
+    }
+
+    @Test
+    fun aFailedOneIsLeftOutAndSaid() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        broken = true
+        ctrl.toggleBleepWord(1)
+        var left: Int? = null
+        scope.launch { left = ctrl.autoTranslate.settle() }
+        until("settled") { left != null }
+        assertEquals(1, left)
+        assertEquals("", ctrl.model.exportCues(true).single().en)
+    }
+
+    @Test
+    fun withoutThePackNothingIsDownloadedAndItStaysHidden() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום דני", "Hello Danny", "he", listOf(TimedWord(0, 900), TimedWord(1500, 2400)))))
+        ctrl.toggleBleepWord(1)
+        repeat(60) { turn() }
+        assertTrue(ctrl.autoTranslate.coming.isEmpty())
+        assertTrue(ctrl.translationHidden(ctrl.model.cues.single()))
+        assertTrue(!ModelStore.get(ctx).isUsable(PackId.TRANSLATE_HE))
+        assertTrue(sent.isEmpty())
+    }
+
     @Test
     fun success() {
         downloads(unmetered = true)

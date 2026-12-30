@@ -91,9 +91,10 @@ internal fun PanelButton(
         onClick = onClick,
         enabled = enabled,
         shape = PanelCorners,
-        border = if (on && enabled) BorderStroke(1.dp, tint) else null,
+        // An outline too: on a card of its own tone (the themes have few) only the words would be left, and nothing would look pressable.
+        border = BorderStroke(1.dp, if (on && enabled) tint else if (onCard) colors.outline else colors.outlineVariant),
         colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = if (onCard) colors.surfaceContainerHighest else colors.surfaceContainerHigh,
+            containerColor = if (onCard) colors.outlineVariant else colors.surfaceContainerHigh,
             contentColor = if (danger) colors.error else if (on) tint else colors.onSurface,
         ),
         contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.S),

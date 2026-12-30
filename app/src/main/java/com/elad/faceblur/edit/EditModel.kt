@@ -174,12 +174,23 @@ class Cue(
      */
     var ok: String? = null
 
+    /**
+     * A translation that showed before the bleeps changed and is now held back: [EditModel.PEND_TRANSLATE], to be made again from the masked
+     * text; [EditModel.PEND_CHECK], to be checked for a bleeped word (see [EditModel.autoWork]). 0: nothing is waiting.
+     */
+    var pend: Int = 0
+
+    /** What this subtitle's translation was for each masked text it showed with, to bring back when a bleep comes off. */
+    var kept: List<Kept> = emptyList()
+
+    class Kept(val src: String, val tr: String, val trm: String?, val ok: String?)
+
     /** On a copy made for the export or the .srt files ([EditModel.exportCues]): its times are the shown ones, and this goes with them. */
     class Shown(val sayEndMs: Long, val wordsUs: LongArray?)
 
     var shownAs: Shown? = null
 
-    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom; it.ok = ok }
+    fun copy() = Cue(id, startMs, endMs, he, en, group, src, words, speaker, trm, wi).also { it.handEnd = handEnd; it.keptFrom = keptFrom; it.ok = ok; it.pend = pend; it.kept = kept }
 
     /** The text in the spoken language (Hebrew if unknown). */
     val srcText get() = when (src) {
@@ -209,7 +220,11 @@ class Cue(
     fun setTexts(spoken: String, translation: String) {
         val english = src == "en" || (src == "" && he.isBlank() && en.isNotBlank())
         // A translation typed by hand is not made from the masked text.
-        if (translation != (if (english) he else en)) trm = null
+        if (translation != (if (english) he else en)) {
+            trm = null
+            // The person writes it now: nothing is waiting to replace it.
+            pend = 0
+        }
         if (english) {
             en = spoken
             he = translation
@@ -217,6 +232,11 @@ class Cue(
             he = spoken
             en = translation
         }
+    }
+
+    /** Sets the translation alone (one brought back). */
+    fun setOther(translation: String) {
+        if (src == "en" || (src == "" && he.isBlank() && en.isNotBlank())) he = translation else en = translation
     }
 
     /** When each of the spoken text's words shows (µs; [CueHold.revealStarts]), if their times are known and still match the text. */
@@ -779,11 +799,15 @@ class EditModel(
     private fun changed() {
         splitClashingPeople()
         version++
-        ctxVersion = -1
+        dirty()
         // An approval holds only for exactly what it was given for: the first change of any of it takes it away, for good.
         if (cues.any { it.ok != null }) {
             val keys = bleepedKeys()
-            for (c in cues) if (c.ok != null && !holds(c, keys)) c.ok = null
+            for (c in cues) if (c.ok != null && !holds(c, keys)) {
+                // (An automatic one: the translation is checked again, as it showed by that check.)
+                if (c.ok!!.startsWith(AUTO) && c.otherText.isNotBlank()) c.pend = maxOf(c.pend, PEND_CHECK)
+                c.ok = null
+            }
         }
     }
 
@@ -809,6 +833,12 @@ class EditModel(
     /** The word list was replaced since [ctx] last looked: what was worked out for a subtitle is no longer good, even when the bleeped words and the texts look the same. */
     private var wordsReplaced = false
     private var ctxValue = Ctx(emptySet(), emptyList(), emptyList(), emptyList(), Align.Said.EMPTY, 0)
+    /** What was worked out of the subtitles is no longer good. */
+    private fun dirty() {
+        ctxVersion = -1
+        keysDirty = true
+    }
+
     private fun ctx(): Ctx {
         if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
@@ -998,10 +1028,12 @@ class EditModel(
         val (a, b) = Subtitles.bleepSpanMsOf(w)
         if (b <= a) return false
         val was = current()
+        val before = shownNow()
         if (!Subtitles.judgeCoversWord(bleeps, w)) addBleepOf(a, b) else removeBleepOf(k)
         // A word only a neighbour's bleep covers: the tap changes nothing, so it makes no undo step and keeps the redo.
         if (bleeps == was.bleeps) return Subtitles.judgeCoversWord(bleeps, w)
         push(was)
+        afterBleeps(before)
         changed()
         // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
         return Subtitles.judgeCoversWord(bleeps, w)
@@ -1012,9 +1044,11 @@ class EditModel(
         val on = ks.filter { k -> words.getOrNull(k)?.let { Subtitles.judgeCoversWord(bleeps, it.t) } == true }
         if (on.isEmpty()) return
         val was = current()
+        val before = shownNow()
         for (k in on) if (Subtitles.judgeCoversWord(bleeps, words[k].t)) removeBleepOf(k)
         if (bleeps == was.bleeps) return
         push(was)
+        afterBleeps(before)
         changed()
     }
 
@@ -1106,7 +1140,14 @@ class EditModel(
      * when no word of the sentence is masked any more. So it is hidden, not deleted. The web app's `trVisible`.
      */
     fun translationShown(c: Cue, maskWords: Boolean): Boolean =
-        !maskWords || bleeps.isEmpty() || c.trm == maskedSentence(c, maskWords) || approved(c)
+        !maskWords || (bleeps.isEmpty() && !staleStars(c)) || c.trm == maskedSentence(c, maskWords) || approved(c)
+
+    /**
+     * Stars of a bleep that is gone: a translation made from a masked text (or waiting to be made again) that still has them, for a
+     * sentence that has none. It does not show.
+     */
+    private fun staleStars(c: Cue): Boolean = "*" in c.otherText && (c.trm?.contains(MASK) == true || c.pend == PEND_TRANSLATE) &&
+        MASK !in maskedSentence(c, true)
 
     /**
      * The bleeped words of the whole video as an approval records them: every word a bleep covers (a neighbour's included), and what
@@ -1114,6 +1155,20 @@ class EditModel(
      * isn't known (a bleep over no word too), and nothing can be approved. The web app's `bleepedKeys`.
      */
     private fun bleepedKeys(): Set<String>? {
+        // Asked for every approved line on every draw: worked out once per change.
+        if (keysVersion != version || keysDirty) {
+            keysValue = workOutBleepedKeys()
+            keysVersion = version
+            keysDirty = false
+        }
+        return keysValue
+    }
+
+    private var keysValue: Set<String>? = null
+    private var keysVersion = -1
+    private var keysDirty = true
+
+    private fun workOutBleepedKeys(): Set<String>? {
         if (bleeps.isEmpty()) return emptySet()
         val bleeped = bleepedSet()
         if (bleeped.any { words[it].text.isBlank() }) return null
@@ -1122,8 +1177,10 @@ class EditModel(
         val keys = sortedSetOf<String>()
         for (k in bleeped) keys += Align.keyOf(words[k].text)
         for (c in cues) {
+            val hidden = bleepedWords(c)
+            if (hidden.isEmpty()) continue
             val tokens = Subtitles.words(c.srcText)
-            for (i in bleepedWords(c)) tokens.getOrNull(i)?.let { keys += Align.keyOf(it) }
+            for (i in hidden) tokens.getOrNull(i)?.let { keys += Align.keyOf(it) }
         }
         return keys
     }
@@ -1153,7 +1210,7 @@ class EditModel(
      * bleeped when it was given (so a bleep removed, or one more of the same word, keeps it, and any other new word voids it).
      */
     private fun holds(c: Cue, keys: Set<String>? = bleepedKeys()): Boolean {
-        val was = c.ok?.split("\u0001") ?: return false
+        val was = c.ok?.removePrefix(AUTO)?.split("\u0001") ?: return false
         if (keys == null || was.size != 7 || was.subList(0, 6) != approvalOwn(c)) return false
         return was[6].split("\u0002").toSet().containsAll(keys)
     }
@@ -1175,8 +1232,148 @@ class EditModel(
         if (stamp.isEmpty()) return false
         snapshot()
         c.ok = stamp
+        for (o in cues) if (o.group == c.group) o.pend = 0
         changed()
         return true
+    }
+
+    // ------------------------------------------------------------------ translations when the bleeps change
+
+    /** What each sentence's translation was before the bleeps change: whether it showed, its masked text, what waited. */
+    private class Before(val shown: Boolean, val source: String, val pend: Int)
+
+    private fun shownNow(): Map<Int, Before> = sentences().filter { cs -> cs.any { it.otherText.isNotBlank() } }.associate { cs ->
+        val pend = cs.maxOf { it.pend }
+        cs.first().group to Before(pend == 0 && cs.all { it.otherText.isBlank() || translationShown(it, true) }, maskedSentence(cs.first(), true), pend)
+    }
+
+    /**
+     * The bleeps changed (inside the change's undo step): a translation that showed does not simply go. One made for the masked
+     * text the sentence has now again comes back at once; else it waits to be translated again (its own masked text changed) or
+     * to be checked (it did not). The web app's `afterBleeps`.
+     */
+    private fun afterBleeps(before: Map<Int, Before>) {
+        dirty()
+        val persian = persianDocument()
+        for (cs in sentences()) {
+            val was = before[cs.first().group] ?: continue
+            if (was.shown) for (c in cs) c.kept = (c.kept.filter { it.src != was.source } + Cue.Kept(was.source, c.otherText, c.trm, c.ok)).takeLast(KEPT_MAX)
+            val source = maskedSentence(cs.first(), true)
+            val stale = MASK !in source && cs.any { "**" in it.otherText && (it.trm?.contains(MASK) == true || MASK in was.source) }
+            val outdated = stale || cs.any { it.trm?.contains(MASK) == true && it.trm != source }
+            fun allShown() = cs.all { it.otherText.isBlank() || translationShown(it, true) }
+            if (!outdated && allShown()) {
+                cs.forEach { it.pend = 0 }
+                continue
+            }
+            // Only when the sentence's text is another one now: with the same text what is there stays (a correction typed since).
+            val back = cs.map { c -> c.kept.lastOrNull { it.src == source } }
+            if ((source != was.source || stale) && back.all { it != null }) {
+                for ((c, k) in cs.zip(back)) {
+                    c.setOther(k!!.tr)
+                    c.trm = k.trm
+                    c.ok = k.ok
+                    c.pend = 0
+                }
+                dirty()
+                if (!allShown()) cs.forEach { it.pend = PEND_CHECK }
+                continue
+            }
+            // Hidden before the change too: it stays as it was.
+            if (!was.shown && was.pend == 0 && !stale) continue
+            val first = cs.first()
+            val spoken = cs.joinToString(" ") { it.srcText }.trim()
+            val pend = when {
+                spoken.isEmpty() || !SubLanguages.translatesFrom(first.src, spoken, persian) -> 0
+                source != was.source || stale || was.pend == PEND_TRANSLATE -> PEND_TRANSLATE
+                else -> PEND_CHECK
+            }
+            cs.forEach { it.pend = pend }
+        }
+    }
+
+    /** A sentence of the automatic work: [source] masked, the translation it had ([other]), whether a person wrote that. */
+    class AutoItem(val job: TranslationJob, val byHand: Boolean)
+
+    /** A translation to check: [translation] of the sentence [group], as it was with [state] (see [approvalStamp]). */
+    class AutoCheck(val group: Int, val translation: String, val state: String, val words: List<SpokenWord>)
+
+    class AutoWork(val translate: List<AutoItem>, val check: List<AutoCheck>)
+
+    /**
+     * What waits since the bleeps changed: the sentences to translate again, from their masked text only, and the translations
+     * to check (those waiting, and those an earlier check passed: more may be known of the words now).
+     */
+    fun autoWork(maskWords: Boolean): AutoWork {
+        val translate = ArrayList<AutoItem>()
+        val check = ArrayList<AutoCheck>()
+        if (!maskWords) return AutoWork(translate, check)
+        val persian = persianDocument()
+        for (cs in sentences()) {
+            val pend = cs.maxOf { it.pend }
+            if (pend == PEND_TRANSLATE) {
+                val job = jobOf(cs, persian, true) ?: continue
+                translate += AutoItem(job, byHand = job.other.isNotBlank() && cs.any { it.otherText.isNotBlank() && it.trm == null })
+            } else if (pend == PEND_CHECK || (bleeps.isNotEmpty() && cs.any { it.ok?.startsWith(AUTO) == true })) {
+                val other = cs.joinToString(" ") { it.otherText }.trim()
+                if (other.isNotEmpty()) check += AutoCheck(cs.first().group, other, cs.joinToString("\u0003") { approvalStamp(it) }, bleepedSet().map { words[it] })
+            }
+        }
+        return AutoWork(translate, check)
+    }
+
+    /** The translation of [item] arrived (empty: there is none): it goes in if the sentence still waits for exactly it. No undo step. */
+    fun arrived(item: AutoItem, translated: String): Boolean {
+        val cs = sentence(item.job.group)
+        if (cs.none { it.pend == PEND_TRANSLATE } || !fits(item.job, true)) return false
+        cs.forEach { it.pend = 0 }
+        if (translated.isBlank()) {
+            changed()
+            return false
+        }
+        cs.forEach { it.ok = null }
+        fillGroup(item.job.group, translated, intoEnglish = item.job.pair.first.isNotBlank(), source = item.job.source)
+        return true
+    }
+
+    /** The check of [c] came back: a pass is recorded like an approval, marked automatic; else the translation stays hidden. No undo step. */
+    fun checked(c: AutoCheck, passed: Boolean) {
+        val cs = sentence(c.group)
+        if (cs.none { it.pend == PEND_CHECK || it.ok?.startsWith(AUTO) == true }) return
+        if (cs.joinToString(" ") { it.otherText }.trim() != c.translation || cs.joinToString("\u0003") { approvalStamp(it) } != c.state) return
+        for (cc in cs) {
+            val waited = cc.pend == PEND_CHECK
+            val automatic = cc.ok?.startsWith(AUTO) == true
+            cc.pend = 0
+            if (!passed) {
+                if (automatic) cc.ok = null
+            } else if (waited && cc.otherText.isNotBlank() && !translationSaysBleeped(cc) && !translationShown(cc, true)) {
+                cc.ok = approvalStamp(cc).takeIf { it.isNotEmpty() }?.let { AUTO + it }
+            }
+        }
+        changed()
+    }
+
+    /** Gives up on what waits (no engine could do it, or it failed): the translations stay hidden, as without this. */
+    fun stopWaiting(groups: Collection<Int>) {
+        var any = false
+        for (c in cues) if (c.group in groups && c.pend != 0) {
+            c.pend = 0
+            any = true
+        }
+        if (any) changed()
+    }
+
+    /** The translations made from a masked text, each with what it read before the mask: the words that went are known translations. */
+    fun maskedPairs(): List<Pair<String, String>> = sentences().flatMap { cs ->
+        val source = maskedSentence(cs.first(), true)
+        if (MASK !in source || cs.any { it.trm != source }) return@flatMap emptyList()
+        val after = cs.joinToString(" ") { it.otherText }.trim()
+        val pattern = Regex(source.split(MASK).joinToString(".*?") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
+        cs.first().kept.map { it.src }.filter { it != source && pattern.matches(it) }.mapNotNull { src ->
+            val parts = cs.map { c -> c.kept.lastOrNull { it.src == src }?.tr }
+            if (parts.any { it == null }) null else parts.joinToString(" ") { it!! }.trim() to after
+        }
     }
 
     /**
@@ -1324,7 +1521,7 @@ class EditModel(
         // (Only what changed: a text typed over takes the translation's source away.)
         if (d.spoken != c.srcText || d.translation != c.otherText) c.setTexts(d.spoken, d.translation)
         d.speaker?.let { s -> for (o in cues) if (o.group == c.group) o.speaker = s.coerceIn(0, Speakers.MAX) }
-        ctxVersion = -1
+        dirty()
         if (d.approved != null && d.approved == approvalStamp(c)) c.ok = d.approved
     }
 
@@ -1334,7 +1531,7 @@ class EditModel(
         val saved = sentence(c.group).map { it to it.copy() }
         try {
             applyDraft(d)
-            ctxVersion = -1
+            dirty()
             return block(c)
         } finally {
             for ((cc, was) in saved) {
@@ -1343,9 +1540,10 @@ class EditModel(
                 cc.src = was.src
                 cc.trm = was.trm
                 cc.ok = was.ok
+                cc.pend = was.pend
                 cc.speaker = was.speaker
             }
-            ctxVersion = -1
+            dirty()
         }
     }
 
@@ -1433,8 +1631,10 @@ class EditModel(
     /** Removes every bleep (one undo step). */
     fun clearBleeps() {
         if (bleeps.isEmpty()) return
+        val before = shownNow()
         snapshot()
         bleeps.clear()
+        afterBleeps(before)
         changed()
     }
 
@@ -1863,6 +2063,8 @@ class EditModel(
         a.en = m.en
         a.trm = m.trm
         a.ok = null
+        a.pend = 0
+        a.kept = emptyList()
         a.src = m.src
         a.words = m.words
         a.wi = m.wi
@@ -1884,8 +2086,10 @@ class EditModel(
             val he = c.he.replace(find, replace, ignoreCase)
             val en = c.en.replace(find, replace, ignoreCase)
             if (he != c.he || en != c.en) c.trm = null
+            val was = c.otherText
             c.he = he
             c.en = en
+            if (c.otherText != was) c.pend = 0
         }
         changed()
         return n
@@ -1910,6 +2114,7 @@ class EditModel(
             if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }.takeIf { it != "en" && it != "" } ?: "he" else "en"
             if (intoEnglish) c.en = part else c.he = part
             c.trm = source
+            c.pend = 0
         }
     }
 
@@ -1917,8 +2122,10 @@ class EditModel(
         val c = cue(id) ?: return
         snapshot()
         if (c.he != he || c.en != en) c.trm = null
+        val was = c.otherText
         c.he = he
         c.en = en
+        if (c.otherText != was) c.pend = 0
         changed()
     }
 
@@ -1961,8 +2168,10 @@ class EditModel(
     fun setCueText(id: Int, he: String, en: String) {
         val c = cue(id) ?: return
         if (c.he != he || c.en != en) c.trm = null
+        val was = c.otherText
         c.he = he
         c.en = en
+        if (c.otherText != was) c.pend = 0
         changed()
     }
 
@@ -2369,6 +2578,19 @@ class EditModel(
         const val CUT_JOIN_MS = 160L
         /** A pause in typing that starts a new undo step. */
         const val TYPING_PAUSE_MS = 800L
+
+        /** [Cue.pend]. */
+        const val PEND_CHECK = 1
+        const val PEND_TRANSLATE = 2
+
+        /** What a bleeped word reads as. */
+        const val MASK = "****"
+
+        /** Before the stamp of an approval the check gave, not the person. */
+        const val AUTO = "auto\u0004"
+
+        /** How many earlier translations a subtitle keeps. */
+        const val KEPT_MAX = 8
         const val MIN_SCALE = 0.4f
         const val MAX_SCALE = 3f
         private const val MAX_UNDO = 100

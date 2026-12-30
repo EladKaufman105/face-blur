@@ -43,15 +43,17 @@ internal fun rememberSrtSave(ctrl: EditorController): () -> Unit {
 
     val save: () -> Unit = save@{
         if (saving) return@save
-        val files = ctrl.srtFiles()
-        if (files.isEmpty()) {
-            result = false to t("אין טקסט בכתוביות לשמירה.")
-            return@save
-        }
-        val base = ctrl.srtSaveName
         saving = true
         scope.launch {
-            result = writeSrt(context, base, files)
+            // Translations on their way after a bleep are waited for.
+            val left = ctrl.autoTranslate.settle()
+            val files = ctrl.srtFiles()
+            result = if (files.isEmpty()) {
+                false to t("אין טקסט בכתוביות לשמירה.")
+            } else {
+                val saved = writeSrt(context, ctrl.srtSaveName, files)
+                if (left > 0) saved.first to saved.second + "\n" + translationsLeftText(left) else saved
+            }
             saving = false
         }
     }

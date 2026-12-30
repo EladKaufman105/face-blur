@@ -136,10 +136,11 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
     }
     val actions = CueEditorActions(
         onSpoken = { typedSpoken = it; approved = null; failed = null; refused = null },
-        onTranslation = { typedTranslation = it; approved = null; failed = null },
+        onTranslation = { typedTranslation = it; approved = null; failed = null; refused = null },
         onTranslate = {
             val from = spoken() to translation()
             failed = null
+            refused = null
             run = ctrl.translateDraft(draft()) { got, why ->
                 // Dropped when the text or the translation changed meanwhile: the button stays.
                 if (got != null && from == spoken() to translation()) {
@@ -150,8 +151,8 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
                 failed = why
             }
         },
-        onApprove = { approved = ctrl.model.withDraft(draft().copy(approved = null)) { ctrl.model.approvalStamp(it) } },
-        onSpeaker = { speaker = it },
+        onApprove = { refused = null; approved = ctrl.model.withDraft(draft().copy(approved = null)) { ctrl.model.approvalStamp(it) } },
+        onSpeaker = { speaker = it; refused = null },
         onSplit = { k ->
             // (A refusal is said in the editor's own line: the screen's notice is behind it.)
             if (ctrl.saveAndSplit(draft(), k)) ctrl.cueEditor = false else refused = ctrl.notice.also { ctrl.notice = null }

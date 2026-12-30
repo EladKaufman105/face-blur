@@ -31,9 +31,16 @@ export interface Cue {
    * video has a bleep; with none, it still tells a translation of an older text.
    */
   trm?: string
-  /** The person checked this translation and approved showing it, for the state [approvalStamp] describes. */
+  /** The person checked this translation and approved showing it, for the state [approvalStamp] describes ([AUTO]: the check did, by itself). */
   ok?: string
+  /** A change of the bleeps left the translation waiting: to be made again, or to be checked (see retranslate.ts). */
+  pend?: 'translate' | 'check'
+  /** What the translation was before changes of the bleeps, by the masked text it showed for: an un-bleep brings it back. */
+  kept?: KeptTr[]
 }
+export type KeptTr = { src: string; tr: string; trs?: string; trm?: string; ok?: string }
+/** Before an approval the check gave. */
+export const AUTO = 'auto:'
 
 /** The words of [c] (indices into the word list). */
 export const cueWi = (c: Cue): number[] => c.wi ?? []
@@ -70,6 +77,8 @@ export function mergeCues(a: Cue, b: Cue): Cue {
   const ma = made(a), mb = made(b)
   delete merged.trm
   delete merged.ok
+  delete merged.pend
+  delete merged.kept
   if (tr !== undefined && ma !== undefined && mb !== undefined) merged.trs = [ma, mb].join(' ').trim()
   else delete merged.trs
   return merged
@@ -514,10 +523,13 @@ export function shownText(c: Cue, text: string, show: SubShow | undefined, maskO
  * ([bleeped] false) any translation does, as in the app. With one, only a translation the translator made from exactly
  * that text ([Cue.trs]), or one the person checked and approved as it is ([ok]: see [approved]): any other may say the word.
  */
-export const trVisible = (c: Cue, masked: string, bleeped: boolean, ok = false) => !c.tr || !bleeped || c.trs === masked || ok
+export const trVisible = (c: Cue, masked: string, bleeped: boolean, ok = false) => !c.tr || (!bleeped && !staleStars(c, masked)) || c.trs === masked || ok
+
+/** Stars of a bleep that is gone: a translation made from a masked text (or waiting to be made again) that still has them. It does not show. */
+const staleStars = (c: Cue, masked: string) => !!c.tr?.includes('*') && (!!c.trs?.includes('****') || c.pend === 'translate') && !masked.includes('****')
 
 /** What typing [tr] as a subtitle's translation changes: it is no longer the translator's, nor approved. */
-export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined, ok: undefined })
+export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined, ok: undefined, pend: undefined })
 
 /**
  * The bleeped words of the whole video as an approval records them: every word a bleep covers (a neighbour's included), and what
@@ -574,7 +586,7 @@ export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): 
 export function approved(c: Cue, words: Word[], bleeped: Set<number>, orphans: Orphans | undefined, cues: Cue[]): boolean {
   if (!c.ok) return false
   let was: unknown
-  try { was = JSON.parse(c.ok) } catch { return false }
+  try { was = JSON.parse(c.ok.startsWith(AUTO) ? c.ok.slice(AUTO.length) : c.ok) } catch { return false }
   if (!Array.isArray(was) || was.length !== 5 || !Array.isArray(was[4])) return false
   if (JSON.stringify(was.slice(0, 4)) !== JSON.stringify(approvalOwn(c, words, bleeped, orphans))) return false
   const then = new Set<unknown>(was[4]), now = bleepedKeys(cues, words, bleeped, orphans)
@@ -1329,8 +1341,8 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   const next = w2.map((k) => words[k]?.start).find((x) => x !== undefined && x > cue.start && x < cue.end)
   let t = next ?? cue.start + len * (textA.length / (textA.length + textB.length))
   t = Math.min(cue.end - 0.2, Math.max(cue.start + 0.2, t))
-  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trs: undefined, trm: undefined, ok: undefined, wi: w1 }
-  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trs: undefined, trm: undefined, ok: undefined, wi: w2, speaker: cue.speaker }
+  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trs: undefined, trm: undefined, ok: undefined, pend: undefined, kept: undefined, wi: w1 }
+  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trs: undefined, trm: undefined, ok: undefined, pend: undefined, kept: undefined, wi: w2, speaker: cue.speaker }
   if (bleeped && bleeped.size > 0) {
     const was = analyse(cue, words, bleeped, orphans)
     const a = analyse(first, words, bleeped, orphans), b = analyse(second, words, bleeped, orphans)

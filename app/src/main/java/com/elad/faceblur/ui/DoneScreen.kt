@@ -124,7 +124,7 @@ internal fun videoResult(s: UiState.Done, hasWords: Boolean): ResultView.Video {
         bytes = r.bytes,
         faces = if (s.subsOnly) null else r.faces,
         keptHdr = r.keptHdr,
-        subtitles = subtitleFacts(r.srtFiles, r.srtMasked, r.srtLeftOut, r.srtFailed) + listOfNotNull(resizedFact(r.resizedTo)),
+        subtitles = subtitleFacts(r.srtFiles, r.srtMasked, r.srtLeftOut, r.srtFailed) + listOfNotNull(resizedFact(r.resizedTo), s.translationsLeft.takeIf { it > 0 }?.let { SubtitleFact(translationsLeftText(it), warn = true) }),
         note = when {
             s.fast -> ResultNote(fastDetectionText(), Tags.FAST_WARNING)
             s.selfie -> ResultNote(selfieDetectionText(), Tags.SELFIE_WARNING)
@@ -132,6 +132,10 @@ internal fun videoResult(s: UiState.Done, hasWords: Boolean): ResultView.Video {
         },
     )
 }
+
+/** Said when an export left out translations that were not ready. */
+internal fun translationsLeftText(n: Int): String =
+    if (n == 1) t("התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.") else t("התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.").format(n)
 
 /** The device's encoder gave another size than the one asked for: said under the video's facts. */
 internal fun resizedFact(shortSide: Int): SubtitleFact? =

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { translateAll, guessLang } from '../lib/translate'
 import { useTask } from '../lib/tasks'
-import { canApprove, lineOffered, lineResult, lineSource, lineTarget, type HiddenKind, type LineCtx } from '../lib/linetranslate'
+import { canApprove, onItsWay, lineOffered, lineResult, lineSource, lineTarget, type HiddenKind, type LineCtx } from '../lib/linetranslate'
 import type { Cue } from '../lib/subtitles'
 import { TranslateIcon } from './icons'
 
@@ -43,7 +43,7 @@ export function useLineTranslate(ctx: LineCtx, busy: boolean, apply: (cues: Cue[
     }
   }
   return {
-    state: (c) => (run?.id === c.id ? 'running' : !lineOffered(c, ctx) ? 'hidden' : run || busy ? 'blocked' : 'ready'),
+    state: (c) => (run?.id === c.id || onItsWay(c, ctx) ? 'running' : !lineOffered(c, ctx) ? 'hidden' : run || busy ? 'blocked' : 'ready'),
     run: go,
   }
 }
@@ -61,12 +61,16 @@ export function TrLabel({ state, onTranslate }: { state: LineState; onTranslate:
 }
 
 const HIDDEN_TEXT: Record<HiddenKind, string> = {
-  'ask': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו והצג אותו.',
+  'ask': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, והצג אותו.',
   'says': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.',
-  'ask-persian': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו, ואז אפשר להציג אותו.',
+  'ask-persian': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, ואז אפשר להציג אותו.',
   'says-persian': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.',
-  'ask-none': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. בדוק שהמילה המצופצפת, או התרגום שלה, לא מופיעים בו, ואז אפשר להציג אותו.',
+  'ask-none': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, ואז אפשר להציג אותו.',
   'says-none': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.',
+  'unknown': 'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. תרגם שוב, או בטל את הצפצוף הזה.',
+  'unknown-persian': 'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. אין תרגום מפרסית, אז בטל את הצפצוף הזה.',
+  'unknown-none': 'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. בטל את הצפצוף הזה.',
+  'translating': 'מתרגם…',
 }
 
 /** Why the translation is not shown, and, on an open line ([onApprove]), "I checked, show it" where it doesn't say a bleeped word. */

@@ -393,7 +393,11 @@ class EditorController(
     private var sliderGesture = false
     private var rebuildPending = false
 
+    /** Translations on their way after a change of the bleeps. */
+    val autoTranslate by lazy { AutoTranslate(this, appContext, scope) { sync() } }
+
     private fun sync() {
+        autoTranslate.review()
         version = model.version
         rebuildVoice()
         if (selectedId != null && model.track(selectedId!!) == null) selectedId = null
@@ -1307,6 +1311,7 @@ class EditorController(
         val c = model.cue(id) ?: return LineTranslate.HIDDEN
         if (!hasTranslation) return LineTranslate.HIDDEN
         if (translatingGroup == c.group && subsProgress != null) return LineTranslate.RUNNING
+        if (draft == null && c.group in autoTranslate.coming) return LineTranslate.RUNNING
         val needs = if (draft == null) model.needsTranslation(id, audio.maskWords) else model.withDraft(draft) { model.needsTranslation(id, audio.maskWords) } == true
         return when {
             !needs -> LineTranslate.HIDDEN
@@ -1492,7 +1497,12 @@ class EditorController(
 
     fun changeAudio(a: AudioEdit) {
         if (a == audio) return
+        val masking = a.maskWords != audio.maskWords
         audio = a
+        if (masking) {
+            autoTranslate.review()
+            version = model.version
+        }
         dspVersion = -1
         rebuildVoice()
         voiceApplier()

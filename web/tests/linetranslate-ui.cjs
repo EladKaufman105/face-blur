@@ -15,7 +15,9 @@ const W = [['שלום', 1.0, 1.4], ['לכולם.', 1.5, 2.0], ['נדבר', 5.0, 
 const STUB = () => {
   window.__tr = []
   globalThis.Translator = {
-    availability: async () => 'available',
+    // (Not downloaded as far as the run after a bleep is concerned: it starts no download, so the translations here stay as a
+    // browser with no engine for them leaves them, and are checked by hand. retranslate-ui.cjs has the automatic run.)
+    availability: async () => 'downloadable',
     create: async () => ({ translate: async (s) => { window.__tr.push(s); return 'english ' + window.__tr.length }, destroy() {} }),
   }
 }
@@ -106,7 +108,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await p.click(open + ' .tr-line')
     await p.waitForFunction(() => window.__tr.length === 4)
     const sent = await p.evaluate(() => window.__tr[3])
-    if (sent.includes('סודות') || !sent.includes('****')) fail('the translator got: ' + sent)
+    if (sent.includes('סודות') || !sent.includes('XXXX')) fail('the translator got: ' + sent)
     await step('12-translated-masked', { button: 'hidden', note: 'none', has: ['english 4', '****'], no: ['סודות'] })
     // ---- an approval is saved with the project
     await p.fill(open + ' .cue-tr', 'kept words')

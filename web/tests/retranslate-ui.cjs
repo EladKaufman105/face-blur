@@ -1,0 +1,144 @@
+// The translations when the bleeps change, on a phone: the bleeped line is translated again by itself from the masked text (quick
+// taps: once), says so meanwhile, and the saved .srt waits for it; a translation typed by hand shows again only when the check
+// passes; one undo takes it all back; a project reopened while it waits goes on. The speech worker and the translator are fakes.
+// Run: node tests/retranslate-ui.cjs <url> <video> <out dir>
+const { chromium } = require('playwright')
+const F = require('./flow.cjs')
+require('./langpatch.cjs')
+const fs = require('fs')
+const [, , pageUrl, video, out] = process.argv
+const url = pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side:320,rate:2&subsmodel=base'
+const fail = (m) => { throw new Error(m) }
+const W = [['שלום', 1.0, 1.4], ['לכולם.', 1.5, 2.0], ['נדבר', 5.0, 5.4], ['על', 5.5, 5.7], ['סודות.', 5.8, 6.4]].map(([text, start, end]) => ({ text, start, end }))
+const STUB = () => {
+  window.__tr = []
+  globalThis.Translator = {
+    availability: async () => 'available',
+    create: async () => ({ translate: async (s) => {
+      window.__tr.push(s)
+      const n = window.__tr.length
+      await new Promise((r) => setTimeout(r, localStorage.slow ? 8000 : 600))
+      // A word on its own, as the check asks for it.
+      if (!s.includes(' ')) return s.includes('סודות') ? 'secrets' : 'word' + n
+      return 'english ' + n + (s.includes('XXXX') ? ' XXXX' : '')
+    }, destroy() {} }),
+  }
+}
+
+;(async () => {
+  fs.mkdirSync(out, { recursive: true })
+  const b = await chromium.launch()
+  const logs = []
+  let p
+  try {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'he-IL', hasTouch: true, isMobile: true, deviceScaleFactor: 2, acceptDownloads: true })
+    await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
+    await ctx.route(/subs\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: `const W = ${JSON.stringify(W)}
+self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => self.postMessage({ type: 'done', device: 'wasm', words: W, ms: { load: 1, recognize: 1, first: 1, decode: 1, after: 1, tokens: 1 } }), 300) }` }))
+    await ctx.addInitScript(STUB)
+    p = await ctx.newPage()
+    p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
+    p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
+    await p.goto(url)
+    await p.waitForTimeout(800)
+    await F.pickIn(p, video, 'subs')
+    await p.waitForSelector('.panel:not([hidden]) .panel-body')
+    await p.click('.subs-create')
+    await p.waitForSelector('.panel-head [data-sub=list]', { timeout: 30000 })
+    const sub = (s) => p.click(`.panel-head [data-sub=${s}]`)
+    await sub('make')
+    await p.click('.translate-go')
+    await p.waitForFunction(() => window.__tr.length === 2)
+    // (The answers come a moment later.)
+    await p.waitForTimeout(1500)
+
+    let n = 0
+    const srt = async () => {
+      const d = p.waitForEvent('download')
+      await p.click('.srt-save')
+      const path = `${out}/${++n}.srt`
+      await (await d).saveAs(path)
+      return fs.readFileSync(path, 'utf8')
+    }
+    const open = '.clip.open'
+    const note = () => p.evaluate(() => document.querySelector('.clip.open .cue-tr-hidden')?.textContent ?? '')
+    const value = () => p.inputValue(open + ' .cue-tr')
+    const line = async (i) => {
+      if (await p.$('.clip.open .line-back')) await p.click('.clip.open .line-back')
+      await p.click(`.cue-list .line-row >> nth=${i}`)
+      await p.waitForSelector(open)
+    }
+    const word = async (i) => { await p.click(`${open} .word >> nth=${i}`); await p.click('.act-beep') }
+    const settled = () => p.waitForFunction(() => !document.querySelector('.clip.open .cue-tr-hidden')?.textContent.includes('מתרגם'), null, { timeout: 30000 })
+    const has = (s, yes, no, name) => {
+      for (const t of yes) if (!s.includes(t)) fail(`${name}: the SRT has no "${t}": ${s}`)
+      for (const t of no) if (s.includes(t)) fail(`${name}: the SRT has "${t}": ${s}`)
+    }
+
+    await sub('list')
+    await line(1)
+    // ---- three quick taps: one run, of the masked text only; hidden meanwhile
+    await word(2) // סודות
+    await p.click('.act-beep')
+    await p.click('.act-beep')
+    await p.waitForTimeout(100)
+    if (!(await note()).includes('מתרגם')) fail('not waiting: ' + (await note()))
+    await p.screenshot({ path: `${out}/1-translating.png` })
+    // The saved file waits for it.
+    has(await srt(), ['english 3 ****', 'english 1'], ['סודות', 'english 2'], 'translated again')
+    const sent = await p.evaluate(() => window.__tr.slice(2))
+    if (JSON.stringify(sent) !== JSON.stringify(['נדבר על XXXX.'])) fail('sent: ' + JSON.stringify(sent))
+    if ((await value()) !== 'english 3 ****' || (await note()) !== '') fail('after: ' + (await value()) + ' ' + (await note()))
+    await p.screenshot({ path: `${out}/2-translated.png` })
+    // ---- one undo: everything as before
+    await p.click('.edit-tools .undo-btn')
+    await p.waitForTimeout(1500)
+    if (!(await p.$(open))) await line(1)
+    if ((await value()) !== 'english 2') fail('undo: ' + (await value()))
+    has(await srt(), ['english 2', 'סודות'], ['****'], 'undone')
+    // ---- a typed translation on the other line: shown again once checked, unless it says the word's translation
+    await line(0)
+    await p.fill(open + ' .cue-tr', 'see you there')
+    await line(1)
+    await word(2)
+    await line(0)
+    await settled()
+    has(await srt(), ['see you there', '****'], ['סודות'], 'checked')
+    await p.click('.edit-tools .undo-btn')
+    await p.waitForTimeout(1500)
+    await line(0)
+    await p.fill(open + ' .cue-tr', 'all our secrets')
+    await line(1)
+    await word(2)
+    await line(0)
+    await settled()
+    if (!(await p.$(open + ' .tr-approve'))) fail('a translation of the word passed the check: ' + (await note()))
+    has(await srt(), ['****'], ['secrets', 'סודות'], 'failed check')
+    // ---- a project reopened while it waits goes on
+    await line(1)
+    await word(2) // off
+    await p.evaluate(() => { localStorage.slow = '1' })
+    await p.click('.act-beep') // on again
+    await word(0) // and one more
+    await p.waitForTimeout(2500)
+    await p.evaluate(() => { delete localStorage.slow })
+    await p.reload()
+    await p.waitForSelector('.project')
+    await p.click('.project-open')
+    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    if ((await p.getAttribute('.tabs button[data-g=subs]', 'aria-selected')) !== 'true') await p.click('.tabs button[data-g=subs]')
+    await sub('list')
+    await line(1)
+    await settled()
+    if (!(await value()).includes('****')) fail('after reopening: ' + (await value()))
+    has(await srt(), ['****'], ['סודות', 'נדבר', 'secrets'], 'reopened')
+    console.log('retranslate-ui ok')
+  } catch (e) {
+    console.log(logs.slice(-20).join('\n'))
+    if (p) await p.screenshot({ path: `${out}/fail.png` }).catch(() => {})
+    console.log('FAIL', e.message, e.stack.split('\n').filter((l) => l.includes('retranslate-ui')).join(' '))
+    process.exitCode = 1
+  } finally {
+    await b.close()
+  }
+})()

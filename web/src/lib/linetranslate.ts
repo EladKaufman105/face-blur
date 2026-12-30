@@ -1,6 +1,6 @@
 // "Translate" for one subtitle (after its text was edited by hand): what is sent, into what, and whether it is offered.
 import { canTranslate, guessLang, autoTarget } from './translate'
-import { maskCue, saysBleeped, trVisible, approved, type Cue, type Orphans, type Word } from './subtitles'
+import { maskCue, saysBleeped, trVisible, approved, approvalStamp, type Cue, type Orphans, type Word } from './subtitles'
 
 export type LineCtx = { cues: Cue[]; words: Word[]; bleeped: Set<number>; maskOn: boolean; orphans?: Orphans }
 
@@ -46,15 +46,19 @@ export function lineOffered(c: Cue, x: LineCtx): boolean {
 export function lineResult(id: number, source: string, was: string, out: string, x: LineCtx): Cue[] | null {
   const c = x.cues.find((q) => q.id === id)
   if (!c || !out.trim() || (c.tr ?? '') !== was || lineSource(c, x) !== source) return null
-  return x.cues.map((q) => (q.id === id ? { ...q, tr: out, trs: source, trm: undefined, ok: undefined } : q))
+  return x.cues.map((q) => (q.id === id ? { ...q, tr: out, trs: source, trm: undefined, ok: undefined, pend: undefined } : q))
 }
 
-/** Why a translation is hidden in the video, and whether it can be approved. */
-export type HiddenKind = 'ask' | 'says' | 'ask-persian' | 'says-persian' | 'ask-none' | 'says-none'
+/** Why a translation is hidden in the video, and whether it can be approved. 'unknown': a bleep covers a word that isn't known. */
+export type HiddenKind = 'ask' | 'says' | 'ask-persian' | 'says-persian' | 'ask-none' | 'says-none' | 'unknown' | 'unknown-persian' | 'unknown-none' | 'translating'
 export const canApprove = (k: HiddenKind) => k.startsWith('ask')
+
+/** Whether [c]'s translation, or the check of it, is on its way after a change of the bleeps. */
+export const onItsWay = (c: Cue, x: LineCtx) => !!c.pend && x.maskOn && canTranslate()
 
 export function hiddenKind(c: Cue, x: LineCtx): HiddenKind | null {
   if (!x.maskOn || !c.tr?.trim() || trVisible(c, lineSource(c, x), x.bleeped.size > 0, approved(c, x.words, x.bleeped, x.orphans, x.cues))) return null
-  const says = saysBleeped(c.tr, x.words, x.bleeped) ? 'says' : 'ask'
+  if (onItsWay(c, x)) return 'translating'
+  const says = saysBleeped(c.tr, x.words, x.bleeped) ? 'says' : approvalStamp(c, x.words, x.bleeped, x.orphans, x.cues) ? 'ask' : 'unknown'
   return lineIsPersian(c, x.cues) ? `${says}-persian` : canTranslate() ? says : `${says}-none`
 }

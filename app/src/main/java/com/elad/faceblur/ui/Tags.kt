@@ -233,6 +233,7 @@ object Tags {
     fun line(id: Int) = "subs.line.$id"
     const val LINE_OPEN = "subs.line.open"
     const val LINE_CLOSE = "subs.line.close"
+    const val LINE_SEEK = "subs.line.seek"
     const val LINE_TEXT = "subs.line.text"
     const val LINE_TRANSLATION = "subs.line.translation"
     const val LINE_CUT = "subs.line.cut"

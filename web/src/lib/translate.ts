@@ -2,6 +2,7 @@
 // a computer: the Translator API, language packs downloaded once). No model of ours is small and
 // good enough in Hebrew to run in a phone's browser, so where the browser has none, it's said so.
 import { t } from '../i18n'
+import { protectMask, restoreMask } from './maskguard'
 
 export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'אנגלית'], ['ar', 'ערבית'], ['ru', 'רוסית']]
 
@@ -87,7 +88,7 @@ export async function translateAll(texts: string[], from: string, to: string, on
   try {
     for (let i = 0; i < texts.length; i++) {
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError')
-      out.push(texts[i].trim() ? await abortable(Promise.resolve(tr.translate(texts[i], signal ? { signal } : undefined)), signal) : '')
+      out.push(texts[i].trim() ? restoreMask(texts[i], await abortable(Promise.resolve<string>(tr.translate(protectMask(texts[i]), signal ? { signal } : undefined)), signal)) : '')
       onProgress('translate', (i + 1) / texts.length)
     }
   } finally {

@@ -941,3 +941,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - An answer of "Translate" that is dropped (the text or the translation changed meanwhile) says nothing. [app, web] (`EditorController.translateLine`/`translateDraft`, `web/src/ui/LineTranslate.tsx`) — a short note to tap again.
 - The subtitle editor's draft is lost when the process dies or the font size changes, and Back discards it without asking. [app] (`ui/CueEditorDialog.kt`) — keep the draft with `rememberSaveable`, ask before discarding a changed one.
 - The split card shows for a one-word subtitle, where nothing can be split. [app] (`SplitCard`) — show it from two words.
+
+## Translate one line, approval (PR #209, review round 2)
+
+- Some different words count as the same for the approval, as for the masking: `C++`/`C`, `5%`/`5`. [app, web]
+
+## Translations after a bleep
+
+- A name written another way can pass the check of a typed translation (a transliteration the engine didn't pick: the check knows the engine's own translations of the bleeped words, the words that went from translations made again, and a capitalized Latin name's consonants). [app, web] (`subs/KnownWords.kt`, `lib/knownwords.ts`)
+- A "Translate again" of the whole video that is running while a word is bleeped keeps its answers as made from the old text: they are hidden, and not queued again. [app, web] — queue them like the others.
