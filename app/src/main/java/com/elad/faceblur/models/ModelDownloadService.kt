@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.MainActivity
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.ui.packName
@@ -32,6 +33,11 @@ class ModelDownloadService : Service() {
     private var running = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        AppPrefs.applySavedLang(this)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val downloads = ModelDownloads.get(this)

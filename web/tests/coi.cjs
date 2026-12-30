@@ -9,7 +9,7 @@ const [, , url, out] = process.argv
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
-  const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } })
+  const ctx = await b.newContext({ locale: 'he-IL', viewport: { width: 1000, height: 700 } })
   const p = await ctx.newPage()
   const logs = []
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
@@ -60,7 +60,7 @@ const [, , url, out] = process.argv
     const iso2 = await p2.evaluate(() => self.crossOriginIsolated)
     check(iso2 && navs2 === 1, `second visit: isolated at once, no reload (navigations: ${navs2})`)
     // Without the worker (?coi=0) nothing changes: not isolated, no reload.
-    const p3 = await (await b.newContext()).newPage()
+    const p3 = await (await b.newContext({ locale: 'he-IL' })).newPage()
     await p3.goto(url + (url.includes('?') ? '&' : '?') + 'coi=0')
     await p3.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 30000 })
     await p3.waitForTimeout(1500)

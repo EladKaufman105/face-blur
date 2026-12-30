@@ -1,6 +1,7 @@
 package com.elad.faceblur.prefs
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,9 +21,19 @@ enum class Palette { ONIT, BLUE, PURPLE, GREEN, ORANGE, ROSE, DYNAMIC }
 
 /** App-wide choices that persist between launches. */
 class AppPrefs(context: Context) {
-    private val sp = context.getSharedPreferences("faceblur", Context.MODE_PRIVATE)
+    companion object {
+        private const val FILE = "faceblur"
 
-    var lang by mutableStateOf(enumOr(sp.getString("lang", null), Lang.HE))
+        /** For a service that runs with no screen (the process was restarted): the saved language, when there is one. Decides nothing. */
+        fun applySavedLang(context: Context) {
+            val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("lang", null)
+            Lang.entries.firstOrNull { it.name == saved }?.let { I18n.lang = it }
+        }
+    }
+
+    private val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    var lang by mutableStateOf(initialLang(context))
         private set
     var themeMode by mutableStateOf(enumOr(sp.getString("theme_mode", null), ThemeMode.DARK))
         private set
@@ -138,6 +149,26 @@ class AppPrefs(context: Context) {
             val old = sp.getFloat("analysis_ratio", -1f)
             sp.edit().putFloat("analysis_ratio", if (old <= 0f) v else old * 0.5f + v * 0.5f).apply()
         }
+
+    /**
+     * The saved choice. With none (decided once, then saved): an app that was used before stays in Hebrew, which was the only
+     * default; a new install takes the phone's language.
+     */
+    private fun initialLang(context: Context): Lang {
+        sp.getString("lang", null)?.let { return enumOr(it, Lang.HE) }
+        val chosen = if (usedBefore(context)) Lang.HE else I18n.forDevice(deviceLanguages())
+        sp.edit().putString("lang", chosen.name).apply()
+        return chosen
+    }
+
+    /** Anything saved by an earlier run, or the app was updated since it was installed. */
+    private fun usedBefore(context: Context): Boolean = sp.all.isNotEmpty() || runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime }
+    }.getOrDefault(false)
+
+    /** The phone's languages in the order set on it (not the app process's, which follows nothing of ours). */
+    private fun deviceLanguages(): List<String> =
+        Resources.getSystem().configuration.locales.let { l -> (0 until l.size()).map { l[it].toLanguageTag() } }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default

@@ -171,7 +171,7 @@ class ModelGateTest {
     fun editorAsksForTheModel() {
         ModelSeed.install()
         assertTrue(store.delete(PackId.FACES))
-        val vm = onMain { MainViewModel(ctx.applicationContext as android.app.Application) }
+        val vm = onMain { MainViewModel(ctx.applicationContext as android.app.Application).apply { prefs.updateLang(Lang.HE) } }
         rule.setContent {
             val prefs = vm.prefs
             FaceBlurTheme(prefs.themeMode, prefs.palette) {

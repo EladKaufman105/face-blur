@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.FaceAnalyzer
 import com.elad.faceblur.edit.BlurStatus
@@ -111,7 +112,7 @@ class SearchPlayingTest {
     }
 
     private fun open(src: File): EditorController {
-        val vm = main { MainViewModel(ctx.applicationContext as Application) }
+        val vm = main { MainViewModel(ctx.applicationContext as Application).apply { prefs.updateLang(Lang.HE) } }
         rule.setContent {
             FaceBlurTheme(vm.prefs.themeMode, vm.prefs.palette) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { MainScreen(vm) }

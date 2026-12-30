@@ -11,7 +11,7 @@ const CARD_W = 132, CARD_H = 84
 
 /** The sample line: Hebrew in a Hebrew UI, English in an English one. */
 export function sampleText(): string {
-  return lang.value === 'en' ? t('כך נראות הכתוביות') : 'כך נראות הכתוביות'
+  return lang.value === 'he' ? 'כך נראות הכתוביות' : t('כך נראות הכתוביות')
 }
 
 /** Whether [style] is [preset]'s look (what a card sets; the shown language and the imported font are not part of it). */

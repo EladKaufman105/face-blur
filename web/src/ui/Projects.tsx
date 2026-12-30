@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { t, duration, lang } from '../i18n'
+import { t, duration, lang, language } from '../i18n'
 import { ThumbImg } from './ProjectThumb'
 import { deleteBatch, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
 import { committed, finishLeftovers, hiddenIds, scheduleDelete, undoable, undoDelete, UNDO_MS } from '../lib/projectdelete'
@@ -10,7 +10,7 @@ import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLi
 import './templates-en'
 
 /** The locale the text is formatted in: the app's language, not the browser's (a Hebrew app on an English phone is still 24 h, "17 בדצמ׳"). */
-const loc = () => (lang.value === 'en' ? 'en-US' : 'he-IL')
+const loc = () => language().locale
 
 /** "Today 18:29", "Yesterday 18:29", else the day ("17 Dec", "17 בדצמ׳"; with the year when it isn't this year). Formatted by Intl, in the app's language. */
 export function when(ms: number, now = new Date(), withTime = true): string {

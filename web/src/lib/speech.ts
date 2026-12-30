@@ -4,7 +4,7 @@
 // the job is over or cancelled, and a graphics processor that fails or hangs falls back to the CPU.
 import { signal } from '@preact/signals'
 import { storageKey } from './channel'
-import { lang, t } from '../i18n'
+import { language, t } from '../i18n'
 import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
@@ -521,7 +521,7 @@ export function autoLabel(t: (s: string) => string): string {
 }
 
 /** What "Automatic" decodes: the app's language (Hebrew in the Hebrew app, else English), never the chip tapped last. */
-export const appLanguage = (): string => (lang.value === 'he' ? 'hebrew' : 'english')
+export const appLanguage = (): string => language().speech
 
 /**
  * A worker that finished a job keeps its loaded model for a while: the next video (a batch, a second
