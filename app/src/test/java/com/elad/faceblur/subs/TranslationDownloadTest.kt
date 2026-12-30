@@ -389,10 +389,13 @@ class TranslationDownloadTest {
         val ctrl = controller()
         val three = listOf(TimedWord(0, 1000), TimedWord(1000, 2000), TimedWord(2000, 3000))
         ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום עולם יפה", "Old words here", "he", three), NewCue(4000, 6000, "להתראות", "", "he", null)))
-        val id = ctrl.model.cues.first().id
-        ctrl.model.toggleBleep(id, 1)
+        val whole = ctrl.model.cues.first()
+        val group = whole.group
+        ctrl.model.toggleBleep(whole.id, 1)
         ctrl.model.regroup(SplitRule(words = 1))
-        val sentence = ctrl.model.cues.filter { it.group == ctrl.model.cue(id)!!.group }
+        val sentence = ctrl.model.cues.filter { it.group == group }
+        // (Regrouping makes new subtitles: the one tapped is the sentence's first.)
+        val id = sentence.minBy { it.startMs }.id
         assertEquals(3, sentence.size)
         fun translations() = ctrl.model.cues.sortedBy { it.startMs }.map { it.en }
         val before = translations()
