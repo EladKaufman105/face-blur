@@ -65,6 +65,17 @@ class SubLanguagesTest {
         assertEquals("en", SubLanguages.scriptLang("Hello world مرحبا"))
     }
 
+    /** Persian is told by a clear share of evidence over the whole text, never by one letter (web/tests/russian.cjs has the same texts). */
+    @Test
+    fun arabicIsNotTakenForPersianByOneLetter() {
+        for (ar in listOf("وصلت السيارة إلى الگراج", "هذا الگراج كبير جدا", "نحن نأكل پيتزا كل يوم", "أین السیارة الجدیدة یا صدیقی", "ذهبنا الی المدرسة فی الصباح", "مرحبا بکم")) {
+            assertEquals(ar, "ar", SubLanguages.scriptLang(ar))
+        }
+        for (fa in listOf("ما پروژه را در سال 2027 افتتاح می‌کنیم", "سلام چطوری", "امروز خانه جدید را به شما نشان می‌دهیم", "این خیلی خوب است")) {
+            assertEquals(fa, "fa", SubLanguages.scriptLang(fa))
+        }
+    }
+
     @Test
     fun directionComesFromTheFirstLetter() {
         assertTrue(SubLanguages.isRtlText("  مرحبا"))
@@ -265,13 +276,34 @@ class ArabicSubtitlesTest {
     }
 
     @Test
-    fun importedArabicAndPersianSrtIsSpokenInThatLanguage() {
+    fun importedArabicSrtStaysArabicWithAPersianLookingLine() {
         val cues = Srt.toNewCues(Srt.parse("1\n00:00:01,000 --> 00:00:02,000\nمرحبا\n\n2\n00:00:03,000 --> 00:00:04,000\nسلام چطوری\n"))
         assertEquals("ar", cues[0].src)
         assertEquals("مرحبا", cues[0].he)
         assertEquals("", cues[0].en)
-        assertEquals("fa", cues[1].src)
+        assertEquals("ar", cues[1].src)
         assertEquals("سلام چطوری", cues[1].he)
+    }
+
+    /** One language for the whole file: a short line goes with the rest of it. */
+    @Test
+    fun anImportedSrtIsArabicOrPersianAsAWhole() {
+        fun srcs(vararg lines: String) = Srt.toNewCues(lines.map { Srt.Item(0, 1000, it) }).map { it.src }
+        assertEquals(listOf("ar", "ar"), srcs("وصلت السيارة إلى البيت", "پيتزا"))
+        assertEquals(listOf("fa", "fa"), srcs("امروز خانه جدید را به شما نشان می‌دهیم", "سلام"))
+    }
+
+    /** Old cues that say Persian stay so; lines of unknown language go with their document. */
+    @Test
+    fun unknownLinesGoWithTheirDocument() {
+        val persian = SubtitleEngine.items(listOf("امروز خانه را می‌بینیم" to "", "سلام" to ""), listOf("", ""), null)
+        assertNull(persian[0])
+        assertNull(persian[1])
+        val arabic = SubtitleEngine.items(listOf("وصلت السيارة إلى البيت" to "", "پيتزا" to ""), listOf("", ""), null)
+        assertEquals(listOf("ar", "ar"), arabic.map { it!!.from })
+        val old = SubtitleEngine.items(listOf("سلام" to "", "مرحبا" to ""), listOf("fa", ""), null)
+        assertNull(old[0])
+        assertNull(old[1])
     }
 
     @Test

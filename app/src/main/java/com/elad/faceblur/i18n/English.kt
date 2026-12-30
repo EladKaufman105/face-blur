@@ -294,6 +294,7 @@ internal val English: Map<String, String> = mapOf(
     "ערבית" to "Arabic",
     "%d לתרגום מחדש (מוסתרות בגלל מילים מוסתרות)" to "%d to translate again (hidden because of hidden words)",
     "התרגום מוסתר בסרטון כי יש בכתובית מילים מוסתרות והתרגום לא נוצר מהטקסט המוסתר. תרגם שוב כדי להציג אותו." to "The translation is hidden in the video because this subtitle has hidden words and the translation was not made from the hidden text. Translate again to show it.",
+    "אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד." to "Persian can't be translated. You can write the translation here by hand.",
     "רוסית" to "Russian",
     "תרגום ל…" to "Translate to…",
     "אוטומטי: לאנגלית, ודיבור באנגלית לעברית." to "Automatic: into English, and English speech into Hebrew.",

@@ -1229,7 +1229,11 @@ class EditorController(
         var done = 0
         val todo = jobs()
         val ctx = appContext ?: return
-        if (todo.isEmpty()) return
+        if (todo.isEmpty()) {
+            // Persian speech with "add translation": say why there is none.
+            if (model.cues.any { it.otherText.isBlank() && model.isPersian(it) }) notice = TranslationNotes.persian()
+            return
+        }
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
         // Translations that were typed by hand and are hidden get replaced: one step brings them back.
         if (todo.any { it.overwrites }) model.beginTranslationBatch()

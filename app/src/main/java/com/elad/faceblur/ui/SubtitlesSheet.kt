@@ -98,7 +98,9 @@ internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     if (ctrl.translationHidden(c)) {
         Text(
-            t("התרגום מוסתר בסרטון כי יש בכתובית מילים מוסתרות והתרגום לא נוצר מהטקסט המוסתר. תרגם שוב כדי להציג אותו."),
+            // Persian can't be translated again.
+            if (ctrl.model.isPersian(c)) com.elad.faceblur.edit.TranslationNotes.persian()
+            else t("התרגום מוסתר בסרטון כי יש בכתובית מילים מוסתרות והתרגום לא נוצר מהטקסט המוסתר. תרגם שוב כדי להציג אותו."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -217,6 +219,13 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     if (!translating) more()
                 }
                 if (!busy) Column(Modifier.padding(horizontal = Space.L)) { srtImport.messages() }
+                if (models != null && ctrl.model.cues.any { it.otherText.isBlank() && ctrl.model.isPersian(it) }) {
+                    Text(
+                        com.elad.faceblur.edit.TranslationNotes.persian(),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.L),
+                    )
+                }
                 if (translating) {
                     Box(Modifier.padding(horizontal = Space.L)) { TranslateToPicker(ctrl, !busy) }
                     PanelActions(Modifier.padding(horizontal = Space.L)) {

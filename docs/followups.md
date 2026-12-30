@@ -895,3 +895,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
 - Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
 - The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.
+
+## Russian subtitles (PR #206, review round 1)
+
+- `rubik_cyrillic.ttf` and `amatic_sc.ttf` have no U+0301: a stress mark is drawn in another font. [app, web]
+- The comment at `web/src/lib/template.ts:409` says a Persian template "detects the language": the web has no detection ("Automatic" is the app's language). [web]
+- `TranslationText.polish` drops the dot of a Russian abbreviation at a line's end («г.», «руб.»). [app]
+- A tie of Cyrillic and Hebrew letters ("аб אב") is read differently by the app (`scriptLang`) and the web (`guessLang`). [app, web]
+- `loadSubFont` returns false when only the Cyrillic fallback failed to load, so `Editor.tsx` skips the redraw. [web]
+- `CleanUpTest.aRetiredPackIsDeleted` doesn't assert that the `installed.json` line goes. [app]
+- iOS compares ё and е as different letters in bleeped words. [ios]

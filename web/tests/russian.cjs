@@ -21,6 +21,11 @@ assert.strictEqual(guessLang('Hello world Привет'), 'en')
 assert.strictEqual(guessLang('שלום עולם'), 'he')
 assert.strictEqual(guessLang('سلام چطوری'), 'fa')
 assert.ok(translatableFrom('ru') && !translatableFrom('fa'))
+// Persian is told by a clear share of evidence over the whole text, never by one letter (the app's SubLanguagesTest has the same texts).
+for (const ar of ['وصلت السيارة إلى الگراج', 'هذا الگراج كبير جدا', 'نحن نأكل پيتزا كل يوم', 'أین السیارة الجدیدة یا صدیقی', 'ذهبنا الی المدرسة فی الصباح', 'مرحبا بکم']) assert.strictEqual(guessLang(ar), 'ar', ar)
+for (const fa of ['ما پروژه را در سال 2027 افتتاح می‌کنیم', 'سلام چطوری', 'امروز خانه جدید را به شما نشان می‌دهیم', 'این خیلی خوب است']) assert.strictEqual(guessLang(fa), 'fa', fa)
+// All the subtitles together: one short line of an Arabic video doesn't decide.
+assert.strictEqual(guessLang(['وصلت السيارة إلى البيت', 'پيتزا', 'شكرا'].join(' ')), 'ar')
 
 assert.strictEqual(normWord('«АЛЁНА»,'), 'алена')
 assert.strictEqual(normWord('Але\u0301на'), 'алена')

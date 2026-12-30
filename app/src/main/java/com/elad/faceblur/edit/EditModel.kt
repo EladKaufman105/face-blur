@@ -1110,6 +1110,11 @@ class EditModel(
         val other: String = "",
     )
 
+    private fun persianDocument() = SubLanguages.persianDocument(cues.map { it.src }, cues.map { it.he.ifBlank { it.en } })
+
+    /** Whether [c] is Persian from an older version, which is never translated (the panel says so). */
+    fun isPersian(c: Cue) = !SubLanguages.translatesFrom(c.src, c.he.ifBlank { c.en }, persianDocument())
+
     /**
      * What needs translating: the sentences with a spoken text and no translation, and those whose
      * translation is hidden over bleeped words in any of their subtitles (see [translationShown]).
@@ -1119,6 +1124,7 @@ class EditModel(
     fun translationJobs(maskWords: Boolean): List<TranslationJob> {
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
+        val persian = persianDocument()
         return groups.mapNotNull { (g, cs) ->
             val first = cs.first()
             val he = cs.joinToString(" ") { it.he.trim() }.trim()
@@ -1127,7 +1133,7 @@ class EditModel(
             val spokenText = if (english) en else he
             val otherText = if (english) he else en
             val stale = otherText.isNotBlank() && cs.any { !translationShown(it, maskWords) }
-            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale) || !SubLanguages.translatesFrom(first.src, spokenText)) return@mapNotNull null
+            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale) || !SubLanguages.translatesFrom(first.src, spokenText, persian)) return@mapNotNull null
             val masked = maskedSentence(first, maskWords)
             TranslationJob(g, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank(), other = otherText)
         }
