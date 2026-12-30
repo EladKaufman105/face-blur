@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.BorderStroke
@@ -411,13 +413,17 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
     // The actions of a word just chosen are shown (the sheet is short).
     LaunchedEffect(word?.k) { if (word != null) requester.bringIntoView() }
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        // A narrow screen with large text: beside the button the hint would be a column of a few letters, so it goes above it.
+        val narrow = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 300f
+        val hint: @Composable (Modifier) -> Unit = { modifier ->
             Text(
                 if (quick) t("צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.") else t("בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים."),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = modifier,
             )
+        }
+        val toggle: @Composable () -> Unit = {
             Surface(
                 color = if (quick) colors.secondaryContainer else Color.Transparent,
                 contentColor = if (quick) colors.onSecondaryContainer else colors.onSurface,
@@ -436,6 +442,15 @@ private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions)
                     if (quick) Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
                     Text("♪ " + t("צפצוף מהיר"), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
+            }
+        }
+        if (narrow) {
+            hint(Modifier.fillMaxWidth())
+            toggle()
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                hint(Modifier.weight(1f))
+                toggle()
             }
         }
         CompositionLocalProvider(LocalLayoutDirection provides if (data.ltr) LayoutDirection.Ltr else LayoutDirection.Rtl) {
