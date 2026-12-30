@@ -2,83 +2,86 @@ package com.elad.faceblur
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
+import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
-import com.elad.faceblur.ui.ExportSheetBody
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import com.elad.faceblur.pipeline.ExportQuality
-import com.elad.faceblur.prefs.ThemeMode
-import com.elad.faceblur.ui.FaceBlurTheme
-import com.elad.faceblur.ui.MainScreen
-import com.elad.faceblur.pipeline.WatermarkPosition
-import com.elad.faceblur.pipeline.WatermarkLook
-import com.elad.faceblur.pipeline.Watermark
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
-import com.elad.faceblur.i18n.I18n
-import com.elad.faceblur.i18n.Lang
-import com.elad.faceblur.pipeline.ExportOptions
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.edit.EditSession
+import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.NewCue
 import com.elad.faceblur.edit.TimedWord
-import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.effects.BlurMode
+import com.elad.faceblur.i18n.I18n
+import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.pipeline.ExportOptions
+import com.elad.faceblur.pipeline.ExportQuality
 import com.elad.faceblur.pipeline.FaceBlurProcessor
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.pipeline.Watermark
+import com.elad.faceblur.pipeline.WatermarkLook
+import com.elad.faceblur.pipeline.WatermarkPosition
+import com.elad.faceblur.prefs.ThemeMode
+import com.elad.faceblur.template.BuiltInTemplates
 import com.elad.faceblur.ui.EditorScreen
 import com.elad.faceblur.ui.EditorTheme
-import com.elad.faceblur.template.BuiltInTemplates
+import com.elad.faceblur.ui.ExportSheetBody
+import com.elad.faceblur.ui.FaceBlurTheme
+import com.elad.faceblur.ui.MainScreen
 import com.elad.faceblur.ui.Tags
+import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,8 +91,6 @@ import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import kotlin.math.abs
 
 /**
  * Drives the blur editor on a sample clip: screenshots of its states, a deleted face re-added
@@ -334,6 +335,17 @@ class EditorScreenTest {
     }
 
 
+    /** Waits until the playing video is past [start], at most 10 s (a slow emulator starts late); the caller checks that it moved. */
+    private fun waitForPlayback(start: Int, frame: () -> Int) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val until = SystemClock.elapsedRealtime() + 10_000
+        var now = start
+        while (now <= start && SystemClock.elapsedRealtime() < until) {
+            Thread.sleep(100)
+            inst.runOnMainSync { now = frame() }
+        }
+    }
+
     /**
      * Owner's test of 2.1.0-beta.46: passing over a cut offered "bring it back" and the video changed size. Now nothing shows while scrubbing (the video's
      * rect never changes), the cut's bar opens only from [EditorController.showCutBar] (what a tap on the cut does), brings it back, undoably; and the
@@ -425,7 +437,7 @@ class EditorScreenTest {
         if (ctrl.preview?.enabled != true) fail("the blur is off in the full-screen preview (the eye is off)")
         // Playing inside the preview moves the editor's own clock (the same player). (While playing the UI is never idle: talk to it directly.)
         inst.runOnMainSync { ctrl.playToggler() }
-        Thread.sleep(1000)
+        waitForPlayback(frame) { ctrl.frame }
         var fB = 0
         inst.runOnMainSync { fB = ctrl.frame; ctrl.playToggler() }
         if (fB <= frame) fail("the video did not play in the preview ($frame -> $fB)")
@@ -441,7 +453,7 @@ class EditorScreenTest {
         if (ctrl.preview !== player0 || ctrl.playerEpoch != epoch0) fail("the player was made again by the preview")
         var fC = 0
         inst.runOnMainSync { fC = ctrl.frame; ctrl.playToggler() }
-        Thread.sleep(800)
+        waitForPlayback(fC) { ctrl.frame }
         var fD = 0
         inst.runOnMainSync { fD = ctrl.frame; ctrl.pauser() }
         if (fD <= fC) fail("the video did not play on after the preview closed ($fC -> $fD)")
