@@ -919,3 +919,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - Sizes built in code say "MB", "GB" and "KB" beside Russian texts that say «МБ». [app, web] — format sizes in one place per platform (today: `ModelsUi`, `DoneScreen`, `ProjectPills`, `BatchScreens`, `SettingsPanels`; web `exportopts`, `Home`, `Batch`, `Projects`, `Models`, `SpeechUi`, `Exporting`, and the two app strings with "39 MB" and "13MB") and give Russian its units.
 - The subtitle style previews of the app always say the Hebrew sample text (`SampleBlocks`), in every UI language; the web translates it. [app] (before this PR too) — use `t()` for the first sample.
+
+## Russian UI (PR #208, review round 1)
+
+- If the Russian or Arabic table fails to load at start, tapping that language again doesn't re-render (the signal doesn't change); going through another language or reloading fixes it. [web] (`web/src/i18n.ts` `setLang`) — a "table loaded" signal that `t()` reads.
+- A failed language switch says nothing (an old tab after a deploy, 404). [web] (`i18n.ts`, `SettingsPage.tsx`) — show a short message.
+- The first render waits for the language file with no time limit (a blank page while a request stalls). [web] (`web/src/main.tsx`) — give up after a few seconds.
+- The export note repeats itself («Быстрый поиск: Быстрый поиск…»), in Hebrew and English too. [app] (`SettingsPanels.kt`) — drop the prefix or the first words.
+- `"%.1f GB"` in `BatchScreens.kt` uses the phone's locale. [app] — with the sizes item above.
+- The `#ru` title of the privacy page breaks mid-word at 320 px. [web] — a smaller size or a shorter title.
+- `ci/print-shots.py` prints only the first 240 of 311 screenshots. [tests] — raise `MAX_SHEETS` or print by name.
+- `langfirst.cjs` may fail against the dev server (it matches built file names only). [tests]
+- Automatic translation of English speech goes to Hebrew in every UI language. [app, web] (`web/src/lib/translate.ts`, `SubLanguages.target`) — an Arabic or Russian UI should get its own language.
