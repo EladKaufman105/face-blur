@@ -2,6 +2,7 @@ package com.elad.faceblur.subs
 
 import android.content.Context
 import com.elad.faceblur.models.Job
+import com.elad.faceblur.models.MeteredQuestion
 import com.elad.faceblur.models.ModelDownloads
 import com.elad.faceblur.models.ModelMissing
 import com.elad.faceblur.models.ModelStore
@@ -58,7 +59,7 @@ object Translator {
         /** The pack waits for a connection, or for Wi-Fi by the user's rule. */
         OFFLINE, WIFI,
 
-        /** The pack wasn't asked for in the end (the question was closed or never answered). */
+        /** The pack wasn't asked for in the end (the question was closed). */
         NOT_DOWNLOADED,
 
         /** The pack's download failed. */
@@ -144,16 +145,23 @@ object Translator {
         }
 
         private suspend fun download(ids: List<PackId>) {
-            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app).also { it.request(ids.filter { id -> !store.isUsable(id) }, ask) } }
-            TranslationWait.await({
-                val asked = if (ask) downloads.question?.packs.orEmpty() else emptyList()
-                // Downloads go one at a time: while another pack is ahead, its progress is ours.
-                val ahead = downloads.current?.takeIf { it !in ids }?.let { store.status(it).job }
-                ids.map { id ->
-                    val s = store.status(id)
-                    TranslationWait.Pack(s.usable, s.job, id in asked, ahead.takeIf { s.job is Job.Queued })
-                }
-            })
+            val downloads = withContext(Dispatchers.Main) { ModelDownloads.get(app) }
+            var asking: MeteredQuestion? = null
+            try {
+                withContext(Dispatchers.Main) { asking = downloads.requestTranslation(ids.filter { id -> !store.isUsable(id) }, ask) }
+                TranslationWait.await({
+                    val asked = if (ask) downloads.question?.packs.orEmpty() else emptyList()
+                    // Downloads go one at a time: while another pack is ahead, its progress is ours.
+                    val ahead = downloads.current?.takeIf { it !in ids }?.let { store.status(it).job }
+                    ids.map { id ->
+                        val s = store.status(id)
+                        TranslationWait.Pack(s.usable, s.job, id in asked, ahead.takeIf { s.job is Job.Queued })
+                    }
+                })
+            } finally {
+                // Cancelled, or given up: no question is left behind for nobody.
+                withContext(NonCancellable + Dispatchers.Main) { downloads.withdraw(asking) }
+            }
         }
     }
 }
@@ -166,15 +174,11 @@ object TranslationWait {
      */
     data class Pack(val usable: Boolean, val job: Job?, val asked: Boolean, val ahead: Job? = null)
 
-    /** How long a download may stand still, and how long the mobile-data question may stay unanswered. */
+    /** How long a download may stand still. (The mobile-data question waits for as long as it is open.) */
     const val STALL_MS = 5 * 60_000L
-    const val ANSWER_MS = 2 * 60_000L
 
     @androidx.annotation.VisibleForTesting
     internal var stallMs = STALL_MS
-
-    @androidx.annotation.VisibleForTesting
-    internal var answerMs = ANSWER_MS
 
     /** Null: all there. True: keep waiting. Throws what ends the wait. */
     fun check(packs: List<Pack>): Boolean? {
@@ -194,18 +198,16 @@ object TranslationWait {
         return true
     }
 
-    suspend fun await(state: () -> List<Pack>, stepMs: Long = 250, stallMs: Long = this.stallMs, answerMs: Long = this.answerMs) {
+    suspend fun await(state: () -> List<Pack>, stepMs: Long = 250, stallMs: Long = this.stallMs) {
         var last: List<Pack>? = null
         var still = 0L
         while (true) {
             val now = state()
             check(now) ?: return
-            still = if (now == last) still + stepMs else 0L
-            last = now
             val asking = now.any { !it.usable && it.asked }
-            if (still >= if (asking) answerMs else stallMs) {
-                throw Translator.Failed("translation pack download timed out", if (asking) Translator.Reason.NOT_DOWNLOADED else Translator.Reason.DOWNLOAD)
-            }
+            still = if (now == last && !asking) still + stepMs else 0L
+            last = now
+            if (still >= stallMs) throw Translator.Failed("translation pack download timed out", Translator.Reason.DOWNLOAD)
             delay(stepMs)
         }
     }

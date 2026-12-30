@@ -1,3 +1,4 @@
+import { canTranslate } from '../lib/translate'
 import { useEffect, useRef } from 'preact/hooks'
 import { t } from '../i18n'
 import { MAX_SPEAKERS } from '../lib/speakers'
@@ -68,7 +69,7 @@ function CueFields(p: FieldsProps & { cls: string; children?: any }) {
         </label>
       )}
       {p.warn && <p class="small cue-mask-warn" role="alert" style="margin:0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>}
-      {p.trHidden && <p class="small muted cue-tr-hidden" style="margin:0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>}
+      {p.trHidden && <p class="small muted cue-tr-hidden" style="margin:0">{canTranslate() ? t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.') : t('התרגום לא מוצג, כי בסרטון יש מילה מצופצפת.')}</p>}
       <div class="row cue-prop-row">
         {p.speakers > 0 && (
           <>

@@ -3,8 +3,9 @@
 # mozilla/translations at a pinned commit into app/src/main/cpp/bergamot for the native build
 # (app/src/main/cpp/translate/CMakeLists.txt), and PCRE2 at a pinned SHA-256. git checks every
 # object against the commit's hash, and the commit names each submodule's commit. Then a few lines
-# of the build files are changed (no git calls or crash handlers, no programs built or JIT): each change must match,
-# or the script stops.
+# of the build files are changed (no git calls, no programs built or JIT), and one line of Marian's
+# src/common/logging.cpp is removed (no crash handlers of its own): each change must match, or the
+# script stops.
 set -euo pipefail
 REPO=https://github.com/mozilla/translations.git
 COMMIT=69c16b73f5e907466799d79e14b8df2241479c41

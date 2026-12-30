@@ -69,6 +69,7 @@ import com.elad.faceblur.models.FailReason
 import com.elad.faceblur.models.Installed
 import com.elad.faceblur.models.Job
 import com.elad.faceblur.models.LicenceText
+import com.elad.faceblur.models.MeteredQuestion
 import com.elad.faceblur.models.ModelDownloads
 import com.elad.faceblur.models.Net
 import com.elad.faceblur.models.NetDecision
@@ -375,9 +376,20 @@ internal fun ModelQuestionHost() {
             onDismissRequest = d::dismissQuestion,
             icon = { Icon(AppIcons.Wifi, null) },
             title = { Text(t("להוריד בחבילת הגלישה?")) },
-            text = { Text(t("ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.").format(modelSize(q.bytes))) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                    Text(t("ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.").format(modelSize(q.bytes)))
+                    when (q.without) {
+                        MeteredQuestion.Without.VIDEOS -> Text(t("בלי חבילת התרגום, הסרטונים יישמרו בלי תרגום."))
+                        MeteredQuestion.Without.VIDEO -> Text(t("בלי חבילת התרגום, לסרטון לא יתווסף תרגום."))
+                        null -> Unit
+                    }
+                }
+            },
             confirmButton = { TextButton(onClick = { d.answer(true) }) { Text(t("הורד עכשיו")) } },
-            dismissButton = { TextButton(onClick = { d.answer(false) }) { Text(t("חכה ל-Wi-Fi")) } },
+            dismissButton = {
+                TextButton(onClick = { d.answer(false) }) { Text(if (q.without == null) t("חכה ל-Wi-Fi") else t("להמשיך בלי תרגום")) }
+            },
         )
     }
     // The first download on Android 13+: ask once to show its progress (the download goes on either way).

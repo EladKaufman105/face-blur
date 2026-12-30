@@ -253,15 +253,17 @@ class TranslationTest {
     }
 
     @Test
-    fun aQuestionNobodyAnswersAndAStalledDownloadTimeOut() {
-        for ((state, expected) in listOf(pack(asked = true) to Translator.Reason.NOT_DOWNLOADED, pack(job = Job.Downloading(1, 2)) to Translator.Reason.DOWNLOAD)) {
-            try {
-                runBlocking { TranslationWait.await({ listOf(state) }, stepMs = 1, stallMs = 20, answerMs = 20) }
-                fail("no timeout")
-            } catch (e: Translator.Failed) {
-                assertEquals(expected, e.reason)
-            }
+    fun aStalledDownloadTimesOutButAnOpenQuestionIsWaitedFor() {
+        try {
+            runBlocking { TranslationWait.await({ listOf(pack(job = Job.Downloading(1, 2))) }, stepMs = 1, stallMs = 20) }
+            fail("no timeout")
+        } catch (e: Translator.Failed) {
+            assertEquals(Translator.Reason.DOWNLOAD, e.reason)
         }
+        // Open far longer than the stall time, then answered "download now".
+        var looks = 0
+        runBlocking { TranslationWait.await({ listOf(if (++looks < 100) pack(asked = true) else pack(usable = true)) }, stepMs = 1, stallMs = 20) }
+        assertEquals(100, looks)
     }
 
     /** ML Kit downloaded on any network; the packs now follow the user's rule like every model. */
