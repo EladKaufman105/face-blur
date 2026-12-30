@@ -890,3 +890,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
 - Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
 - The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.
+
+## Russian UI (PR #208)
+
+- Sizes built in code say "MB", "GB" and "KB" beside Russian texts that say «МБ». [app, web] — format sizes in one place per platform (today: `ModelsUi`, `DoneScreen`, `ProjectPills`, `BatchScreens`, `SettingsPanels`; web `exportopts`, `Home`, `Batch`, `Projects`, `Models`, `SpeechUi`, `Exporting`, and the two app strings with "39 MB" and "13MB") and give Russian its units.
