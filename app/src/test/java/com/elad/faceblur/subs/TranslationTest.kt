@@ -60,7 +60,7 @@ class TranslationTest {
         override suspend fun <T> use(ids: List<PackId>, onDownload: () -> Unit, block: suspend (Map<String, File>) -> T): T {
             asked += ids
             val files = HashMap<String, File>()
-            for (lang in listOf("he", "ar", "fa")) for (leg in listOf(TranslationRoute.Leg(lang, "en"), TranslationRoute.Leg("en", lang))) {
+            for (lang in listOf("he", "ar", "ru")) for (leg in listOf(TranslationRoute.Leg(lang, "en"), TranslationRoute.Leg("en", lang))) {
                 for (n in listOf(leg.model, leg.vocab, leg.shortlist)) files[n] = File("/models/$n")
             }
             try {
@@ -88,11 +88,13 @@ class TranslationTest {
     fun routesAndPivot() {
         assertEquals(listOf(TranslationRoute.Leg("he", "en")), TranslationRoute.legs("he", "en"))
         assertEquals(listOf(TranslationRoute.Leg("he", "en"), TranslationRoute.Leg("en", "ar")), TranslationRoute.legs("he", "ar"))
-        assertEquals(listOf(PackId.TRANSLATE_FA, PackId.TRANSLATE_HE), TranslationRoute.legs("fa", "he").map { it.pack })
+        assertEquals(listOf(PackId.TRANSLATE_RU, PackId.TRANSLATE_HE), TranslationRoute.legs("ru", "he").map { it.pack })
+        // Persian is no longer translated: no route.
+        for ((a, b) in listOf("fa" to "he", "he" to "fa", "fa" to "en")) assertTrue("$a>$b", TranslationRoute.legs(a, b).isEmpty())
         for ((a, b) in listOf("he" to "he", "" to "en", "fr" to "en", "en" to "auto")) assertTrue("$a>$b", TranslationRoute.legs(a, b).isEmpty())
         assertEquals(
-            "models: [\"/m/model.enfa.intgemm.alphas.bin\"]\nvocabs: [\"/m/vocab.enfa.spm\", \"/m/vocab.enfa.spm\"]\nshortlist: [\"/m/lex.50.50.enfa.s2t.bin\", 50, 50]",
-            TranslationRoute.config(template, TranslationRoute.Leg("en", "fa")) { "/m/$it" },
+            "models: [\"/m/model.enru.intgemm.alphas.bin\"]\nvocabs: [\"/m/vocab.enru.spm\", \"/m/vocab.enru.spm\"]\nshortlist: [\"/m/lex.50.50.enru.s2t.bin\", 50, 50]",
+            TranslationRoute.config(template, TranslationRoute.Leg("en", "ru")) { "/m/$it" },
         )
     }
 
@@ -109,11 +111,11 @@ class TranslationTest {
     fun aPivotPairOpensBothModelsAndAsksForBothPacks() {
         val engine = Engine { _, s -> "<$s>" }
         val packs = Packs()
-        val out = run(engine, packs, listOf(item("שלום", "he", "ar"), item("سلام", "fa", "he"), item("תודה", "he", "ar")))
-        assertEquals(listOf("<שלום>", "<سلام>", "<תודה>"), out)
-        assertEquals(listOf(listOf(PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_FA)), packs.asked)
+        val out = run(engine, packs, listOf(item("שלום", "he", "ar"), item("привет", "ru", "he"), item("תודה", "he", "ar")))
+        assertEquals(listOf("<שלום>", "<привет>", "<תודה>"), out)
+        assertEquals(listOf(listOf(PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU)), packs.asked)
         // Each pair's models are loaded once and freed before the next.
-        assertEquals(listOf("open heen+enar", "שלום", "תודה", "close heen+enar", "open faen+enhe", "سلام", "close faen+enhe"), engine.log)
+        assertEquals(listOf("open heen+enar", "שלום", "תודה", "close heen+enar", "open ruen+enhe", "привет", "close ruen+enhe"), engine.log)
         assertEquals(1, packs.released)
     }
 

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import java.io.File
 
 /**
- * tinyasr (Apache-2.0), its whole-file pass, one language per model: Arabic or Persian. [model] is the pack's .tzf; the Silero
+ * tinyasr (Apache-2.0), its whole-file pass, one language per model: Arabic. [model] is the pack's .tzf; the Silero
  * VAD (MIT) sits beside it.
  */
 class TinyAsrEngine(private val model: File, private val threads: Int) : SteppedEngine() {

@@ -118,24 +118,24 @@ ONIT's own licence is not covered here.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
 
-### Pack `translate-fa` (subtitle translation between Persian and English)
+### Pack `translate-ru` (subtitle translation between Russian and English)
 
-- **Firefox Translations Persian-English (both directions)** (`model.faen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Russian-English (both directions)** (`model.ruen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian-English (both directions)** (`lex.50.50.faen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Russian-English (both directions)** (`lex.50.50.ruen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian-English (both directions)** (`vocab.faen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Russian-English (both directions)** (`vocab.ruen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian-English (both directions)** (`model.enfa.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Russian-English (both directions)** (`model.enru.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian-English (both directions)** (`lex.50.50.enfa.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Russian-English (both directions)** (`lex.50.50.enru.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
-- **Firefox Translations Persian-English (both directions)** (`vocab.enfa.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+- **Firefox Translations Russian-English (both directions)** (`vocab.enru.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
   - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
   - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
 
@@ -160,15 +160,6 @@ ONIT's own licence is not covered here.
   - Downloaded gzipped and unpacked, otherwise unchanged, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
   - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **Silero VAD** (`tinyasr-ar-silero_vad.onnx`): MIT. Copyright (c) Silero Team. Source: <https://github.com/snakers4/silero-vad>.
-  - The copy that tinyasr ships.
-  - Not fully verified: tinyasr's README names it MIT; the copyright line was not quoted from its licence file.
-
-### Pack `speech-fa-fast` (Persian subtitles, faster (tinyasr))
-
-- **tinyasr (Persian)** (`tinyasr-fa.tzf`): Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
-  - Downloaded gzipped and unpacked, otherwise unchanged, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
-  - Not fully verified: The holder is named from the project, not quoted from a notice.
-- **Silero VAD** (`tinyasr-fa-silero_vad.onnx`): MIT. Copyright (c) Silero Team. Source: <https://github.com/snakers4/silero-vad>.
   - The copy that tinyasr ships.
   - Not fully verified: tinyasr's README names it MIT; the copyright line was not quoted from its licence file.
 
@@ -217,7 +208,7 @@ ONIT's own licence is not covered here.
   - Linked into sherpa-onnx's library.
   - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **tinyasr**: Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
-  - Built from commit c2e03f26442a. Runs the small Arabic and Persian speech models.
+  - Built from commit c2e03f26442a. Runs the small Arabic speech model.
   - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **LAME**: LGPL-2.0-or-later. The LAME project. Source: <https://lame.sourceforge.io>.
   - MP3 encoder (libmp3lame 3.100). Android: unmodified LAME source in app/src/main/cpp/lame, compiled into libonit_mp3.so together with the app's mp3_jni.c (CMakeLists.txt). Web: a WebAssembly build inside @mediabunny/mp3-encoder.

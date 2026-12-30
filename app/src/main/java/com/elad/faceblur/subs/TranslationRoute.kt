@@ -4,7 +4,7 @@ import com.elad.faceblur.models.PackId
 
 /**
  * Which models a translation goes through. There is one model for each direction between English
- * and Hebrew, Arabic or Persian; a pair without English goes through English. A pack holds both
+ * and Hebrew, Arabic or Russian; a pair without English goes through English. A pack holds both
  * directions of its language.
  */
 object TranslationRoute {
@@ -15,7 +15,7 @@ object TranslationRoute {
             get() = when (if (from == SubLanguages.ENGLISH) to else from) {
                 SubLanguages.HEBREW -> PackId.TRANSLATE_HE
                 SubLanguages.ARABIC -> PackId.TRANSLATE_AR
-                else -> PackId.TRANSLATE_FA
+                else -> PackId.TRANSLATE_RU
             }
         val model get() = "model.$code.intgemm.alphas.bin"
         val vocab get() = "vocab.$code.spm"

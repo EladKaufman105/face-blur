@@ -3,18 +3,58 @@
 // good enough in Hebrew to run in a phone's browser, so where the browser has none, it's said so.
 import { t } from '../i18n'
 
-export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'אנגלית'], ['ar', 'ערבית'], ['fa', 'פרסית']]
+export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'אנגלית'], ['ar', 'ערבית'], ['ru', 'רוסית']]
 
 /** Whether this browser translates on the device. */
 export const canTranslate = () => typeof (globalThis as any).Translator !== 'undefined'
 
-/** The language of [text], from its letters (Hebrew, Persian, Arabic, else English). */
+// Arabic or Persian (the app's SubLanguages.isPersianText: the same words and rule).
+/** Letters Arabic does not have (it writes them only in borrowed words). ک and ی are not among them: many keyboards type Arabic with them. */
+const PERSIAN_LETTERS = /[پچژگ\u200c]/
+/** Common words of Persian that Arabic does not have (with ی and ک). */
+const PERSIAN_WORDS = new Set(['را', 'است', 'برای', 'نیست', 'هست', 'خیلی', 'که', 'از', 'شما', 'خوب', 'باید', 'شده', 'شود', 'کنیم', 'کنید', 'آنها', 'اینجا', 'امروز', 'هستم', 'دیگر', 'دارد', 'چه', 'چون', 'اگر'])
+/**
+ * More common words of Persian, for text written without half spaces. Arabic (mostly its dialects, or without hamzas) has
+ * words written the same, so one of them alone says nothing.
+ */
+const PERSIAN_LOOKALIKES = new Set(['در', 'به', 'این', 'آن', 'با', 'یک', 'می', 'ها', 'های', 'بود', 'کرد', 'هم', 'هر', 'تا', 'اما'])
+/** Common words of Arabic that Persian does not have (with ی for ي and ى). */
+const ARABIC_WORDS = new Set(['فی', 'علی', 'الی', 'إلی', 'هذا', 'هذه', 'ذلک', 'الذی', 'التی', 'انا', 'أنا', 'انت', 'أنت', 'هو', 'هی', 'مع', 'عن', 'لکن', 'کیف', 'مرحبا', 'شکرا', 'نعم'])
+
+/**
+ * Whether the Arabic-script words of [text] are Persian: a clear share of them carries Persian evidence and more than carry
+ * Arabic evidence. One borrowed word with گ or پ in Arabic does not make it Persian, and neither does one word Arabic also has.
+ */
+export function isPersianText(text: string): boolean {
+  let total = 0, persian = 0, arabic = 0, sure = false
+  const lookalikes = new Set<string>()
+  for (const m of text.replace(/[\u064b-\u065f\u0670\u0640]/g, '').match(/[\u0620-\u064a\u066e-\u06d3\u200c]+/g) ?? []) {
+    const w = m.replace(/^\u200c+|\u200c+$/g, '')
+    if (!w) continue
+    total++
+    const n = w.replace(/[\u064a\u0649]/g, '\u06cc').replace(/\u0643/g, '\u06a9')
+    // ة, أ and إ, and the article.
+    if (/[\u0629\u0623\u0625]/.test(w) || ARABIC_WORDS.has(n) || (w.length > 3 && (w.startsWith('ال') || w.startsWith('وال')) && w !== 'الان')) arabic++
+    else if (PERSIAN_LETTERS.test(w) || PERSIAN_WORDS.has(n)) { persian++; sure = true }
+    else if (PERSIAN_LOOKALIKES.has(n)) { persian++; lookalikes.add(n) }
+  }
+  return persian > arabic && persian * 10 >= total && (persian >= 2 || persian * 2 >= total) && (sure || lookalikes.size >= 2)
+}
+
+/**
+ * The language of [text], from its letters (Russian when most of them are Cyrillic, else Hebrew, Persian, Arabic, else
+ * English). Persian isn't offered: it is told apart so that it is never translated as Arabic (see [translatableFrom]).
+ */
 export function guessLang(text: string): string {
+  const cyrillic = text.match(/[\u0400-\u0481\u048a-\u052f]/g)?.length ?? 0
+  if (cyrillic && cyrillic >= (text.match(/[A-Za-z\u05d0-\u05ea\u0620-\u064a\u0671-\u06d3]/g)?.length ?? 0)) return 'ru'
   if (/[֐-׿]/.test(text)) return 'he'
-  if (/[پچژگکی]/.test(text)) return 'fa'
-  if (/[؀-ۿ]/.test(text)) return 'ar'
+  if (/[؀-ۿ]/.test(text)) return isPersianText(text) ? 'fa' : 'ar'
   return 'en'
 }
+
+/** Whether subtitles in [from] may be translated: not Persian, which older versions of the app made. */
+export const translatableFrom = (from: string) => from !== 'fa'
 
 /** [p], or an AbortError as soon as [signal] aborts (a stuck call must not hold a cancel). */
 function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -59,7 +99,7 @@ export async function translateAll(texts: string[], from: string, to: string, on
 // ------------------------------------------------------------------ a template's translation
 
 /** Whisper's names of the spoken languages, as the translator's codes. */
-const SPOKEN_CODE: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', persian: 'fa' }
+const SPOKEN_CODE: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', russian: 'ru' }
 
 /** How long a template's translation waits for the browser to say whether it translates. */
 const AVAILABILITY_WAIT_MS = 20000
@@ -91,6 +131,7 @@ export async function translateCues<C extends { text: string; tr?: string; trs?:
   // With no screen to cancel from, a translator that never answers (seen in a headless browser) must not hold the video.
   const T = (globalThis as any).Translator
   if (!T) throw new Error('unsupported')
+  if (!translatableFrom(from)) throw new Error('unavailable')
   let timer = 0
   const known = await abortable(Promise.race([
     Promise.resolve(T.availability({ sourceLanguage: from, targetLanguage: autoTarget(from) })),

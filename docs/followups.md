@@ -882,7 +882,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Over loud noise (a waterfall) the big Hebrew models show a subtitle about a second before it is said. [app] - look at the sound's voicing, not only its level.
 - Subtitles made again in "Accurate" after bleeps made in "Fast": the old wide bleeps stay and can take the neighbouring words in. [app] - shrink an old loose bleep to the word that matches it.
 - The last word of the sound: the search for quiet starts 100 ms after its start, so with a start far too early its bleep can end after 600 ms. [app] - start the search later.
-- The free space checked for the Arabic and Persian packs is their packed size; the download and the unpacked files need more. [app]
+- The free space checked for the Arabic pack is its packed size; the download and the unpacked files need more. [app]
 - `trial-apk.yml` alone makes a new beta (it is in neither list of `ci/promote-check.sh`), and its push trigger on `feature/fast-speech` is dead after the merge. [CI]
 - Each time subtitles are made again in "Fast", a wide old bleep can take in one more word on each side. [app] - the same fix as the line above about old loose bleeps.
 - Web: the changes of the subtitles themselves are not capped in one very long frozen frame (minutes long, hundreds of subtitles): its pictures are in memory together. [web] - encode them in batches.
@@ -904,3 +904,18 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
 - Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
 - The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.
+
+## Russian subtitles (PR #206, review round 1)
+
+- `rubik_cyrillic.ttf` and `amatic_sc.ttf` have no U+0301: a stress mark is drawn in another font. [app, web]
+- The comment at `web/src/lib/template.ts:409` says a Persian template "detects the language": the web has no detection ("Automatic" is the app's language). [web]
+- `TranslationText.polish` drops the dot of a Russian abbreviation at a line's end («г.», «руб.»). [app]
+- A tie of Cyrillic and Hebrew letters ("аб אב") is read differently by the app (`scriptLang`) and the web (`guessLang`). [app, web]
+- `loadSubFont` returns false when only the Cyrillic fallback failed to load, so `Editor.tsx` skips the redraw. [web]
+- `CleanUpTest.aRetiredPackIsDeleted` doesn't assert that the `installed.json` line goes. [app]
+- iOS compares ё and е as different letters in bleeped words. [ios]
+
+## Russian subtitles (PR #206, review round 2)
+
+- Urdu speech gets the "Persian can't be translated" note. [app]
+- Lines an older version imported as `fa` because of one ک/ی stay untranslatable. [app]

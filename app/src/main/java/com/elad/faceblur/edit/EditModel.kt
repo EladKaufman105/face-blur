@@ -131,8 +131,8 @@ class NewCue(val startMs: Long, val endMs: Long, val he: String, val en: String,
  *
  * @param group subtitles split from one sentence share a group; they're merged back when the
  *   words per subtitle change.
- * @param src the spoken language of the text, "he", "ar", "fa" or "en" ("" if unknown). The spoken text of
- *   the first three is in [he], English in [en]; the other one is the translation, in any of the four languages.
+ * @param src the spoken language of the text, "he", "ar", "ru" or "en" ("" if unknown; "fa" from an older
+ *   version). The spoken text of all but English is in [he], English in [en]; the other one is the translation, in any of the four languages.
  * @param words when each word of the spoken text is said, if known.
  * @param speaker who says it: 0 unknown (shown like speaker 1), 1.. [Speakers.MAX].
  */
@@ -178,7 +178,7 @@ class Cue(
     /** The text in the spoken language (Hebrew if unknown). */
     val srcText get() = when (src) {
         "en" -> en
-        "he", "ar", "fa" -> he
+        "he", "ar", "ru", "fa" -> he
         else -> he.ifBlank { en }
     }
 
@@ -186,10 +186,17 @@ class Cue(
     val otherText: String get() {
         val o = when (src) {
             "en" -> he
-            "he", "ar", "fa" -> en
+            "he", "ar", "ru", "fa" -> en
             else -> if (he.isBlank()) "" else en
         }
         return if (o.trim() == srcText.trim()) "" else o
+    }
+
+    /** Whether the spoken text and its words run left to right (the editor's field and word chips). */
+    val spokenLtr get() = when (src) {
+        "en", "ru" -> true
+        "he", "ar", "fa" -> false
+        else -> if (he.isBlank()) en.isNotBlank() else !SubLanguages.isRtlText(he) && SubLanguages.scriptLang(he) == SubLanguages.RUSSIAN
     }
 
     /** Sets the spoken-language text and / or the translation. */
@@ -1100,6 +1107,11 @@ class EditModel(
         val other: String = "",
     )
 
+    fun persianDocument() = SubLanguages.persianDocument(cues.map { it.src }, cues.map { it.he.ifBlank { it.en } })
+
+    /** Whether [c] is Persian from an older version, which is never translated (the panel says so). */
+    fun isPersian(c: Cue, document: Boolean = persianDocument()) = !SubLanguages.translatesFrom(c.src, c.he.ifBlank { c.en }, document)
+
     /**
      * What needs translating: the sentences with a spoken text and no translation, and those whose
      * translation is hidden because of a bleep, in any of their subtitles (see [translationShown]).
@@ -1109,6 +1121,7 @@ class EditModel(
     fun translationJobs(maskWords: Boolean): List<TranslationJob> {
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
+        val persian = persianDocument()
         return groups.mapNotNull { (g, cs) ->
             val first = cs.first()
             val he = cs.joinToString(" ") { it.he.trim() }.trim()
@@ -1117,7 +1130,7 @@ class EditModel(
             val spokenText = if (english) en else he
             val otherText = if (english) he else en
             val stale = otherText.isNotBlank() && cs.any { !translationShown(it, maskWords) }
-            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale)) return@mapNotNull null
+            if (spokenText.isBlank() || (otherText.isNotBlank() && !stale) || !SubLanguages.translatesFrom(first.src, spokenText, persian)) return@mapNotNull null
             val masked = maskedSentence(first, maskWords)
             TranslationJob(g, if (english) "" to masked else masked to "", first.src, masked, overwrites = otherText.isNotBlank(), other = otherText)
         }
@@ -1663,7 +1676,8 @@ class EditModel(
         val parts = Subtitles.spread(Subtitles.words(translated), cs.map { Subtitles.words(it.srcText).size })
         cs.forEachIndexed { i, c ->
             // A manual subtitle (no language) gets one from the side it's written on.
-            if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).takeIf { it != "en" && it != "" } ?: "he" else "en"
+            // Persian is never translated, so a line that alone looks Persian here is Arabic.
+            if (c.src == "") c.src = if (intoEnglish) SubLanguages.scriptLang(c.he).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }.takeIf { it != "en" && it != "" } ?: "he" else "en"
             if (intoEnglish) c.en = parts[i] else c.he = parts[i]
             c.trm = source
         }

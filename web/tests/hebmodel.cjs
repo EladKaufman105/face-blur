@@ -130,10 +130,10 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       await chip(p, 'אוטומטי').click()
       await p.waitForSelector('.hebrew-offer', { timeout: 5000 })
       console.log('auto in the Hebrew app shows the card')
-      // Persian: no card, and the label is still the app's language.
-      await chip(p, 'פרסית').click()
-      if (!(await gone(p, 400))) fail('the card shows for Persian')
-      if ((await autoText(p)).trim() !== 'אוטומטי (עברית)') fail('auto label after Persian')
+      // Russian: no card, and the label is still the app's language.
+      await chip(p, 'רוסית').click()
+      if (!(await gone(p, 400))) fail('the card shows for Russian')
+      if ((await autoText(p)).trim() !== 'אוטומטי (עברית)') fail('auto label after Russian')
       await chip(p, 'אוטומטי').click()
       await p.waitForSelector('.hebrew-offer')
 

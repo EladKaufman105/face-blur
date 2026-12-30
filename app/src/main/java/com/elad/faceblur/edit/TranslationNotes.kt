@@ -8,6 +8,12 @@ import com.elad.faceblur.subs.Translator
  * or the editor's "template applied"). The web's is translateNote (web/src/lib/translate.ts).
  */
 object TranslationNotes {
+    /** Instead of translating: the speech is Persian from an older version (the web says the same). */
+    fun persian(): String = t("אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.")
+
+    /** A Persian translation that is hidden: it can't be made again. */
+    fun persianHidden(): String = t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית.")
+
     /** [partly]: some subtitles did get a translation before it failed. */
     fun failed(reason: Translator.Reason?, partly: Boolean = false): String {
         val why = when (reason) {

@@ -17,7 +17,7 @@ import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansO
 import { SubStyleCard } from './SubStyleCard'
 import { CutAllButton, LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
-import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/translate'
+import { canTranslate, guessLang, LANG_NAMES, translatableFrom, translateAll } from '../lib/translate'
 import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
@@ -227,7 +227,9 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
   return (
     <section class="card translate">
       <h3 class="section-title">{t('תרגום')}</h3>
-      {!canTranslate() ? (
+      {!translatableFrom(from) ? (
+        <p class="small muted translate-unsupported" style="margin:0">{t('אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.')}</p>
+      ) : !canTranslate() ? (
         <p class="small muted translate-unsupported" style="margin:0">{t('תרגום על המכשיר זמין בכרום ובאדג׳ במחשב. בטלפון ובטאבלט אפשר לתרגם באפליקציה לאנדרואיד, או לכתוב את התרגום כאן ביד.')}</p>
       ) : (
         <>
@@ -243,9 +245,9 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
           {error && <p class="small" style="margin:0;color:var(--primary)">{error}</p>}
         </>
       )}
-      {((canTranslate() && !run) || !translated) && (
+      {((canTranslate() && translatableFrom(from) && !run) || !translated) && (
         <PanelActions>
-          {canTranslate() && !run && <ActionItem cls="translate-go" icon={<TranslateIcon size={22} />} label={translated ? t('תרגם שוב') : t('תרגם')} onClick={go} />}
+          {canTranslate() && translatableFrom(from) && !run && <ActionItem cls="translate-go" icon={<TranslateIcon size={22} />} label={translated ? t('תרגם שוב') : t('תרגם')} onClick={go} />}
           {!translated && <ActionItem cls="translate-manual" icon={<EditIcon size={22} />} label={t('הוסף תרגום ביד')} onClick={() => onCues(cues.map((c) => ({ ...c, tr: c.tr ?? '' })), true)} />}
         </PanelActions>
       )}

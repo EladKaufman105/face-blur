@@ -76,7 +76,7 @@ export type { SubShow, SubStyle } from './substyle'
 export { DEFAULT_SUB_STYLE } from './substyle'
 import type { SubShow } from './substyle'
 
-export const LANGUAGES: [string | null, string][] = [[null, 'אוטומטי'], ['hebrew', 'עברית'], ['arabic', 'ערבית'], ['english', 'אנגלית'], ['persian', 'פרסית']]
+export const LANGUAGES: [string | null, string][] = [[null, 'אוטומטי'], ['hebrew', 'עברית'], ['arabic', 'ערבית'], ['english', 'אנגלית'], ['russian', 'רוסית']]
 
 const PAUSE = 0.7
 const MAX_CHARS = 64
@@ -516,12 +516,16 @@ export const trVisible = (c: Cue, masked: string, bleeped: boolean) => !c.tr || 
 /** What typing [tr] as a subtitle's translation changes: it is no longer the translator's. */
 export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined })
 
-/** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
+/**
+ * A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case.
+ * In a Russian word, ё is е (both are written for it) and stress marks are gone, so a bleeped word typed either way is found.
+ */
 /** develop's rule for the quote after the prefix letters: one mark, a Hebrew letter after it. [analyse] also judges every subtitle by it (see [legacyMode]). */
 const PREFIX_QUOTE_LEGACY = /^([ובכלמשה]{1,4})["״“”'׳‘’„«»(](?=[א-ת])/
 /** While true, [normWord] drops the quote as develop did. [analyse] runs once as it is and once in this mode, hides what either run hides and warns if either warns: a text normalised the new way must not lose what the old way saw. */
 let legacyMode = false
 const inLegacy = <T>(f: () => T): T => { const was = legacyMode; legacyMode = true; try { return f() } finally { legacyMode = was } }
+const foldRussian = (w: string) => w.replace(/[\u0300\u0301]/g, '').replace(/[\u0450\u0451]/g, '\u0435').replace(/\u045d/g, '\u0438')
 const normWordOf = (w: string) =>
   w.normalize('NFC')
     .replace(/[­​-‏‪-‮⁠-⁤﻿]/g, '')
@@ -530,6 +534,7 @@ const normWordOf = (w: string) =>
     // One to three quote marks after the prefix letters of a word ("ל\"רוני\"", "ל''רוני", "ל(\"רוני", "ל'Danny") are part of how it was typed, not of the word ("צה\"ל" stays; neither does a possessive: "שלמה's").
     .replace(legacyMode ? PREFIX_QUOTE_LEGACY : /^([ובכלמשה]{1,5})["״“”'׳‘’„«»(\[{<‹‚`´′‛＂＇]{1,3}(?=\p{L})(?![sS]$)/u, '$1')
     .toLowerCase()
+    .replace(/^(?=.*[\u0400-\u052f]).*$/su, foldRussian)
 /** What [normWord] worked out before (the same words are compared again and again). */
 const normMemo = new Map<string, string>()
 const normMemoLegacy = new Map<string, string>()

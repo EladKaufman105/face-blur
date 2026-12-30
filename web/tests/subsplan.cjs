@@ -71,7 +71,7 @@ async function scenario(b, weak, logs) {
     if (!(await p.$('.speech-memory'))) throw new Error('weak: no memory warning on the Hebrew model')
     if (!(await slowShown(true))) throw new Error('weak: no "slow on this device" hint on the Hebrew model')
     // "Hebrew model" is kept when the language changes: any other language is "better quality" (the small multilingual model here), shown as chosen.
-    for (const label of ['ערבית', 'אנגלית', 'פרסית']) {
+    for (const label of ['ערבית', 'אנגלית', 'רוסית']) {
       await click(`.lang-chips .chip >> text=${label}`)
       n = await settled((x) => !ivrit(x))
       console.log(tag, '"Hebrew model" chosen, then', label + ':', n.trim(), '· chosen:', await checked())
@@ -146,8 +146,8 @@ async function scenario(b, weak, logs) {
     n = await settled(ivrit)
     if (!ivrit(n)) throw new Error('computer: "better quality" in Hebrew is not ivrit.ai: ' + n)
   }
-  // Arabic, Persian, English: the multilingual Whisper, never the Hebrew model.
-  for (const label of ['ערבית', 'פרסית', 'אנגלית']) {
+  // Arabic, Russian, English: the multilingual Whisper, never the Hebrew model.
+  for (const label of ['ערבית', 'רוסית', 'אנגלית']) {
     await click(`.lang-chips .chip >> text=${label}`)
     n = await settled((x) => !ivrit(x))
     console.log(tag, label + ':', n.trim())

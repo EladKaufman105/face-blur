@@ -323,7 +323,7 @@ class EditorController(
     var translateOnCreate by mutableStateOf(prefs?.subsTranslate ?: false)
         private set
 
-    /** What subtitles are translated into: "he", "en", "ar" or "fa"; null: English (Hebrew for English speech). This session only. */
+    /** What subtitles are translated into: "he", "en", "ar" or "ru"; null: English (Hebrew for English speech). This session only. */
     var translateTo by mutableStateOf<String?>(null)
         private set
     private var pendingTextSnapshot = false
@@ -857,7 +857,7 @@ class EditorController(
     /**
      * Transcribes the video with [m], once it is downloaded (the panel shows the model's download
      * card until then). [lang]: the spoken language the person picked for the multilingual model
-     * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
+     * ("he", "ar", "en", "ru"; null or "auto": detect it); the Hebrew model is always Hebrew.
      */
     fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return
@@ -892,7 +892,7 @@ class EditorController(
      */
     fun betterSpeech(): Pair<SpeechVariant, String>? {
         val mm = models ?: return null
-        val lang = model.cues.map { it.src }.filter { it == "he" || it == "ar" || it == "fa" }
+        val lang = model.cues.map { it.src }.filter { it == "he" || it == "ar" || it == "ru" || it == "fa" }
             .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return null
         val families = if (lang == "he") listOf(SpeechModel.HEBREW, SpeechModel.MULTILINGUAL) else listOf(SpeechModel.MULTILINGUAL)
         for (m in families) for (tier in listOf(SpeechTier.ACCURATE, SpeechTier.STANDARD)) {
@@ -1251,6 +1251,19 @@ class EditorController(
     /** Sentences whose translation is hidden over bleeped words (they translate again from the masked text). */
     val staleCount get() = jobs().count { it.overwrites }
 
+    private var persianVersion = -1
+    private var persianDocumentNow = false
+
+    /** [EditModel.isPersian], with the document's decision worked out once per [version]. */
+    fun isPersian(c: Cue): Boolean {
+        val v = version
+        if (v != persianVersion) {
+            persianDocumentNow = model.persianDocument()
+            persianVersion = v
+        }
+        return model.isPersian(c, persianDocumentNow)
+    }
+
     /** Whether [c]'s translation is hidden in the video: it may carry a bleeped word (see [EditModel.translationShown]). */
     fun translationHidden(c: Cue) = c.otherText.isNotBlank() && !model.translationShown(c, audio.maskWords)
 
@@ -1280,7 +1293,16 @@ class EditorController(
         val dropped = ArrayList<Int>()
         val todo = jobs()
         val ctx = appContext ?: return
-        if (todo.isEmpty()) return
+        if (todo.isEmpty()) {
+            // Persian speech with "add translation": say why there is none.
+            val persian = model.persianDocument()
+            if (model.cues.any { it.otherText.isBlank() && model.isPersian(it, persian) }) {
+                // The note too: a template's or batch's video gives it as the reason.
+                translationNote = TranslationNotes.persian()
+                notice = translationNote
+            }
+            return
+        }
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
         // Translations that were typed by hand and are hidden get replaced: one step brings them back.
         if (todo.any { it.overwrites }) model.beginTranslationBatch()
@@ -1292,6 +1314,8 @@ class EditorController(
                 translateTo,
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
                 ask,
+                // Only the lines that need it are sent: Arabic or Persian is decided by all of them.
+                model.persianDocument(),
             ) { i, he, en ->
                 val job = todo[i]
                 val out = if (job.pair.first.isBlank()) he else en

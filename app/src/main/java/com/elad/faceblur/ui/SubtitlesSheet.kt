@@ -63,7 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
-/** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Persian). */
+/** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Russian). */
 internal fun speechLanguageOptions(): List<Pair<String, String>> = SubLanguages.SPEECH.map { it to languageName(it) }
 
 /** A language by its code, in the app's language ("auto": detect it). */
@@ -71,7 +71,7 @@ internal fun languageName(code: String): String = when (code) {
     SubLanguages.HEBREW -> t("עברית")
     SubLanguages.ENGLISH -> t("אנגלית")
     SubLanguages.ARABIC -> t("ערבית")
-    SubLanguages.PERSIAN -> t("פרסית")
+    SubLanguages.RUSSIAN -> t("רוסית")
     else -> t("זיהוי אוטומטי")
 }
 
@@ -98,7 +98,9 @@ internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     if (ctrl.translationHidden(c)) {
         Text(
-            t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
+            // Persian can't be translated again.
+            if (ctrl.isPersian(c)) com.elad.faceblur.edit.TranslationNotes.persianHidden()
+            else t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -223,7 +225,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                         t("%d כתוביות עוד בלי תרגום").format(missing).takeIf { missing > 0 },
                                         t("%d לתרגום מחדש (מוסתרות בגלל מילים מוסתרות)").format(again).takeIf { again > 0 },
                                     ).joinToString(" · ")
-                                } else t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
+                                } else t("עברית, אנגלית, ערבית ורוסית, במכשיר"),
                                 enabled = !busy,
                                 tint = tint,
                             )
@@ -241,6 +243,13 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     if (models != null) SpeakersRow(ctrl, busy)
                 }
                 if (!busy) Column(Modifier.padding(horizontal = Space.L)) { srtImport.messages() }
+                if (models != null && ctrl.model.cues.any { it.otherText.isBlank() && ctrl.isPersian(it) }) {
+                    Text(
+                        com.elad.faceblur.edit.TranslationNotes.persian(),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.L),
+                    )
+                }
             }
 
             if (models != null) {
@@ -268,7 +277,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                     if (models.isReady(v)) t("במכשיר") else modelSize(models.bytes(v)),
                                     when (m) {
                                         SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
-                                        SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")
+                                        SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ורוסית. פחות מדויק בעברית.")
                                     },
                                 )
                             }
@@ -324,7 +333,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             Column(Modifier.weight(1f)) {
                                 Text(t("הוסף תרגום"), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    t("עברית, אנגלית, ערבית ופרסית, במכשיר"),
+                                    t("עברית, אנגלית, ערבית ורוסית, במכשיר"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

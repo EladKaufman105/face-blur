@@ -21,6 +21,26 @@ class CleanUpTest {
     @After
     fun drop() = ModelStore.resetForTest()
 
+    /** Packs this version no longer has (Persian translation and fast speech): their files and their lines in installed.json go at start. */
+    @Test
+    fun aRetiredPackIsDeleted() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = ModelStore.get(context)
+        while (!first.migrated) Thread.sleep(10)
+        val dir = first.dir
+        ModelStore.resetForTest()
+        val old = listOf("model.faen.intgemm.alphas.bin", "vocab.enfa.spm", "tinyasr-fa.tzf", "tinyasr-fa-silero_vad.onnx").map { File(dir, it) }
+        old.forEach { it.writeText("x") }
+        File(dir, "installed.json").writeText(
+            """{"translate-fa":{"version":1,"files":{"${old[0].name}":{"size":1,"sha256":""},"${old[1].name}":{"size":1,"sha256":""}}},""" +
+                """"speech-fa-fast":{"version":1,"files":{"${old[2].name}":{"size":1,"sha256":""},"${old[3].name}":{"size":1,"sha256":""}}}}""",
+        )
+        val store = ModelStore.get(context)
+        while (!store.migrated) Thread.sleep(10)
+        store.migrate()
+        assertEquals(emptyList<File>(), old.filter { it.exists() })
+    }
+
     @Test
     fun theFileBeingUnpackedStaysWhileItsPackDownloads() {
         val store = ModelStore.get(ApplicationProvider.getApplicationContext<Context>())

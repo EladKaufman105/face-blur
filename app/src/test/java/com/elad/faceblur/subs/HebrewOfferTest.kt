@@ -25,7 +25,7 @@ class HebrewOfferTest {
         assertTrue(HebrewOffer.resolvesToHebrew(SubLanguages.HEBREW, appIsHebrew = true))
         assertTrue(HebrewOffer.resolvesToHebrew(SubLanguages.AUTO, appIsHebrew = true))
         assertFalse(HebrewOffer.resolvesToHebrew(SubLanguages.AUTO, appIsHebrew = false))
-        for (l in listOf(SubLanguages.ARABIC, SubLanguages.ENGLISH, SubLanguages.PERSIAN)) {
+        for (l in listOf(SubLanguages.ARABIC, SubLanguages.ENGLISH, SubLanguages.RUSSIAN, SubLanguages.OLD_PERSIAN)) {
             assertFalse(HebrewOffer.resolvesToHebrew(l, appIsHebrew = true))
             assertFalse(HebrewOffer.resolvesToHebrew(l, appIsHebrew = false))
         }

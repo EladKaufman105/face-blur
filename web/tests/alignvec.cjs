@@ -12,8 +12,10 @@ const load = (f) => {
 const { maskCue, maskWarning, splitWi, splitCue, tokensOf, dropCutWords, orphansOf } = load('subtitles.ts')
 const { CutMap } = load('cutmap.ts')
 const vec = JSON.parse(fs.readFileSync(path.join(__dirname, '../../shared/vectors/subs/align.json'), 'utf8'))
+// Russian has its own file: iOS reads align.json.
+const ru = JSON.parse(fs.readFileSync(path.join(__dirname, '../../shared/vectors/subs/align_ru.json'), 'utf8'))
 let bad = 0
-for (const c of vec.cases) {
+for (const c of [...vec.cases, ...ru.cases]) {
   const bleeped = new Set(c.bleeped)
   const cue = { id: 1, start: c.cue.start, end: c.cue.end, text: c.cue.text, ...(c.cue.wi === null ? {} : { wi: c.cue.wi }) }
   const owned = new Set([...(c.cue.wi ?? []), ...(c.others ?? [])])
@@ -42,4 +44,4 @@ for (const c of cut) {
   if ((r ? r.text : null) !== c.text || JSON.stringify(r && r.wi ? r.wi : null) !== JSON.stringify(c.wiAfter)) { bad++; console.error('FAIL cut', c.name) }
 }
 if (bad) { console.error('FAIL: ' + bad + ' of ' + vec.cases.length + ' vectors'); process.exit(1) }
-console.log('alignvec ok: ' + vec.cases.length + ' mask, ' + split.length + ' split, ' + cut.length + ' cut vectors')
+console.log('alignvec ok: ' + (vec.cases.length + ru.cases.length) + ' mask, ' + split.length + ' split, ' + cut.length + ' cut vectors')

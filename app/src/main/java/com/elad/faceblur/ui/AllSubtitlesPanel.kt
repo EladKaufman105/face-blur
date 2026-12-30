@@ -519,6 +519,7 @@ internal fun lineData(ctrl: EditorController, id: Int): LineData? {
         warn = ctrl.audio.maskWords && m.analysis(c).warn,
         translationHidden = ctrl.translationHidden(c),
         speaker = c.speaker,
+        persian = ctrl.translationHidden(c) && ctrl.isPersian(c),
     )
 }
 
@@ -528,13 +529,12 @@ internal fun openLineData(ctrl: EditorController, id: Int): OpenLineData? {
     val m = ctrl.model
     val c = m.cue(id) ?: return null
     val bleeped = m.bleepedSet()
-    val english = c.src == "en" || (c.src == "" && c.he.isBlank() && c.en.isNotBlank())
     return OpenLineData(
         line = line,
         spoken = c.srcText,
         translation = c.otherText,
         showTranslation = ctrl.hasTranslation,
-        english = english,
+        ltr = c.spokenLtr,
         words = c.wi.orEmpty().filter { it in m.words.indices }.map { WordData(it, m.words[it].text.trim(), m.wordCut(it), it in bleeped) },
         allCut = m.lineCut(c),
     )
