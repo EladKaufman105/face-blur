@@ -20,6 +20,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 
 private const val GRID = 13f
 private const val TRAIL = 260
@@ -29,7 +30,7 @@ private const val INK = 0x0B0D1C
  * What is seen and heard of a round: the particles, the words, the finger's mosaic stroke and the drawing, around the rules
  * ([Egg]). Drawn in dp. Nothing is made anew for a frame: what the frame loop needs is kept here.
  */
-internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.random().toFloat() }) {
+internal class EggStage(val egg: Egg, private val random: () -> Float = { Random.nextFloat() }) {
     /** What the screen's controls show; written when it changes, so a frame alone recomposes nothing. */
     var mode by mutableStateOf(egg.mode)
         private set
@@ -94,9 +95,13 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
         cells = FloatArray(cols * rows)
         lit = IntArray(cols * rows)
         litCount = 0
+        sync()
     }
 
     private fun rnd(a: Float, b: Float) = a + random() * (b - a)
+
+    /** One of [n], also from a source that returns 1. */
+    private fun index(n: Int) = (random() * n).toInt().coerceAtMost(n - 1)
 
     private fun say(x: Float, y: Float, text: String, colour: Int, size: Float) {
         words.add(Word(max(70f, min(egg.w - 70f, x)), max(110f, y), text, colour, size))
@@ -107,11 +112,11 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
         repeat(n) {
             val a = rnd(0f, (2 * PI).toFloat())
             val v = rnd(0.3f, 1f) * speed
-            bits.add(Bit(x, y, cos(a) * v, sin(a) * v - speed * 0.3f, colours[(random() * colours.size).toInt()], rnd(6f, 13f), rnd(0.4f, 0.8f)))
+            bits.add(Bit(x, y, cos(a) * v, sin(a) * v - speed * 0.3f, colours[index(colours.size)], rnd(6f, 13f), rnd(0.4f, 0.8f)))
         }
     }
 
-    private fun pick(vararg texts: String) = texts[(random() * texts.size).toInt()]
+    private fun pick(vararg texts: String) = texts[index(texts.size)]
 
     private fun sync() {
         mode = egg.mode
@@ -124,7 +129,7 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
         for (i in events.indices) {
             when (val e = events[i]) {
                 is Ev.Hide -> {
-                    onSound("crumble_${(random() * 4).toInt()}")
+                    onSound("crumble_${index(4)}")
                     onSound("note_${min(e.streak, 7)}")
                     onHit()
                     art?.let { burst(e.x, e.y, it.colours[e.face], 14, egg.r * 7) }
@@ -223,11 +228,13 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Math.r
         if (shake > 0f) canvas.translate(rnd(-shake, shake) * 0.5f, rnd(-shake, shake) * 0.5f)
         if (page != null) {
             bitmapPaint.alpha = (seen * 255).toInt()
-            dst.set(-14f, -14f, w + 14f, h + 14f)
+            // Covering the field, never stretched (the field and the picture can differ for a moment after a rotation).
+            val k = max((w + 28f) / page.width, (h + 28f) / page.height)
+            dst.set((w - page.width * k) / 2, (h - page.height * k) / 2, (w + page.width * k) / 2, (h + page.height * k) / 2)
             canvas.drawBitmap(page, null, dst, bitmapPaint)
             bitmapPaint.alpha = 255
         }
-        val dim = if (page == null && !soft) (if (light) 0.86f else 0.8f) else (if (light) 0.55f else 0.15f)
+        val dim = if (page == null && !soft) (if (light) 0.86f else 0.8f) else (if (light) 0.6f else 0.12f)
         rect.color = INK or ((dim * seen * 255).toInt() shl 24)
         canvas.drawRect(-20f, -20f, w + 20f, h + 20f, rect)
         if (art != null) drawThings(canvas, art)

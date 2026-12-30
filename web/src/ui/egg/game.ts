@@ -79,7 +79,7 @@ const PAGE = `<canvas class="egg-stage"></canvas>
 
 let isOpen = false
 
-/** The game over [under] (the settings page, blurred while it is there). X, Escape or Back close it. */
+/** The game over [under] (the settings page, blurred while it is there). X, Escape or Back close it (in a round, Escape and Back pause first). */
 export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under: HTMLElement | null; onClose?: () => void }) {
   if (isOpen) return () => {}
   isOpen = true
@@ -134,13 +134,17 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
 
   let W = 0, H = 0, D = 1
   const size = () => {
+    const was = egg.mode
     D = Math.min(2, devicePixelRatio || 1)
     W = cv.clientWidth || innerWidth
     H = cv.clientHeight || innerHeight
     cv.width = W * D
     cv.height = H * D
     egg.resize(W, H)
+    // A new size paused the round.
+    if (was === 'play' && egg.mode === 'pause') showPaused()
   }
+  let down: { x: number; y: number } | null = null
   const ro = new ResizeObserver(size)
   ro.observe(cv)
   size()
@@ -233,11 +237,15 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
     hud()
   }
   const resume = () => { wake(); egg.resume(); $('.egg-paused').hidden = true }
+  function showPaused() {
+    down = null
+    $('.egg-paused').hidden = false
+    $('.egg-resume').focus({ preventScroll: true })
+  }
   const pause = () => {
     if (egg.mode !== 'play') return
     egg.pause()
-    down = null
-    $('.egg-paused').hidden = false
+    showPaused()
   }
   $('.egg-play').onclick = begin
   $('.egg-again').onclick = begin
@@ -247,7 +255,6 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   document.addEventListener('visibilitychange', hidden)
 
   // ---------- the finger: every move is a stroke; what the stroke crosses is blurred ----------
-  let down: { x: number; y: number } | null = null
   cv.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary) return
     wake()
@@ -270,7 +277,7 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, (e) => { if ((e as PointerEvent).isPrimary) down = null })
 
   // ---------- the frame ----------
-  const dim = document.documentElement.dataset.theme === 'light' ? 0.55 : 0.15
+  const dim = document.documentElement.dataset.theme === 'light' ? 0.6 : 0.12
   function step(dt: number) {
     for (const p of trail) p.t += dt
     while (trail.length && (trail[0].t > 0.26 || trail.length > 260)) trail.shift()
@@ -366,9 +373,19 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   // Every key is the game's while it is open (the page under it has its own shortcuts and its own Escape).
   function key(e: KeyboardEvent) {
     e.stopPropagation()
-    if (e.key === 'Escape') { e.preventDefault(); close() }
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    // In a round the first one only pauses.
+    if (e.repeat) return
+    if (egg.mode === 'play') pause()
+    else close()
   }
-  const pop = () => close(true)
+  // Back the same way (on a phone it is also a swipe from the edge): the step it took is put back.
+  const pop = () => {
+    if (egg.mode !== 'play') return close(true)
+    pause()
+    try { history.pushState({ onitEgg: 1 }, '') } catch { pushed = false }
+  }
   addEventListener('keydown', key, true)
   addEventListener('popstate', pop, true)
   try { history.pushState({ onitEgg: 1 }, ''); pushed = true } catch {}

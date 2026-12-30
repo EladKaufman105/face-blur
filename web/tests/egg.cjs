@@ -75,6 +75,17 @@ const run = (g, s, dt = 1 / 60) => { const out = []; for (let t = 0; t < s; t +=
 { // pause: nothing moves
   const g = game(); const o = put(g, 'face'); o.vy = 100; g.pause(); run(g, 1); ok(o.y === 400, 'moved while paused'); g.swipe(0, 400, 390, 400); ok(g.score === 0, 'hit while paused'); g.resume(); run(g, 0.1); ok(o.y > 400, 'did not resume')
 }
+{ // a new size pauses a round and keeps what is in the air in proportion: nothing is lost to it
+  for (const [w, h] of [[800, 390], [390, 1600], [300, 500]]) {
+    const g = game(); const up = put(g, 'face', 100, 200); const low = put(g, 'face', 300, 800 + g.r); low.vy = 10
+    g.resize(w, h)
+    ok(g.mode === 'pause' && g.lives === 3, 'not paused')
+    ok(Math.abs(up.x - 100 * w / 390) < 1e-6 && Math.abs(up.y - 200 * h / 800) < 1e-6 && up.r === g.r, 'not in proportion')
+    ok(low.y > h && low.y < h + low.r * 1.3, 'below the edge ' + low.y)
+    g.resume(); up.vy = 0; const ev = g.step(1 / 600); ok(g.lives === 3 && g.things.length === 2 && !ev.length, 'lost to the new size')
+  }
+  const g = game(); g.resize(390, 800); ok(g.mode === 'play', 'the same size paused')
+}
 { // five taps within four seconds; the notes climb
   const tap = tapCounter(); const notes = [0, 300, 600, 900].map((t) => tap(t)); ok(notes.map((x) => x.note).join() === '0,1,2,3' && !notes.some((x) => x.open), 'notes')
   const fifth = tap(1200); ok(fifth.open && fifth.note === 4, 'fifth tap')

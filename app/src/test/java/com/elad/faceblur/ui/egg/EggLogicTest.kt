@@ -181,6 +181,45 @@ class EggLogicTest {
         assertTrue(o.y > 400f)
     }
 
+    @Test fun aNewSizePausesAndLosesNothing() {
+        for ((w, h) in listOf(800f to 390f, 390f to 1600f, 300f to 500f)) {
+            val g = game()
+            val up = g.put(Kind.FACE, 100f, 200f)
+            val low = g.put(Kind.FACE, 300f, 800f + g.r)
+            low.vy = 10f
+            g.resize(w, h)
+            assertEquals(Mode.PAUSE, g.mode)
+            assertEquals(100f * w / 390f, up.x, 0.01f)
+            assertEquals(200f * h / 800f, up.y, 0.01f)
+            assertEquals(g.r, up.r, 0f)
+            assertTrue(low.y > h && low.y < h + low.r * 1.3f)
+            g.resume()
+            up.vy = 0f
+            assertTrue(g.step(1f / 600).isEmpty())
+            assertEquals(3, g.lives)
+            assertEquals(2, g.things.size)
+        }
+        val same = game()
+        same.resize(390f, 800f)
+        assertEquals(Mode.PLAY, same.mode)
+    }
+
+    @Test fun aSourceThatReturnsItsLargestValueStaysInRange() {
+        val g = Egg({ 1f })
+        g.resize(390f, 800f)
+        g.begin()
+        var t = 0f
+        while (t < 20f && g.mode == Mode.PLAY) {
+            g.step(dt)
+            t += dt
+        }
+        assertTrue(g.waves > 3)
+        val start = Egg({ 1f })
+        start.resize(390f, 800f)
+        start.run(2f)
+        assertTrue(start.things.isNotEmpty() && start.things.all { it.face == EggRules.FACES - 1 })
+    }
+
     @Test fun fiveTapsWithinFourSecondsOpenIt() {
         val taps = TapCounter()
         assertEquals(listOf(0, 1, 2, 3), listOf(0L, 300, 600, 900).map { taps.tap(it).also { (_, open) -> assertFalse(open) }.first })

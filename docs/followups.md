@@ -973,3 +973,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A sentence with a cleared translation in one of its parts is not translated again when a bleep elsewhere hides it. [app] (`EditModel.kt`, `older`)
 - A translation approved while it still has `****` is hidden without a notice when the last bleep is removed. [app]
 - Empty translation fields ("add by hand") deleted while the video is being translated come back with the answer. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
+
+## Hidden mini game (PR #212, review)
+
+- Keyboard focus can leave the game while it is open. [both] (from #212) — keep focus inside it: a focus trap on the web, and in the app no focus for what is under it.
+- The end card is cut on screens under about 320 px high. [web] (from #212) — let the panel scroll, or shrink it by height.
+- Repeated taps on the version before the game's chunk arrives can open it twice. [web] (from #212) — ignore taps while the chunk is loading.
+- Not tested: ON_STOP pausing, the SoundPool's release, a long press on the version opening the speed test, and the capture flag after closing while the page is pictured. [app] (from #212) — add them to `EggShotsTest`.
+- The iOS app has no hidden game, and seven taps on its version still open the speed test. [ios] (from #212) — port the game, or move the speed test to a long press there too.

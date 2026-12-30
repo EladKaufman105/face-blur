@@ -4,7 +4,7 @@
 
 export const FACES = 20
 export const LIVES = 3
-/** At most two white flashes in any second: never more than three (photosensitivity). */
+/** The least time between white flashes: at most three in a second (photosensitivity). */
 export const FLASH_GAP = 0.4
 export const FLASH = 0.75
 export const FLASH_FADE = 3.2
@@ -92,7 +92,31 @@ export class Egg {
     this.open = calm ? 1 : -0.35
   }
 
-  resize(w: number, h: number) { this.w = w; this.h = h; this.r = radius(w, h) }
+  private sized = false
+
+  /**
+   * The field's size. A change (a rotation, a resized window) pauses a round, and what is in the air keeps its place and its
+   * path in proportion, so no face is lost to it.
+   */
+  resize(w: number, h: number) {
+    const r = radius(w, h)
+    if (this.sized && (Math.abs(w - this.w) >= 1 || Math.abs(h - this.h) >= 1)) {
+      const kx = w / this.w, ky = h / this.h
+      for (const o of this.things) {
+        o.x *= kx
+        o.vx *= kx
+        // Below the bottom edge: as far below it, in radii.
+        o.y = o.y <= this.h ? o.y * ky : h + (o.y - this.h) * r / o.r
+        o.vy *= ky
+        o.r = r
+      }
+      this.pause()
+    }
+    this.sized = true
+    this.w = w
+    this.h = h
+    this.r = r
+  }
 
   private rnd(a: number, b: number) { return a + this.rand() * (b - a) }
   private face() { return Math.floor(this.rand() * FACES) }

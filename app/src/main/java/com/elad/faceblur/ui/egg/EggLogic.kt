@@ -1,9 +1,11 @@
 package com.elad.faceblur.ui.egg
 
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /*
  * The hidden game's rules (Settings, five taps on the version): spawn, physics, difficulty, hit test, combo, lives, score.
@@ -19,7 +21,7 @@ internal object EggRules {
     const val TAPS = 5
     const val TAP_WINDOW = 4000L
 
-    /** At most two white flashes in any second: never more than three (photosensitivity). */
+    /** The least time between white flashes: at most three in a second (photosensitivity). */
     const val FLASH_GAP = 0.4f
     const val FLASH = 0.75f
     const val FLASH_FADE = 3.2f
@@ -62,7 +64,7 @@ internal class Thing(
     val kind: Kind,
     /** Which of the faces (a face only). */
     val face: Int,
-    var x: Float, var y: Float, var vx: Float, var vy: Float, val r: Float, var a: Float, val va: Float,
+    var x: Float, var y: Float, var vx: Float, var vy: Float, var r: Float, var a: Float, val va: Float,
 ) {
     /** Blurred, or touched: a second stroke does nothing. */
     var done = false
@@ -102,7 +104,7 @@ internal class TapCounter {
     }
 }
 
-internal class Egg(private val rand: () -> Float = { Math.random().toFloat() }, val calm: Boolean = false) {
+internal class Egg(private val rand: () -> Float = { Random.nextFloat() }, val calm: Boolean = false) {
     var w = 360f
         private set
     var h = 640f
@@ -144,14 +146,36 @@ internal class Egg(private val rand: () -> Float = { Math.random().toFloat() }, 
     /** The events of the last [step] or [swipe]: one list, cleared by each call. */
     private val out = ArrayList<Ev>()
 
+    private var sized = false
+
+    /**
+     * The field's size. A change (a rotation, a resized window) pauses a round, and what is in the air keeps its place and its
+     * path in proportion, so no face is lost to it.
+     */
     fun resize(width: Float, height: Float) {
+        val radius = EggRules.radius(width, height)
+        if (sized && (abs(width - w) >= 1f || abs(height - h) >= 1f)) {
+            val kx = width / w
+            val ky = height / h
+            for (i in things.indices) {
+                val o = things[i]
+                o.x *= kx
+                o.vx *= kx
+                // Below the bottom edge: as far below it, in radii.
+                o.y = if (o.y <= h) o.y * ky else height + (o.y - h) * radius / o.r
+                o.vy *= ky
+                o.r = radius
+            }
+            pause()
+        }
+        sized = true
         w = width
         h = height
-        r = EggRules.radius(width, height)
+        r = radius
     }
 
     private fun rnd(a: Float, b: Float) = a + rand() * (b - a)
-    private fun face() = (rand() * EggRules.FACES).toInt()
+    private fun face() = (rand() * EggRules.FACES).toInt().coerceAtMost(EggRules.FACES - 1)
 
     fun launch(kind: Kind, face: Int = 0): Thing {
         val g = EggRules.gravity(h)
@@ -169,7 +193,7 @@ internal class Egg(private val rand: () -> Float = { Math.random().toFloat() }, 
         waves++
         val t = clock
         val easy = EggRules.startsEasy(waves)
-        val n = if (easy) 1 else 1 + (rand() * min(4f, 1.6f + t / 13f)).toInt()
+        val n = if (easy) 1 else 1 + (rand() * min(4f, 1.6f + t / 13f)).toInt().coerceAtMost(EggRules.waveMax(t) - 1)
         repeat(n) {
             val p = rand()
             val bad = if (easy) 0f else EggRules.animalChance(t)

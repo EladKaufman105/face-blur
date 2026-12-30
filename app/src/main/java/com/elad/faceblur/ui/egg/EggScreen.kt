@@ -3,17 +3,23 @@ package com.elad.faceblur.ui.egg
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Shader
+import android.graphics.RenderEffect
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.ColorMatrix
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -55,7 +61,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -65,10 +70,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -153,20 +160,30 @@ internal fun EggHost(content: @Composable () -> Unit) {
         release()
     }
     DisposableEffect(Unit) { onDispose { release() } }
-    LaunchedEffect(open) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    // Again after a rotation or a resized window, so the picture is of the page as it is now.
+    LaunchedEffect(open, size, light) {
         if (!open || Build.VERSION.SDK_INT < 31) return@LaunchedEffect
-        capture = true
-        withFrameNanos {}
-        withFrameNanos {}
-        val picture = withTimeoutOrNull(1000) { runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull() }
-        capture = false
-        page = picture?.let { withContext(Dispatchers.Default) { runCatching { blurredPage(it) }.getOrNull() } }?.asImageBitmap()
+        // The picture is of the page itself, not of its blurred stand-in.
+        soft = false
+        val picture = try {
+            capture = true
+            withFrameNanos {}
+            withFrameNanos {}
+            withTimeoutOrNull(1000) { runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull() }
+        } finally {
+            // Also when the game is closed while the picture is being made.
+            capture = false
+        }
+        page = picture?.let { withContext(Dispatchers.Default) { runCatching { blurredPage(it, lift = !light) }.getOrNull() } }?.asImageBitmap()
         soft = page == null
     }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
+                .onSizeChanged { size = it }
                 .drawWithContent {
                     if (capture) {
                         layer.record { this@drawWithContent.drawContent() }
@@ -175,7 +192,7 @@ internal fun EggHost(content: @Composable () -> Unit) {
                         drawContent()
                     }
                 }
-                .then(if (open && soft) Modifier.blur(16.dp) else Modifier)
+                .then(if (open && soft && Build.VERSION.SDK_INT >= 31) Modifier.softPage(lift = !light) else Modifier)
                 // With the game over it, a screen reader reads the game only.
                 .then(if (open) Modifier.clearAndSetSemantics {} else Modifier),
             propagateMinConstraints = true,
@@ -183,16 +200,30 @@ internal fun EggHost(content: @Composable () -> Unit) {
             CompositionLocalProvider(LocalEggTap provides tap, content = content)
         }
         if (open) {
-            BackHandler { close() }
             val stage = remember {
                 val still = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                 EggStage(Egg(calm = still))
             }
             val art by produceState<EggArt?>(null) { value = withContext(Dispatchers.IO) { runCatching { EggArt.load(context) }.getOrNull() } }
             val pool = remember { sound().also { it.preload() } }
+            // Back is also a swipe from the edge: in a round it only pauses, and the next one closes.
+            BackHandler { if (stage.mode == Mode.PLAY) stage.pause() else close() }
             EggScreen(stage, art, pool, page, onClose = { close() }, soft = soft)
         }
     }
+}
+
+/** The page itself blurred (and in the dark theme made brighter, as [blurredPage] does), where no picture of it could be made. */
+@RequiresApi(31)
+private fun Modifier.softPage(lift: Boolean): Modifier = graphicsLayer {
+    val radius = 16.dp.toPx()
+    var effect = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+    if (lift) {
+        val matrix = ColorMatrix().apply { setSaturation(PAGE_COLOUR) }
+        matrix.postConcat(ColorMatrix().apply { setScale(PAGE_BRIGHTNESS, PAGE_BRIGHTNESS, PAGE_BRIGHTNESS, 1f) })
+        effect = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix), effect)
+    }
+    renderEffect = effect.asComposeRenderEffect()
 }
 
 private fun Context.activity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
@@ -260,6 +291,8 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
                 Modifier
                     .fillMaxSize()
                     .onSizeChanged { stage.resize(it.width / density, it.height / density) }
+                    // In a round a stroke from the edge is the game's, as far as Android allows (Back still pauses).
+                    .then(if (stage.mode == Mode.PLAY) Modifier.systemGestureExclusion() else Modifier)
                     .semantics { contentDescription = field }
                     .pointerInput(stage, art) {
                         awaitEachGesture {

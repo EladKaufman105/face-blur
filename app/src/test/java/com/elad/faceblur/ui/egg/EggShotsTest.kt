@@ -1,11 +1,17 @@
 package com.elad.faceblur.ui.egg
 
 import android.content.Context
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.OnBackPressedDispatcher
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -106,6 +112,98 @@ class EggShotsTest {
 
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun english() = startMidEnd("en")
+
+    /** The game over a picture of Settings blurred as on the device (Robolectric can't picture the live page). */
+    private fun overPage(theme: ThemeMode) {
+        val art = EggArt.load(context)
+        var game by androidx.compose.runtime.mutableStateOf<Pair<EggStage, androidx.compose.ui.graphics.ImageBitmap>?>(null)
+        I18n.lang = Lang.HE
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            FaceBlurTheme(theme) {
+                Box(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    val g = game
+                    if (g == null) {
+                        SettingsFrame("הגדרות", false, onBack = {}) {
+                            SettingsBody(SettingsState(Lang.HE, theme, "שואלים בכל פעם", "2.0"), SettingsActions())
+                        }
+                    } else {
+                        EggScreen(g.first, art, null, g.second, onClose = {})
+                    }
+                }
+            }
+        }
+        frames(60)
+        val file = "build/egg-page-${theme.name}.png"
+        rule.onRoot().captureRoboImage(file)
+        val page = BitmapFactory.decodeFile(file)
+        val blurred = blurredPage(page, lift = theme == ThemeMode.DARK)
+        val stage = stage(played = true, art)
+        rule.runOnUiThread { game = stage to blurred.asImageBitmap() }
+        frames(2)
+        capture("he-6-page-${theme.name.lowercase()}")
+    }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun overThePageDark() = overPage(ThemeMode.DARK)
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun overThePageLight() = overPage(ThemeMode.LIGHT)
+
+    @Test fun aSourceThatReturnsItsLargestValueDrawsAndSounds() {
+        val art = EggArt.load(context)
+        val stage = EggStage(Egg({ 1f }), { 1f })
+        val sounds = ArrayList<String>()
+        stage.onSound = { sounds.add(it) }
+        stage.resize(412f, 915f)
+        stage.begin()
+        var steps = 0
+        while (stage.egg.score < 1 && steps++ < 600) {
+            stage.step(1f / 60, art)
+            val face = stage.egg.things.firstOrNull { it.kind == Kind.FACE && it.y < 800f } ?: continue
+            stage.swipe(face.x - 60, face.y, face.x + 60, face.y, art)
+        }
+        assertTrue("crumble_3" in sounds)
+        stage.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(412, 915, android.graphics.Bitmap.Config.ARGB_8888)), art, null, false)
+    }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun inARoundBackPausesFirstAndThenCloses() {
+        var back: OnBackPressedDispatcher? = null
+        show(true) {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            EggHost {
+                val tap = LocalEggTap.current
+                SettingsFrame("הגדרות", false, onBack = {}) {
+                    SettingsBody(SettingsState(Lang.HE, ThemeMode.DARK, "שואלים בכל פעם", "2.0"), SettingsActions(onVersionTap = tap))
+                }
+            }
+        }
+        rule.onNodeWithTag(Tags.VERSION_ROW).performScrollTo()
+        frames()
+        repeat(5) {
+            rule.onNodeWithTag(Tags.VERSION_ROW).performClick()
+            frames(4)
+        }
+        repeat(40) {
+            Thread.sleep(50)
+            frames(3)
+        }
+        rule.onNodeWithTag(Tags.EGG_PLAY).performClick()
+        frames(10)
+        rule.runOnUiThread { back!!.onBackPressed() }
+        frames(10)
+        rule.onNodeWithTag(Tags.EGG_RESUME).assertExists()
+        rule.onNodeWithTag(Tags.EGG_RESUME).performClick()
+        frames(10)
+        rule.onNodeWithTag(Tags.EGG_RESUME).assertDoesNotExist()
+        rule.runOnUiThread { back!!.onBackPressed() }
+        frames(10)
+        rule.runOnUiThread { back!!.onBackPressed() }
+        frames(10)
+        rule.onNodeWithTag(Tags.EGG).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.VERSION_ROW).assertExists()
+    }
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test fun tablet() {

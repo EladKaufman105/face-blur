@@ -1,6 +1,6 @@
 // The hidden game in the browser: five taps on the version in Settings open it (its files are not asked for before), a round is
 // played and lost, and Escape, X and Back close it, leaving Settings exactly as it was. Hebrew on a phone, English on a wide screen
-// with less motion. Run: node tests/egggame.cjs <url> <out dir>
+// with less motion (in the light theme). In a round Escape and Back pause first, and a new size pauses. Run: node tests/egggame.cjs <url> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
 const [, , url, out] = process.argv
@@ -21,7 +21,7 @@ const [, , url, out] = process.argv
       p.on('console', (m) => logs.push(`[${run.name} ${m.type()}] ${m.text()}`))
       p.on('pageerror', (e) => errors.push(e.message))
       p.on('request', (r) => asked.push(r.url()))
-      await p.addInitScript(() => { window.__eggTest = (e) => { window.__egg = e } })
+      await p.addInitScript(([theme, lang]) => { window.__eggTest = (e) => { window.__egg = e }; try { localStorage.setItem('onit.theme', theme); localStorage.setItem('onit.lang', lang) } catch {} }, [run.ctx.colorScheme, run.name])
       await p.goto(url)
       await p.click('.settings-btn')
       await p.waitForSelector('.settings-sheet')
@@ -92,6 +92,37 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.egg')
       await p.goBack()
       await gone('Back')
+      // (After a resize the page under may have scrolled: only that it is back as it was made is asked.)
+      const closed = async (how) => {
+        await p.waitForSelector('.egg', { state: 'detached' })
+        check(await p.evaluate(() => { const b = document.querySelector('.settings-back'); return !!b && !b.inert && !b.classList.contains('egg-under') }), how + ' did not leave Settings')
+      }
+      // In a round, Escape and Back only pause; the same again closes. A resized window pauses too.
+      const paused = async (how) => {
+        await p.waitForSelector('.egg-paused:not([hidden])')
+        check(await p.evaluate(() => window.__egg.mode === 'pause' && window.__egg.lives === 3), how + ' did not pause')
+        await p.click('.egg-resume')
+      }
+      await open()
+      await p.click('.egg-play')
+      await p.keyboard.press('Escape')
+      await paused('Escape')
+      await p.goBack()
+      await paused('Back')
+      await p.setViewportSize({ width: run.ctx.viewport.height, height: run.ctx.viewport.width })
+      await paused('a new size')
+      await p.setViewportSize(run.ctx.viewport)
+      await paused('the old size again')
+      await p.goBack()
+      await p.waitForSelector('.egg-paused:not([hidden])')
+      await p.goBack()
+      await closed('Back twice')
+      await open()
+      await p.click('.egg-play')
+      await p.keyboard.press('Escape')
+      await p.waitForSelector('.egg-paused:not([hidden])')
+      await p.keyboard.press('Escape')
+      await closed('Escape twice')
       // And Settings works as before.
       await p.keyboard.press('Escape')
       await p.waitForSelector('.settings-sheet', { state: 'detached' })

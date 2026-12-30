@@ -49,8 +49,24 @@ internal class EggArt(val faces: Bitmap, val animals: Bitmap, val mosaics: List<
     }
 }
 
-/** The page behind the game, blurred once: shrunk, then three box passes each way. Drawn back stretched and filtered. */
-internal fun blurredPage(page: Bitmap): Bitmap {
+/** The approved look of the blurred page in the dark theme: its colour times this, then its brightness times that. */
+internal const val PAGE_COLOUR = 1.4f
+internal const val PAGE_BRIGHTNESS = 1.9f
+
+private fun lifted(p: Int): Int {
+    val r = Color.red(p)
+    val g = Color.green(p)
+    val b = Color.blue(p)
+    val grey = 0.299f * r + 0.587f * g + 0.114f * b
+    fun one(c: Int) = ((grey + (c - grey) * PAGE_COLOUR).coerceIn(0f, 255f) * PAGE_BRIGHTNESS).coerceAtMost(255f).toInt()
+    return Color.rgb(one(r), one(g), one(b))
+}
+
+/**
+ * The page behind the game, blurred once: shrunk, then three box passes each way, and in the dark theme ([lift]) made
+ * brighter. Drawn back enlarged and filtered.
+ */
+internal fun blurredPage(page: Bitmap, lift: Boolean): Bitmap {
     val soft = if (page.config == Bitmap.Config.HARDWARE) page.copy(Bitmap.Config.ARGB_8888, false) else page
     val w = (soft.width / 8).coerceAtLeast(1)
     val h = (soft.height / 8).coerceAtLeast(1)
@@ -62,6 +78,7 @@ internal fun blurredPage(page: Bitmap): Bitmap {
         box(from, to, w, h, 1, w)
         box(to, from, h, w, w, 1)
     }
+    if (lift) for (i in from.indices) from[i] = lifted(from[i])
     return Bitmap.createBitmap(from, w, h, Bitmap.Config.ARGB_8888)
 }
 
