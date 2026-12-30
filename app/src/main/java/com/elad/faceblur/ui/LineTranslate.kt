@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,20 +64,23 @@ internal fun TranslationLabelRow(state: LineTranslate, onTranslate: () -> Unit, 
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
         Text(t("תרגום"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         val running = state == LineTranslate.RUNNING
-        FilledTonalButton(
+        // (A low button, so the label row does not push the fields apart; a touch still has its 48 dp around it.)
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides ButtonHeight) { FilledTonalButton(
             onClick = onTranslate,
             enabled = state == LineTranslate.READY,
             shape = PanelCorners,
-            contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.S),
+            contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.XS),
             colors = ButtonDefaults.filledTonalButtonColors(containerColor = Feature.SUBTITLES.tint, contentColor = Color(0xFF1B1B1B)),
-            modifier = (if (shown) Modifier.testTag(Tags.LINE_TRANSLATE) else Modifier.alpha(0f).clearAndSetSemantics {}).heightIn(min = MinTouch),
+            modifier = (if (shown) Modifier.testTag(Tags.LINE_TRANSLATE) else Modifier.alpha(0f).clearAndSetSemantics {}).heightIn(min = ButtonHeight),
         ) {
             Icon(AppIcons.Translate, null, Modifier.size(18.dp))
             Spacer(Modifier.size(Space.XS))
             Text(if (running) t("מתרגם…") else t("תרגם"))
-        }
+        } }
     }
 }
+
+private val ButtonHeight = 40.dp
 
 /** Under a hidden translation: why, and where it may be, "I checked, show it". */
 @Composable

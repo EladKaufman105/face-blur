@@ -117,14 +117,15 @@ internal fun PanelQuiet(text: String, onClick: () -> Unit, modifier: Modifier = 
  * one line (large text, a narrow screen) they go one under the other, each the whole width.
  */
 @Composable
-internal fun PanelPair(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun PanelPair(modifier: Modifier = Modifier, wrap: Boolean = false, content: @Composable () -> Unit) {
     Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
         if (measurables.isEmpty()) return@Layout layout(constraints.minWidth, 0) {}
         val gap = Space.S.roundToPx()
         val n = measurables.size
         val width = constraints.maxWidth
         val share = (width - gap * (n - 1)) / n
-        val side = measurables.all { it.maxIntrinsicWidth(Constraints.Infinity) <= share }
+        // [wrap]: a name may take two lines side by side; only a single word that does not fit puts them one under the other.
+        val side = measurables.all { (if (wrap) it.minIntrinsicWidth(Constraints.Infinity) else it.maxIntrinsicWidth(Constraints.Infinity)) <= share }
         if (side) {
             val height = measurables.maxOf { it.maxIntrinsicHeight(share) }
             val placed = measurables.map { it.measure(Constraints.fixed(share, height)) }

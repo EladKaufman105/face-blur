@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -186,7 +187,8 @@ internal fun CueEditorCard(data: CueEditorData, style: SubtitleStyle, actions: C
         Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.M)) {
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Space.XS), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Text(t("עריכת כתובית"), style = MaterialTheme.typography.titleLarge)
-                Text(data.times, style = MaterialTheme.typography.labelMedium.tnum(), color = colors.onSurfaceVariant)
+                // (A range reads from its start to its end, also in a right-to-left language, as in the web app.)
+                Text(data.times, style = MaterialTheme.typography.labelMedium.tnum().copy(textDirection = TextDirection.Ltr), color = colors.onSurfaceVariant)
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
@@ -203,7 +205,7 @@ internal fun CueEditorCard(data: CueEditorData, style: SubtitleStyle, actions: C
                 }
                 Speaker(data.speaker, style, actions.onSpeaker)
                 SplitCard(data.spoken, actions.onSplit)
-                PanelPair {
+                PanelPair(wrap = true) {
                     PanelButton(t("מזג עם הקודמת"), { actions.onMerge(true) }, enabled = data.hasPrevious, onCard = true)
                     PanelButton(t("מזג עם הבאה"), { actions.onMerge(false) }, enabled = data.hasNext, onCard = true)
                 }
@@ -287,7 +289,7 @@ private fun SplitCard(spoken: String, onSplit: (Int) -> Unit) {
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(Radius.Control))
-                                .background(colors.surfaceContainerHighest)
+                                .background(colors.outlineVariant.copy(alpha = if (i > 0) 1f else 0.4f))
                                 .clickable(enabled = i > 0, role = Role.Button) { onSplit(i) }
                                 .heightIn(min = ChipHeight)
                                 .widthIn(min = ChipHeight)
