@@ -98,7 +98,8 @@ internal fun HiddenTranslation(kind: HiddenKind, onApprove: () -> Unit, modifier
             modifier = Modifier.padding(horizontal = Space.XS),
         )
         if (kind.canApprove) {
-            PanelButton(t("בדקתי, להציג"), onApprove, Modifier.testTag(Tags.LINE_APPROVE), onCard = true)
+            // (Outlined: where it stands the card has the button's own tone.)
+            PanelButton(t("בדקתי, להציג"), onApprove, Modifier.testTag(Tags.LINE_APPROVE), on = true, tint = Feature.SUBTITLES.tint, onCard = true)
         }
     }
 }
