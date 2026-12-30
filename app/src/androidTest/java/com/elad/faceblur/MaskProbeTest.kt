@@ -47,27 +47,17 @@ class MaskProbeTest {
             "****, иди сюда!", "Что тебе сказала ****?", "Он уже год работает в ****", "Мне совсем не нравится этот ****",
             "Мы ехали из **** в Хайфу", "**** и **** хорошие друзья", "Позвони **** сейчас",
         )
-        run("he", "en", he)
-        run("en", "he", en)
-        run("ar", "en", ar)
-        run("ru", "en", ru)
-        run("ar", "he", ar.take(5))
-        run("ru", "he", ru.take(5))
-        run("he", "ar", he.take(6))
-        run("he", "ru", he.take(6))
-        run("en", "ar", en.take(8))
-        run("en", "ru", en.take(8))
-        // Other marks that could stand in for the stars, should they not come through.
-        for (mark in listOf("XXXX", "[1]", "#1", "___", "Xq1", "⟦1⟧", "\"****\"")) {
-            run("he", "en", he.take(8).map { it.replace("****", mark) })
-            run("en", "he", en.take(8).map { it.replace("****", mark) })
-            run("ru", "en", ru.take(5).map { it.replace("****", mark) })
-            run("ar", "en", ar.take(5).map { it.replace("****", mark) })
-        }
-        // A bleeped word on its own, as the check for typed translations asks for it.
-        run("he", "en", listOf("דני", "סוד", "משטרה", "תל אביב", "כלב", "לדני", "הסודות", "שלום", "יובל", "ארבעה", "כהן", "חרא"))
-        run("en", "he", listOf("Danny", "secret", "police", "dog", "Cohen", "damn"))
-        run("ru", "en", listOf("секрет", "полиция", "собака", "Даня", "черт"))
-        run("ar", "en", listOf("سر", "الشرطة", "كلب", "محمد", "اللعنة"))
+        // The placeholder that survived, over every direction (the pivot ones too) and positions.
+        fun x(l: List<String>) = l.map { it.replace("****", "XXXX") }
+        run("he", "en", x(he.drop(8)))
+        run("en", "he", x(en.drop(8)))
+        run("ar", "en", x(ar.drop(5)))
+        run("ru", "en", x(ru.drop(5)))
+        run("ar", "he", x(ar))
+        run("ru", "he", x(ru))
+        run("he", "ar", x(he))
+        run("he", "ru", x(he))
+        run("en", "ar", x(en))
+        run("en", "ru", x(en))
     }
 }
