@@ -1,6 +1,5 @@
 // The translations when the bleeps change, on a phone: the bleeped line is translated again by itself from the masked text (quick
-// taps: once), says so meanwhile, and the saved .srt waits for it; a translation typed by hand shows again only when the check
-// passes; one undo takes it all back; a project reopened while it waits goes on. The speech worker and the translator are fakes.
+// taps: once), says so meanwhile, and the saved .srt waits for it; a translation typed by hand waits for the person's approval; one undo takes it all back; a project reopened while it waits goes on. The speech worker and the translator are fakes.
 // Run: node tests/retranslate-ui.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
@@ -18,8 +17,6 @@ const STUB = () => {
       window.__tr.push(s)
       const n = window.__tr.length
       await new Promise((r) => setTimeout(r, +localStorage.slow > 1 ? +localStorage.slow : localStorage.slow ? 8000 : 600))
-      // A word on its own, as the check asks for it.
-      if (!s.includes(' ')) return s.includes('סודות') ? 'secrets' : 'word' + n
       return 'english ' + n + (s.includes('XXXX') ? ' XXXX' : '')
     }, destroy() {} }),
   }
@@ -96,24 +93,26 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     if (!(await p.$(open))) await line(1)
     if ((await value()) !== 'english 2') fail('undo: ' + (await value()))
     has(await srt(), ['english 2', 'סודות'], ['****'], 'undone')
-    // ---- a typed translation on the other line: shown again once checked, unless it says the word's translation
+    // ---- a typed translation on the other line: hidden by the bleep, said, and shown only once approved
     await line(0)
-    await p.fill(open + ' .cue-tr', 'see you there')
+    await p.fill(open + ' .cue-tr', 'à tout à l’heure')
     await line(1)
     await word(2)
+    await p.waitForSelector('.toast:has-text("תרגום אחד שערכת ביד מוסתר")')
     await line(0)
+    if (!(await p.$(open + ' .tr-approve'))) fail('a typed translation shows with no approval: ' + (await note()))
+    await p.screenshot({ path: `${out}/3-said.png` })
+    await p.locator(open + ' .tr-approve').evaluate((e) => e.scrollIntoView({ block: 'end' }))
+    await p.waitForTimeout(5000)
+    await p.screenshot({ path: `${out}/3-hidden-typed.png` })
+    const theme = await p.evaluate(() => { const was = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'light'; return was })
+    await p.waitForTimeout(400)
+    await p.screenshot({ path: `${out}/3-hidden-typed-light.png` })
+    await p.evaluate((was) => { document.documentElement.dataset.theme = was ?? 'dark' }, theme)
     await settled()
-    has(await srt(), ['see you there', '****'], ['סודות'], 'checked')
-    await p.click('.edit-tools .undo-btn')
-    await p.waitForTimeout(1500)
-    await line(0)
-    await p.fill(open + ' .cue-tr', 'all our secrets')
-    await line(1)
-    await word(2)
-    await line(0)
-    await settled()
-    if (!(await p.$(open + ' .tr-approve'))) fail('a translation of the word passed the check: ' + (await note()))
-    has(await srt(), ['****'], ['secrets', 'סודות'], 'failed check')
+    has(await srt(), ['****'], ['tout', 'סודות'], 'typed, not approved')
+    await p.click(open + ' .tr-approve')
+    has(await srt(), ['tout', '****'], ['סודות'], 'approved')
     // ---- a project reopened while it waits goes on
     await line(1)
     await word(2) // off
@@ -131,7 +130,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await line(1)
     await settled()
     if (!(await value()).includes('****')) fail('after reopening: ' + (await value()))
-    has(await srt(), ['****'], ['סודות', 'נדבר', 'secrets'], 'reopened')
+    has(await srt(), ['****'], ['סודות', 'נדבר', 'tout'], 'reopened')
     // ---- an edit while the .srt waits: asked again of what would be saved now, nothing downloaded
     // The first line's words were never bleeped: each call here is a set of bleeps it has not had, so nothing kept comes back and
     // its translation is made again (slowly).

@@ -2716,11 +2716,22 @@ class EditorController(
     /** Bleeps the recording's word [k] or puts it back. Returns true when it stays bleeped because a neighbour's bleep covers it. */
     fun toggleBleepWord(k: Int): Boolean {
         val was = k in model.bleepedSet()
+        val typed = model.cues.filter { it.trm == null && it.otherText.isNotBlank() && !translationHidden(it) }.mapTo(HashSet()) { it.id }
         val on = model.toggleBleepWord(k)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
         if (was && on) return true
-        if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
+        // Translations typed by hand that this tap hides: said, so that it is no surprise.
+        val hid = model.cues.count { it.id in typed && it.pend == 0 && translationHidden(it) }
+        val says = listOfNotNull(
+            if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.") else null,
+            when {
+                hid == 0 -> null
+                hid == 1 -> t("תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו")
+                else -> t("%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם").format(hid)
+            },
+        )
+        if (says.isNotEmpty()) notice = says.joinToString("\n")
         return false
     }
 

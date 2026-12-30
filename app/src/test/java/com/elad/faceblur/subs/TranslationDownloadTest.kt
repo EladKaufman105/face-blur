@@ -301,6 +301,30 @@ class TranslationDownloadTest {
         assertTrue(!ctrl.srtWaiting)
     }
 
+    /** Through the controller: a typed translation on another line is hidden by a bleep, everywhere, and that is said. */
+    @Test
+    fun aTypedTranslationIsHiddenByABleepAndSaid() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        ctrl.model.setSentences(
+            listOf(
+                NewCue(0, 3000, "שלום דני", "", "he", listOf(TimedWord(0, 900), TimedWord(1500, 2400))),
+                NewCue(4000, 6000, "נתראה מחר", "", "he", listOf(TimedWord(4000, 4900), TimedWord(5000, 5900))),
+            ),
+        )
+        translate(ctrl)
+        val other = ctrl.model.cues.maxBy { it.startMs }
+        ctrl.model.setCueTexts(other.id, other.he, "À demain, Dany")
+        assertTrue(!ctrl.translationHidden(other))
+        ctrl.toggleBleepWord(1)
+        assertTrue(ctrl.notice.orEmpty(), t("תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו") in ctrl.notice.orEmpty())
+        until("translated again") { ctrl.autoTranslate.coming.isEmpty() }
+        assertTrue(ctrl.translationHidden(other))
+        assertEquals("À demain, Dany", other.en)
+        assertEquals("", ctrl.model.exportCues(true).last().en)
+        assertTrue(ctrl.srtFiles().isNotEmpty() && ctrl.srtFiles().none { "demain" in it.text })
+    }
+
     @Test
     fun aFailedOneIsLeftOutAndSaid() {
         downloads(unmetered = true)

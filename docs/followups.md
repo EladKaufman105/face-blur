@@ -948,5 +948,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Translations after a bleep
 
-- The check of a typed translation still passes: a bleeped word said by another word ("five" for 5, "slut" for שרמוטה, "wave" for the name Gal), an English irregular form, a name transliterated another way (the check knows the engine's own translations, the words that went from translations made again, and a capitalized Latin name's consonants), a form that differs in its first letter, and a number split over two bleeped words. [app, web] (`subs/KnownWords.kt`, `lib/knownwords.ts`)
 - A "Translate again" of the whole video that is running while a word is bleeped keeps its answers as made from the old text: they are hidden, and not queued again. [app, web] — queue them like the others.
+- The question before an export or a save compares the translations too, so one arriving during the wait asks again. [app] (`edit/MaskGate.kt`)
+- `.clip .btn.tonal` overrides the new button fill. [web] (`styles.css`)
+- No Cancel in the 15 s wait for translations. [web] (`Editor.tsx`)
+- A translator that never answers leaves "מתרגם…" until a reload. [web] (`useRetranslate.ts`)
+- An export returns silently if the sound is still being processed after the wait. [web] (`Editor.tsx`, `startExport`)
+- The question asked again before saving an .srt stays unseen when another tab is open. [web] (`EditorTabs.tsx`)
+- The notice that a bleep hid typed translations has no button to open the first of them. [app, web]

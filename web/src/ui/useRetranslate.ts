@@ -4,16 +4,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { canTranslate, guessLang, translatableFrom, translateAll } from '../lib/translate'
-import { lineTarget } from '../lib/linetranslate'
-import { mentions, knownOf, usableAnswer } from '../lib/knownwords'
-import { arrived, autoWork, bleepedTexts, checked, knownFromMasked, stopWaiting, type BleepCtx } from '../lib/retranslate'
+import { lineIsPersian, lineTarget } from '../lib/linetranslate'
+import { arrived, autoWork, stopWaiting, type BleepCtx } from '../lib/retranslate'
 import type { Cue } from '../lib/subtitles'
 
 /** How long after the last tap the translator starts, and how long an export waits for it. */
 export const RETRANSLATE_DELAY_MS = 700
 export const EXPORT_WAIT_MS = 15000
-
-const written = (text: string) => { const l = guessLang(text); return l === 'fa' ? 'ar' : l }
 
 /** Whether the pair translates now, with nothing to download. */
 async function ready(from: string, to: string): Promise<boolean> {
@@ -62,36 +59,22 @@ export function useRetranslate(cues: Cue[], x: BleepCtx, maskOn: boolean, hidden
         return known.get(key)!
       }
       const dead = new Set<number>()
-      const translate: (Line & { item: (typeof work.translate)[number] })[] = []
-      for (const item of work.translate) {
+      const translate: (Line & { item: (typeof work)[number] })[] = []
+      for (const item of work) {
         const c = at.find((q) => q.id === item.id)!
         const from = guessLang(c.text), to = lineTarget(c, at)
-        if (translatableFrom(from) && (await can(from, to))) translate.push({ text: item.source, from, to, item })
+        if (!lineIsPersian(c, at) && translatableFrom(from) && (await can(from, to))) translate.push({ text: item.source, from, to, item })
         else dead.add(item.id)
       }
-      const check: { item: (typeof work.check)[number]; same: string[]; ask: Line[] }[] = []
-      for (const item of work.check) {
-        const to = written(item.translation)
-        const same: string[] = [], ask: Line[] = []
-        let ok = true
-        for (const word of bleepedTexts(ctx)) {
-          const from = guessLang(word)
-          if (!/\p{L}/u.test(word) || from === to) same.push(word)
-          else if (translatableFrom(from) && (await can(from, to))) ask.push({ text: word, from, to })
-          else ok = false
-        }
-        if (ok) check.push({ item, same, ask })
-        else dead.add(item.id)
-      }
-      // Anything that waits and has nothing to be done with (no text to check) stops too.
-      for (const c of at) if (c.pend && !work.translate.some((w) => w.id === c.id) && !work.check.some((w) => w.id === c.id)) dead.add(c.id)
+      // Anything else that says it waits (a value of another version) stops: it stays hidden.
+      for (const c of at) if (c.pend && !work.some((w) => w.id === c.id)) dead.add(c.id)
       if (signal.aborted) return
       put(stopWaiting(latest.current.cues, dead))
       // One call to the translator per pair of languages; a failed one leaves its subtitles hidden.
       const answers = new Map<string, string>()
       const key = (l: Line) => l.from + '>' + l.to + '>' + l.text
       const pairs = new Map<string, Map<string, Line>>()
-      for (const l of [...translate, ...check.flatMap((c) => c.ask)]) {
+      for (const l of translate) {
         const pair = l.from + '>' + l.to
         if (!pairs.has(pair)) pairs.set(pair, new Map())
         pairs.get(pair)!.set(l.text, l)
@@ -110,13 +93,6 @@ export function useRetranslate(cues: Cue[], x: BleepCtx, maskOn: boolean, hidden
       for (const l of translate) {
         const out = answers.get(key(l)) ?? ''
         if (put(arrived(latest.current.cues, l.item, out, latest.current.x)) && out.trim() && l.item.byHand) replaced = true
-      }
-      // After the new translations: what went from them is known of the words too.
-      const lost = knownFromMasked(latest.current.cues, latest.current.x)
-      for (const c of check) {
-        const got = c.ask.map((l) => answers.get(key(l)))
-        const passed = got.every((g, i) => usableAnswer(g ?? '', c.ask[i].text, c.ask[i].to)) && !mentions(c.item.translation, [...knownOf([...c.same, ...(got as string[])]), ...lost])
-        put(checked(latest.current.cues, c.item, passed, latest.current.x))
       }
       if (replaced) latest.current.notify(t('תרגום שתוקן ביד הוחלף בתרגום חדש, כי אי אפשר לדעת שהוא לא מציג את המילה המצופצפת.'))
     } finally {

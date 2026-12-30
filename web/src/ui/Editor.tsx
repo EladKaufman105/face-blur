@@ -55,7 +55,7 @@ import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCue, splitCueAtTime, approvalStamp, approved, typedTr, AUTO, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCue, splitCueAtTime, approvalStamp, approved, typedTr, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -1500,9 +1500,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const setBleepedH = (v: Set<number>) => {
     record(true)
     setBleeped(v)
-    // A translation that showed is brought back, or waits to be made again or checked (lib/retranslate.ts): the same undo step.
+    // A translation that showed is brought back or waits to be made again (lib/retranslate.ts): the same undo step.
     const { cues: now, words: w, bleeped: was } = state.current
-    setCues(afterBleeps(now, { words: w, bleeped: was, orphans: orphansOf(now, was, w) }, { words: w, bleeped: v, orphans: orphansOf(now, v, w) }, canTranslate()))
+    const from = { words: w, bleeped: was, orphans: orphansOf(now, was, w) }, to = { words: w, bleeped: v, orphans: orphansOf(now, v, w) }
+    const next = afterBleeps(now, from, to, canTranslate())
+    setCues(next)
+    // Translations typed by hand that this change hides: said, so that it is no surprise.
+    const hid = subStyle.maskBleeped === false ? 0 : now.filter((c) => {
+      const q = next.find((o) => o.id === c.id)
+      return !!c.tr?.trim() && !c.trs && !c.trm && showsTr(c, from, now) && !!q && !q.pend && !showsTr(q, to, next)
+    }).length
+    if (hid > 0) setNotice(hid === 1 ? t('תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו') : t('%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם', hid))
   }
   /** The subtitles replaced as one undo step, with the words and the bleeps that belong to them. */
   const replaceSubs = (c: Cue[], w: Word[], b: Set<number>) => { record(false); setCues(c); setWords(w); setBleeped(b) }
@@ -2330,9 +2338,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // An approval that no longer matches is forgotten, so going back to what was approved asks again.
   useLayoutEffect(() => {
     if (cues.every((c) => !c.ok || approved(c, words, bleeped, orphans, cues))) return
-    // (One the check gave by itself is checked again.)
-    setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans, cues) ? c
-      : { ...c, ok: undefined, pend: c.ok.startsWith(AUTO) && c.tr && canTranslate() ? c.pend ?? 'check' : c.pend })))
+    setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans, cues) ? c : { ...c, ok: undefined })))
   }, [cues, words, bleeped, orphans])
   // Read again after a wait, so the export is of what is there then.
   const startExport = useRef<(left?: number, confirmed?: MaskGate) => void>(() => {})

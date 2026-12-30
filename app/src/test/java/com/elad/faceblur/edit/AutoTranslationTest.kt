@@ -1,7 +1,8 @@
 package com.elad.faceblur.edit
 
 import com.elad.faceblur.project.ProjectStore
-import com.elad.faceblur.subs.KnownWords
+import com.elad.faceblur.subs.Align
+import com.elad.faceblur.subs.SpokenWord
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,8 +13,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * The translations when the bleeps change: a translation that showed is made again from the masked text, brought back, or checked,
- * and until then it is hidden. The model's side; the engine's answers are given here by hand.
+ * The translations when the bleeps change: a translation that showed is made again from the masked text or brought back; any
+ * other not made from exactly the text shown waits for the person's approval, hidden. The model's side; the engine's answers are given here by hand.
  */
 class AutoTranslationTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -44,8 +45,7 @@ class AutoTranslationTest {
         val m = model()
         assertTrue(m.bleep())
         assertFalse(m.shows(0))
-        val work = m.autoWork(true)
-        val item = work.translate.single()
+        val item = m.autoWork(true).single()
         assertEquals("שלום **** היקר", item.job.source)
         assertEquals("שלום **** היקר" to "", item.job.pair)
         assertFalse(item.byHand)
@@ -72,10 +72,10 @@ class AutoTranslationTest {
         m.bleep()
         assertEquals("Hello dear Danny", m.cues[0].en)
         assertTrue(m.shows(0))
-        assertTrue(m.autoWork(true).translate.isEmpty())
+        assertTrue(m.autoWork(true).isEmpty())
         // Off after it came.
         m.bleep()
-        m.arrived(m.autoWork(true).translate.single(), "Hello dear ****")
+        m.arrived(m.autoWork(true).single(), "Hello dear ****")
         m.bleep()
         assertEquals("Hello dear Danny", m.cues[0].en)
         assertTrue(m.shows(0))
@@ -86,12 +86,12 @@ class AutoTranslationTest {
     fun noStarsStayOnceTheWordIsNotBleeped() {
         val m = model()
         m.bleep()
-        m.arrived(m.autoWork(true).translate.single(), "Hello dear ****")
+        m.arrived(m.autoWork(true).single(), "Hello dear ****")
         // The text changed since: there is nothing to bring back, so it is made again, and never shows with its stars.
         m.setCueTexts(m.cues[0].id, "שלום דני הטוב", m.cues[0].en)
         m.clearBleeps()
         assertFalse(m.shows(0))
-        val item = m.autoWork(true).translate.single()
+        val item = m.autoWork(true).single()
         assertEquals("שלום דני הטוב", item.job.source)
         m.arrived(item, "Hello good Danny")
         assertTrue(m.shows(0))
@@ -101,7 +101,7 @@ class AutoTranslationTest {
     fun anAnswerForAnOldStateIsDropped() {
         val m = model()
         m.bleep()
-        val old = m.autoWork(true).translate.single()
+        val old = m.autoWork(true).single()
         assertTrue(m.undo())
         assertFalse(m.arrived(old, "Hello dear ****"))
         assertEquals("Hello dear Danny", m.cues[0].en)
@@ -111,7 +111,7 @@ class AutoTranslationTest {
         m.bleep(0, 2)
         assertFalse(m.arrived(old, "Hello dear ****"))
         assertFalse(m.shows(0))
-        assertEquals("שלום **** ****", m.autoWork(true).translate.single().job.source)
+        assertEquals("שלום **** ****", m.autoWork(true).single().job.source)
     }
 
     @Test
@@ -120,41 +120,27 @@ class AutoTranslationTest {
         m.setCueTexts(m.cues[0].id, m.cues[0].srcText, "Hi dearest Daniel")
         m.approveTranslation(m.cues[0].id, true)
         m.bleep()
-        assertTrue(m.autoWork(true).translate.single().byHand)
+        assertTrue(m.autoWork(true).single().byHand)
     }
 
     @Test
-    fun aTypedTranslationShowsOnlyAfterTheCheckPasses() {
-        val m = model()
-        m.bleep()
-        assertFalse(m.shows(1))
-        val check = m.autoWork(true).check.single()
-        assertEquals("See you tomorrow morning", check.translation)
-        assertEquals(listOf("דני"), check.words.map { it.text })
-        m.checked(check, false)
-        assertFalse(m.shows(1))
-        // It stays hidden and approvable, as before this.
-        assertTrue(m.approveTranslation(m.cues[1].id, true))
-
-        val n = model()
-        n.bleep()
-        n.checked(n.autoWork(true).check.single(), true)
-        assertTrue(n.shows(1))
-        assertTrue(n.cues[1].ok!!.startsWith(EditModel.AUTO))
-        // Any new bleep checks it again, hidden meanwhile.
-        n.bleep(1, 2)
-        assertFalse(n.shows(1))
-        assertTrue(n.autoWork(true).translate.any { it.job.group == n.cues[1].group })
-        n.undo()
-        assertTrue(n.shows(1))
-        n.bleep(0, 2)
-        assertFalse(n.shows(1))
-        assertEquals(n.cues[1].group, n.autoWork(true).check.single().group)
-        // Undo of everything: as at the start, nothing waiting.
-        n.undo()
-        n.undo()
-        assertTrue(n.cues.all { it.ok == null && it.pend == 0 })
-        assertTrue(n.shows(0) && n.shows(1))
+    fun aTypedTranslationOnAnotherLineWaitsForApproval() {
+        // French, and Hebrew with English: no translation a person typed shows by itself once something is bleeped.
+        for (typed in listOf("See you tomorrow morning", "À demain matin, Dany", "נתראה עם Danny")) {
+            val m = model(typed)
+            m.bleep()
+            assertFalse(typed, m.shows(1))
+            assertEquals(typed, m.cues[1].en)
+            assertEquals(0, m.cues[1].pend)
+            assertTrue(m.autoWork(true).none { it.job.group == m.cues[1].group })
+            assertTrue(m.approveTranslation(m.cues[1].id, true))
+            assertTrue(m.shows(1))
+            // One more word: asked again.
+            m.bleep(0, 2)
+            assertFalse(m.shows(1))
+            m.clearBleeps()
+            assertTrue(m.shows(1))
+        }
     }
 
     @Test
@@ -164,8 +150,8 @@ class AutoTranslationTest {
         for (c in m.cues.toList()) m.fillIfUnchanged(m.sentenceJob(c.id, true)!!, "Hello Danny", true)
         for (c in m.cues.toList()) m.toggleBleep(c.id, 1)
         val work = m.autoWork(true)
-        assertEquals(20, work.translate.size)
-        for (item in work.translate) assertTrue(m.arrived(item, "Hello ****"))
+        assertEquals(20, work.size)
+        for (item in work) assertTrue(m.arrived(item, "Hello ****"))
         assertTrue(m.cues.all { m.translationShown(it, true) && it.en == "Hello ****" })
         m.clearBleeps()
         assertTrue(m.cues.all { m.translationShown(it, true) && it.en == "Hello Danny" })
@@ -180,8 +166,13 @@ class AutoTranslationTest {
         val back = empty().also { it.restore(ProjectStore.readEdits(f)) }
         assertFalse(back.shows(0))
         assertFalse(back.shows(1))
-        assertEquals(1, back.autoWork(true).translate.size)
-        assertEquals(1, back.autoWork(true).check.size)
+        assertEquals(1, back.autoWork(true).size)
+        // A waiting mark this version doesn't know (an earlier build's): hidden.
+        val old = empty().also { it.restore(ProjectStore.readEdits(f)) }
+        old.cues.forEach { it.pend = 1 }
+        assertFalse(old.shows(0))
+        assertFalse(old.shows(1))
+        assertTrue(old.autoWork(true).isEmpty())
         // What the translation was before the bleep came along.
         back.bleep()
         assertEquals("Hello dear Danny", back.cues[0].en)
@@ -199,28 +190,47 @@ class AutoTranslationTest {
         assertTrue(m.needsTranslation(m.cues[0].id, true))
     }
 
+    /** The reviewer's cases: in a Persian video no line is sent by itself as Arabic, and a typed translation stays. */
     @Test
-    fun theWordsThatWentAreKnownTranslations() {
-        assertEquals(listOf("Danny"), KnownWords.lost("Hello dear Danny", "Hello dear ****"))
-        for (t in listOf("Danny's here", "say hi to DANNY!", "Dani is late")) assertTrue(t, KnownWords.mentions(t, listOf("Danny")))
-        assertTrue(KnownWords.mentions("The secrets are out", listOf("secret")))
-        assertTrue(KnownWords.mentions("והסודות שלנו", listOf("סודות")))
-        assertFalse(KnownWords.mentions("See you tomorrow", listOf("Danny", "secret")))
-        // Short words only exactly.
-        assertFalse(KnownWords.mentions("category", listOf("cat")))
+    fun aPersianLineIsNeverSentByItselfAndKeepsItsTranslation() {
+        for (src in listOf("fa", "")) for (word in listOf(0 to 1, 1 to 2)) {
+            val m = empty()
+            m.setSentences(listOf(NewCue(0, 3000, "من خیلی شما را", "", src, at(0, 4)), NewCue(4000, 9000, "فردا صبح می بینمت", "", src, at(4000, 4))))
+            val typed = listOf("אני מאוד אוהב אותך", "אראה אותך מחר בבוקר")
+            m.cues.forEachIndexed { i, c -> m.setCueTexts(c.id, c.he, typed[i]) }
+            m.toggleBleep(m.cues[word.first].id, word.second)
+            assertTrue(m.autoWork(true).isEmpty())
+            assertTrue(m.cues.all { it.pend == 0 })
+            assertEquals(typed, m.cues.map { it.en })
+            assertFalse(m.shows(0))
+            assertFalse(m.shows(1))
+        }
+        // A line that only looks Persian, in a video that isn't: not by itself either.
+        val m = empty()
+        m.setSentences(listOf(NewCue(0, 3000, "پدر من", "my father", "he", at(0, 2))))
+        m.toggleBleep(m.cues[0].id, 1)
+        assertTrue(m.autoWork(true).isEmpty())
+    }
+
+    @Test
+    fun aBleepedNumberIsSaidHoweverItIsWrittenApart() {
+        fun says(word: String, text: String) = Align.says(text, listOf(SpokenWord(word, TimedWord(0, 900))), setOf(0))
+        for (t in listOf("call 050-1234567", "050 123 4567", "050\u2009123\u202F4567", "050\u200F1234567")) assertTrue(t, says("0501234567", t))
+        assertFalse(says("0501234567", "call 050-7654321"))
+        assertFalse(says("12", "I have 1 or 2"))
     }
 
     @Test
     fun aCorrectionTypedWhileBleepedStaysWhenAnotherBleepRemains() {
         val m = model()
         m.bleep()
-        m.arrived(m.autoWork(true).translate.single(), "Hello dear ****")
+        m.arrived(m.autoWork(true).single(), "Hello dear ****")
         m.bleep(1, 1)
         m.setCueTexts(m.cues[0].id, m.cues[0].srcText, "Hello my dear friend")
         assertTrue(m.approveTranslation(m.cues[0].id, true))
         m.bleep()
         assertEquals("Hello my dear friend", m.cues[0].en)
-        assertEquals(EditModel.PEND_CHECK, m.cues[0].pend)
+        assertEquals(0, m.cues[0].pend)
         assertFalse(m.shows(0))
         m.bleep(1, 1)
         assertEquals("Hello my dear friend", m.cues[0].en)
@@ -242,7 +252,7 @@ class AutoTranslationTest {
         m.regroup(SplitRule(words = 1))
         assertEquals(3, m.cues.count { it.group == group })
         m.assertQueued(group)
-        val item = m.autoWork(true).translate.single { it.job.group == group }
+        val item = m.autoWork(true).single { it.job.group == group }
         assertEquals("שלום **** היקר", item.job.source)
         // What showed before the bleep is still there for the un-bleep, shared over the new subtitles.
         val c = m.cues.first { it.group == group && it.srcText == "דני" }

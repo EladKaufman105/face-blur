@@ -1,4 +1,3 @@
-import { numbersOf } from './knownwords'
 import type { CutMap } from './cutmap'
 import { CUE_BACK_MAX_MS, CUE_END_DROP_DB, CUE_FORWARD_MAX_MS, CUE_JOIN_GAP_MS, CUE_LAST_MIN_MS, CUE_LEAD_MS, CUE_MIN_PIECE_MS, CUE_MIN_SHOW_MS, CUE_MIN_WORD_MS, CUE_ORPHAN_REACH_MS, CUE_ORPHAN_LEAD_MS, CUE_SAID_MIN_MS, CUE_NO_SOUND_TAIL_MS, CUE_PAUSE_STEPS, CUE_STEP_APART_MS, CUE_TAIL_MAX_MS, CUE_TRIM_MS, CUE_UNSURE_LEAD_MS } from '../gen/cues.ts'
 import type { Envelope } from './silence'
@@ -32,16 +31,14 @@ export interface Cue {
    * video has a bleep; with none, it still tells a translation of an older text.
    */
   trm?: string
-  /** The person checked this translation and approved showing it, for the state [approvalStamp] describes ([AUTO]: the check did, by itself). */
+  /** The person checked this translation and approved showing it, for the state [approvalStamp] describes. */
   ok?: string
-  /** A change of the bleeps left the translation waiting: to be made again, or to be checked (see retranslate.ts). */
-  pend?: 'translate' | 'check'
+  /** A change of the bleeps left the translation waiting to be made again (see retranslate.ts). */
+  pend?: 'translate'
   /** What the translation was before changes of the bleeps, by the masked text it showed for: an un-bleep brings it back. */
   kept?: KeptTr[]
 }
 export type KeptTr = { src: string; tr: string; trs?: string; trm?: string; ok?: string }
-/** Before an approval the check gave. */
-export const AUTO = 'auto:'
 
 /** The words of [c] (indices into the word list). */
 export const cueWi = (c: Cue): number[] => c.wi ?? []
@@ -575,6 +572,10 @@ export function approvalStamp(c: Cue, words: Word[], bleeped: Set<number>, orpha
   return keys ? JSON.stringify([...approvalOwn(c, words, bleeped, orphans), keys]) : ''
 }
 
+/** The numbers of [text], Arabic-Indic and Persian digits as 0 to 9, without what keeps their digits apart (as the app's Align). */
+const NUMBER = /[0-9](?:[\t\n\v\f\r \u00a0\u1680\u2000-\u200f\u2028\u2029\u202f\u205f\u2060\u3000\ufeff\-.()\/\u05be\u2010-\u2015]*[0-9])*/g
+const numbersOf = (text: string) => (text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf)).match(NUMBER) ?? []).map((n) => n.replace(/[^0-9]/g, ''))
+
 /** Whether [text] says a bleeped word of the video (a covered one too): a translation that does can't be approved. */
 export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): boolean {
   const keys = new Set([...withCovered(words, bleeped)].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
@@ -592,7 +593,7 @@ export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): 
 export function approved(c: Cue, words: Word[], bleeped: Set<number>, orphans: Orphans | undefined, cues: Cue[]): boolean {
   if (!c.ok) return false
   let was: unknown
-  try { was = JSON.parse(c.ok.startsWith(AUTO) ? c.ok.slice(AUTO.length) : c.ok) } catch { return false }
+  try { was = JSON.parse(c.ok) } catch { return false }
   if (!Array.isArray(was) || was.length !== 5 || !Array.isArray(was[4])) return false
   if (JSON.stringify(was.slice(0, 4)) !== JSON.stringify(approvalOwn(c, words, bleeped, orphans))) return false
   const then = new Set<unknown>(was[4]), now = bleepedKeys(cues, words, bleeped, orphans)
