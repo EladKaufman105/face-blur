@@ -19,6 +19,8 @@ entry_re = re.compile(r"^\s*" + STR + r"\s+to\s+" + STR, re.M)
 forms_re = re.compile(r"^\s*" + STR + r"\s+to\s+mapOf\((.*)\),\s*$", re.M)
 form_re = re.compile(r"Plural\.\w+\s+to\s+" + STR)
 use_re = re.compile(r"\bt\(\s*" + STR + r"\s*\)")
+# The counts: tn(n, one, many) and tc(n, many).
+count_re = re.compile(r"\bt[nc]\(\s*(?:[\w.]+(?:\(\))?)\s*,\s*" + STR + r"(?:\s*,\s*" + STR + r")?")
 
 
 def placeholders(s: str) -> list[str]:
@@ -44,8 +46,9 @@ errors += [f'English.kt: "{k}" is there more than once' for k in dupes]
 used: dict[str, pathlib.Path] = {}
 for f in sorted(src.rglob("*.kt")):
     if f.parent != i18n:
-        for m in use_re.finditer(f.read_text(encoding="utf-8")):
-            used.setdefault(m.group(1), f.relative_to(root))
+        text = f.read_text(encoding="utf-8")
+        for k in [m.group(1) for m in use_re.finditer(text)] + [k for m in count_re.finditer(text) for k in m.groups() if k is not None]:
+            used.setdefault(k, f.relative_to(root))
 errors += [f'{f}: no English for "{k}"' for k, f in used.items() if k not in en]
 errors += [f'English.kt: "{k}": placeholders differ: "{v}"' for k, v in en.items() if sorted(placeholders(k)) != sorted(placeholders(v))]
 

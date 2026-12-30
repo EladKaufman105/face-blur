@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.i18n.tc
 
 /** A bleeped word that no subtitle holds: [k] its place in the recording's words. */
 internal data class OrphanWord(val k: Int, val text: String, val startMs: Long)
@@ -68,7 +69,7 @@ internal fun BleepFold(
         when (count) {
             0 -> null
             1 -> t("מילה אחת")
-            else -> t("%d מילים").format(count)
+            else -> tc(count, "%d מילים")
         },
         t("מוצגות בכתוביות").takeIf { count > 0 && !maskWords },
         t("%d בלי כתובית").format(orphans.size).takeIf { orphans.isNotEmpty() },

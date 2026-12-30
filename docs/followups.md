@@ -894,13 +894,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Arabic UI (PR #207, review round 1)
 
-- `AppPrefs.kt` `usedBefore`: an install updated or cleared before its first open counts as an old user and opens in Hebrew. [app] — require a trace of an earlier run too.
 - The first-visit language in `web/src/i18n.ts` (`usedBefore`) can misread a hard reload (no controlling service worker) or blocked storage. [web] — handle both cases.
-- The landing page's language button (`web/public/home/home.js`) overwrites a saved Arabic choice. [web] — keep it unless the person picks a language in the app.
-- `Srt.kt` and `Format.kt` format numbers with the default locale: an .srt made on an Arabic-locale phone can get Arabic-Indic digits. [app] — use `Locale.US`.
 - `ArabicShotsTest`'s "make" picture of the subtitles shows the text tab. [tests] — open the create view.
-- The Arabic table is in the web's main bundle for everyone. [web] — import it dynamically before more languages are added.
-- `ProjectPills.kt` and the `t("…%d…").format(n)` calls bypass the plural forms, which Russian will need. [app] — go through `tn`.
 - Notification channel names keep the language they were created in. [app] — update the channel's name when the language changes.
 - Stale texts: `langpatch.cjs`'s header, the "Hebrew or English" comments in `speech.ts`, the comment in `SubPresets.tsx`, the privacy page's meta description. [web] — bring them up to date.
 - The subset font `rubik_arabic.ttf` keeps the family name Rubik. [both] — rename the subset's family.
@@ -919,3 +914,28 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - Urdu speech gets the "Persian can't be translated" note. [app]
 - Lines an older version imported as `fa` because of one ک/ی stay untranslatable. [app]
+
+## Russian subtitles (PR #206, review round 3)
+
+- Persian lines an older version imported as Arabic (`src=ar`, a line without پچژگکی) are still sent to the Arabic model, as before. [app] — judge the `ar` lines' text too when a document has both `fa` and `ar`.
+- Very short or Iraqi-style Arabic can be judged Persian ("هاي هم حلوة", "چنت گاعد بالبيت وگلت لامي"): the person is told Persian can't be translated. [app, web] — dropping "های" from the lookalikes costs at most 0.5 points.
+- No test for `TranslationNotes.persian` / `persianHidden` / `EditorController.isPersian` after an edit or undo. [app]
+- The batch row's reason says "you can write the translation here by hand", which fits only the editor. [app]
+- The web still says "translate again" for a hidden Persian translation (`CueBar.tsx:72`, `EditorTabs.tsx:854`). [web]
+
+## Russian UI (PR #208)
+
+- Sizes built in code say "MB", "GB" and "KB" beside Russian texts that say «МБ». [app, web] — format sizes in one place per platform (today: `ModelsUi`, `DoneScreen`, `ProjectPills`, `BatchScreens`, `SettingsPanels`; web `exportopts`, `Home`, `Batch`, `Projects`, `Models`, `SpeechUi`, `Exporting`, and the two app strings with "39 MB" and "13MB") and give Russian its units.
+- The subtitle style previews of the app always say the Hebrew sample text (`SampleBlocks`), in every UI language; the web translates it. [app] (before this PR too) — use `t()` for the first sample.
+
+## Russian UI (PR #208, review round 1)
+
+- If the Russian or Arabic table fails to load at start, tapping that language again doesn't re-render (the signal doesn't change); going through another language or reloading fixes it. [web] (`web/src/i18n.ts` `setLang`) — a "table loaded" signal that `t()` reads.
+- A failed language switch says nothing (an old tab after a deploy, 404). [web] (`i18n.ts`, `SettingsPage.tsx`) — show a short message.
+- The first render waits for the language file with no time limit (a blank page while a request stalls). [web] (`web/src/main.tsx`) — give up after a few seconds.
+- The export note repeats itself («Быстрый поиск: Быстрый поиск…»), in Hebrew and English too. [app] (`SettingsPanels.kt`) — drop the prefix or the first words.
+- `"%.1f GB"` in `BatchScreens.kt` uses the phone's locale. [app] — with the sizes item above.
+- The `#ru` title of the privacy page breaks mid-word at 320 px. [web] — a smaller size or a shorter title.
+- `ci/print-shots.py` prints only the first 240 of 311 screenshots. [tests] — raise `MAX_SHEETS` or print by name.
+- `langfirst.cjs` may fail against the dev server (it matches built file names only). [tests]
+- Automatic translation of English speech goes to Hebrew in every UI language. [app, web] (`web/src/lib/translate.ts`, `SubLanguages.target`) — an Arabic or Russian UI should get its own language.

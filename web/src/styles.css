@@ -823,6 +823,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .chip.preset canvas { display: block; width: 100%; height: auto; aspect-ratio: 132 / 84; border-radius: calc(var(--radius-card) - 4px); background: var(--surface-3); }
 .chip.preset .preset-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 2px; }
 .chip.preset.on { border-width: 2px; padding: 2px; }
+/* Russian style names are long: two lines, not an ellipsis. */
+:root:lang(ru) .preset-name, :root:lang(ru) .fx-name { white-space: normal; line-height: 1.25; text-align: center; text-wrap: balance; }
 @media (max-width: 600px) {
   .scroll-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .scroll-row .chip { flex: none; }

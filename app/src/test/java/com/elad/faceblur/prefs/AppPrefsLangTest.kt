@@ -42,15 +42,29 @@ class AppPrefsLangTest {
 
     @Test fun newInstallOnAnArabicPhone() = newInstall("ar-rEG", Lang.AR)
 
+    @Test fun newInstallOnARussianPhone() = newInstall("ru-rRU", Lang.RU)
+
     @Test fun newInstallOnAnEnglishPhone() = newInstall("en-rUS", Lang.EN)
 
     @Test fun newInstallInAnotherLanguage() = newInstall("fr-rFR", Lang.EN)
 
+    private fun ran(name: String) = java.io.File(app.filesDir, name).mkdirs()
+
     @Test fun anUpdateWithoutAChoiceStaysHebrew() {
         times(1000, 2000)
+        ran("models")
         phone("en-rUS")
         assertEquals(Lang.HE, AppPrefs(app).lang)
         assertEquals("HE", sp.getString("lang", null))
+    }
+
+    @Test fun anUpdateBeforeTheFirstOpenTakesThePhonesLanguage() {
+        times(1000, 2000)
+        // A library's own file is not a run of the app.
+        java.io.File(app.filesDir, "profileInstalled").writeText("x")
+        phone("ru-rRU")
+        assertEquals(Lang.RU, AppPrefs(app).lang)
+        assertEquals("RU", sp.getString("lang", null))
     }
 
     @Test fun savedSettingsWithoutAChoiceStayHebrew() {
@@ -70,6 +84,7 @@ class AppPrefsLangTest {
     @Test fun theFirstDecisionHolds() {
         newInstall("ar-rEG", Lang.AR)
         times(1000, 2000)
+        ran("models")
         phone("en-rUS")
         assertEquals(Lang.AR, AppPrefs(app).lang)
     }
