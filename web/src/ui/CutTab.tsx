@@ -49,12 +49,14 @@ export function CutTab(p: Props) {
           : t('נחתכו %d קטעים · הסרטון %s במקום %s', p.cuts.length, duration(p.duration - total), duration(p.duration))}
       </p>
 
-      <h4 class="caption">{t('שתיקה מעל')}</h4>
-      <div ref={fitSeg} class="seg silence-len" role="radiogroup" aria-label={t('שתיקה מעל')}>
-        {[0.5, 0.8, 1.2].map((s) => (
-          <button class={pause === s ? 'on' : ''} role="radio" aria-checked={pause === s} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
-        ))}
-      </div>
+      <div class="mcard"><div class="mblock">
+        <h4 class="caption">{t('שתיקה מעל')}</h4>
+        <div ref={fitSeg} class="seg silence-len" role="radiogroup" aria-label={t('שתיקה מעל')}>
+          {[0.5, 0.8, 1.2].map((s) => (
+            <button class={pause === s ? 'on' : ''} role="radio" aria-checked={pause === s} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
+          ))}
+        </div>
+      </div></div>
       <PanelPrimary cls="cut-silences" disabled={p.busy} onClick={() => p.onSilences(pause)}>
         {p.busy && <span class="spinner" aria-label={t('מחפש…')} />}
         {t('הסר שתיקות')}

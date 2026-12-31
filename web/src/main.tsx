@@ -4,6 +4,7 @@ import { App } from './app'
 import { lang, setLang } from './i18n'
 import { applyTheme, theme } from './theme'
 import './styles.css'
+import './cards.css'
 
 // The app's font (Allo Hebrew, with weight and roundness axes), from the same file as Android.
 const font = new FontFace('Allo Hebrew', `url(${new URL('fonts/allo_hebrew.ttf', document.baseURI)})`, { weight: '100 900', display: 'swap' })

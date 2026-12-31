@@ -2519,6 +2519,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {!narrow && tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
           </div>
   )
+  const addBlurBtn = (
+    <button type="button" class={'btn tonal small-btn add-blur' + (adding ? ' on' : '')} title={t('לכל מה שלא נמצא, גם לוחית רישוי')} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }}>
+      {adding ? <CloseIcon size={18} /> : <AddIcon size={18} />} {adding ? t('ביטול') : t('הוסף טשטוש')}
+    </button>
+  )
   const panelBody = (
     <>
         {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
@@ -2532,11 +2537,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               </>
             ) : (
               <>
-                <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
-                <details class="more detect-opts">
-                  <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
-                  <DetectControls value={detectChoice} onChange={setDetectChoice} />
-                </details>
+                <div class="mcard">
+                  <div class="mblock">
+                    <p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
+                    {!analyzed && tracks.length === 0 && addBlurBtn}
+                  </div>
+                  <div class="mblock">
+                    <details class="more detect-opts">
+                      <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
+                      <DetectControls value={detectChoice} onChange={setDetectChoice} />
+                    </details>
+                  </div>
+                </div>
                 <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
                 {/* Blur was asked for and never finished: a deliberate way to go on without it (the app's same button). */}
                 {blurWanted && <button type="button" class="btn ghost drop-blur" style="width:100%" onClick={() => { setBlurWanted(false); setDetFail(null) }}>{t('בלי טשטוש פנים')}</button>}
@@ -2544,17 +2556,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             )}
           </section>
         )}
-        {tab === 'faces' && S('manual') && (
-          <section class="card">
-            <PanelActions>
-              <ActionItem cls={'add-blur' + (adding ? ' on' : '')} icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לכל מה שלא נמצא, גם לוחית רישוי')} opens={!adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
-            </PanelActions>
-          </section>
-        )}
         {tab === 'faces' && (analyzed || tracks.length > 0) && (
           <>
-        {S('list') && <section class="card">
-          <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+        {S('list') && <section class="card faces-card">
+          <div class="mcard"><div class="mblock">
+          <div class="faces-head">
+            <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+            {addBlurBtn}
+          </div>
           {tracks.length === 0 ? (
             <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
           ) : (
@@ -2599,20 +2608,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               )}
             </>
           )}
-          {!mergeMode && (analyzed || canGroup || people.length > 1) && (
-            <PanelActions cls="faces-acts">
-              {tracks.length > 0 && canGroup && (
-                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('מזג פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
-              )}
-              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
-              {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
-            </PanelActions>
-          )}
+          </div></div>
         </section>}
 
         {S('look') && <details class="card more look-fold">
-          {/* The title says what is inside: the strength and the size were not found under "Look" alone. */}
-          <summary><span class="more-title">{look.mode === 'solid' ? t('עיצוב הטשטוש: סגנון וגודל') : t('עיצוב הטשטוש: סגנון, עוצמה וגודל')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
+          <summary><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
@@ -2630,6 +2630,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </AmountRow>
         </details>}
 
+        {S('list') && !mergeMode && (analyzed || canGroup || people.length > 1) && (
+            <PanelActions cls="faces-acts">
+              {tracks.length > 0 && canGroup && (
+                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('מזג פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
+              )}
+              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
+              {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
+            </PanelActions>
+          )}
           </>
         )}
         {tab === 'sound' && S('clean') && (

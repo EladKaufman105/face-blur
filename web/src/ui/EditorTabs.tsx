@@ -10,7 +10,7 @@ import { decodeSound, forgetSfx, MAX_IMPORT_SEC, previewSfx, sfxName, SFX_GROUPS
 import { NO_WATERMARK, normalizeWatermark, POSITIONS, type Watermark, type WatermarkLook } from '../lib/watermark'
 import { fontFamily, SUB_COLORS, SUB_FONTS } from '../lib/substyle'
 import { FontAxes } from './FontAxes'
-import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, PictureIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
+import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
 import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
 import { maskGate, worseThan } from '../lib/retranslate'
@@ -42,14 +42,20 @@ export function CleanupCard({ clean, onClean, loud, loudBusy, onLoud }: { clean:
   return (
     <section class="card cleanup">
       <h3 class="section-title">{t('ניקוי קול')}</h3>
+      <div class="mcard">
+      <div class="mblock">
       <strong class="small-title">{t('הסרת רעשי רקע')}</strong>
-      <div class="small muted" style="margin-bottom:8px">{t('מזגן, רוח, תנועה, זמזום. נשמע בנגן אחרי עיבוד קצר.')}</div>
+      <div class="small muted">{t('מזגן, רוח, תנועה, זמזום. נשמע בנגן אחרי עיבוד קצר.')}</div>
       <div ref={fitSeg} class="seg seg4 denoise" role="radiogroup">
         {[t('כבוי'), t('קל'), t('בינוני'), t('חזק')].map((label, k) => (
           <button class={clean.denoise === k ? 'on' : ''} role="radio" aria-checked={clean.denoise === k} onClick={() => onClean({ ...clean, denoise: k })}>{label}</button>
         ))}
       </div>
+      </div>
+      <div class="mblock">
       <SwitchRow cls="enhance" title={t('שיפור קול')} text={t('קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת')} on={clean.enhance} onChange={(on) => onClean({ ...clean, enhance: on })} />
+      </div>
+      <div class="mblock">
       <SwitchRow
         cls="loud"
         title={t('עוצמה לרשתות')}
@@ -58,6 +64,8 @@ export function CleanupCard({ clean, onClean, loud, loudBusy, onLoud }: { clean:
         disabled={loudBusy}
         onChange={onLoud}
       />
+      </div>
+      </div>
     </section>
   )
 }
@@ -102,22 +110,27 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
     <>
       {(!part || part === 'voice') && <section class="card">
         <h3 class="section-title">{t('שינוי קול')}</h3>
+        <div class="mcard"><div class="mblock">
         <div class="chips wrap">
           {VOICES.map((v) => (
             <button class={'chip' + (voice === v.id ? ' on' : '')} aria-pressed={!!(voice === v.id)} onClick={() => onVoice(v.id)}>{t(v.label)}</button>
           ))}
         </div>
         <p class="small muted" style="margin:10px 0 0">{voiceBusy ? t('מעבד את הקול…') : t('שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.')}</p>
+        </div></div>
       </section>}
       {(!part || part === 'sfx') && <section class="card">
         <h3 class="section-title">{t('אפקטים קוליים')}</h3>
+        <div class="mcard"><div class="mblock">
         <div class="chips wrap">
           {SFX_GROUPS.map((g, k) => (
             <button class={'chip' + (k === group ? ' on' : '')} aria-pressed={!!(k === group)} onClick={() => setGroup(k)}>{t(g.label)}</button>
           ))}
           <button class={'chip mine-chip' + (group === MINE ? ' on' : '')} aria-pressed={!!(group === MINE)} onClick={() => setGroup(MINE)}>{t('שלי')}</button>
         </div>
-        <p class="small muted" style="margin:10px 0">
+        </div></div>
+        <div class="mcard"><div class="mblock">
+        <p class="small muted">
           {group === MINE && mine?.length === 0 ? t('כאן יופיעו צלילים שתייבא מהמכשיר (עד %d שניות כל אחד).', MAX_IMPORT_SEC) : t('הקש על צליל כדי להוסיף אותו במיקום הנוכחי. ▶ כדי לשמוע.')}
         </p>
         <div class="sounds">
@@ -146,6 +159,7 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
           ;(e.currentTarget as HTMLInputElement).value = ''
           if (f) importSound(f)
         }} />
+        </div></div>
       </section>}
       {(!part || part === 'sfx') && clips.length > 0 && (
         <section class="card">
@@ -282,25 +296,53 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
   return (
     <section class="card">
       <h3 class="section-title">{t('סימן מים')}</h3>
+      <div class="mcard">
+        <div class="mblock">
       <div ref={fitSeg} class="seg mark-seg" style="grid-template-columns:1fr 1fr">
         <button class={!mark.image ? 'on' : ''} onClick={() => set({ image: null })}>{t('טקסט')}</button>
         <button class={mark.image ? 'on' : ''} onClick={() => { const last = lastLogo(); if (last && !mark.image) set({ image: last }); else file.current?.click() }}>{t('לוגו')}</button>
       </div>
-      <input
-        ref={file}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(e) => {
-          const f = (e.currentTarget as HTMLInputElement).files?.[0]
-          // A data URL, not an object URL: it is kept with the project and the template, and comes back when the page is opened again.
-          if (f) readLogo(f).then((image) => set({ image })).catch(() => {})
-          ;(e.currentTarget as HTMLInputElement).value = ''
-        }}
-      />
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = (e.currentTarget as HTMLInputElement).files?.[0]
+              // A data URL, not an object URL: it is kept with the project and the template, and comes back when the page is opened again.
+              if (f) readLogo(f).then((image) => set({ image })).catch(() => {})
+              ;(e.currentTarget as HTMLInputElement).value = ''
+            }}
+          />
+          {!mark.image && <input class="text-in" type="text" dir="auto" placeholder={t('למשל @שם_הערוץ')} value={mark.text} onInput={(e) => set({ text: (e.currentTarget as HTMLInputElement).value })} />}
+        </div>
+        {mark.image && (
+          <PanelActions>
+            <ActionItem cls="mark-replace" icon={<img class="bg-thumb mark-thumb" src={mark.image} alt="" />} label={t('החלף תמונה')} onClick={() => file.current?.click()} />
+          </PanelActions>
+        )}
+        <div class="mblock mark-place">
+          <div class="grow">
+            <AmountRow label={t('גודל')} value={<bdi dir="ltr">{Math.round(mark.size * 100)}%</bdi>}>
+              <input type="range" class="mark-size" min={0.5} max={3} step={0.05} value={mark.size} aria-label={t('גודל')} onInput={(e) => set({ size: Number((e.currentTarget as HTMLInputElement).value) })} />
+            </AmountRow>
+            {/* Shown as transparency (100% would be fully see-through); kept as opacity, never under 20% of it. */}
+            <AmountRow label={t('שקיפות')} value={<bdi dir="ltr">{Math.round((1 - mark.opacity) * 100)}%</bdi>}>
+              <input type="range" class="mark-transparency" min={0} max={0.8} step={0.05} value={Math.round((1 - mark.opacity) * 100) / 100} aria-label={t('שקיפות')} aria-valuetext={Math.round((1 - mark.opacity) * 100) + '%'} onInput={(e) => set({ opacity: Math.round((1 - Number((e.currentTarget as HTMLInputElement).value)) * 100) / 100 })} />
+            </AmountRow>
+          </div>
+          <div class="mark-grid-place">
+            <div class="caption">{t('מיקום')}</div>
+            <div class="positions" dir="ltr">
+              {POSITIONS.map((p) => (
+                <button class={mark.position === p ? 'on' : ''} aria-label={p} onClick={() => set({ position: p })}>{ARROWS[p]}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
       {!mark.image && (
-        <>
-          <input class="text-in" type="text" dir="auto" placeholder={t('למשל @שם_הערוץ')} value={mark.text} onInput={(e) => set({ text: (e.currentTarget as HTMLInputElement).value })} />
+        <div class="mcard"><div class="mblock">
           <h4 class="caption">{t('גופן')}</h4>
           <div class="chips mark-fonts">
             {SUB_FONTS.map((f) => (
@@ -310,48 +352,18 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
             ))}
           </div>
           <FontAxes choice={mark} onChange={(weight, round) => set({ weight, round })} />
-        </>
-      )}
-      {mark.image && (
-        <div class="row" style="margin-top:10px">
-          <img src={mark.image} alt="" style="height:44px;max-width:120px;object-fit:contain;border-radius:8px;background:var(--surface-3)" />
+          <div class="chips">
+            {LOOKS.map(([l, label]) => (
+              <button class={'chip' + (mark.look === l ? ' on' : '')} aria-pressed={!!(mark.look === l)} onClick={() => set({ look: l })}>{t(label)}</button>
+            ))}
           </div>
+          <div class="swatches">
+            {SUB_COLORS.map((c) => (
+              <button class={'swatch' + (mark.color === c ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />
+            ))}
+          </div>
+        </div></div>
       )}
-      {mark.image && (
-        <PanelActions>
-          <ActionItem cls="mark-replace" icon={<PictureIcon size={22} />} label={t('החלף תמונה')} onClick={() => file.current?.click()} />
-        </PanelActions>
-      )}
-      <div class="mark-grid">
-        <div class="positions" dir="ltr">
-          {POSITIONS.map((p) => (
-            <button class={mark.position === p ? 'on' : ''} aria-label={p} onClick={() => set({ position: p })}>{ARROWS[p]}</button>
-          ))}
-        </div>
-        <div class="grow">
-          {!mark.image && (
-            <>
-              <div class="chips">
-                {LOOKS.map(([l, label]) => (
-                  <button class={'chip' + (mark.look === l ? ' on' : '')} aria-pressed={!!(mark.look === l)} onClick={() => set({ look: l })}>{t(label)}</button>
-                ))}
-              </div>
-              <div class="swatches">
-                {SUB_COLORS.map((c) => (
-                  <button class={'swatch' + (mark.color === c ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-      <AmountRow label={t('גודל')} value={<bdi dir="ltr">{Math.round(mark.size * 100)}%</bdi>}>
-        <input type="range" class="mark-size" min={0.5} max={3} step={0.05} value={mark.size} aria-label={t('גודל')} onInput={(e) => set({ size: Number((e.currentTarget as HTMLInputElement).value) })} />
-      </AmountRow>
-      {/* Shown as transparency (100% would be fully see-through); kept as opacity, never under 20% of it. */}
-      <AmountRow label={t('שקיפות')} value={<bdi dir="ltr">{Math.round((1 - mark.opacity) * 100)}%</bdi>}>
-        <input type="range" class="mark-transparency" min={0} max={0.8} step={0.05} value={Math.round((1 - mark.opacity) * 100) / 100} aria-label={t('שקיפות')} aria-valuetext={Math.round((1 - mark.opacity) * 100) + '%'} onInput={(e) => set({ opacity: Math.round((1 - Number((e.currentTarget as HTMLInputElement).value)) * 100) / 100 })} />
-      </AmountRow>
     </section>
   )
 }
