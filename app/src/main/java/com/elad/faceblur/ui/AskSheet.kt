@@ -22,14 +22,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.elad.faceblur.i18n.t
 
 /*
@@ -53,6 +57,24 @@ import com.elad.faceblur.i18n.t
 
 /** One answer of an [AskSheet]. */
 internal class Answer(val text: String, val tag: String? = null, val enabled: Boolean = true, val onClick: () -> Unit)
+
+/** For this long after a question opens its answers, and a tap outside, do nothing: the second tap of a double tap is not an answer. */
+private const val FRESH_NANOS = 400_000_000L
+
+/**
+ * False for a question's first moments ([FRESH_NANOS]), counted in frames (a test's clock waits for them as it waits for any
+ * frame). Nothing looks different meanwhile.
+ */
+@Composable
+private fun rememberArmed(question: String?): State<Boolean> {
+    val armed = remember(question) { mutableStateOf(false) }
+    LaunchedEffect(question) {
+        val start = withFrameNanos { it }
+        while (withFrameNanos { it } - start < FRESH_NANOS) Unit
+        armed.value = true
+    }
+    return armed
+}
 
 /**
  * A question: the title at the start, [text] and [content], then [leave] (quiet: changes nothing) beside [go]. [danger]: [go] takes
@@ -70,17 +92,25 @@ internal fun AskSheet(
     discard: Answer? = null,
     text: String? = null,
     modifier: Modifier = Modifier,
+    /** A card in the middle on a phone too: it has no way out that takes an animation, so Back and a tap outside act at once. */
+    atOnce: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val body: @Composable ColumnScope.() -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, content) }
-    if (isWide()) {
-        Dialog(onDismissRequest = onDismiss) {
+    val armed = rememberArmed(title)
+    val body: @Composable ColumnScope.() -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, armed, content) }
+    if (atOnce || isWide()) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(dismissOnClickOutside = armed.value)) {
             Surface(Modifier.widthIn(max = 480.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(top = Space.XL)) { body() }
             }
         }
     } else {
-        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // In the first moments a tap on the scrim and a swipe down leave the sheet where it is. (One function for the sheet's whole
+        // life: a new one would be a new sheet state.)
+        val now = rememberUpdatedState(armed)
+        val mayHide = remember { { value: SheetValue -> value != SheetValue.Hidden || now.value.value } }
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayHide)
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
             Column(Modifier.navigationBarsPadding().imePadding()) { body() }
         }
     }
@@ -97,6 +127,7 @@ internal fun ColumnScope.AskBody(
     discard: Answer? = null,
     text: String? = null,
     modifier: Modifier = Modifier,
+    armed: State<Boolean> = rememberArmed(title),
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     // One answer to one tap: a second one before the sheet is gone does nothing. (Answerable again after two frames, for a
@@ -110,7 +141,7 @@ internal fun ColumnScope.AskBody(
         }
     }
     fun once(a: Answer): () -> Unit = {
-        if (!answered) {
+        if (armed.value && !answered) {
             answered = true
             a.onClick()
         }

@@ -55,7 +55,8 @@ internal fun SrtSaveDialogs(ctrl: EditorController) {
         )
     }
     if (ctrl.srtWaiting) {
-        AskSheet(null, onDismiss = { ctrl.cancelSrt() }, leave = Answer(t("ביטול")) { ctrl.cancelSrt() }) {
+        // At once: a sheet that slid away first would let the wait end, and the file be saved, after it was cancelled.
+        AskSheet(null, onDismiss = { ctrl.cancelSrt() }, leave = Answer(t("ביטול")) { ctrl.cancelSrt() }, atOnce = true) {
             Text(t("מחכה לתרגום…"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(Tags.SRT_WAITING))
         }
     }

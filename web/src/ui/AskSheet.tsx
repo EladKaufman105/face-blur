@@ -2,7 +2,10 @@
 // text and real buttons. The answer that leaves is at the start and gets the focus; Escape and a tap outside are that answer too.
 import type { ComponentChildren } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+
+/** For this long after a question opens, the pointer answers nothing: the second tap of a double tap that opened it is not an answer. */
+const FRESH_MS = 400
 
 export type Answer = {
   text: string
@@ -39,7 +42,19 @@ export function AskSheet(p: {
   const busy = useRef(new Set<string>())
   // A double tap answers once: the same answer again before the sheet is gone does nothing. (Another answer works at once:
   // some leave the sheet open, as copying the crash report does.)
+  // The first moments of a question ([FRESH_MS]): no tap answers it, or closes it from outside. By the CSS (.ask-fresh) the sheet
+  // takes no pointer then (nothing looks different), and by the clock here. The keyboard answers at once.
+  const [fresh, setFresh] = useState(true)
+  const opened = useRef(0)
+  useLayoutEffect(() => {
+    opened.current = performance.now()
+    setFresh(true)
+    const h = setTimeout(() => setFresh(false), FRESH_MS)
+    return () => clearTimeout(h)
+  }, [p.cls, p.title])
+  const tooSoon = (e?: Event) => !!e && (e as MouseEvent).detail > 0 && performance.now() - opened.current < FRESH_MS
   const once = (key: string, f: () => void) => (e?: Event) => {
+    if (tooSoon(e)) { e!.preventDefault(); return }
     if (busy.current.has(key)) { e?.preventDefault(); return }
     busy.current.add(key)
     setTimeout(() => { busy.current.delete(key) }, 300)
@@ -50,11 +65,17 @@ export function AskSheet(p: {
   useLayoutEffect(() => {
     const from = document.activeElement
     const sheet = box.current!
-    if (!sheet.contains(document.activeElement)) (sheet.querySelector<HTMLElement>('input') ?? sheet.querySelector<HTMLElement>('.ask-leave'))?.focus({ preventScroll: true })
+    // The focus: a field to type in, else the answer that leaves (never a checkbox, and never the answer that goes on).
+    if (!sheet.contains(document.activeElement)) (sheet.querySelector<HTMLElement>('input:not([type=checkbox], [type=radio]), textarea') ?? sheet.querySelector<HTMLElement>('.ask-leave'))?.focus({ preventScroll: true })
     const key = (e: KeyboardEvent) => {
       // The top question alone answers the keys.
       const all = document.querySelectorAll('.ask-back')
       if (all[all.length - 1] !== back.current) return
+      // A key still held from opening the question (or from the answer before) does nothing.
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) { e.stopPropagation(); e.preventDefault(); return }
+      // No key reaches what is under the question (the editor's shortcuts): one from outside the sheet stops here, one from inside it
+      // at the backdrop below.
+      if (!back.current!.contains(e.target as Node)) e.stopPropagation()
       if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); once('dismiss', () => dismiss.current())() }
       else if (e.key === 'Tab') {
         const list = [...sheet.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input, summary')]
@@ -64,8 +85,12 @@ export function AskSheet(p: {
         else if (!e.shiftKey && (i < 0 || i === list.length - 1)) { e.preventDefault(); list[0].focus() }
       }
     }
+    const under = back.current!
+    const stop = (e: Event) => e.stopPropagation()
+    under.addEventListener('keydown', stop)
     addEventListener('keydown', key, true)
     return () => {
+      under.removeEventListener('keydown', stop)
       removeEventListener('keydown', key, true)
       if (from instanceof HTMLElement && from.isConnected) { try { from.focus({ preventScroll: true }) } catch {} }
     }
@@ -87,7 +112,7 @@ export function AskSheet(p: {
       <button type="button" class={`btn ${cls} ${a.cls ?? ''}`} disabled={a.disabled} onClick={once(cls, a.onClick)}>{a.text}</button>
     )
   return createPortal(
-    <div class={'sheet-back ask-back ' + (p.backCls ?? '')} ref={back} onClick={(e) => { if (e.target === e.currentTarget) once('dismiss', () => dismiss.current())() }}>
+    <div class={'sheet-back ask-back ' + (fresh ? 'ask-fresh ' : '') + (p.backCls ?? '')} ref={back} onClick={(e) => { if (e.target === e.currentTarget) once('dismiss', () => dismiss.current())(e) }}>
       <div class={'sheet ask ' + (p.cls ?? '')} ref={box} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
         {p.title && <h2 class="sheet-title" id={id + 't'}>{p.title}</h2>}
         <div class="sheet-body">

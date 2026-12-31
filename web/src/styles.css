@@ -595,6 +595,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
    the answer that leaves is at the bottom. Over any sheet. */
 .ask-back { z-index: 40; }
 .ask-back.crash-back { z-index: 60; }
+.ask-fresh > .sheet.ask { pointer-events: none; }
 .sheet.ask { display: flex; flex-direction: column; width: min(480px, 100%); gap: 12px; }
 .ask .sheet-title { margin: 0; }
 .ask .sheet-body { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; gap: var(--space-2); }
@@ -811,6 +812,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .tpl-cat-body .card > .section-title { display: none; }
 .tpl-cat-body .switch-row:first-child { margin-top: 0; }
 .tpl-foot { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.tpl-foot .btn { border-radius: var(--radius-card); }
+.tpl-foot .btn.tonal { border: 1px solid var(--outline); }
 .tpl-list { display: grid; gap: var(--space-2); }
 .tpl-item { background: var(--surface-2); border-radius: var(--radius-card); padding: var(--space-2); display: grid; gap: var(--space-1); }
 .tpl-item .tpl-canvas { flex: none; }

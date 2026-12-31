@@ -4,6 +4,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -102,6 +103,45 @@ class AskSheetTest {
         rule.waitForIdle()
         click("חכה ל-Wi-Fi")
         assertEquals(listOf("go", "leave"), answers)
+    }
+
+    /** The second tap of a double tap that opened the question comes as its answers appear: nothing answers for the first 400 ms. */
+    @Test
+    fun anAnswerInTheFirstMomentsDoesNothing() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Themed(ThemeMode.DARK) {
+                AskSheet(
+                    t("לשמור SRT בלי הסתרה?"),
+                    onDismiss = { answers += "dismiss" },
+                    leave = Answer(t("ביטול")) { answers += "leave" },
+                    go = Answer(t("שמור")) { answers += "go" },
+                )
+            }
+        }
+        rule.mainClock.advanceTimeBy(100)
+        click("שמור")
+        click("ביטול")
+        rule.mainClock.advanceTimeBy(200)
+        click("שמור")
+        assertEquals(emptyList<String>(), answers)
+        rule.mainClock.advanceTimeBy(300)
+        click("שמור")
+        assertEquals(listOf("go"), answers)
+    }
+
+    /** A wait that a cancel must end at once is a plain dialog: Back is its dismissal, with nothing to animate first. */
+    @Test
+    fun aWaitIsDismissedAtOnce() {
+        rule.setContent {
+            Themed(ThemeMode.DARK) {
+                AskSheet(null, onDismiss = { answers += "dismiss" }, leave = Answer(t("ביטול")) {}, atOnce = true) { Text(t("מחכה לתרגום…")) }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        assertEquals(listOf("dismiss"), answers)
     }
 
     @Test
