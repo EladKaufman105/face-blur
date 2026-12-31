@@ -2534,6 +2534,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                 <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping).replace('%%', '%') : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
                 <AnalysisStatsPanel open={detDebug && !!detStats} stats={detStats} video={detVideo} percent={Math.min(99, Math.floor(rerunProgress * 100))} elapsed={() => (performance.now() - detStarted.current) / 1000} />
                 <p class="small muted" style="margin:8px 0 0">{t('אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.')}</p>
+                {/* A blur can be placed by hand while the search runs. (With faces on the list, the button is in their card.) */}
+                {!analyzed && tracks.length === 0 && addBlurBtn}
               </>
             ) : (
               <>
@@ -2561,7 +2563,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {S('list') && <section class="card faces-card">
           <div class="mcard"><div class="mblock">
           <div class="faces-head">
-            <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+            <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted faces-count">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
             {addBlurBtn}
           </div>
           {tracks.length === 0 ? (
@@ -2612,7 +2614,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </section>}
 
         {S('look') && <details class="card more look-fold">
-          <summary><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
+          <summary><TuneIcon size={20} /><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>

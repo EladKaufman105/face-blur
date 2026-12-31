@@ -66,6 +66,9 @@ const fail = (m) => { throw new Error('FAIL ' + m) }
     await set(0.8)
     r = await row()
     if (r.text !== '80%' || r.v !== 0.8) fail('as transparent as it goes reads as 80%: ' + JSON.stringify(r))
+    // The stored number is still the opacity, the other way round from the one shown.
+    await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.endsWith('watermark') && Math.abs(JSON.parse(localStorage.getItem(k)).opacity - 0.2) < 1e-6))
+      .catch(() => fail('the stored opacity is not 0.2 after 80% transparency'))
     await p.screenshot({ path: `${out}/2_watermark.png` })
     console.log('ok: segments fall back to chips, a switch row is one switch, the watermark number is transparency')
   } finally {
