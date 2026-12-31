@@ -630,7 +630,7 @@ class TranslationDownloadTest {
         assertEquals(SubLang.BOTH, subsShowOf(saveAndLoad()))
         ctrl.subsShow = null
         ctrl.subsPicked = false
-        ctrl.changeTranslateTo(null)
+        ctrl.restoreTranslateTo("")
         val after = saveAndLoad()
         assertNull(subsShowOf(after))
         assertTrue(!after.optBoolean("subsPicked"))

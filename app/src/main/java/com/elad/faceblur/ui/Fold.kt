@@ -24,6 +24,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
@@ -43,12 +46,15 @@ internal fun Fold(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     value: String? = null,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    shape: Shape = MaterialTheme.shapes.medium,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.STATE), label = "fold")
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.medium,
+        shape = shape,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column {
@@ -65,6 +71,7 @@ internal fun Fold(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
             ) {
+                if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = iconTint)
                 // The name is measured first and is never crushed; a long value takes what is left and ends in "…".
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(

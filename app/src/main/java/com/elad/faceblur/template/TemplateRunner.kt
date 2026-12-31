@@ -33,7 +33,7 @@ object TemplateRunner {
             if (models == null || !models.isReady(models.runVariant(s.speechModel))) {
                 notes += t("מודל זיהוי הדיבור לא מוכן, אז לא נוצרו כתוביות")
             } else {
-                ctrl.setTranslateTransient(s.translate)
+                ctrl.setTranslateTransient(s.translate, s.translateTo)
                 // A subtitle run going in the background (the user's, of another video) is not ours to stop, or to wait for for hours:
                 // the batch refuses to start with it (MainViewModel.startBatch); if one started since, this video says so.
                 val other = com.elad.faceblur.subs.SubtitleJobs.current?.takeIf { it.running && it.coroutine?.isCancelled != true }

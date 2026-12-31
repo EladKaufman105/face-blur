@@ -281,7 +281,7 @@ class PanelButtonsShotsTest {
         // The rows are further down the page than a screen shows: each is scrolled to, then measured whole.
         fun rows(vararg texts: String) = texts.forEach { rule.onNodeWithText(it).performScrollTo(); assertRows(it) }
         rows(t("ייבוא קובץ SRT"))
-        if (cues) rows(t("כל הכתוביות"), t("עיצוב"), t("שמור כתוביות (SRT)"), t("הוסף כתובית"), t("זהה דוברים")) else rows(t("או כתוב כתוביות בעצמך"))
+        if (cues) rows(t("שמור כתוביות (SRT)"), t("זהה דוברים"), t("צור כתוביות מחדש")) else rows(t("או כתוב כתוביות בעצמך"))
     }
 
     @Test fun subtitlesMade() = subtitles("11-subtitles", cues = true)
@@ -293,7 +293,7 @@ class PanelButtonsShotsTest {
         rule.runOnIdle { ctrl.listEditor = true }
         rule.waitForIdle()
         shoot("13-subtitles-list")
-        assertRows(t("שמור כתוביות (SRT)"), t("הוסף כתובית כאן"), t("חפש והחלף"))
+        assertNamedPair(t("הוסף כתובית כאן"), t("חפש והחלף"))
     }
 
     // ------------------------------------------------------------------ the selection's panel

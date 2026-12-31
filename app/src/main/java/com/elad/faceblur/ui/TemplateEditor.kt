@@ -74,6 +74,7 @@ import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
 import com.elad.faceblur.pipeline.Watermark
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubPresets
 import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.template.BlurPart
@@ -159,7 +160,9 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
     var askRestore by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val dirty = draft != base || nameText != baseName
-    val canSave = (dirty || isNew) && nameText.isNotBlank()
+    // A translation with no language chosen yet isn't saved.
+    val untargeted = draft.subs?.let { it.create == true && it.translate == true && it.translateTo == "" } == true
+    val canSave = (dirty || isNew) && nameText.isNotBlank() && !untargeted
 
     // A built-in keeps its Hebrew name (shown translated) unless the user typed another.
     fun nameToSave(): String = if (draft.builtIn && nameText.trim() == templateName(draft)) draft.name else nameText.trim().take(60)
@@ -286,7 +289,7 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
             title = { Text(t("לשמור את השינויים?")) },
             text = { Text(t("עשית שינויים בתבנית שלא נשמרו.")) },
             confirmButton = {
-                TextButton(onClick = { askLeave = false; save() }, enabled = nameText.isNotBlank()) { Text(t("שמור")) }
+                TextButton(onClick = { askLeave = false; save() }, enabled = nameText.isNotBlank() && !untargeted) { Text(t("שמור")) }
             },
             dismissButton = {
                 Row {
@@ -374,7 +377,24 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
                 (if ((p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW) emptyList<Pair<String?, String>>()
                 else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
             ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
-            SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) { onChange(p.copy(translate = it)) }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val prefs = remember { com.elad.faceblur.models.ModelDownloads.get(context).prefs }
+            SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {
+                onChange(p.copy(translate = it, translateTo = p.translateTo ?: if (it) prefs.translateTarget.orEmpty() else null))
+            }
+            if (p.translate == true) {
+                // The language of the speech, where the template says it.
+                val from = p.language?.takeIf { SubLanguages.translatable(it) }
+                    ?: SubLanguages.HEBREW.takeIf { p.language == null && (p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW }
+                TranslateToRow(
+                    from,
+                    // (A template saved before the target was chosen: what automatic meant.)
+                    p.translateTo ?: SubLanguages.target(from ?: SubLanguages.HEBREW, null),
+                ) {
+                    prefs.updateTranslateTarget(it)
+                    onChange(p.copy(translateTo = it))
+                }
+            }
         }
         // The same style panel as the editor's: styles, fonts (imported too), colors, effect, size and position.
         Row(

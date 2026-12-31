@@ -30,6 +30,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -63,6 +64,8 @@ internal fun BleepFold(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
     hint: Boolean = true,
+    /** Its corners inside a card with other rows. */
+    shape: Shape? = null,
 ) {
     // What the closed section still says: how many, that the words show in the subtitles and that some have no subtitle (never out of view).
     val summary = listOfNotNull(
@@ -74,7 +77,8 @@ internal fun BleepFold(
         t("מוצגות בכתוביות").takeIf { count > 0 && !maskWords },
         t("%d בלי כתובית").format(orphans.size).takeIf { orphans.isNotEmpty() },
     ).joinToString(" · ")
-    Fold(t("צפצוף\u200E"), open, { onOpen(!open) }, modifier.testTag(Tags.BLEEP_FOLD), value = summary.ifEmpty { null }) {
+    Fold(t("צפצוף\u200E"), open, { onOpen(!open) }, modifier.testTag(Tags.BLEEP_FOLD), value = summary.ifEmpty { null },
+        icon = AppIcons.Waveform, iconTint = Feature.SUBTITLES.tint, shape = shape ?: MaterialTheme.shapes.medium) {
         if (hint) {
             Text(
                 t("כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט."),
@@ -121,7 +125,7 @@ internal fun bleepCount(ctrl: EditorController): Int = ctrl.model.bleepedSet().s
 
 /** [BleepFold] on the editor's own words. */
 @Composable
-internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier, hint: Boolean = true) {
+internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier, hint: Boolean = true, shape: Shape? = null) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val a = ctrl.audio
     BleepWatch(ctrl)
@@ -139,6 +143,7 @@ internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier
         onClear = ctrl::clearBleeps,
         modifier = modifier,
         hint = hint,
+        shape = shape,
     )
 }
 

@@ -30,7 +30,6 @@ import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
-import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.project.projectFields
@@ -75,10 +74,13 @@ class TimingControlsTest {
 
     private var hebrew by mutableStateOf(true)
 
+    /** The list, with "Split and timing" open. */
     private fun show(ctrl: EditorController) {
+        ctrl.listEditor = true
+        ctrl.splitFoldOpen = true
         rule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                EditorTheme { androidx.compose.runtime.key(hebrew) { SubtitlesPanel(ctrl, ExportOptions(), {}) } }
+                EditorTheme { androidx.compose.runtime.key(hebrew) { AllSubtitlesPanel(ctrl) } }
             }
         }
         rule.waitForIdle()

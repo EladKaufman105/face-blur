@@ -263,8 +263,6 @@ class EditorController(
         val was = panel
         panel = if (open) p else if (panel == p) null else panel
         if (was != panel) {
-            // Quick bleep is a mode of one visit to the list.
-            if (was == EditorPanel.LIST) quickBleep = false
             // Each visit opens the bleeps section again when it holds a word with no subtitle.
             seenOrphans = emptySet()
             if (was == EditorPanel.VOICE) SfxPlayer.stop()
@@ -324,7 +322,14 @@ class EditorController(
         private set
 
     /** What subtitles are translated into: "he", "en", "ar" or "ru"; null: English (Hebrew for English speech). This session only. */
-    var translateTo by mutableStateOf<String?>(null)
+    var translateTo by mutableStateOf(prefs?.translateTarget)
+        private set
+
+    /**
+     * A project or a template saved when the target could be left "automatic": it translates as that did (English, and
+     * English speech to Hebrew) until a language is chosen.
+     */
+    var translateAuto by mutableStateOf(false)
         private set
     private var pendingTextSnapshot = false
     private var subsJob: Job? = null
@@ -339,6 +344,9 @@ class EditorController(
     /** The line of the subtitles list that is open for editing (kept here: it stays open over a layout change and a visit elsewhere). */
     var openLineId by mutableStateOf<Int?>(null)
     /** The bleep settings at the top of the list are open. */
+    /** "Split and timing" at the top of the text list is open. */
+    var splitFoldOpen by mutableStateOf(false)
+
     var bleepFoldOpen by mutableStateOf(false)
     /** The bleep settings are to be opened and scrolled into view (the list or Subtitles > Create takes it). */
     var bleepReveal by mutableStateOf(false)
@@ -348,12 +356,6 @@ class EditorController(
     var lineReveal by mutableIntStateOf(0)
         private set
 
-    fun showBleeps() {
-        bleepFoldOpen = true
-        bleepReveal = true
-    }
-    /** In the open line every tap on a word bleeps it (or takes its bleep off); it stays on from line to line. */
-    var quickBleep by mutableStateOf(false)
     /** Bleeps and robot sound for the player, rebuilt on changes (read on the audio thread). */
     @Volatile var voiceDsp: VoiceDsp? = null
         private set
@@ -984,8 +986,12 @@ class EditorController(
     val context: Context? get() = appContext
 
     /** Whether new subtitles are translated, for this session only (a template's choice; not remembered). */
-    fun setTranslateTransient(v: Boolean) {
+    fun setTranslateTransient(v: Boolean, target: String? = null) {
         translateOnCreate = v
+        if (v) {
+            translateTo = target?.takeIf { SubLanguages.translatable(it) }
+            translateAuto = translateTo == null
+        }
     }
 
     /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
@@ -1104,7 +1110,10 @@ class EditorController(
                     return@launch
                 }
                 if (!sidePanels) subsSheet = false
-                if (translateOnCreate) {
+                if (translateOnCreate && !translateAuto && (translateTo == null || translateTo == spokenLanguage)) {
+                    // Nothing was chosen that this speech can be translated into.
+                    notice = t("נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.").format(r.lines.size)
+                } else if (translateOnCreate) {
                     notice = t("נוצרו %d כתוביות. מתרגם…").format(r.lines.size)
                     translateMissing()
                 } else {
@@ -3048,10 +3057,31 @@ class EditorController(
         if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
     }
 
-    /** Picks what subtitles are translated into (null: English, or Hebrew for English speech). */
-    fun changeTranslateTo(v: String?) {
-        translateTo = v?.takeIf { SubLanguages.translatable(it) }
+    /** The person picks what subtitles are translated into; remembered for the next video. */
+    fun changeTranslateTo(v: String) {
+        if (!SubLanguages.translatable(v)) return
+        translateTo = v
+        translateAuto = false
+        prefs?.updateTranslateTarget(v)
     }
+
+    /** The language shown chosen for speech in [from] (null: not known); null: none is, so there is nothing to translate into. */
+    fun chosenTarget(from: String?): String? =
+        if (translateAuto) SubLanguages.target(from ?: SubLanguages.HEBREW, null) else translateTo?.takeIf { it != from }
+
+    /** What a saved project keeps: a language, "" for the old automatic, "none" for not chosen. */
+    val savedTranslateTo: String get() = translateTo ?: if (translateAuto) "" else "none"
+
+    fun restoreTranslateTo(saved: String) {
+        translateAuto = saved.isEmpty()
+        translateTo = if (translateAuto) null else saved.takeIf { SubLanguages.translatable(it) } ?: prefs?.translateTarget
+    }
+
+    /** The language most of the subtitles are spoken in (null: there are none). */
+    val spokenLanguage: String?
+        get() = model.cues.map { c ->
+            c.src.takeIf { SubLanguages.translatable(it) } ?: SubLanguages.scriptLang(c.srcText)
+        }.filter { SubLanguages.translatable(it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 
     fun changeTranslateOnCreate(v: Boolean) {
         translateOnCreate = v

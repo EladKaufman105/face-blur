@@ -70,6 +70,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -200,7 +201,7 @@ private fun SplitUnit(byChars: Boolean, width: Dp, style: TextStyle, onPick: (Bo
 }
 
 /** What a chip says to a screen reader: its number alone doesn't name the unit. */
-private fun lengthName(rule: SplitRule): String = when {
+internal fun lengthName(rule: SplitRule): String = when {
     rule.isSentence -> t("משפט שלם")
     rule.chars > 0 -> tc(rule.chars, "עד %d תווים")
     rule.words == 1 -> t("עד מילה אחת")
@@ -319,7 +320,7 @@ private fun LengthRow(
 
 /**
  * The one page that edits subtitle words (Subtitles > Text, the web's list): a lazy list of compact lines; a tap opens one line alone,
- * to edit its text, cut and bleep its words, split, merge or delete it. The bleep settings and saving the SRT are at its top.
+ * to edit its text, cut and bleep its words, split, merge or delete it. The list's tools are all above the lines.
  * Each line reads only what it shows, so typing and playing draw again only the lines that change.
  */
 @Composable
@@ -354,8 +355,6 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reduced = reducedMotion()
-    val saveSrt = rememberSrtSave(ctrl)
-    val saveEditCopy = rememberSrtEditCopy(ctrl)
     suspend fun show(index: Int) {
         if (reduced) list.scrollToItem(index + LIST_HEAD) else list.animateScrollToItem(index + LIST_HEAD)
     }
@@ -399,83 +398,62 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                 contentPadding = PaddingValues(start = Space.L, end = Space.L, bottom = Space.L),
                 verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
-                // One item above the lines, so the list's own actions scroll away with them (LIST_HEAD).
+                // One item above the lines, so the list's own tools scroll away with them (LIST_HEAD).
                 item(key = "head") {
-                    ListHead(ctrl, ids.size, titled, saveSrt, saveEditCopy)
+                    ListHead(ctrl, ids.size, titled, findOpen, { findOpen = !findOpen }) {
+                        val id = ctrl.addCueHere(dialog = false)
+                        // The new line is not selected on the timeline: the list is where it is edited.
+                        ctrl.selectCue(null)
+                        val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
+                        if (i >= 0) scope.launch { show(i) }
+                    }
                 }
                 items(ids, key = { it }, contentType = { "line" }) { id ->
                     if (ctrl.openLineId == id) OpenLineItem(ctrl, id, style, speakers) else LineItem(ctrl, id, style, speakers, nowId)
-                }
-                item(key = "tools") {
-                    // Space.M between the blocks (and from the last line: the list's Space.S and this).
-                    Column(Modifier.padding(top = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                        PanelActions {
-                            ActionItem(
-                                Icons.Filled.Add, t("הוסף כתובית כאן"),
-                                {
-                                    val id = ctrl.addCueHere(dialog = false)
-                                    // The new line is not selected on the timeline: the list is where it is edited.
-                                    ctrl.selectCue(null)
-                                    val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
-                                    if (i >= 0) scope.launch { show(i) }
-                                },
-                                Modifier.testTag(Tags.LINE_ADD), tint = Feature.SUBTITLES.tint,
-                            )
-                            ActionItem(Icons.Filled.Search, t("חפש והחלף"), { findOpen = !findOpen }, opens = !findOpen, on = findOpen, tint = Feature.SUBTITLES.tint)
-                        }
-                        if (findOpen) FindReplace(ctrl)
-                        SplitControls(ctrl)
-                        if (!ctrl.subsBusy) SrtImportButton(ctrl)
-                    }
                 }
             }
         }
     }
 }
 
-/** The list's top: its name and count, what a tap does, the bleep settings and saving the SRT. */
+/** The list's top: its name and count, what a tap does, the bleep settings, how it is split and timed, adding and finding. */
 @Composable
-private fun ListHead(ctrl: EditorController, count: Int, titled: Boolean, saveSrt: () -> Unit, saveEditCopy: () -> Unit) {
+private fun ListHead(ctrl: EditorController, count: Int, titled: Boolean, findOpen: Boolean, onFind: () -> Unit, onAdd: () -> Unit) {
     val anyWords by remember(ctrl) {
         derivedStateOf {
             ctrl.version
             ctrl.model.words.isNotEmpty() || ctrl.model.bleeps.isNotEmpty()
         }
     }
-    val bleeped by remember(ctrl) {
-        derivedStateOf {
-            ctrl.version
-            ctrl.model.bleeps.isNotEmpty()
-        }
-    }
-    val shows by remember(ctrl) {
-        derivedStateOf {
-            ctrl.version
-            ctrl.srtShowsBleeps
-        }
-    }
-    ListTop(count, titled, shows, bleeped, ctrl.subsBusy, saveSrt, saveEditCopy) { if (anyWords) BleepSettings(ctrl) }
+    ListTop(
+        count, titled, findOpen, onAdd, onFind,
+        find = { FindReplace(ctrl) },
+        bleeps = if (anyWords) ({ BleepSettings(ctrl, shape = RectangleShape) }) else null,
+        split = {
+            val rule = ctrl.split
+            Fold(
+                t("חלוקה ותזמון"), ctrl.splitFoldOpen, { ctrl.splitFoldOpen = !ctrl.splitFoldOpen }, Modifier.testTag(Tags.SPLIT_FOLD),
+                value = lengthName(rule), icon = AppIcons.Tune, iconTint = Feature.SUBTITLES.tint, shape = RectangleShape,
+            ) { SplitControls(ctrl) }
+        },
+    )
 }
 
-/**
- * [ListHead] on plain values. [shows]: the SRT shows the bleeped words (said on its button); [bleeped]: words are bleeped, so a masked
- * file has stars and a copy for editing is offered.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** [ListHead] on plain values. [bleeps] null: the video has no words to bleep. */
 @Composable
 internal fun ListTop(
     count: Int,
     /** The list's name is shown here (the panel's header shows tabs instead). */
     titled: Boolean,
-    shows: Boolean,
-    bleeped: Boolean,
-    busy: Boolean,
-    saveSrt: () -> Unit,
-    saveEditCopy: () -> Unit,
-    bleeps: @Composable () -> Unit,
+    findOpen: Boolean,
+    onAdd: () -> Unit,
+    onFind: () -> Unit,
+    find: @Composable () -> Unit,
+    bleeps: (@Composable () -> Unit)?,
+    split: @Composable () -> Unit,
 ) {
-    // The gap over it is the header's; Space.M between its blocks, and to the first line (the list's Space.S and this).
-    Column(Modifier.fillMaxWidth().padding(bottom = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    // The gap over it is the header's; Space.S between its blocks, and to the first line (the list's Space.S and this).
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         if (titled) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("הטקסט"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
@@ -486,20 +464,16 @@ internal fun ListTop(
             Text(t("הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             if (!titled) Text(ltr("$count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        bleeps()
-        // The subtitles as .srt files now, without exporting: the masked file, and quietly (when words are bleeped) a copy for editing.
+        // One card of folded rows.
         PanelActions {
-            ActionItem(
-                AppIcons.Download, if (shows) t("שמור כתוביות (SRT, בלי הסתרה)") else t("שמור כתוביות (SRT)"), saveSrt,
-                Modifier.testTag(Tags.SRT_SAVE), enabled = !busy, tint = Feature.SUBTITLES.tint,
-            )
-            if (bleeped && !shows) {
-                ActionItem(
-                    AppIcons.Download, t("שמור SRT לעריכה, בלי הסתרה"), saveEditCopy, Modifier.testTag(Tags.SRT_EDIT),
-                    enabled = !busy, tint = Feature.SUBTITLES.tint,
-                )
-            }
+            bleeps?.invoke()
+            split()
         }
+        PanelPair {
+            PanelButton(t("הוסף כתובית כאן"), onAdd, Modifier.testTag(Tags.LINE_ADD), onCard = true, icon = Icons.Filled.Add, iconTint = Feature.SUBTITLES.tint)
+            PanelButton(t("חפש והחלף"), onFind, Modifier.testTag(Tags.FIND_OPEN), on = findOpen, tint = Feature.SUBTITLES.tint, onCard = true, icon = Icons.Filled.Search)
+        }
+        if (findOpen) find()
     }
 }
 
@@ -579,7 +553,6 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
             onText = { spoken, translation -> ctrl.typeCueText(id, spoken, translation) },
             onCutWord = ctrl::toggleCutRecorded,
             onBleepWord = { ctrl.toggleBleepWord(it) },
-            onQuick = { ctrl.quickBleep = it },
             onSplit = { ctrl.splitCueAtCaret(id, it) },
             onMerge = { ctrl.mergeCueWithNext(id) },
             onDelete = {
@@ -594,7 +567,6 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
         LooseTimesNotice(ctrl)
         OpenLine(
             d,
-            ctrl.quickBleep,
             actions,
             speaker = if (speakers > 1) ({ SpeakerButton(d.line.speaker, style) { ctrl.setSpeaker(id, it) } }) else null,
         )
@@ -686,6 +658,7 @@ internal fun CueField(
     onFocusState: (Boolean) -> Unit = {},
     textStyle: TextStyle? = null,
     background: Color? = null,
+    textColor: Color? = null,
     onChange: (String) -> Unit,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
@@ -710,7 +683,7 @@ internal fun CueField(
                 if (nv.text != text) onChange(nv.text)
             },
             textStyle = style.copy(
-                color = colors.onSurface,
+                color = textColor ?: colors.onSurface,
                 textDirection = if (rtl == null) TextDirection.Content else if (rtl) TextDirection.Rtl else TextDirection.Ltr,
             ),
             cursorBrush = SolidColor(colors.primary),

@@ -37,7 +37,7 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .put("safeZone", JSONObject().put("on", safeZoneOn).put("platform", safePlatform.name).put("mirrored", safeMirrored))
     // What the subtitles are translated into (kept so "complete translation" after reopening keeps the language).
     // (Saving keeps the fields it isn't given: a choice that was taken back is written as "".)
-    .put("translateTo", translateTo.orEmpty())
+    .put("translateTo", savedTranslateTo)
     // Which subtitles this video shows, when it has a choice of its own, and whether the person picked it.
     .put("subsShow", subsShow?.name.orEmpty())
     .put("subsPicked", subsPicked)

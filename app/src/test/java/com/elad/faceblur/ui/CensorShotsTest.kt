@@ -117,7 +117,7 @@ class CensorShotsTest {
         rule.waitForIdle()
     }
 
-    private val actions = LineActions({}, {}, {}, {}, { _, _ -> }, {}, { false }, {}, {}, {}, {})
+    private val actions = LineActions({}, {}, {}, {}, { _, _ -> }, {}, { false }, {}, {}, {})
 
     private fun shoot(state: State, lang: Lang, size: String, scale: Float = 1f, lightTheme: Boolean = false) {
         val ctrl = controller(state)
@@ -126,7 +126,6 @@ class CensorShotsTest {
             val d = openLineData(ctrl, id)!!
             OpenLine(
                 if (state == State.TRANSLATING) d.copy(translate = EditorController.LineTranslate.RUNNING, hidden = HiddenKind.TRANSLATING) else d,
-                quick = false,
                 actions,
             )
         }

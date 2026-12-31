@@ -38,12 +38,11 @@ class LineEditTest {
         words = listOf(WordData(0, "שלום", cut = false, beeped = false), WordData(1, "לכולם", cut = true, beeped = true)), allCut = false,
     )
     private val done = ArrayList<String>()
-    private var quick by mutableStateOf(false)
 
     private fun actions() = LineActions(
         onClose = { done += "close" }, onSeek = { done += "seek" }, onCutLine = { done += "cutLine" }, onTextFocus = {},
         onText = { s, tr -> done += "text:$s|$tr" }, onCutWord = { done += "cut:$it" }, onBleepWord = { done += "bleep:$it"; false },
-        onQuick = { quick = it }, onSplit = { done += "split" }, onMerge = { done += "merge" }, onDelete = { done += "delete" },
+        onSplit = { done += "split" }, onMerge = { done += "merge" }, onDelete = { done += "delete" },
     )
 
     private fun tap(tag: String) {
@@ -52,7 +51,7 @@ class LineEditTest {
     }
 
     private fun setOpen() {
-        rule.setContent { EditorTheme { Column(Modifier.verticalScroll(rememberScrollState())) { OpenLine(open, quick, actions()) } } }
+        rule.setContent { EditorTheme { Column(Modifier.verticalScroll(rememberScrollState())) { OpenLine(open, actions()) } } }
     }
 
     @Test fun aWordIsAFingersTarget() {
@@ -97,13 +96,20 @@ class LineEditTest {
         assertEquals(listOf("cut:0", "bleep:0"), done)
     }
 
-    @Test fun quickBleepTurnsEveryTapIntoABleep() {
+    /** One bar: the line's actions, or a chosen word's in their place. */
+    @Test fun aChosenWordTakesTheLinesPlaceInTheBar() {
         setOpen()
-        tap(Tags.QUICK_BLEEP)
+        val line = listOf(Tags.LINE_SPLIT, Tags.LINE_MERGE, Tags.LINE_CUT, Tags.LINE_DELETE)
+        for (tag in line) rule.onNodeWithTag(tag).assertExists()
         tap(Tags.word(0))
-        tap(Tags.word(1))
-        assertEquals(listOf("bleep:0", "bleep:1"), done)
+        for (tag in line) rule.onNodeWithTag(tag).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.ACT_CUT).assertExists()
+        rule.onNodeWithTag(Tags.ACT_BEEP).assertExists()
+        // Another tap on it lets it go, and no tap bleeps by itself.
+        tap(Tags.word(0))
+        for (tag in line) rule.onNodeWithTag(tag).assertExists()
         rule.onNodeWithTag(Tags.ACT_BEEP).assertDoesNotExist()
+        assertTrue(done.isEmpty())
     }
 
     @Test fun theOpenLineHoldsTheLineActions() {

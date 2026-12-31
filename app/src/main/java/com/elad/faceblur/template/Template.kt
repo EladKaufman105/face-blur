@@ -51,6 +51,8 @@ data class SubsPart(
     /** "he", "ar", "en", "ru" or "auto" (the model's own by default). */
     val language: String? = null,
     val translate: Boolean? = null,
+    /** What to translate into; null: saved before it was chosen (automatic). "": not chosen yet (only while edited). */
+    val translateTo: String? = null,
     val style: SubtitleStyle? = null,
     val splitWords: Int? = null,
     val splitChars: Int? = null,
@@ -143,6 +145,7 @@ data class Template(
                 s.model?.let { put("model", it.name) }
                 s.language?.let { put("language", it) }
                 s.translate?.let { put("translate", it) }
+                s.translateTo?.takeIf { it.isNotEmpty() }?.let { put("translateTo", it) }
                 s.style?.let { put("style", it.toJson()) }
                 s.splitWords?.let { put("splitWords", it) }
                 s.splitChars?.let { put("splitChars", it) }
@@ -198,6 +201,7 @@ data class Template(
                         // Persian isn't offered any more: a template saved with it detects the language.
                         language = if (s.has("language")) s.optString("language").let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.AUTO else it } else null,
                         translate = s.boolOrNull("translate"),
+                        translateTo = s.optString("translateTo").takeIf { SubLanguages.translatable(it) },
                         style = if (s.has("style")) SubtitleStyle.fromJson(s.optString("style")) else null,
                         splitWords = s.intOrNull("splitWords"),
                         splitChars = s.intOrNull("splitChars"),
@@ -242,6 +246,7 @@ data class TemplateSettings(
     val speechModel: SpeechModel = SpeechModel.HEBREW,
     val language: String = SpeechModel.HEBREW.language,
     val translate: Boolean = false,
+    val translateTo: String? = null,
     val subStyle: SubtitleStyle = SubtitleStyle(),
     val split: SplitRule = SplitRule(),
     val noGaps: Boolean = false,
@@ -320,6 +325,7 @@ fun Template.applyTo(base: TemplateSettings): TemplateSettings {
             speechModel = model,
             language = p.language ?: if (p.model != null) model.language else s.language,
             translate = p.translate ?: s.translate,
+            translateTo = if (p.translate != null) p.translateTo?.takeIf { SubLanguages.translatable(it) } else s.translateTo,
             subStyle = p.style ?: s.subStyle,
             split = SplitRule(p.splitWords ?: s.split.words, p.splitChars ?: s.split.chars),
             noGaps = p.noGaps ?: s.noGaps,
@@ -360,7 +366,7 @@ fun TemplateSettings.toTemplate(id: String, name: String, keep: Set<TemplateCate
         // Written only when on: the other templates' files stay as they were.
         (selfie && !sensitive && !fast).takeIf { it },
     ),
-    subs = SubsPart(createSubs, speechModel, language, translate, subStyle, split.words, split.chars, export.subs, export.saveSrt, noGaps = noGaps),
+    subs = SubsPart(createSubs, speechModel, language, translate, translateTo, subStyle, split.words, split.chars, export.subs, export.saveSrt, noGaps = noGaps),
     voice = VoicePart(audio.copy(gainDb = 0f)),
     cuts = CutsPart(cutSilences, minPauseMs, cutFillers),
     background = background,

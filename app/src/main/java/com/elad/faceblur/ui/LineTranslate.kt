@@ -14,12 +14,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -67,9 +74,9 @@ internal fun hiddenKindOf(says: Boolean, persian: Boolean, coming: Boolean = fal
 }
 
 internal fun hiddenText(kind: HiddenKind): String = when (kind) {
-    HiddenKind.ASK -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, והצג אותו.")
+    HiddenKind.ASK -> t("התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה.")
     HiddenKind.SAYS -> t("התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.")
-    HiddenKind.ASK_PERSIAN -> t("התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, ואז אפשר להציג אותו.")
+    HiddenKind.ASK_PERSIAN -> t("התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה. אין תרגום מפרסית.")
     HiddenKind.SAYS_PERSIAN -> TranslationNotes.persianHidden()
     HiddenKind.UNKNOWN -> t("התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. תרגם שוב, או בטל את הצפצוף הזה.")
     HiddenKind.UNKNOWN_PERSIAN -> t("התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. אין תרגום מפרסית, אז בטל את הצפצוף הזה.")
@@ -104,12 +111,37 @@ internal fun TranslationLabelRow(state: LineTranslate, onTranslate: () -> Unit, 
 
 private val ButtonHeight = 40.dp
 
+/**
+ * The open line's "Translate", an icon beside the translation, showing that it runs. Its room is always kept (nothing there when
+ * there is nothing to translate), so the text doesn't move under the finger while typing.
+ */
+@Composable
+internal fun TranslateIconButton(state: LineTranslate, onTranslate: () -> Unit, modifier: Modifier = Modifier) {
+    if (state == LineTranslate.HIDDEN) {
+        Spacer(modifier.size(MinTouch))
+        return
+    }
+    val running = state == LineTranslate.RUNNING
+    val name = if (running) t("מתרגם…") else t("תרגם")
+    OutlinedIconButton(
+        onClick = onTranslate,
+        enabled = state == LineTranslate.READY,
+        shape = PanelCorners,
+        modifier = modifier.testTag(Tags.LINE_TRANSLATE).size(MinTouch).padding(4.dp).semantics { contentDescription = name },
+    ) {
+        if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Feature.SUBTITLES.tint)
+        else Icon(AppIcons.Translate, null, Modifier.size(20.dp), tint = if (state == LineTranslate.READY) Feature.SUBTITLES.tint else LocalContentColor.current)
+    }
+}
+
 /** Under a hidden translation: why, and where it may be, "I checked, show it". */
 @Composable
 internal fun HiddenTranslation(kind: HiddenKind, onApprove: () -> Unit, modifier: Modifier = Modifier, boxed: Boolean = false) {
     if (boxed) {
+        // With large text or a narrow screen the button goes under the words.
+        val roomy = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 340f
         WarnBox(
-            hiddenText(kind), modifier,
+            hiddenText(kind), modifier, beside = roomy,
             action = if (!kind.canApprove) null else {
                 { SmallButton(t("בדקתי, להציג"), onApprove, Modifier.testTag(Tags.LINE_APPROVE)) }
             },

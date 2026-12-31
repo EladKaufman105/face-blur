@@ -377,7 +377,14 @@ internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier =
 
 /** Check this: something the result may miss or may show. Always in view where it applies; [action] is what to do about it. */
 @Composable
-internal fun WarnBox(text: String, modifier: Modifier = Modifier, textModifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+internal fun WarnBox(
+    text: String,
+    modifier: Modifier = Modifier,
+    textModifier: Modifier = Modifier,
+    /** [action] beside the text, at its end (a short text), not under it. */
+    beside: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier
@@ -391,7 +398,11 @@ internal fun WarnBox(text: String, modifier: Modifier = Modifier, textModifier: 
             Icon(Icons.Filled.Warning, null, Modifier.size(20.dp), tint = colors.onTertiaryContainer)
             Spacer(Modifier.width(Space.S))
             Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = colors.onTertiaryContainer, modifier = textModifier.weight(1f))
+            if (beside && action != null) {
+                Spacer(Modifier.width(Space.S))
+                action()
+            }
         }
-        action?.invoke()
+        if (!beside) action?.invoke()
     }
 }

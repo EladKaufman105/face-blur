@@ -139,12 +139,19 @@ class LineEditShotsTest {
         allCut = false,
     )
 
-    private val actions = LineActions({}, {}, {}, {}, { _, _ -> }, {}, { false }, {}, {}, {}, {})
+    private val actions = LineActions({}, {}, {}, {}, { _, _ -> }, {}, { false }, {}, {}, {})
 
     @Composable
     private fun Bleeps(open: Boolean) = BleepFold(
         count = 2, tone = true, maskWords = true, orphans = if (open) listOf(OrphanWord(9, "סיסמה", 21_000)) else emptyList(),
         open = open, onOpen = {}, onTone = {}, onMaskWords = {}, onRestore = {}, onRemoveOrphans = {}, onClear = {},
+    )
+
+    @Composable
+    private fun Top(bleepsOpen: Boolean) = ListTop(
+        5, titled = false, findOpen = false, onAdd = {}, onFind = {}, find = {},
+        bleeps = { Bleeps(open = bleepsOpen) },
+        split = { Fold(t("חלוקה ותזמון"), false, {}, value = t("משפט שלם")) {} },
     )
 
     @Composable
@@ -162,7 +169,7 @@ class LineEditShotsTest {
 
     @Composable
     private fun Lines() = Panel(t("הטקסט")) {
-        ListTop(5, titled = false, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = false) }
+        Top(bleepsOpen = false)
         sampleLines().forEach { LineRow(it, now = it.id == 2, onOpen = {}) }
     }
 
@@ -173,14 +180,14 @@ class LineEditShotsTest {
                 Scene.LINES -> Lines()
                 Scene.OPEN -> Panel(t("הטקסט")) {
                     OpenLineWarning(2)
-                    OpenLine(openData(warn = true), quick = false, actions)
+                    OpenLine(openData(warn = true), actions)
                     LineRow(sampleLines()[2], now = false, onOpen = {})
                 }
                 Scene.WORD -> Panel(t("הטקסט")) {
-                    OpenLine(openData(warn = false), quick = false, actions)
+                    OpenLine(openData(warn = false), actions)
                 }
                 Scene.FOLD -> Panel(t("הטקסט")) {
-                    ListTop(5, titled = false, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = true) }
+                    Top(bleepsOpen = true)
                 }
                 Scene.SPEECH -> Panel(t("כתוביות")) {
                     OptionRows(

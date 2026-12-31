@@ -577,7 +577,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The settings as they stand now, for a batch's template to lay over. */
     private fun currentSettings() = TemplateSettings(
         mode = mode, strength = strength, padding = padding, sensitive = sensitive, fast = fast, selfie = selfie, sensitivity = sensitivity,
-        translate = prefs.subsTranslate, subStyle = prefs.subStyle, export = prefs.export,
+        translate = prefs.subsTranslate, translateTo = prefs.translateTarget, subStyle = prefs.subStyle, export = prefs.export,
     )
 
     /** The packs applying template [id] to [ctrl] needs, beside the faces (subtitles, people), and doesn't have. */
@@ -609,7 +609,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = templates.find(id)?.let { templateSteps(ctrl, templates.usable(it, ArrayList())) }
         // (Without a ready speech model no subtitles are made, so nothing to translate.)
         val speaks = s != null && ctrl.models?.let { it.isReady(it.runVariant(s.speechModel)) } == true
-        val packs = if (speaks) BatchTranslation.packs(s!!, ctrl.translateTo).filter { !modelStore.isUsable(it) } else emptyList()
+        val packs = if (speaks) BatchTranslation.packs(s!!).filter { !modelStore.isUsable(it) } else emptyList()
         if (packs.isEmpty()) return startTemplate(ctrl, id)
         templateAsking = editorScope.launch {
             val downloads = com.elad.faceblur.models.ModelDownloads.get(getApplication())
@@ -685,6 +685,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             createSubs = ctrl.model.cues.isNotEmpty(),
             speechModel = model, language = model.language,
             translate = ctrl.translateOnCreate,
+            translateTo = ctrl.translateTo,
             subStyle = subtitleStyle,
             split = ctrl.split,
             noGaps = ctrl.subTiming.noGaps,
@@ -929,7 +930,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 when (val st = j.opt("stabilize")) { is Boolean -> if (st) 2 else 0; is Number -> st.toInt(); else -> 0 },
                 com.elad.faceblur.project.subTimingOf(j),
             )
-            ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
+            ctrl.restoreTranslateTo(j.optString("translateTo"))
             ctrl.subsShow = com.elad.faceblur.project.subsShowOf(j)
             ctrl.subsPicked = j.optBoolean("subsPicked")
             j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }
