@@ -80,6 +80,8 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
     const early = await p.evaluate(() => window.__asked > 0 && window.__down - window.__asked < 470)
     return { x, y, early }
   }
+  // A pointer's click (detail 1) with no pointer events before it.
+  const click = (sel) => p.evaluate((sel) => { document.querySelector(sel).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })) }, sel)
   const answer = async (sel) => { await p.click(sel); await p.waitForSelector('.ask-back', { state: 'detached' }) }
   try {
     await p.goto(url)
@@ -141,6 +143,42 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
     }
     if (proved < 9) fail(`only ${proved} of ${HOLDS.length} held presses went down in time to prove anything`)
 
+    // One limit: a finger that goes down as soon as the question is old enough answers it (it does not close it as "Cancel").
+    {
+      let near = false, box
+      for (let i = 0; i < 12 && !near; i++) {
+        await watch()
+        const before = downloads
+        await p.evaluate(() => document.querySelector('.srt-download').click())
+        await p.waitForSelector('.srt-ask')
+        box ??= await p.locator('.srt-ask-yes').boundingBox()
+        await p.waitForFunction(() => performance.now() - window.__asked >= 501, null, { polling: 1 })
+        const x = box.x + box.width / 2, y = box.y + box.height / 2
+        await finger('touchStart', x, y)
+        await finger('touchEnd')
+        await p.waitForTimeout(700)
+        const after = await p.evaluate(() => window.__down - window.__asked)
+        // (The first time the box is measured after the question came, so that one may be late.)
+        if (after < 500) continue
+        if (downloads !== before + 1 || (await count('.srt-ask'))) fail(`a finger down ${Math.round(after)} ms after the question did not answer it`)
+        near = after < 530
+      }
+      if (!near) fail('no press went down 500 to 530 ms after the question')
+    }
+
+    // A click that had no pointerdown (some assistive tools): nothing in the first moments, an answer after them.
+    {
+      const before = downloads
+      await p.evaluate(() => document.querySelector('.srt-download').click())
+      await p.waitForSelector('.srt-ask')
+      await click('.srt-ask-yes')
+      await p.waitForTimeout(700)
+      if (downloads !== before || (await count('.srt-ask')) !== 1) fail('a click with no pointerdown answered a question just asked')
+      const [d] = await Promise.all([p.waitForEvent('download'), click('.srt-ask-yes')])
+      if (!d) fail('no file')
+      await p.waitForSelector('.srt-ask', { state: 'detached' })
+    }
+
     // A finger that was down before the question was there, lifted long after: not an answer either.
     {
       const before = downloads
@@ -150,6 +188,7 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
       await p.keyboard.press('Enter')
       await p.waitForSelector('.srt-ask')
       await p.waitForTimeout(700)
+      await click('.srt-ask-yes') // (no pointerdown of its own, and the question came under a finger)
       await finger('touchEnd')
       await p.waitForTimeout(600)
       if (downloads !== before || (await count('.srt-ask')) !== 1) fail('a finger down since before the question answered it')

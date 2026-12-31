@@ -985,3 +985,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The game: "Another round" may show the pause card for one frame. [app] (`ui/egg/EggScreen.kt`, `carded`)
 - The browser's Back button in Settings > Models or Templates, and in most questions, leaves the site: only the project-delete question is closed by it. [web] (from #214) — give the pages and `AskSheet` their own history entry.
 - After a failed release (`build.yml` on `main`) the site, deployed beside it, shows the version that was about to be released until the next deploy. [web] (from #214, `web/scripts/site-version.sh`) — deploy it after the tag exists, or take only released tags.
+- If a question is replaced while a finger is dragging the sheet, the sheet may stay half-dragged until the next touch. [app]

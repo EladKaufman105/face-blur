@@ -595,7 +595,6 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
    the answer that leaves is at the bottom. Over any sheet. */
 .ask-back { z-index: 40; }
 .ask-back.crash-back { z-index: 60; }
-.ask-fresh > .sheet.ask { pointer-events: none; }
 .sheet.ask { display: flex; flex-direction: column; width: min(480px, 100%); gap: 12px; }
 .ask .sheet-title { margin: 0; }
 .ask .sheet-body { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; gap: var(--space-2); }
