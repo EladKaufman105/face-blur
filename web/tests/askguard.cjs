@@ -32,11 +32,15 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
   p.on('download', () => { downloads++ })
   const fail = (m) => { throw new Error(m) }
   const count = (sel) => p.locator(sel).count()
-  // A spot of [sel] where a second tap would act on the question: a control at the foot of the screen (where the answers come), or
-  // (the SRT rows, whose panel ends higher than the answers) at the top of its panel, over the backdrop.
+  // A spot of [sel] where a second tap would act on the question: a control at the foot of the screen (where the answers come), or,
+  // where its panel ends higher than the answers, at the top of the panel, over the backdrop.
   const spot = async (sel) => {
     const loc = p.locator(sel).first()
-    await loc.evaluate((e, block) => e.scrollIntoView({ block }), sel.startsWith('.srt-') ? 'start' : 'end')
+    await loc.evaluate((e) => {
+      e.scrollIntoView({ block: 'end' })
+      const r = e.getBoundingClientRect()
+      if (r.y + r.height / 2 < innerHeight - 66) e.scrollIntoView({ block: 'start' }) // (66px: the answers' top, from the screen's foot)
+    })
     await p.waitForTimeout(300)
     const r = await loc.boundingBox()
     return { x: r.x + r.width * 0.25, y: r.y + r.height / 2 }
