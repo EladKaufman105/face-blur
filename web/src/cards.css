@@ -38,9 +38,10 @@
 .look-fold[open] { padding-bottom: 10px; }
 .look-fold[open] > summary { border-bottom: 1px solid var(--outline-soft); margin: 0 -12px 8px; padding-inline: 12px; }
 
-/* The watermark: the sliders, and the place beside them. */
-.mark-place { display: flex; align-items: flex-start; gap: var(--space-4); }
-.mark-place > .grow { display: grid; gap: var(--space-2); min-width: 0; }
+/* The watermark: the sliders, and the place beside them where there is room. */
+.mark-place { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
+/* Under this width a name and its number would run into each other: the place goes under the sliders. */
+.mark-place > .grow { display: grid; gap: var(--space-2); flex: 1 1 150px; min-width: 0; }
 .mark-place .positions { justify-content: start; }
 
 /* A template's category is one card; the batch's sections have the cards' corners and no outline in the dark. */
