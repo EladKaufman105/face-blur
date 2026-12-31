@@ -981,3 +981,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Repeated taps on the version before the game's chunk arrives can open it twice. [web] (from #212) — ignore taps while the chunk is loading.
 - Not tested: ON_STOP pausing, the SoundPool's release, a long press on the version opening the speed test, and the capture flag after closing while the page is pictured. [app] (from #212) — add them to `EggShotsTest`.
 - The iOS app has no hidden game, and seven taps on its version still open the speed test. [ios] (from #212) — port the game, or move the speed test to a long press there too.
+- The game: the browser's Forward button counts as Back (it closes a paused game), and playing after it can leave one extra Back step. [web] (`ui/egg/game.ts`, `pop`)
+- The game: "Another round" may show the pause card for one frame. [app] (`ui/egg/EggScreen.kt`, `carded`)
