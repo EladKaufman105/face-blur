@@ -72,7 +72,7 @@ internal fun AskSheet(
     modifier: Modifier = Modifier,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val body: @Composable () -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, content) }
+    val body: @Composable ColumnScope.() -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, content) }
     if (isWide()) {
         Dialog(onDismissRequest = onDismiss) {
             Surface(Modifier.widthIn(max = 480.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {

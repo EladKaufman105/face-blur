@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -166,7 +167,6 @@ internal fun LicenceViewerSheet(title: String, infos: List<LicenceInfo>, version
  * "Open-source licences": the models, then the libraries and fonts the app is made with, each with
  * its licence; a tap opens the full text (bundled, so it works offline). Reached from Settings.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OpenSourceLicencesSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current

@@ -44,7 +44,7 @@ internal fun IdentitySwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: 
         t("חלק מזיהוי הפנים. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי המיזוג."),
         icon = AppIcons.Person,
         iconTint = Feature.FACES.tint,
-        modifier.testTag(Tags.IDENTITY_SWITCH),
+        modifier = modifier.testTag(Tags.IDENTITY_SWITCH),
         onChange = onChange,
     )
 }
