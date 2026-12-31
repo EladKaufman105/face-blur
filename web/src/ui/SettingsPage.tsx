@@ -10,6 +10,7 @@ import { RememberedChoicesRow } from './RememberedChoices'
 import { ModelsRow } from './Models'
 import { BETA } from '../lib/channel'
 import { BetaAboutRows, ImportFromRelease } from './Beta'
+import { tapCounter } from '../lib/egg-taps'
 import './home-en'
 import { fitSeg } from './controls'
 
@@ -25,6 +26,25 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const licencesOpen = useRef(false)
   licencesOpen.current = licences !== null
   const back = useRef<HTMLButtonElement>(null)
+  // Five taps on the version open the hidden game (ui/egg/), loaded only then. Each tap plays the next note.
+  const page = useRef<HTMLDivElement>(null)
+  const egg = useRef<{ tap: ReturnType<typeof tapCounter>; ac: AudioContext | null; close?: () => void }>()
+  egg.current ??= { tap: tapCounter(), ac: null }
+  useEffect(() => () => { egg.current!.close?.(); egg.current!.ac?.close().catch(() => {}) }, [])
+  const versionTap = () => {
+    const e = egg.current!, { note, open } = e.tap(performance.now())
+    // Inside the tap, where a browser lets sound start.
+    try { e.ac ??= new AudioContext(); e.ac.resume().catch(() => {}) } catch {}
+    import('./egg/game').then((m) => {
+      if (!page.current) return
+      m.tapNote(e.ac, note)
+      if (!open) return
+      // The game takes the sound over, and lets it go when it closes.
+      const ac = e.ac
+      e.ac = null
+      e.close = m.openEgg({ ac, under: page.current, onClose: () => { e.close = undefined } })
+    }).catch(() => {})
+  }
   useEffect(() => {
     // Focus goes into the page and returns to what opened it.
     const from = document.activeElement
@@ -38,7 +58,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   }, [])
   const themes: [Theme, string][] = [['dark', t('כהה')], ['light', t('בהיר')], ['system', t('לפי המכשיר')]]
   return (
-    <div class="page-back settings-back" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div ref={page} class="page-back settings-back" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div class="page settings-sheet" role="dialog" aria-modal="true" aria-label={t('הגדרות')}>
         <div class="page-bar">
           <button ref={back} class="icon-btn settings-close" aria-label={t('חזרה')} title={t('חזרה')} onClick={onClose}><span class="flip"><BackIcon /></span></button>
@@ -95,7 +115,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
               <a class="settings-row about-link" href="home/">
                 <span class="grow"><strong>{t('על ONIT')}</strong></span>
               </a>
-              <div class="settings-row about-version">
+              <div class="settings-row about-version" onClick={versionTap}>
                 <span class="grow"><strong>{t('גרסת ווב')}</strong></span>
                 <bdi dir="ltr" class="num muted">2.0 ({__BUILD__})</bdi>
               </div>

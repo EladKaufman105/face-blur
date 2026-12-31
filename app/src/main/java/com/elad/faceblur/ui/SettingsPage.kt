@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,13 +38,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -55,6 +57,7 @@ import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.prefs.ThemeMode
+import com.elad.faceblur.ui.egg.LocalEggTap
 
 /** What the settings page shows. */
 internal data class SettingsState(
@@ -74,6 +77,7 @@ internal class SettingsActions(
     val onPrivacy: () -> Unit = {},
     val onLicences: () -> Unit = {},
     val onVersionTap: () -> Unit = {},
+    val onVersionHold: () -> Unit = {},
 )
 
 /** The settings over the app: the page, "Models" as its one sub-page, and the sheets its rows open. Back closes one level. */
@@ -84,7 +88,7 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
     var remembered by rememberSaveable { mutableStateOf(false) }
     var licences by rememberSaveable { mutableStateOf(false) }
     var speedTest by remember { mutableStateOf(false) }
-    var taps by remember { mutableIntStateOf(0) }
+    val eggTap = LocalEggTap.current
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
     val wide = isWide()
     BackHandler { if (models) models = false else onClose() }
@@ -102,8 +106,9 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
                     onTemplates = onTemplates,
                     onPrivacy = { openPrivacyPolicy(context, prefs.lang) },
                     onLicences = { licences = true },
-                    // The speed test is for developers: seven taps on the version.
-                    onVersionTap = { if (++taps >= 7) { taps = 0; speedTest = true } },
+                    // Five taps open the hidden game; the developers' speed test is a long press.
+                    onVersionTap = eggTap,
+                    onVersionHold = { speedTest = true },
                 ),
             )
         }
@@ -192,7 +197,10 @@ internal fun SettingsBody(state: SettingsState, actions: SettingsActions) {
         Column {
             SettingsRow(t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), Tags.LICENCES_SETTINGS, actions.onLicences)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.fillMaxWidth().heightIn(min = MinTouch).clickable(onClick = actions.onVersionTap), Alignment.CenterStart) {
+            // Gestures only, no click action: a screen reader reads it as the version, not as a button.
+            val latest by rememberUpdatedState(actions)
+            val gestures = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { latest.onVersionTap() }, onLongPress = { latest.onVersionHold() }) }
+            Box(Modifier.fillMaxWidth().heightIn(min = MinTouch).then(gestures).testTag(Tags.VERSION_ROW), Alignment.CenterStart) {
                 Note(ltr("ONIT " + state.version))
             }
         }
