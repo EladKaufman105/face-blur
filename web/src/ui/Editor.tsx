@@ -2461,6 +2461,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const el = focused.current
     if (from > 1 && columns === 1) {
       const id = el?.closest<HTMLElement>('.sec')?.dataset.sec
+      // (Typing in a line of the text column: a picked subtitle is let go, else its own panel would take that line's place.)
+      if (id === 'list') setSelectedCue(null)
       if (id && subsOf(tab, { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: true }).some(([x]) => x === id)) setSubTab((s) => ({ ...s, [tab]: id }))
     }
   }, [layoutKey])

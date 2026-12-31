@@ -990,13 +990,12 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
       )}
   </>)
   // The keyboard and a screen reader meet the columns in the order they are seen (three: create, text, style; two: the text,
-  // then style over create). Keyed, so a tool keeps what it holds and its running job when the order changes.
-  const tools = columns === 3 ? [make, lines, looks] : columns === 2 && lines ? [lines, looks, make] : [make, looks]
+  // then style over create). One keyed list in every layout: a layout change moves a tool's box, it never makes it anew.
+  const files = !columns && !part && cues.length > 0 && srtCard ? <section key="files" class="card subs-files">{srtCard}</section> : null
+  const tools = columns === 3 ? [make, lines, looks] : columns === 2 && lines ? [lines, looks, make] : [make, looks, files, lines]
   return (
     <>
       {tools}
-      {!columns && !part && cues.length > 0 && srtCard && <section key="files" class="card subs-files">{srtCard}</section>}
-      {!columns && lines}
       {!part && more}
     </>
   )

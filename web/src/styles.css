@@ -2394,7 +2394,7 @@ button.model-main { cursor: pointer; }
 /* (The player is no box of its own: each of its parts has a named place in the editor's grid.) */
 .editor.desk.tablet > .player { display: contents; }
 .editor.desk.tablet .player > * { grid-column: tl; min-width: 0; margin-top: 8px; }
-.editor.desk.tablet .player > .top-row { grid-area: top; margin: 0; height: 52px; min-height: 52px; gap: 8px; }
+.editor.desk.tablet .player > .top-row { grid-area: top; margin: 0; height: 48px; min-height: 48px; padding-block: 2px; gap: 8px; }
 .editor.desk.tablet .player > .screen { min-height: 120px; }
 .editor.desk.tablet .player > .detect-reduced { grid-row: reduced; }
 .editor.desk.tablet .player > .detect-fast { grid-row: fast; }
@@ -2433,12 +2433,10 @@ button.model-main { cursor: pointer; }
   --video-w: clamp(280px, calc((100dvh - 84px) * var(--ratio, 0.5625)), 34vw);
   grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr);
   grid-template-areas: 'rail top top top' 'rail screen side side' 'rail screen reduced reduced' 'rail screen fast fast' 'rail screen selfie selfie' 'rail screen transport strip' 'rail screen ctx ctx' 'rail screen hint hint' 'rail screen tl tl';
-  /* The keyboard and a screen reader go as the eye does: the panel before the transport and the timeline under it. */
-  reading-flow: grid-rows;
 }
 .editor.desk.desk-tall.tablet .player > .screen { grid-area: screen; }
 .editor.desk.desk-tall.tablet > .side { grid-column: side; grid-row: side; height: calc(100% - 8px); }
-.editor.desk.desk-tall.tablet .player > .tl { max-height: 36dvh; }
+.editor.desk.desk-tall.tablet .player > .tl { max-height: clamp(150px, 30dvh, 340px); }
 .editor.desk.desk-tall .tl .tl-strip, .editor.desk.desk-tall .tl .tl-thumb { height: clamp(48px, calc(8dvh - 6px), 52px); }
 .editor.desk.desk-tall .tl .tl-subs, .editor.desk.desk-tall .tl .tl-cue, .editor.desk.desk-tall .tl .tl-cue-text, .editor.desk.desk-tall .tl .tl-sfx, .editor.desk.desk-tall .tl .tl-sound { height: clamp(28px, 4dvh, 30px); line-height: clamp(28px, 4dvh, 30px); }
 .editor.desk.desk-tall .tl .tl-faces, .editor.desk.desk-tall .tl .tl-face { height: clamp(20px, 3dvh, 22px); line-height: clamp(20px, 3dvh, 22px); }
@@ -2450,6 +2448,9 @@ button.model-main { cursor: pointer; }
 .editor.desk .player > .top-row .export-bar { gap: 8px; }
 .editor.desk .player > .top-row .export-bar .btn.primary { min-width: 160px; padding-inline: 24px; margin: 0; }
 .editor.desk .player > .top-row .export-bar .template-btn { width: auto; min-height: 44px; padding-inline: 14px; }
+/* A mouse's bar of actions is one low row (icon beside its name, still a 44 px target): the room goes to the panel above. */
+.editor.desk .player > .ctx-bar { min-height: 46px; padding-block: 0; }
+.editor.desk .player > .ctx-bar .ctx-act { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
 .editor.desk .info-pop .keys { display: block; max-height: 60dvh; overflow: auto; }
 /* A mouse has no swipe: rows of choices and the faces wrap (not the phone's one scrolling row). */
 .editor.desk .panel-body :is(.chips, .swatches) { flex-wrap: wrap; overflow: visible; }
@@ -2462,7 +2463,7 @@ button.model-main { cursor: pointer; }
 /* (The panel's X sits in the titles' row, at its end.) */
 .editor.desk.cols .side > .panel > .panel-head { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 3; padding: 0; min-height: 0; border: 0; background: none; }
 .editor.desk.cols .side > .panel > .panel-head .panel-close { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
-.editor.desk.cols .side > .panel .panel-body { --col: minmax(0, 440px); display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: auto minmax(0, 1fr); justify-content: start; align-content: stretch; gap: 8px 16px; overflow: hidden; padding-top: 4px; height: 100%; min-height: 0; }
+.editor.desk.cols .side > .panel .panel-body { --col: minmax(0, 440px); display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: auto minmax(0, 1fr); justify-content: start; align-content: stretch; gap: 8px 16px; overflow: hidden; padding-block: 4px; height: 100%; min-height: 0; }
 .editor.desk.cols3 .side > .panel .panel-body { grid-template-columns: repeat(3, var(--col)); }
 /* Two columns: the tool used most has a column of its own; in the other a short tool sits above a long one that scrolls. */
 .editor.desk.cols[data-tool=faces] .side > .panel .panel-body { grid-template-areas: 'list look' 'list look'; }
@@ -2513,7 +2514,7 @@ button.model-main { cursor: pointer; }
 .editor.desk.cols .sec[data-sec=list] .line-ed-head .line-back { margin-inline-start: 0; }
 .editor.desk.cols .sec[data-sec=list] .word-pick { gap: 4px; }
 /* (A short column gives the words' hint to the lines; it is still read out.) */
-@container (max-height: 320px) { .editor.desk.cols .sec[data-sec=list] .word-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@container (max-height: 320px) { .editor.desk.cols .sec[data-sec=list] :is(.word-hint, .no-words) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .editor.desk.cols .sec[data-sec=list] .clip.open .line-input { min-height: 52px; }
 .editor.desk.cols .sec[data-sec=list] .line-bar > button { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 6px; min-height: 44px; }
 /* While a line is open its column gives its title's row to the lines too (the title scrolls away with what is above the line). */

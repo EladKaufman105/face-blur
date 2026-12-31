@@ -52,6 +52,12 @@ async function openTab(p, tab) {
   if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g)
 }
 
+/** Opens one of a group's tools where the group has tabs (nothing where its tools stand side by side, or there is only one). */
+async function openTool(p, id) {
+  const t = `.panel-head [data-sub=${id}]`
+  if (await p.isVisible(t)) await p.click(t)
+}
+
 /**
  * The phone's top bar keeps its quiet actions (guides `.safe-toggle`, the original / blurred view `.blur-view`, `.template-btn`,
  * `.settings-open`) in the ⋮ menu (`.top-more`): opens it when [sel] is one of those and the menu is closed, then returns [sel]. Where the bar
@@ -215,4 +221,4 @@ async function openBleep(p) {
   await p.waitForSelector('.bleep-set[open] .mask-subs')
 }
 
-module.exports = { blurState, offAndSilent, turnOn, openBleep, cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+module.exports = { blurState, offAndSilent, turnOn, openBleep, cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur, openTool }

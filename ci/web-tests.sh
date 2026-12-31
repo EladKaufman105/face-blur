@@ -365,6 +365,7 @@ case "${1:?shard}" in
     t homelist.cjs "$U" $R/homelist   # ~40, estimated
     # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
     t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
+    t desk.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/desk   # ~150, estimated: the computer layout
     ;;
   9) # about 830 s (with tasks.cjs ~425; 320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.

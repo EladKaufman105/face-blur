@@ -90,8 +90,10 @@ const SRT = `1
     if (added !== 4 || (await cues()).length !== 3) throw new Error('add / delete')
 
     // Translated, shown with the text; undone and redone.
+    await F.openTool(p, 'make')
     await p.click('.translate-to button:has-text("אנגלית")')   // (nothing is chosen for the person: the language first)
     await p.click('.translate-go')
+    await F.openTool(p, 'list')
     await p.waitForSelector('.line-tr')
     const tr = await p.evaluate(() => [...document.querySelectorAll('.line-tr')].map((x) => x.textContent))
     const both = await p.evaluate(() => document.querySelector('.sub-show .on')?.textContent)

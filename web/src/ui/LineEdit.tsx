@@ -105,7 +105,7 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
   }
   return (
     <div class="word-pick" ref={root}>
-      {ws.length === 0 ? <p class="small muted" style="margin:0">{t('אין כאן מילים מזוהות. אפשר לחתוך את כל השורה.')}</p> : (
+      {ws.length === 0 ? <p class="small muted no-words" style="margin:0">{t('אין כאן מילים מזוהות. אפשר לחתוך את כל השורה.')}</p> : (
         <>
           <div class="word-chips" dir="auto">
             {ws.map((i) => (words[i] ? (
