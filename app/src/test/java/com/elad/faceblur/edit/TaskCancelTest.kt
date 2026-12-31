@@ -68,21 +68,41 @@ class TaskCancelTest {
         }
     }
 
-    /**
-     * As the app starts a template (MainViewModel.applyTemplateAsync). With [until], the main thread stops at the task that
-     * makes it true: a step so short that its result is already waiting for the main thread is still running then, not landed.
-     */
-    private fun startTemplate(ctrl: EditorController, s: TemplateSettings, until: (() -> Boolean)? = null) {
+    /** As the app starts a template (MainViewModel.applyTemplateAsync). */
+    private fun launchTemplate(ctrl: EditorController, s: TemplateSettings) {
         val job = scope.launch(start = CoroutineStart.LAZY) { TemplateRunner.applyProcessing(ctrl, s) }
         ctrl.templateJob = job
         job.start()
+    }
+
+    private fun startTemplate(ctrl: EditorController, s: TemplateSettings) {
+        launchTemplate(ctrl, s)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Runs the main thread's tasks one at a time until [done], waiting for the background threads between them. */
+    private fun step(what: String, done: () -> Boolean) {
         val main = shadowOf(Looper.getMainLooper())
-        if (until == null) return main.idle()
         var i = 0
-        while (!until() && i++ < 500) {
-            if (main.isIdle) Thread.sleep(2) else main.runOneTask()
+        while (!done() && i++ < 5_000) if (main.isIdle) Thread.sleep(2) else main.runOneTask()
+        assertTrue(what, done())
+    }
+
+    /**
+     * Starts a template and stops in the middle of its step, [turns] main-thread tasks after [busy] became true, with the next one
+     * already waiting: 0, the step's work has not begun; 1, the sound was read; 2, the result is there and lands with the next task.
+     * One task at a time, so it is the same place on a fast machine and on a slow one.
+     */
+    private fun startTemplateInto(ctrl: EditorController, s: TemplateSettings, turns: Int, busy: () -> Boolean) {
+        launchTemplate(ctrl, s)
+        step("the template's step starts", busy)
+        val main = shadowOf(Looper.getMainLooper())
+        repeat(turns) {
+            step("the step goes on") { !main.isIdle }
+            main.runOneTask()
         }
-        assertTrue("the template's step started", until())
+        step("the step's next task waits") { !main.isIdle }
+        assertTrue("the step still runs after $turns", busy())
     }
 
     private val cut = TemplateSettings(cutSilences = true, minPauseMs = 500)
@@ -123,13 +143,15 @@ class TaskCancelTest {
     }
 
     @Test fun aCancelledTemplateCutsNothing() {
-        val ctrl = withSound()
-        startTemplate(ctrl, cut) { ctrl.cutBusy }
-        ctrl.stopTemplate()
-        settle()
-        assertEquals(0, ctrl.cutCount)
-        assertFalse(ctrl.cutBusy)
-        assertNull(ctrl.templateJob)
+        for (turns in 0..2) {
+            val ctrl = withSound()
+            startTemplateInto(ctrl, cut, turns) { ctrl.cutBusy }
+            ctrl.stopTemplate()
+            settle()
+            assertEquals("cancelled after $turns", 0, ctrl.cutCount)
+            assertFalse(ctrl.cutBusy)
+            assertNull(ctrl.templateJob)
+        }
     }
 
     @Test fun aTemplatesLoudnessLandsWhenItIsLetRun() {
@@ -140,12 +162,14 @@ class TaskCancelTest {
     }
 
     @Test fun aCancelledTemplateChangesNoLoudness() {
-        val ctrl = withSound()
-        startTemplate(ctrl, loud) { ctrl.loudnessBusy }
-        ctrl.stopTemplate()
-        settle()
-        assertFalse(ctrl.audio.loud)
-        assertFalse(ctrl.loudnessBusy)
+        for (turns in 0..2) {
+            val ctrl = withSound()
+            startTemplateInto(ctrl, loud, turns) { ctrl.loudnessBusy }
+            ctrl.stopTemplate()
+            settle()
+            assertFalse("cancelled after $turns", ctrl.audio.loud)
+            assertFalse(ctrl.loudnessBusy)
+        }
     }
 
     @Test fun theUsersOwnCutAndPeoplePassGoOn() {

@@ -192,15 +192,13 @@ jobs:
           path: app/libs
           key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
 
-      # The Android jar the unit tests run on (about 150 MB), kept until ci/fetch-robolectric.sh changes.
-      - name: Restore the unit tests' Android jar
-        id: robolectric
+      # The Android jars the unit tests run on, kept until ci/fetch-robolectric.sh changes (which also checks the kept ones).
+      - name: Restore the unit tests' Android jars
         uses: actions/cache/restore@v5
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ hashFiles('ci/fetch-robolectric.sh') }}
-      - name: Fetch the unit tests' Android jar
-        if: steps.robolectric.outputs.cache-hit != 'true'
+      - name: Fetch the unit tests' Android jars
         run: bash ci/fetch-robolectric.sh
 
       - name: Debug build and unit tests
