@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,23 @@ internal fun TranslateToRow(from: String?, chosen: String?, onPick: (String) -> 
         ControlName(t("תרגום ל…"))
         Segments<String?>(SubLanguages.TRANSLATION.filter { it != from }.map { it to languageName(it) }, chosen) { if (it != null) onPick(it) }
     }
+}
+
+/** "Translate" on one line with no language chosen: it asks which, and translates nothing by itself. */
+@Composable
+internal fun TargetAskDialog(ctrl: EditorController) {
+    val from = ctrl.askTargetFrom ?: return
+    AlertDialog(
+        onDismissRequest = ctrl::closeTargetAsk,
+        title = { Text(t("בחר לאיזו שפה לתרגם.")) },
+        text = {
+            TranslateToRow(from, null) {
+                ctrl.changeTranslateTo(it)
+                ctrl.closeTargetAsk()
+            }
+        },
+        confirmButton = { TextButton(ctrl::closeTargetAsk) { Text(t("ביטול")) } },
+    )
 }
 
 /** The folder's path in one piece: no line break after its slash. */
@@ -185,7 +203,9 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = Space.L))
             }
             // A translation that failed for want of its pack: download it (asked about on mobile data) and go on.
-            if (ctrl.translationNeedsPack && models != null && !busy && ctrl.untranslatedCount + ctrl.staleCount > 0) {
+            if (ctrl.translationNeedsPack && models != null && !busy && ctrl.untranslatedCount + ctrl.staleCount > 0 &&
+                ctrl.chosenTarget(ctrl.spokenLanguage) != null
+            ) {
                 Box(Modifier.padding(horizontal = Space.L)) { PanelButton(t("הורד ותרגם"), { ctrl.translateSubtitles() }, Modifier.fillMaxWidth()) }
             }
             // A run the phone stopped: go on from where it got to.

@@ -293,7 +293,7 @@ class TranslationApprovalTest {
     @Test
     fun aSentenceGoesIntoTheLanguageOfTheOtherTranslations() {
         fun m(vararg cues: NewCue) = empty().also { it.setSentences(cues.toList()) }
-        fun target(m: EditModel, i: Int, pick: String? = null) = m.translationTarget(m.sentenceJob(m.cues[i].id, true)!!, pick)
+        fun target(m: EditModel, i: Int, pick: String? = null, auto: Boolean = false) = m.translationTarget(m.sentenceJob(m.cues[i].id, true)!!, pick, auto)
         // A reopened project: the pick is unknown, the other lines say.
         val ar = m(NewCue(0, 1000, "שלום", "", "he", null), NewCue(2000, 3000, "להתראות", "مع السلامة", "he", null))
         assertEquals("ar", target(ar, 0))

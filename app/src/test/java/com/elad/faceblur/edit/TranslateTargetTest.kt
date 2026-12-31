@@ -137,4 +137,24 @@ class TranslateTargetTest {
         assertFalse(BatchTranslation.packs(s.copy(translateTo = SubLanguages.ENGLISH)).isEmpty())
         assertFalse(BatchTranslation.packs(s).isEmpty())
     }
+
+    @Test fun translateOnOneLineWithNothingChosenAsksWhichLanguageAndTranslatesNothing() {
+        val ctrl = controller(AppPrefs(ctx))
+        ctrl.session.model.setSentences(listOf(NewCue(0, 400, "שלום", "", SubLanguages.HEBREW, emptyList())))
+        ctrl.translateLine(ctrl.session.model.cues.single().id)
+        assertEquals(SubLanguages.HEBREW, ctrl.askTargetFrom)
+        assertEquals("", ctrl.session.model.cues.single().en)
+        assertNull(ctrl.subsProgress)
+        ctrl.closeTargetAsk()
+        assertNull(ctrl.askTargetFrom)
+    }
+
+    @Test fun aTemplatesNoLanguageEndsWithItsRun() {
+        val ctrl = controller(AppPrefs(ctx))
+        ctrl.session.model.setSentences(listOf(NewCue(0, 400, "שלום", "Hello", SubLanguages.HEBREW, emptyList())))
+        ctrl.setTranslateTransient(true, SubLanguages.NONE)
+        ctrl.endTemplateTranslation()
+        // What the menu shows as chosen (the translations' language) is what "create again" goes by.
+        assertEquals(SubLanguages.ENGLISH, ctrl.chosenTarget(SubLanguages.HEBREW))
+    }
 }

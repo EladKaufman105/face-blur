@@ -5,7 +5,7 @@ import type { RerunMode } from '../lib/rerun'
 import { WarnBox } from './controls'
 
 /** Closes on Escape (as the other sheets). */
-function useEscape(onClose: () => void) {
+export function useEscape(onClose: () => void) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     addEventListener('keydown', key)

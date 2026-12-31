@@ -20,7 +20,7 @@ import { hiddenKind } from '../lib/linetranslate'
 import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
 import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
 import { useRetranslate } from './useRetranslate'
-import { useLineTranslate } from './LineTranslate'
+import { useLineTranslate, TargetAsk } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -2992,6 +2992,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>
   return (
     <>
+    {lineTr.ask != null && <TargetAsk from={lineTr.ask} onClose={lineTr.closeAsk!} />}
     {rerunSheet && <RerunSheet initial={detectedAs()} onRun={rerunChosen} onClose={() => setRerunSheet(false)} />}
     {rerunAsk && (
       <RerunAsk

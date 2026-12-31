@@ -1,15 +1,18 @@
 // The translation field's "Translate" button and the hidden translation's note, the same wherever one subtitle is edited.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { translateAll, guessLang } from '../lib/translate'
+import { translateAll, guessLang, LANG_NAMES } from '../lib/translate'
+import { saveTarget } from '../lib/translatepref'
 import { useTask } from '../lib/tasks'
 import { canApprove, onItsWay, lineOffered, lineResult, lineSource, lineTarget, type HiddenKind, type LineCtx } from '../lib/linetranslate'
 import type { Cue } from '../lib/subtitles'
 import { TranslateIcon } from './icons'
 import { WarnBox } from './controls'
+import { useEscape } from './RerunSheet'
 
 export type LineState = 'hidden' | 'ready' | 'running' | 'blocked'
-export type LineTranslate = { state: (c: Cue) => LineState; run: (id: number) => void }
+/** [ask]: the speech language of a line whose "Translate" found no language chosen; the question is open. */
+export type LineTranslate = { state: (c: Cue) => LineState; run: (id: number) => void; ask?: string | null; closeAsk?: () => void }
 
 /**
  * Translating one subtitle: one at a time, and not while something else makes or translates subtitles. [ctx] is read
@@ -22,18 +25,21 @@ export function useLineTranslate(ctx: LineCtx, busy: boolean, apply: (cues: Cue[
   latest.current = { ctx, apply, notify }
   const running = useRef(false)
   const ctl = useRef<AbortController | null>(null)
+  const [ask, setAsk] = useState<string | null>(null)
   useEffect(() => () => ctl.current?.abort(), [])
   const go = async (id: number) => {
     const x = latest.current.ctx
     const c = x.cues.find((q) => q.id === id)
     if (!c || running.current || busy || !lineOffered(c, x)) return
+    const to = lineTarget(c, x.cues)
+    if (!to) { setAsk(guessLang(c.text)); return }
     running.current = true
     const abort = (ctl.current = new AbortController())
     const source = lineSource(c, x), was = c.tr ?? ''
     setRun({ id, stage: 'translate', p: 0 })
     try {
       // Straight from the tap: the browser downloads a language pack only then.
-      const [out] = await translateAll([source], guessLang(c.text), lineTarget(c, x.cues), (stage, p) => setRun({ id, stage, p }), abort.signal)
+      const [out] = await translateAll([source], guessLang(c.text), to, (stage, p) => setRun({ id, stage, p }), abort.signal)
       const next = lineResult(id, source, was, out, latest.current.ctx)
       if (next) latest.current.apply(next)
     } catch (e) {
@@ -46,7 +52,31 @@ export function useLineTranslate(ctx: LineCtx, busy: boolean, apply: (cues: Cue[
   return {
     state: (c) => (run?.id === c.id || onItsWay(c, ctx) ? 'running' : !lineOffered(c, ctx) ? 'hidden' : run || busy ? 'blocked' : 'ready'),
     run: go,
+    ask,
+    closeAsk: () => setAsk(null),
   }
+}
+
+/** "Translate" on one line with no language chosen: it asks which, and translates nothing by itself. */
+export function TargetAsk({ from, onClose }: { from: string; onClose: () => void }) {
+  useEscape(onClose)
+  return (
+    <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div class="sheet target-ask" role="dialog" aria-modal="true" aria-label={t('בחר לאיזו שפה לתרגם.')}>
+        <h2 class="sheet-title">{t('בחר לאיזו שפה לתרגם.')}</h2>
+        <div class="sheet-body">
+          <div class="seg translate-to" role="radiogroup" aria-label={t('תרגום ל…')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
+            {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
+              <button type="button" role="radio" aria-checked={false} onClick={() => { saveTarget(code); onClose() }}>{t(label)}</button>
+            ))}
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn ghost target-ask-cancel" onClick={onClose}>{t('ביטול')}</button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 /** The translation field's label with the button at its end. The button's room is always kept, so nothing moves while typing. */

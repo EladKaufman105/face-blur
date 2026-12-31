@@ -1447,21 +1447,26 @@ class EditModel(
         return job.other.isBlank() || sentence(job.group).any { it.trm != job.source }
     }
 
+    private fun writtenIn(text: String) = SubLanguages.scriptLang(text).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }
+
+    /** The language [job]'s sentence is spoken in. */
+    fun sourceLanguage(job: TranslationJob): String = if (SubLanguages.translatable(job.src)) job.src
+        else writtenIn(sentence(job.group).firstOrNull()?.srcText.orEmpty()).ifEmpty { if (job.pair.first.isBlank()) "en" else "he" }
+
     /**
      * The language a single sentence is translated into: the one the other translations are in (those of sentences in the same
-     * spoken language first), never the sentence's own; with none to go by, [pick] as "Translate again" reads it.
+     * spoken language first), never the sentence's own; with none to go by, [pick] (or, for [auto], the old automatic).
+     * Null: nothing is chosen, so nothing is translated.
      */
-    fun translationTarget(job: TranslationJob, pick: String?): String {
+    fun translationTarget(job: TranslationJob, pick: String?, auto: Boolean = false): String? {
         val own = sentence(job.group)
-        val spoken = own.firstOrNull()?.srcText.orEmpty()
-        fun written(text: String) = SubLanguages.scriptLang(text).let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }
-        val from = if (SubLanguages.translatable(job.src)) job.src else written(spoken).ifEmpty { if (job.pair.first.isBlank()) "en" else "he" }
-        fun language(c: Cue) = written(c.otherText).takeIf { c.otherText.isNotBlank() && SubLanguages.translatable(it) && it != from }
+        val from = sourceLanguage(job)
+        fun language(c: Cue) = writtenIn(c.otherText).takeIf { c.otherText.isNotBlank() && SubLanguages.translatable(it) && it != from }
         val others = cues.filter { it.group != job.group }
         val votes = others.filter { it.src == job.src }.mapNotNull(::language)
             .ifEmpty { others.mapNotNull(::language) }
             .ifEmpty { own.mapNotNull(::language) }
-        val preferred = SubLanguages.target(from, pick)
+        val preferred = if (auto) SubLanguages.target(from, null) else pick?.takeIf { SubLanguages.translatable(it) && it != from }
         return votes.groupingBy { it }.eachCount().entries.maxWithOrNull(compareBy<Map.Entry<String, Int>>({ it.value }, { it.key == preferred }))?.key ?: preferred
     }
 

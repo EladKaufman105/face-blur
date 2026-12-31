@@ -34,39 +34,43 @@ object TemplateRunner {
                 notes += t("מודל זיהוי הדיבור לא מוכן, אז לא נוצרו כתוביות")
             } else {
                 ctrl.setTranslateTransient(s.translate, s.translateTo)
-                // A subtitle run going in the background (the user's, of another video) is not ours to stop, or to wait for for hours:
-                // the batch refuses to start with it (MainViewModel.startBatch); if one started since, this video says so.
-                val other = com.elad.faceblur.subs.SubtitleJobs.current?.takeIf { it.running && it.coroutine?.isCancelled != true }
-                if (other != null) {
-                    notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
-                } else {
-                    // Skipped or cancelled: the run is this video's own, it stops with it.
-                    ctrl.showNewTranslations = false
-                    try {
-                        ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
-                            // The default tier, only if its file is installed (a template or a batch never downloads).
-                            ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
-                            ctrl.awaitIdle()
-                        }
-                    } finally {
-                        ctrl.showNewTranslations = true
-                    }
-                    if (ctrl.model.cues.isEmpty()) {
-                        notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
+                try {
+                    // A subtitle run going in the background (the user's, of another video) is not ours to stop, or to wait for for hours:
+                    // the batch refuses to start with it (MainViewModel.startBatch); if one started since, this video says so.
+                    val other = com.elad.faceblur.subs.SubtitleJobs.current?.takeIf { it.running && it.coroutine?.isCancelled != true }
+                    if (other != null) {
+                        notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
                     } else {
-                        // Said here: the notice the run left is overwritten by the template's own.
-                        if (s.translate) translation = ctrl.translationNote
-                        if (!s.split.isSentence) {
-                            ctrl.templateStepRun(stop = ctrl::stopSplit) {
-                                ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
-                                // The regrouping waits for the sound's envelope off the main thread.
+                        // Skipped or cancelled: the run is this video's own, it stops with it.
+                        ctrl.showNewTranslations = false
+                        try {
+                            ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
+                                // The default tier, only if its file is installed (a template or a batch never downloads).
+                                ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
                                 ctrl.awaitIdle()
                             }
+                        } finally {
+                            ctrl.showNewTranslations = true
                         }
-                        if (s.noGaps) ctrl.changeTiming(ctrl.subTiming.copy(noGaps = true))
-                        // Not a failure: the template asked for it.
-                        if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
+                        if (ctrl.model.cues.isEmpty()) {
+                            notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
+                        } else {
+                            // Said here: the notice the run left is overwritten by the template's own.
+                            if (s.translate) translation = ctrl.translationNote
+                            if (!s.split.isSentence) {
+                                ctrl.templateStepRun(stop = ctrl::stopSplit) {
+                                    ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
+                                    // The regrouping waits for the sound's envelope off the main thread.
+                                    ctrl.awaitIdle()
+                                }
+                            }
+                            if (s.noGaps) ctrl.changeTiming(ctrl.subTiming.copy(noGaps = true))
+                            // Not a failure: the template asked for it.
+                            if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
+                        }
                     }
+                } finally {
+                    ctrl.endTemplateTranslation()
                 }
             }
         }

@@ -191,9 +191,11 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
   const from = guessLang(cues.map((c) => c.text).join(' '))
   // What the person picked, last time or now; the spoken language isn't offered. With none picked yet, a video that has
   // translations goes on in their language (as the app); shown, not remembered.
-  const [picked, setPicked] = useState(savedTarget)
+  // (Read on every draw: it is also picked in the question one line's "Translate" asks.)
+  const picked = savedTarget()
+  const [, redraw] = useState(0)
   const to = picked === null ? translationLang(cues, from) : picked !== from ? picked : null
-  const setTo = (code: string) => { setPicked(code); saveTarget(code) }
+  const setTo = (code: string) => { saveTarget(code); redraw((n) => n + 1) }
   const [run, setRun] = useState<{ stage: 'download' | 'translate'; p: number } | null>(null)
   useTask('translate', run ? { kind: 'translate', label: run.stage === 'download' ? t('מוריד את חבילת השפה…') : t('מתרגם…'), progress: run.p } : null)
   useEffect(() => { onBusy?.(run !== null) }, [run !== null])

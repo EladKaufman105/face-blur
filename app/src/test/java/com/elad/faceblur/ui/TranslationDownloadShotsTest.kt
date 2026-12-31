@@ -152,6 +152,7 @@ class TranslationDownloadShotsTest {
         val ctrl = EditorController(session, scope, ctx, ModelManager(ctx), null)
         show { SubtitlesPanel(ctrl, ExportOptions(), {}) }
         val d = ModelDownloads.get(ctx)
+        ctrl.changeTranslateTo("en")
         ctrl.translateSubtitles()
         until("question") { d.question != null }
         d.answer(downloadNow = false)

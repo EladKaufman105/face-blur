@@ -247,7 +247,10 @@ class SubtitlesTest {
             if (rule.runOnIdle { session.model.cues.size } != n) fail("merge back")
         }
         // Translation after the fact.
-        inst.runOnMainSync { ctrl.translateSubtitles() }
+        inst.runOnMainSync {
+            ctrl.changeTranslateTo("en")
+            ctrl.translateSubtitles()
+        }
         val tr0 = System.currentTimeMillis()
         Thread.sleep(300)
         while (inst.onMain { ctrl.subsProgress != null } && System.currentTimeMillis() - tr0 < 180_000) Thread.sleep(200)

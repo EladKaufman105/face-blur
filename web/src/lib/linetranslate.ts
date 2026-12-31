@@ -1,5 +1,5 @@
 // "Translate" for one subtitle (after its text was edited by hand): what is sent, into what, and whether it is offered.
-import { canTranslate, guessLang, autoTarget } from './translate'
+import { canTranslate, guessLang } from './translate'
 import { savedTarget } from './translatepref'
 import { maskCue, saysBleeped, trVisible, approved, approvalStamp, type Cue, type Orphans, type Word } from './subtitles'
 
@@ -17,11 +17,11 @@ export function lineIsPersian(c: Cue, cues: Cue[], whole = () => guessLang(cues.
 /**
  * The language the video's translations are in: the one most of the other subtitles' translations are written in (those
  * of the same spoken language first, then the rest, then this one's own), never the line's own language. With none to
- * go by, the one the person picked ([pick]); with none picked, the automatic one.
+ * go by, the one the person picked ([pick]); with none picked, none (null): the person is asked.
  */
-export function lineTarget(c: Cue, cues: Cue[], pick: string | null = savedTarget()): string {
+export function lineTarget(c: Cue, cues: Cue[], pick: string | null = savedTarget()): string | null {
   const from = guessLang(c.text)
-  const preferred = pick && pick !== from ? pick : autoTarget(from)
+  const preferred = pick && pick !== from ? pick : null
   const lang = (q: Cue) => { const l = guessLang(q.tr ?? ''); return l === 'fa' ? 'ar' : l }
   const others = cues.filter((q) => q.id !== c.id && q.tr?.trim())
   for (const set of [others.filter((q) => guessLang(q.text) === from), others, c.tr?.trim() ? [c] : []]) {
@@ -29,7 +29,7 @@ export function lineTarget(c: Cue, cues: Cue[], pick: string | null = savedTarge
     for (const q of set) { const l = lang(q); if (l !== from) n.set(l, (n.get(l) ?? 0) + 1) }
     if (n.size === 0) continue
     const most = Math.max(...n.values())
-    return n.get(preferred) === most ? preferred : [...n].find(([, k]) => k === most)![0]
+    return preferred && n.get(preferred) === most ? preferred : [...n].find(([, k]) => k === most)![0]
   }
   return preferred
 }

@@ -714,8 +714,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val id = templates.newId()
         var s = settingsOf(ctrl)
         // A template made now never carries the old automatic: with no language picked it is saved without the translation, and that is said.
-        val noTarget = s.translate && s.translateTo?.let { com.elad.faceblur.subs.SubLanguages.translatable(it) } != true
-        if (noTarget) s = s.copy(translate = false, translateTo = null)
+        // What the menu shows as chosen is what is saved (the old automatic's language, or the one the translations are in, too).
+        val shown = ctrl.chosenTarget(ctrl.spokenLanguage)
+        val noTarget = s.translate && shown == null
+        if (s.translate) s = s.copy(translate = shown != null, translateTo = shown)
         val tpl0 = s.toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {

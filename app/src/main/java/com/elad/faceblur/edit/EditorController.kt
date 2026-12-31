@@ -1006,6 +1006,9 @@ class EditorController(
     /** A template or a batch that translates with no language picked: it translates nothing, also over translations already there. */
     private var translationOff = false
 
+    /** Its run is over: what the person makes from here goes by what the menu shows. */
+    fun endTemplateTranslation() { translationOff = false }
+
     /** Why the [lines] new subtitles that should be translated can't be (null: they can, or none should). */
     internal fun untranslatable(lines: Int): String? = when {
         !translateOnCreate || translateAuto -> null
@@ -1341,6 +1344,12 @@ class EditorController(
     /** The sentence (group) being translated by its own button. */
     private var translatingGroup by mutableStateOf<Int?>(null)
 
+    /** "Translate" on one line with no language chosen: the question of which is open, for speech in this one. */
+    var askTargetFrom by mutableStateOf<String?>(null)
+        private set
+
+    fun closeTargetAsk() { askTargetFrom = null }
+
     /** [draft]: what a line editor holds that is not saved yet. */
     fun lineTranslate(id: Int, draft: EditModel.LineDraft? = null): LineTranslate {
         val c = model.cue(id) ?: return LineTranslate.HIDDEN
@@ -1358,7 +1367,12 @@ class EditorController(
     /** Translates the sentence of subtitle [id] again, from its masked text; one undo step brings the old translation back. */
     fun translateLine(id: Int) {
         val job = model.sentenceJob(id, audio.maskWords) ?: return
-        translateSentence(job, model.translationTarget(job, translateTo)) { out ->
+        val pick = model.translationTarget(job, translateTo, translateAuto)
+        if (pick == null) {
+            askTargetFrom = model.sourceLanguage(job)
+            return
+        }
+        translateSentence(job, pick) { out ->
             if (model.fillAsStep(job, out, audio.maskWords)) sync()
         }
     }
@@ -1370,7 +1384,11 @@ class EditorController(
     fun translateDraft(draft: EditModel.LineDraft, onDone: (EditModel.Fill?, String?) -> Unit): Job? {
         val mask = audio.maskWords
         val job = model.withDraft(draft) { model.sentenceJob(draft.id, mask) } ?: return null
-        val pick = model.withDraft(draft) { model.translationTarget(job, translateTo) } ?: return null
+        val pick = model.withDraft(draft) { model.translationTarget(job, translateTo, translateAuto) }
+        if (pick == null) {
+            askTargetFrom = model.sourceLanguage(job)
+            return null
+        }
         return translateSentence(job, pick, { onDone(null, it) }) { out ->
             model.withDraft(draft) { model.fillOf(job, out) }?.let { onDone(it, null) }
         }
@@ -1459,6 +1477,13 @@ class EditorController(
             }
             return
         }
+        // What the menu shows as chosen; null only for the old automatic.
+        val target = if (translateAuto) null else chosenTarget(spokenLanguage)
+        if (!translateAuto && target == null) {
+            translationNote = t("לא נבחרה שפת תרגום")
+            notice = translationNote
+            return
+        }
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
         // Translations that were typed by hand and are hidden get replaced: one step brings them back.
         if (todo.any { it.overwrites }) model.beginTranslationBatch()
@@ -1467,8 +1492,7 @@ class EditorController(
                 ctx,
                 todo.map { it.pair },
                 todo.map { it.src },
-                // With none picked, the language the other translations are in (as the menu shows it).
-                translateTo ?: if (translateAuto) null else documentTarget(spokenLanguage),
+                target,
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
                 ask,
                 // Only the lines that need it are sent: Arabic or Persian is decided by all of them.
