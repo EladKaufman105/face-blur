@@ -16,7 +16,7 @@
     navFeatures: 'Features', navPrivacy: 'Privacy', navPlatforms: 'Web & Android', navFaq: 'FAQ',
     openWeb: 'Open in the browser', getAndroid: 'Get it for Android', getApk: 'Download the app',
     eyebrow: 'New: ONIT now runs in the browser',
-    heroTitle: 'A complete video editor.<br><span class="g">Nothing goes online.</span>',
+    heroTitle: 'A complete video editor.<br><span class="g">Your video stays with you.</span>',
     heroLead: 'Automatic face blur, styled subtitles, voice changing and background removal. It all runs on your device: no server, no account, and your video is never uploaded anywhere.',
     heroFine: 'Free · No sign-up · Hebrew and English',
     chip1: '2 faces found and blurred', chip2: '0 files uploaded',
@@ -36,7 +36,7 @@
     f6t: 'Export', f6d: 'MP4 with a live preview as it exports: aspect ratio, resolution, H.264 or HEVC, or MP3 only. Location and device details stay out of the file.',
     altDetect: 'Faces being detected', altEditor: 'The editor: faces blurred', altSubs: 'Subtitles in the viral yellow style', altBg: 'A purple background behind the people', altSound: 'The sound panel', altExport: 'Exporting with a live preview',
     k3: '03 · NO CLOUD',
-    privTitle: 'No server. No upload.<br><span class="g">Everything stays on your device.</span>',
+    privTitle: 'No server. No upload.<br><span class="g">Your video stays on your device.</span>',
     p1t: 'Your video never leaves the device', p1d: 'Detection, transcription, editing and export all happen in the browser or on the phone. There is no server that receives your files.',
     p2t: 'No account', p2d: 'Open it and start working. No sign-up, no cloud, no subscription.',
     p3t: 'A clean file', p3d: 'Where it was filmed and on what device aren’t kept in the exported file.',
@@ -84,7 +84,13 @@
     d.lang = l; d.dir = l === 'he' ? 'rtl' : 'ltr'; d.dataset.lang = l
     document.title = titles[l]; $('meta[name=description]').content = descs[l]
     var b = $('#lang'); b.textContent = l === 'he' ? 'EN' : 'עב'; b.setAttribute('aria-label', l === 'he' ? 'English' : 'עברית')
-    if (save) { try { localStorage.setItem((self.ONIT_STORE || 'onit') + '.lang', l) } catch (e) {} }
+    // The app's language too, unless it is one this page hasn't got (Arabic, Russian): that one is changed only in the app.
+    if (save) {
+      try {
+        var k = (self.ONIT_STORE || 'onit') + '.', app = localStorage.getItem(k + 'lang')
+        localStorage.setItem(k + (app && app !== 'he' && app !== 'en' ? 'home.lang' : 'lang'), l)
+      } catch (e) {}
+    }
     splitAll(); ribbon(l)
   }
 

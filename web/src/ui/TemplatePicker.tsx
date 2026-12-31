@@ -1,11 +1,12 @@
 import { t } from '../i18n'
 import { LANGUAGES } from '../lib/subtitles'
-import { canTranslate } from '../lib/translate'
+import { autoTarget, canTranslate, LANG_NAMES, targetLang } from '../lib/translate'
+import { saveTarget } from '../lib/translatepref'
 import { useState } from 'preact/hooks'
 import { allTemplates, findTemplate, isEdited, renameTemplate, storeFailed, templatesLoaded } from '../lib/templatestore'
-import { applyTemplate, type Template, type TemplateSettings } from '../lib/template'
+import { applyTemplate, languageCode, type Template, type TemplateSettings } from '../lib/template'
 import { setLangChoice } from '../lib/speech'
-import { SwitchRow } from './EditorTabs'
+import { fitSeg, SwitchRow } from './controls'
 import { TemplateEditor } from './TemplateEditor'
 import { EditIcon } from './icons'
 import { TemplatePreview } from './TemplatePreview'
@@ -46,6 +47,7 @@ export function TemplatePicker({ frame, base, current, onPick, settings, onSetti
     </button>
   )
   const own = current ? findTemplate(current) : null
+  const speech = targetLang(languageCode(settings.language))
   const ownName = own && !own.builtIn ? own : null
   const saveRename = async (id: string, old: string) => {
     const n = (renaming ?? '').trim()
@@ -103,7 +105,19 @@ export function TemplatePicker({ frame, base, current, onPick, settings, onSetti
               </div>
               {own?.subs?.translate && (
                 // The template translates them (as the app's): said here, and it can be left out this time.
-                <SwitchRow cls="tpl-translate-run" title={t('הוסף תרגום')} text={canTranslate() ? t('אוטומטי: לאנגלית, ודיבור באנגלית לעברית.') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן): הכתוביות יישארו בשפת הדיבור.')} on={settings.translate} onChange={(on) => onSettings({ ...settings, translate: on })} />
+                <SwitchRow cls="tpl-translate-run" title={t('הוסף תרגום')} text={canTranslate() ? t('עברית, אנגלית, ערבית ורוסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן): הכתוביות יישארו בשפת הדיבור.')} on={settings.translate} onChange={(on) => onSettings({ ...settings, translate: on })} />
+              )}
+              {own?.subs?.translate && settings.translate && (
+                // Into what: the template's language (what the old automatic meant for one without), and it can be another this time.
+                <>
+                  <h4 class="caption">{t('תרגום ל…')}</h4>
+                  <div ref={fitSeg} class="seg tpl-translate-to-run" role="radiogroup" aria-label={t('תרגום ל…')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== speech).length}, 1fr)` }}>
+                    {LANG_NAMES.filter(([code]) => code !== speech).map(([code, label]) => {
+                      const on = (settings.translateTo || autoTarget(speech ?? 'he')) === code
+                      return <button class={on ? 'on' : ''} role="radio" aria-checked={on} onClick={() => { saveTarget(code); onSettings({ ...settings, translateTo: code }) }}>{t(label)}</button>
+                    })}
+                  </div>
+                </>
               )}
             </>
           )}

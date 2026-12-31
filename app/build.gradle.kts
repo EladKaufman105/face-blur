@@ -8,8 +8,20 @@ plugins {
 
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
+// The Google Play bundle (-Pplay=true, .github/workflows/play.yml, docs/google-play.md). Without
+// it nothing here changes what is built.
+val play = (findProperty("play") as String?) == "true"
+// The app's id on Google Play, permanent from the first upload (ci/check-aab.sh holds it to this
+// value). Its own app beside the GitHub one (com.elad.faceblur). Nothing may depend on the literal
+// id: the manifest and the code take it from the build (${applicationId}, context.packageName).
+val playApplicationId = "com.eladkaufman.onit"
+
 // vivo X300 Pro (Dimensity 9500) is arm64 only: keep just that ABI to slim the APK.
 // CI's emulator test overrides this with -PabiFilters=x86_64.
+// A test build (-Ptrial=true): "ONIT ניסיון", its own app beside ONIT and ONIT Beta, for trying a change on a phone before it
+// goes anywhere (.github/workflows/trial-apk.yml). Without it nothing here changes what is built.
+val trial = (findProperty("trial") as String?) == "true"
+
 val abiList = ((project.findProperty("abiFilters") as String?) ?: "arm64-v8a").split(",")
 // OpenCV with only the modules the app uses, when ci/fetch-opencv.sh put it in jniLibs.
 val minimalOpenCv = abiList.all { file("src/main/jniLibs/$it/libopencv_java_min.so").exists() }
@@ -26,9 +38,10 @@ android {
     // with a BETA mark on its icon.
     val labs = (findProperty("labs") as String?) == "true"
     defaultConfig {
-        applicationId = if (labs) "com.elad.faceblur.labs" else "com.elad.faceblur"
-        manifestPlaceholders["appLabel"] = if (labs) "ONIT Beta" else "@string/app_name"
-        manifestPlaceholders["appIcon"] = if (labs) "@mipmap/ic_launcher_beta" else "@mipmap/ic_launcher"
+        check(!(trial && (labs || play))) { "-Ptrial=true can't be combined with -Plabs or -Pplay." }
+        applicationId = if (trial) "com.elad.faceblur.trial" else if (labs) "com.elad.faceblur.labs" else "com.elad.faceblur"
+        manifestPlaceholders["appLabel"] = if (trial) "ONIT ניסיון" else if (labs) "ONIT Beta" else "@string/app_name"
+        manifestPlaceholders["appIcon"] = if (labs || trial) "@mipmap/ic_launcher_beta" else "@mipmap/ic_launcher"
         minSdk = 29
         targetSdk = 36
         versionCode = buildNumber
@@ -36,8 +49,8 @@ android {
         versionName = (findProperty("versionName") as String?) ?: "0.0.0-dev"
         ndk { abiFilters += abiList }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The app speaks Hebrew and English: other languages' library strings are left out.
-        resourceConfigurations += listOf("en", "iw", "he")
+        // The app speaks Hebrew, English, Arabic and Russian: other languages' library strings are left out.
+        resourceConfigurations += listOf("en", "iw", "he", "ar", "ru")
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_static")
@@ -65,6 +78,34 @@ android {
             keyAlias = "faceblur"
             keyPassword = "faceblur"
         }
+    }
+
+    // The Play build. The key above is public (it is in this repository), so nothing for Play may
+    // be signed with it: it is replaced by the upload key from the environment, in every build type,
+    // and a missing one stops the build.
+    if (play) {
+        check(!labs) { "-Pplay=true can't be combined with -Plabs=true: the beta isn't published on Play." }
+        val code = (findProperty("versionCode") as String?)?.toIntOrNull()
+        check(code != null && code in 1..2100000000) { "-Pplay=true needs -PversionCode=<number> (1 to 2100000000)." }
+        check(findProperty("versionName") != null) { "-Pplay=true needs -PversionName=<X.Y.Z>." }
+        fun env(name: String): String = System.getenv(name)?.takeIf { it.isNotEmpty() }
+            ?: throw GradleException("-Pplay=true: the upload key is missing, set the environment variable $name. The Play build is never signed with the key in the repository.")
+        val keystore = file(env("PLAY_UPLOAD_KEYSTORE"))
+        check(keystore.isFile) { "-Pplay=true: PLAY_UPLOAD_KEYSTORE names no file." }
+        val password = env("PLAY_UPLOAD_KEYSTORE_PASSWORD")
+        signingConfigs.getByName("release") {
+            storeFile = keystore
+            storePassword = password
+            keyAlias = "upload"
+            keyPassword = password
+        }
+        defaultConfig {
+            applicationId = playApplicationId
+            versionCode = code
+        }
+        // Every language in every install: the app switches Hebrew / English by itself, and Play
+        // would otherwise deliver only the phone's languages.
+        bundle { language { enableSplit = false } }
     }
 
     buildTypes {
@@ -147,13 +188,12 @@ dependencies {
 
     // Face detection (YuNet via OpenCV DNN) + optical-flow tracking, fully on-device.
     implementation("org.opencv:opencv:4.10.0")
+    // The small Hebrew speech model (sherpa-onnx with ONNX Runtime inside), fetched by ci/fetch-sherpa-onnx.sh.
+    implementation(files("libs/sherpa-onnx.aar"))
     // Face detection on the GPU (LiteRT, formerly TensorFlow Lite, with its GPU delegate).
     implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("com.google.ai.edge.litert:litert-gpu:1.4.0")
     implementation("com.google.ai.edge.litert:litert-gpu-api:1.4.0")
-
-    // Subtitle translation Hebrew <-> English, on the device.
-    implementation("com.google.mlkit:translate:17.0.3")
 
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.compose.ui:ui")

@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import com.elad.faceblur.prefs.ThemeMode
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,16 +34,15 @@ class LineEditTest {
 
     private val line = LineData(5, 1000, "שלום לכולם", "Hello all", cutN = 1, beepN = 1, gone = false, warn = false, translationHidden = false, speaker = 0)
     private val open = OpenLineData(
-        line, "שלום לכולם", "Hello all", showTranslation = true, english = false,
+        line, "שלום לכולם", "Hello all", showTranslation = true, ltr = false,
         words = listOf(WordData(0, "שלום", cut = false, beeped = false), WordData(1, "לכולם", cut = true, beeped = true)), allCut = false,
     )
     private val done = ArrayList<String>()
-    private var quick by mutableStateOf(false)
 
     private fun actions() = LineActions(
         onClose = { done += "close" }, onSeek = { done += "seek" }, onCutLine = { done += "cutLine" }, onTextFocus = {},
         onText = { s, tr -> done += "text:$s|$tr" }, onCutWord = { done += "cut:$it" }, onBleepWord = { done += "bleep:$it"; false },
-        onQuick = { quick = it }, onSplit = { done += "split" }, onMerge = { done += "merge" }, onDelete = { done += "delete" },
+        onSplit = { done += "split" }, onMerge = { done += "merge" }, onDelete = { done += "delete" },
     )
 
     private fun tap(tag: String) {
@@ -49,7 +51,27 @@ class LineEditTest {
     }
 
     private fun setOpen() {
-        rule.setContent { EditorTheme { Column(Modifier.verticalScroll(rememberScrollState())) { OpenLine(open, quick, actions()) } } }
+        rule.setContent { EditorTheme { Column(Modifier.verticalScroll(rememberScrollState())) { OpenLine(open, actions()) } } }
+    }
+
+    @Test fun aWordIsAFingersTarget() {
+        setOpen()
+        for (k in 0..1) {
+            val b = rule.onNodeWithTag(Tags.word(k)).getBoundsInRoot()
+            assertTrue("word $k under 48 dp: $b", b.bottom - b.top >= 47.9.dp && b.right - b.left >= 47.9.dp)
+        }
+    }
+
+    /** Text on a button filled with a feature's color keeps 4.5:1, in the dark theme and in the light one. */
+    @Test fun textOnAFeaturesColorIsReadable() {
+        fun contrast(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+        val pairs = ArrayList<Pair<Color, Color>>()
+        rule.setContent {
+            for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) FaceBlurTheme(mode) { for (f in Feature.entries) pairs += f.tint to f.onTint }
+        }
+        rule.waitForIdle()
+        assertTrue(pairs.size >= Feature.entries.size * 2)
+        for ((fill, text) in pairs) assertTrue("$text on $fill: ${contrast(fill, text)}", contrast(fill, text) >= 4.5f)
     }
 
     @Test fun aLineIsOneTapTargetThatOpens() {
@@ -74,13 +96,20 @@ class LineEditTest {
         assertEquals(listOf("cut:0", "bleep:0"), done)
     }
 
-    @Test fun quickBleepTurnsEveryTapIntoABleep() {
+    /** One bar: the line's actions, or a chosen word's in their place. */
+    @Test fun aChosenWordTakesTheLinesPlaceInTheBar() {
         setOpen()
-        tap(Tags.QUICK_BLEEP)
+        val line = listOf(Tags.LINE_SPLIT, Tags.LINE_MERGE, Tags.LINE_CUT, Tags.LINE_DELETE)
+        for (tag in line) rule.onNodeWithTag(tag).assertExists()
         tap(Tags.word(0))
-        tap(Tags.word(1))
-        assertEquals(listOf("bleep:0", "bleep:1"), done)
+        for (tag in line) rule.onNodeWithTag(tag).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.ACT_CUT).assertExists()
+        rule.onNodeWithTag(Tags.ACT_BEEP).assertExists()
+        // Another tap on it lets it go, and no tap bleeps by itself.
+        tap(Tags.word(0))
+        for (tag in line) rule.onNodeWithTag(tag).assertExists()
         rule.onNodeWithTag(Tags.ACT_BEEP).assertDoesNotExist()
+        assertTrue(done.isEmpty())
     }
 
     @Test fun theOpenLineHoldsTheLineActions() {

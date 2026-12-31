@@ -4,10 +4,13 @@ import { App } from './app'
 import { lang, setLang } from './i18n'
 import { applyTheme, theme } from './theme'
 import './styles.css'
+import './cards.css'
 
 // The app's font (Allo Hebrew, with weight and roundness axes), from the same file as Android.
 const font = new FontFace('Allo Hebrew', `url(${new URL('fonts/allo_hebrew.ttf', document.baseURI)})`, { weight: '100 900', display: 'swap' })
 font.load().then((f) => document.fonts.add(f)).catch(() => {})
+// Arabic letters (Allo has none), the same file as Android: fetched only when the page has Arabic text to draw.
+document.fonts.add(new FontFace('ONIT Arabic', `url(${new URL('fonts/rubik_arabic.ttf', document.baseURI)})`, { weight: '300 900', display: 'swap', unicodeRange: 'U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF' }))
 
 import { startServiceWorker } from './lib/isolation'
 import { announceBuild, keepApp, refreshShell, watchShell } from './lib/offline'
@@ -31,8 +34,8 @@ captureInstall()
 startServiceWorker().catch(() => false).then((reloading) => {
   if (reloading) return
   // The saved logo is read first, so the watermark that opens with an editor has it (a moment at most).
-  return Promise.race([loadLogo(), new Promise((r) => setTimeout(r, 1500))]).then(() => {
-    setLang(lang.value)
+  // The language's strings too (Arabic and Russian are files of their own).
+  return Promise.all([Promise.race([loadLogo(), new Promise((r) => setTimeout(r, 1500))]), setLang(lang.value)]).then(() => {
     applyTheme(theme.value)
     render(<App />, document.getElementById('app')!)
     // The "turn your phone" screen is its own root beside the app (so the app can be made inert under it).

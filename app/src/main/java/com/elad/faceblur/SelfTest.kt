@@ -25,10 +25,9 @@ import com.elad.faceblur.subs.AudioDecoder
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.subs.SpeakerDetector
 import com.elad.faceblur.subs.SubPresets
+import com.elad.faceblur.subs.SubtitleEngine
+import com.elad.faceblur.subs.Translator
 import com.elad.faceblur.subs.WhisperNative
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -60,7 +59,7 @@ object SelfTest {
             val pushed = File(d, "models")
             fun source(name: String): File? =
                 listOf(File(pushed, name), File(d, name), File(d, if (name == ModelManager.SPEAKER_FILE) "speaker.onnx" else name)).firstOrNull { it.isFile }
-            for (id in listOf(PackId.FACES, PackId.PEOPLE, PackId.SPEAKERS)) {
+            for (id in listOf(PackId.FACES, PackId.PEOPLE, PackId.SPEAKERS, PackId.TRANSLATE_HE)) {
                 val ok = withContext(Dispatchers.IO) { store.install(id, ::source) }
                 line("model pack ${id.key}: ${if (ok) "installed" else "not installed"} (${store.status(id).installed})")
             }
@@ -134,10 +133,18 @@ object SelfTest {
                 val labels = SpeakerDetector.detect(context, audioUri, speaker.path, listOf(SpeakerDetector.Span(0, 3000), SpeakerDetector.Span(3000, 6000)), null) {}
                 line("speakers: ${labels.toList()}")
             }
-            Translation.getClient(
-                TranslatorOptions.Builder().setSourceLanguage(TranslateLanguage.HEBREW).setTargetLanguage(TranslateLanguage.ENGLISH).build(),
-            ).close()
-            line("translator: ok")
+            // Translation, both ways, with the real engine and models: the year must survive.
+            require(store.status(PackId.TRANSLATE_HE).usable) { "translation pack not installed" }
+            val translateStart = System.nanoTime()
+            val translated = Translator.translate(
+                context,
+                listOf(
+                    SubtitleEngine.Item("בשנת 2027 נפתח את הפרויקט", "he", "en"),
+                    SubtitleEngine.Item("We will open the project in 2027.", "en", "he"),
+                ),
+            )
+            line("translator: $translated, translate_ms: ${(System.nanoTime() - translateStart) / 1_000_000}")
+            require(translated.all { "2027" in it }) { "translation lost the year" }
             session.close()
             line("PASS")
         } catch (e: Throwable) {

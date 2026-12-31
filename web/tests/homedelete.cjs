@@ -54,7 +54,7 @@ const [, , url, out] = process.argv
   const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight } }, sel)
   const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   const ids = (p) => p.$$eval('.project[id^=project-card-]', (e) => e.map((x) => x.id.replace('project-card-', '')))
-  const trash = async (p, id) => { await p.locator(`#project-delete-btn-${id}`).scrollIntoViewIfNeeded(); await p.click(`#project-delete-btn-${id}`); await p.waitForSelector('.delete-sheet'); await p.waitForTimeout(400) }
+  const trash = async (p, id) => { await p.locator(`#project-delete-btn-${id}`).scrollIntoViewIfNeeded(); await p.click(`#project-delete-btn-${id}`); await p.waitForSelector('.delete-sheet'); await p.waitForTimeout(600) } // (a question takes no pointer for its first 500 ms)
 
   try {
     // ---- the question, the fade, the toast, Undo: both phones, both languages
@@ -111,7 +111,7 @@ const [, , url, out] = process.argv
       console.log(tag, 'toast', JSON.stringify(toast), 'bar', JSON.stringify(bar))
       if (toast.bottom > bar.top + 1 || toast.top < 0 || toast.left < 0 || toast.right > w) fail(`${tag}: the toast is under the bottom bar or off screen`)
       const tt = await p.textContent('.undo-toast')
-      if (!tt.includes(lang === 'he' ? 'הפרויקט נמחק' : 'Project deleted') || !tt.includes(lang === 'he' ? 'בטל' : 'Undo')) fail(`${tag}: toast text: ${tt}`)
+      if (!tt.includes(lang === 'he' ? 'הפרויקט נמחק' : 'Project deleted') || !tt.includes(lang === 'he' ? 'בטל פעולה' : 'Undo')) fail(`${tag}: toast text: ${tt}`)
       if ((await rect(p, '.undo-toast button')).h < 44) fail(`${tag}: Undo is under 44 px`)
       if (!(await inDb(p)).meta.includes(last)) fail(`${tag}: deleted before the undo time ran out`)
       if (lang === 'he' && w === 390) await p.screenshot({ path: `${out}/2_toast_after_delete_he_dark.png` })

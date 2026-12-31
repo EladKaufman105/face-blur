@@ -106,6 +106,8 @@ object ProjectStore {
     private const val WORDS_MAGIC = 0x57445331
     /** The guessed boxes (see HoleCover), the last section of both files: an older app stops reading before it; a file without it has none. */
     private const val COVER_MAGIC = 0x43565231
+    private const val APPROVED_MAGIC = 0x4f4b5431
+    private const val AUTO_MAGIC = 0x41555431
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -601,7 +603,8 @@ object ProjectStore {
         for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
         // The DTW bleep stretches of words, per subtitle, in a section of their own after the mended times (an older app stops reading
         // before it; a file without it has none, and its words are bleeped by their mended times as before).
-        val dtw = e.cues.filter { c -> c.words?.any { it.dtwStartMs >= 0 } == true }
+        // (-1: no stretch. A word with untrusted times keeps its mark here too, see [TimedWord.loose].)
+        val dtw = e.cues.filter { c -> c.words?.any { it.dtwStartMs != -1L } == true }
         o.writeInt(DTW_MAGIC)
         o.writeInt(dtw.size)
         for (c in dtw) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs); o.writeBoolean(t.dtwTrusted) } }
@@ -652,6 +655,27 @@ object ProjectStore {
             for (t in guessed) { o.writeInt(t.id); o.writeInt(t.guess.size); for (r in t.guess) o.path(r) }
             o.writeInt(pieces.size)
             for (t in pieces) o.writeInt(t.id)
+        }
+        // Translations the person checked and approved (cue id, what the approval was given for), last of all and only when there are some.
+        // A file without them, or an older app, has none approved.
+        val approved = e.cues.filter { it.ok != null }
+        if (approved.isNotEmpty()) {
+            o.writeInt(APPROVED_MAGIC)
+            o.writeInt(approved.size)
+            for (c in approved) { o.writeInt(c.id); o.str(c.ok!!) }
+        }
+        // Translations waiting since the bleeps changed, and the earlier translations of each masked text (see [Cue.pend], [Cue.kept]).
+        val auto = e.cues.filter { it.pend != 0 || it.kept.isNotEmpty() }
+        if (auto.isNotEmpty()) {
+            fun opt(s: String?) { o.writeBoolean(s != null); if (s != null) o.str(s) }
+            o.writeInt(AUTO_MAGIC)
+            o.writeInt(auto.size)
+            for (c in auto) {
+                o.writeInt(c.id)
+                o.writeInt(c.pend)
+                o.writeInt(c.kept.size)
+                for (k in c.kept) { o.str(k.src); o.str(k.tr); opt(k.trm); opt(k.ok) }
+            }
         }
     }
 
@@ -732,10 +756,36 @@ object ProjectStore {
             val pieces = List(i.readInt()) { i.readInt() }.toHashSet()
             for (t in tracks) t.piece = t.id in pieces
         }
+        fun readApproved() {
+            val of = HashMap<Int, String>()
+            repeat(i.readInt()) { val id = i.readInt(); of[id] = i.str() }
+            for (c in cues) c.ok = of[c.id]
+        }
+        fun readAuto() {
+            fun opt() = if (i.readBoolean()) i.str() else null
+            val byId = cues.associateBy { it.id }
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val pend = i.readInt()
+                val kept = List(i.readInt()) { Cue.Kept(i.str(), i.str(), opt(), opt()) }
+                c?.pend = pend
+                c?.kept = kept
+            }
+        }
+        // The last sections, each only when there is something: the approvals, then what waits for the translator.
+        fun readLast(first: Int) {
+            var magic = first
+            if (magic == APPROVED_MAGIC) { readApproved(); magic = i.readInt() }
+            if (magic == AUTO_MAGIC) readAuto()
+        }
         runCatching {
-            val magic = i.readInt()
-            // (No words section: the guessed boxes follow at once.)
-            if (magic == COVER_MAGIC) readCover()
+            var magic = i.readInt()
+            // (No words section: the guessed boxes and the approvals follow at once.)
+            if (magic == COVER_MAGIC) {
+                readCover()
+                magic = i.readInt()
+            }
+            if (magic == APPROVED_MAGIC || magic == AUTO_MAGIC) runCatching { readLast(magic) }
             if (magic != WORDS_MAGIC) return@runCatching
             val ws = List(i.readInt()) {
                 val text = i.str()
@@ -769,7 +819,11 @@ object ProjectStore {
                 times = LongArray(i.readInt()) { i.readLong() }
                 magic = i.readInt()
             }
-            if (magic == COVER_MAGIC) readCover()
+            if (magic == COVER_MAGIC) {
+                readCover()
+                magic = i.readInt()
+            }
+            readLast(magic)
         }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null

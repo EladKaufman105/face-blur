@@ -114,7 +114,7 @@ internal fun EditorTopBar(
             } else {
                 IconButton(onClick = onBack, modifier = Modifier.testTag(Tags.BACK)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("חזרה לדף הבית")) }
             }
-            IconButton(onClick = onUndo, enabled = state.canUndo, modifier = Modifier.testTag(Tags.UNDO)) { Icon(EditorIcons.Undo, t("בטל")) }
+            IconButton(onClick = onUndo, enabled = state.canUndo, modifier = Modifier.testTag(Tags.UNDO)) { Icon(EditorIcons.Undo, t("בטל פעולה")) }
             IconButton(onClick = onRedo, enabled = state.canRedo, modifier = Modifier.testTag(Tags.REDO)) { Icon(EditorIcons.Redo, t("בצע שוב")) }
             Text(
                 if (showTitle) state.title else "",

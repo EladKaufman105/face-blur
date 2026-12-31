@@ -1,3 +1,4 @@
+import { AskSheet } from './AskSheet'
 import { peopleOf } from '../lib/reid'
 import '../lib/exportparity-en'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -95,6 +96,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   const blurred = job.blur ?? (job.tracks.length > 0 || !!job.twoSteps)
   /** Subtitles that may show a bleeped word when the video was exported (its export asked, and the file asks too). */
   const maskWarnedN = job.showsBleeps ? 0 : job.maskWarned ?? 0
+  const left = job.translationsLeft ?? 0
   const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
   if (error) {
@@ -136,7 +138,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
           <div class="progress-foot">
             <div class="progress"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
             <div class="row">
-              <div class="small muted grow export-keep">{t('השאירו את הלשונית פתוחה')}</div>
+              <div class="small muted grow export-keep">{t('השאר את הלשונית פתוחה')}</div>
               <button class="btn tonal export-cancel" onClick={onBack}>{t('ביטול')}</button>
             </div>
           </div>
@@ -160,6 +162,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
       {!mp3 && blurred && <p class="small muted review-note"><WarnLineIcon size={16} /><span>{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</span></p>}
       {!mp3 && !blurred && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
+      {!mp3 && left > 0 && <p class="small left-note" role="status" style="margin:0;color:var(--primary)">{left === 1 ? t('התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.') : t('התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.', left)}</p>}
       {downloaded && <p class="small muted downloaded-note" role="status" style="margin:0">{t('הקובץ נשמר בתיקיית ההורדות של הדפדפן. אם לא מצאת אותו, חפש בהיסטוריית ההורדות.')}</p>}
       {!downloaded && !mp3 && !blurred && !((job.words?.length ?? 0) > 0) && <p class="small muted review-note">{t('כדאי לצפות בסרטון לפני שמפרסמים.')}</p>}
       <div class="actions">
@@ -176,13 +179,14 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       )}
       </div>
       {srt && (job.showsBleeps || maskWarnedN > 0) && srtAsk && (
-            <div class="confirm srt-ask" role="alertdialog" aria-label={job.showsBleeps ? t('לשמור SRT בלי הסתרה?') : t('לשמור SRT שאולי חושף מילה מצופצפת?')}>
-              <span class="small">{job.showsBleeps ? t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.') : maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)}</span>
-              <div class="row">
-                <a class="btn small-btn danger-btn srt-ask-yes" href={srt} download={base + '.srt'} style="text-decoration:none" onClick={() => setSrtAsk(false)}>{t('שמור')}</a>
-                <button class="btn ghost small-btn srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
-              </div>
-            </div>
+        <AskSheet
+          cls="srt-ask"
+          title={job.showsBleeps ? t('לשמור SRT בלי הסתרה?') : t('לשמור SRT שאולי חושף מילה מצופצפת?')}
+          text={job.showsBleeps ? t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.') : maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)}
+          leave={{ text: t('ביטול'), cls: 'srt-ask-no', onClick: () => setSrtAsk(false) }}
+          go={{ text: t('שמור'), cls: 'srt-ask-yes', href: srt, download: base + '.srt', onClick: () => setSrtAsk(false) }}
+          danger
+        />
       )}
       <div class="done-tertiary">
         {onEdit && <button class="btn ghost edit-saved" onClick={onEdit}>{t('ערוך')}</button>}

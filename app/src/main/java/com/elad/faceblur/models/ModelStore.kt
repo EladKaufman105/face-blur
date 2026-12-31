@@ -232,8 +232,10 @@ class ModelStore private constructor(context: Context) {
             for (n in names) {
                 File(dir, n).delete()
                 File(dir, "$n.part").delete()
+                File(dir, "$n.unpack").delete()
                 stagedFile(n).delete()
                 File(dir, "$n.new.part").delete()
+                File(dir, "$n.new.unpack").delete()
             }
             // The face pack's GPU models for other shapes go with it.
             if (id == PackId.FACES) for (g in registry.gpuModels) {
@@ -377,8 +379,9 @@ class ModelStore private constructor(context: Context) {
             val staged = p.files.filter { stagedFile(it.name).isFile }
             if (staged.isNotEmpty() && staged.all { Hashing.matches(stagedFile(it.name), it) }) finishUpdate(p.id)
         }
-        val keep = HashSet<String>()
+        // Under the lock to the end: a download that starts meanwhile marks its job first, and waits.
         synchronized(lock) {
+            val keep = HashSet<String>()
             // The GPU models for more shapes are downloaded one by one, outside the packs ([GpuModels]).
             val names = registry.packs.flatMap { p -> p.files.map { it.name } } + registry.gpuModels.map { it.file.name } + installed.values.flatMap { it.files.keys }
             for (n in names) {
@@ -389,13 +392,20 @@ class ModelStore private constructor(context: Context) {
                     keep += "$n.new.part"
                 }
             }
+            // A download that is running now: what it is writing stays (the file being unpacked too).
+            for ((id, job) in jobs) {
+                if (job !is Job.Queued && job !is Job.Downloading && job !is Job.Verifying) continue
+                for (f in registry[id].files) {
+                    keep += listOf("${f.name}.part", "${f.name}.unpack", "${f.name}.new", "${f.name}.new.part", "${f.name}.new.unpack")
+                }
+            }
             keep += manifest.name
             keep += "installed.json.tmp"
-        }
-        dir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name !in keep) {
-                Log.i(TAG, "removing ${f.name} from the models folder")
-                f.delete()
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name !in keep) {
+                    Log.i(TAG, "removing ${f.name} from the models folder")
+                    f.delete()
+                }
             }
         }
     }
@@ -442,13 +452,19 @@ class ModelStore private constructor(context: Context) {
         private const val TAG = "ONIT"
 
         /** Packs up to this size are hashed again before each use (the speech models only by size). */
-        private const val REHASH_LIMIT = 64L * 1_000_000L
+        private const val REHASH_LIMIT = 100L * 1_000_000L
 
         /** The models older versions copied out of the APK into filesDir. */
         private val LEGACY_COPIES = listOf("retinaface_mv2.onnx", "face_detection_yunet_2023mar.onnx", "human_segmentation_pphumanseg_2023mar.onnx")
 
         @Volatile private var instance: ModelStore? = null
         private val migration = Executors.newSingleThreadExecutor { r -> Thread(r, "model-migrate").apply { priority = Thread.MIN_PRIORITY } }
+
+        /** Tests only: the next [get] makes a new one, for the test's own application. */
+        @androidx.annotation.VisibleForTesting
+        internal fun resetForTest() {
+            instance = null
+        }
 
         /** The store (made once; adopting older files starts in the background then). */
         fun get(context: Context): ModelStore {

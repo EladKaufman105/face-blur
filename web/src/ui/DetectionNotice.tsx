@@ -9,17 +9,17 @@ export type NoticeKind = 'reduced' | 'fast' | 'selfie'
 /** What each says once: a short title, and one plain sentence of what happened and what to do. */
 /** What happened to a reduced detection, by its reason (the card, the alert's body and the export footer all say the same): the whole sentence, and the short one. */
 export function reducedWhy(by?: ReducedBy): { text: string; short: string } {
-  const check = t('עברו על הסרטון ובדקו שכל הפנים מטושטשות.')
+  const check = t('עבור על הסרטון ובדוק שכל הפנים מטושטשות.')
   if (by === 'memory') { const s = t('הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים.'); return { short: s, text: `${s} ${check}` } }
   if (by === 'both') { const s = t('הדפדפן סגר את הדף בגלל זיכרון, והמכשיר גם איטי, אז נבדקו פחות פריימים, בגודל קטן יותר ובלי אריחים.'); return { short: s, text: `${s} ${check}` } }
-  return { short: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר.'), text: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') }
+  return { short: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר.'), text: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עבור על הסרטון ובדוק שכל הפנים מטושטשות.') }
 }
 
 function words(k: NoticeKind, by?: ReducedBy): { title: string; text: string } {
   // After the browser closed the page for memory the lighter pass says that (lib/lowmem.ts), not that the device is slow.
   if (k === 'reduced') return { title: t('זיהוי חלקי'), text: reducedWhy(by).text }
   if (k === 'fast') return { title: t('זיהוי מהיר'), text: t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.') }
-  return { title: t('מצב סלפי'), text: t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.') }
+  return { title: t('מצב סלפי'), text: t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.') }
 }
 
 /**
@@ -70,7 +70,7 @@ function Notice({ kind, by, closed, onToggle }: { kind: NoticeKind; by?: Reduced
 
 /** For the alert strip, where each alert is one line: the title with what to do (the line), and what happened (the text under it). */
 export function noticeLine(k: NoticeKind): string {
-  return k === 'reduced' ? t('זיהוי חלקי: בדקו את הפנים') : k === 'fast' ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')
+  return k === 'reduced' ? t('זיהוי חלקי: בדוק את הפנים') : k === 'fast' ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')
 }
 export const noticeTitle = (k: NoticeKind) => words(k).title
 /** The whole sentence, for the export sheet's footer. */

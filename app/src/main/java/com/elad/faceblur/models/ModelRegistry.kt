@@ -14,6 +14,11 @@ enum class PackId(val key: String) {
     SPEECH_HE_Q8("speech-he-q8"),
     SPEECH_ANY_Q8("speech-any-q8"),
     SPEECH_ANY_SMALL("speech-any-small"),
+    TRANSLATE_HE("translate-he"),
+    TRANSLATE_AR("translate-ar"),
+    TRANSLATE_RU("translate-ru"),
+    SPEECH_HE_FAST("speech-he-fast"),
+    SPEECH_AR_FAST("speech-ar-fast"),
     ;
 
     companion object {
@@ -50,6 +55,8 @@ data class LicenceInfo(
 
 /**
  * One file of a pack: where it comes from (a pinned URL) and what it must be (size, SHA-256).
+ * A file whose URL ends in ".gz" comes compressed: [gzSize] and [gzSha256] are the download's,
+ * [size] and [sha256] the unpacked file's (the one kept on the device, under [name]).
  * An unpinned file (speech models only, see [Pack.unpinned]) has no size or checksum: it must be
  * at least [minSize] bytes, and [approxSize] is shown and used for the mobile-data rule.
  */
@@ -61,12 +68,21 @@ data class ModelFile(
     val minSize: Long = 0L,
     val approxSize: Long = 0L,
     val licence: LicenceInfo = LicenceInfo.NONE,
+    val gzSize: Long = 0L,
+    val gzSha256: String = "",
 ) {
     /** Checked by its SHA-256 (false: an unpinned file, checked by its size only). */
     val pinned: Boolean get() = sha256.isNotEmpty()
 
     /** The size to show and plan with. */
     val expectedSize: Long get() = if (size > 0) size else approxSize
+
+    /** Downloaded compressed, and unpacked on the device. */
+    val packed: Boolean get() = gzSize > 0
+
+    /** What comes over the network, and what it must hash to (empty: an unpinned file). */
+    val downloadSize: Long get() = if (packed) gzSize else expectedSize
+    val downloadSha256: String get() = if (packed) gzSha256 else sha256
 }
 
 /**
@@ -92,7 +108,10 @@ data class Pack(
     val licenceVersion: Int = 1,
 ) {
     /** The download size of the whole pack. */
-    val bytes: Long get() = files.sumOf { it.expectedSize }
+    val bytes: Long get() = files.sumOf { it.downloadSize }
+
+    /** What the pack takes on the device (more than [bytes] for compressed downloads). */
+    val diskBytes: Long get() = files.sumOf { it.expectedSize }
 
     /** Some file's terms must be accepted before the pack is downloaded. */
     val requiresAcceptance: Boolean get() = files.any { it.licence.requiresAcceptance }
@@ -185,7 +204,14 @@ class ModelRegistry(val packs: List<Pack>, val gpuModels: List<GpuModel> = empty
                         require(size > 0) { "$name: no size" }
                         require(isSha256(sha)) { "$name: no sha256" }
                     }
-                    files += ModelFile(name, url, size, sha, minSize, approxSize, licenceOf(f))
+                    // A compressed download: the file's own size and checksum, and the download's.
+                    val gzSize = f.optLong("gzSize", 0L)
+                    val gzSha = f.optString("gzSha256", "").lowercase()
+                    if (url.endsWith(".gz") || gzSize != 0L || gzSha.isNotEmpty()) {
+                        require(url.endsWith(".gz") && !name.endsWith(".gz")) { "$name: a compressed download is a .gz URL, unpacked under another name" }
+                        require(!unpinned && gzSize > 0 && isSha256(gzSha)) { "$name: no gzSize or gzSha256" }
+                    }
+                    files += ModelFile(name, url, size, sha, minSize, approxSize, licenceOf(f), gzSize, gzSha)
                 }
                 require(files.isNotEmpty()) { "pack $key has no files" }
                 val version = o.optInt("version", 1)

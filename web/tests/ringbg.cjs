@@ -25,7 +25,7 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
   const code = ts.transpileModule(fs.readFileSync(entry, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const js = `var R = (function () { var module = { exports: {} }; (function (module, exports) {\n${code}\n})(module, module.exports); return module.exports })()`
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
-  const p = await (await b.newContext()).newPage()
+  const p = await (await b.newContext({ locale: 'he-IL' })).newPage()
   p.on('pageerror', (e) => console.log('[pageerror]', e.message))
   await p.setContent('<canvas id=c></canvas>')
   await p.addScriptTag({ content: js })

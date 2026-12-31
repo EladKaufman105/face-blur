@@ -21,11 +21,24 @@ export interface Cue {
    */
   wi?: number[]
   /**
-   * The text its translation was made from (the masked text, as the video shows it). The translation shows only while that is
-   * what the subtitle shows now (see [trVisible]); with no bleeped words that is the text itself.
+   * The text the translator made its translation from (the masked text, as the video showed it). Only the translator
+   * writes it (and [mergeCues] of two such); typing in the translation takes it away (see [typedTr]). In a video with
+   * a bleep the translation shows only while this is what the subtitle shows (see [trVisible]).
+   */
+  trs?: string
+  /**
+   * The source as projects saved before [trs] kept it. Hand edits left it standing, so it is not believed once the
+   * video has a bleep; with none, it still tells a translation of an older text.
    */
   trm?: string
+  /** The person checked this translation and approved showing it, for the state [approvalStamp] describes. */
+  ok?: string
+  /** A change of the bleeps left the translation waiting to be made again (see retranslate.ts). */
+  pend?: 'translate'
+  /** What the translation was before changes of the bleeps, by the masked text it showed for: an un-bleep brings it back. */
+  kept?: KeptTr[]
 }
+export type KeptTr = { src: string; tr: string; trs?: string; trm?: string; ok?: string }
 
 /** The words of [c] (indices into the word list). */
 export const cueWi = (c: Cue): number[] => c.wi ?? []
@@ -51,14 +64,23 @@ export function cueRoom(cues: Cue[], c: Cue, duration: number): [number, number]
 }
 
 /**
- * [a] and the cue after it as one: the text and the words of both. The translation is joined with the texts it was made
- * from, so it shows only if the masked text of the result is what they make together (see [trVisible]).
+ * [a] and the cue after it as one: the text and the words of both. The joined translation says what it was made from
+ * only if the translator made every translated piece of it ([Cue.trs]; a piece without a translation gives its text);
+ * otherwise it has no source, and a bleep hides it (see [trVisible]).
  */
 export function mergeCues(a: Cue, b: Cue): Cue {
   const tr = a.tr || b.tr ? [a.tr ?? '', b.tr ?? ''].join(' ').trim() : undefined
   const merged: Cue = { ...a, end: b.end, text: (a.text + ' ' + b.text).trim(), tr, wi: [...new Set([...cueWi(a), ...cueWi(b)])] }
-  if (tr !== undefined) merged.trm = [a.trm ?? a.text, b.trm ?? b.text].join(' ').trim()
-  else delete merged.trm
+  const made = (c: Cue) => (c.tr ? c.trs : c.text)
+  const ma = made(a), mb = made(b)
+  delete merged.trm
+  delete merged.ok
+  // A translation on its way stays on its way: it is made again of the joined text.
+  if ((a.pend || b.pend) && tr) merged.pend = 'translate'
+  else delete merged.pend
+  delete merged.kept
+  if (tr !== undefined && ma !== undefined && mb !== undefined) merged.trs = [ma, mb].join(' ').trim()
+  else delete merged.trs
   return merged
 }
 
@@ -66,7 +88,7 @@ export type { SubShow, SubStyle } from './substyle'
 export { DEFAULT_SUB_STYLE } from './substyle'
 import type { SubShow } from './substyle'
 
-export const LANGUAGES: [string | null, string][] = [[null, 'אוטומטי'], ['hebrew', 'עברית'], ['arabic', 'ערבית'], ['english', 'אנגלית'], ['persian', 'פרסית']]
+export const LANGUAGES: [string | null, string][] = [[null, 'אוטומטי'], ['hebrew', 'עברית'], ['arabic', 'ערבית'], ['english', 'אנגלית'], ['russian', 'רוסית']]
 
 const PAUSE = 0.7
 const MAX_CHARS = 64
@@ -218,6 +240,20 @@ export function isNoise(t: string) {
 }
 
 /**
+ * How many of the last words of [before] go with [lone], a word cut off alone: up to a comma among the last three, else one. 0 when
+ * [before] would be left with less than two. The same in the app's SubtitleEngine.takeAlong.
+ */
+export function takeAlong(before: string[], lone: string): number {
+  const most = Math.min(3, before.length - 2)
+  if (most < 1) return 0
+  for (let n = 1; n <= most; n++) {
+    const len = before.slice(-n).reduce((a, w) => a + w.length + 1, 0) + lone.length
+    if (/[,،;؛:]$/.test(before[before.length - n - 1]) && len <= MAX_CHARS) return n
+  }
+  return 1
+}
+
+/**
  * Words -> cues, as the Android app makes them: a new one after . ? ! or a pause, or when it
  * would grow past 64 characters ([maxWords]: also after that many words, evenly). At least 0.8 s
  * on screen, no overlaps.
@@ -226,6 +262,8 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration 
   // Each word with its place in [words]: a subtitle keeps these.
   const sorted = words.map((w, i) => ({ w, i })).filter((x) => !isNoise(x.w.text)).sort((a, b) => a.w.start - b.w.start)
   const groups: { w: Word; i: number }[][] = []
+  // The groups cut only for their length, in the middle of what is said.
+  const midway: number[] = []
   let cur: { w: Word; i: number }[] = []
   let chars = 0
   sorted.forEach((x, i) => {
@@ -236,11 +274,18 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration 
     const pause = next !== undefined && next.start - x.w.end > PAUSE
     const full = next !== undefined && chars + next.text.trim().length > MAX_CHARS
     if (!next || end || pause || full) {
+      if (full && !end && !pause) midway.push(groups.length)
       groups.push(cur)
       cur = []
       chars = 0
     }
   })
+  // One word left alone after such a cut takes the end of the group before it along.
+  for (const i of midway) {
+    if (groups[i + 1]?.length !== 1) continue
+    const n = takeAlong(groups[i].map((x) => x.w.text.trim()), groups[i + 1][0].w.text.trim())
+    if (n > 0) groups[i + 1].unshift(...groups[i].splice(-n))
+  }
   // The sentences are timed first, then each is cut into its pieces (as the app: sentences(), then Subtitles.split).
   type Group = typeof groups[number]
   const cut = (g: Group): Group[] => {
@@ -338,7 +383,7 @@ export const mendedSpan = (w: Word): [number, number] => [w.start, Math.max(w.en
  */
 export function dropCutWords(cues: Cue[], cuts: CutMap, words: Word[] = [], textOf?: (c: Cue) => string): Cue[] {
   // The text swapped for the masked one keeps what the translation was made from (so it shows only where it can't give a word away).
-  const as = (c: Cue, text: string): Cue => (text === c.text ? c : { ...c, text, trm: c.tr ? (c.trm ?? c.text) : c.trm })
+  const as = (c: Cue, text: string): Cue => (text === c.text ? c : { ...c, text, trm: c.tr ? (c.trs ?? c.trm ?? c.text) : c.trm })
   if (cuts.empty) return textOf ? cues.map((c) => as(c, textOf(c))) : cues
   const out: Cue[] = []
   for (const c of cues) {
@@ -356,7 +401,7 @@ export function dropCutWords(cues: Cue[], cuts: CutMap, words: Word[] = [], text
     const bt = shown.length === toks.length ? shown : toks
     let text = ''
     keep.forEach((i, j) => { text += (j > 0 ? base.slice(i > 0 ? bt[i - 1].i + bt[i - 1].t.length : 0, bt[i].i) : '') + bt[i].t })
-    out.push({ ...c, text, tr: undefined, trm: undefined, wi })
+    out.push({ ...c, text, tr: undefined, trs: undefined, trm: undefined, wi })
   }
   return out
 }
@@ -466,22 +511,105 @@ export function toSrt(cues: Cue[]): string {
  * What the video shows of [c] ([text]: its text with the bleeped words masked): the text, the translation or both. The
  * translation shows only where it can't give a masked word away (see [trVisible]; [maskOn] false: the words show as said).
  */
-export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn = true): string {
+export function shownText(c: Cue, text: string, show: SubShow | undefined, maskOn: boolean, bleeped: boolean, ok = false): string {
   const tr = c.tr?.trim()
   if (!tr || !show || show === 'src') return text
-  if (maskOn && !trVisible(c, text)) return text
+  if (maskOn && !trVisible(c, text, bleeped, ok)) return text
   return show === 'tr' ? tr : text + '\n' + tr
 }
 
-/** Whether [c]'s translation may show next to [masked] (what the subtitle shows now): it was made from exactly that text. */
-export const trVisible = (c: Cue, masked: string) => !c.tr || (c.trm ?? c.text) === masked
+/**
+ * Whether [c]'s translation may show next to [masked] (what the subtitle shows now). With no bleeped word in the video
+ * ([bleeped] false) any translation does, as in the app. With one, only a translation the translator made from exactly
+ * that text ([Cue.trs]), or one the person checked and approved as it is ([ok]: see [approved]): any other may say the word.
+ */
+export const trVisible = (c: Cue, masked: string, bleeped: boolean, ok = false) => !c.tr || (!bleeped && !staleStars(c, masked)) || c.trs === masked || ok
 
-/** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
+/** Stars of a bleep that is gone: a translation made from a masked text (or waiting to be made again) that still has them. It does not show. */
+const staleStars = (c: Cue, masked: string) => !!c.tr?.includes('*') && (!!c.trs?.includes('****') || c.pend === 'translate') && !masked.includes('****')
+
+/** What typing [tr] as a subtitle's translation changes: it is no longer the translator's, nor approved. */
+export const typedTr = (tr: string): Partial<Cue> => ({ tr, trs: undefined, trm: undefined, ok: undefined, pend: undefined })
+
+/**
+ * The bleeped words of the whole video as an approval records them: every word a bleep covers (a neighbour's included), and what
+ * any subtitle hides as one (so a bleeped word whose text was edited counts as a word of its own). Null: a bleeped word's text
+ * isn't known, and nothing can be approved.
+ */
+function bleepedKeys(cues: Cue[], words: Word[], bleeped: Set<number>, orphans?: Orphans): string[] | null {
+  let by = bleepedKeysMemo.get(cues)
+  if (by && by.words === words && by.bleeped === bleeped && by.orphans === orphans) return by.keys
+  const all = [...withCovered(words, bleeped)]
+  let keys: string[] | null = null
+  if (all.every((k) => !!words[k]?.text.trim())) {
+    const out = new Set(all.map((k) => keyOf(words[k].text)))
+    if (all.length) {
+      for (const c of cues) {
+        const { tokens, masked } = analyse(c, words, bleeped, orphans)
+        for (const i of masked) out.add(keyOf(tokens[i].t))
+      }
+    }
+    keys = [...out].sort()
+  }
+  bleepedKeysMemo.set(cues, (by = { words, bleeped, orphans, keys }))
+  return keys
+}
+const bleepedKeysMemo = new WeakMap<Cue[], { words: Word[]; bleeped: Set<number>; orphans: Orphans | undefined; keys: string[] | null }>()
+
+/** What an approval holds only for exactly: the masked text, the subtitle's text, its translation, and what is bleeped in it. */
+function approvalOwn(c: Cue, words: Word[], bleeped: Set<number>, orphans?: Orphans): unknown[] {
+  const own = new Set(cueWi(c))
+  const ids = [...bleeped].filter((k) => own.has(k) || (!!words[k] && words[k].start < c.end && words[k].end > c.start)).sort((a, b) => a - b)
+  return [maskCue(c, words, bleeped, orphans), c.text, c.tr ?? '', ids]
+}
+
+/**
+ * What an approval of [c]'s translation is given for: what is its own ([approvalOwn]) and the bleeped words of the whole video
+ * ([bleepedKeys], of all the subtitles [cues]). '' when there is nothing it can be given for.
+ */
+export function approvalStamp(c: Cue, words: Word[], bleeped: Set<number>, orphans: Orphans | undefined, cues: Cue[]): string {
+  const keys = bleepedKeys(cues, words, bleeped, orphans)
+  return keys ? JSON.stringify([...approvalOwn(c, words, bleeped, orphans), keys]) : ''
+}
+
+/** The numbers of [text], Arabic-Indic and Persian digits as 0 to 9, without what keeps their digits apart (as the app's Align). */
+const NUMBER = /[0-9](?:[\t\n\v\f\r \u00a0\u1680\u2000-\u200f\u2028\u2029\u202f\u205f\u2060\u3000\ufeff\-.()\/\u05be\u2010-\u2015]*[0-9])*/g
+const numbersOf = (text: string) => (text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf)).match(NUMBER) ?? []).map((n) => n.replace(/[^0-9]/g, ''))
+
+/** Whether [text] says a bleeped word of the video (a covered one too): a translation that does can't be approved. */
+export function saysBleeped(text: string, words: Word[], bleeped: Set<number>): boolean {
+  const keys = new Set([...withCovered(words, bleeped)].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
+  if (keys.size === 0) return false
+  // A number said with its digits apart ("050-1234567") is the same number.
+  const bare = [...keys].map((k) => numbersOf(k).join('')).filter((d) => d.length >= 4)
+  return tokensOf(text).some((x) => hit(x.t, keys)) || (bare.length > 0 && numbersOf(text).some((n) => bare.some((d) => n.includes(d))))
+}
+
+/**
+ * Whether the person approved [c]'s translation and the approval still holds: what is its own is as it was, and every word
+ * bleeped now anywhere in the video was bleeped when it was given (so a bleep removed, or one more of the same word, keeps it,
+ * and any other new word voids it).
+ */
+export function approved(c: Cue, words: Word[], bleeped: Set<number>, orphans: Orphans | undefined, cues: Cue[]): boolean {
+  if (!c.ok) return false
+  let was: unknown
+  try { was = JSON.parse(c.ok) } catch { return false }
+  if (!Array.isArray(was) || was.length !== 5 || !Array.isArray(was[4])) return false
+  if (JSON.stringify(was.slice(0, 4)) !== JSON.stringify(approvalOwn(c, words, bleeped, orphans))) return false
+  const then = new Set<unknown>(was[4]), now = bleepedKeys(cues, words, bleeped, orphans)
+  return !!now && now.every((k) => then.has(k)) && !saysBleeped(c.tr ?? '', words, bleeped)
+}
+
+/**
+ * A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case.
+ * In a Russian word, ё is е (both are written for it) and stress marks are gone, so a bleeped word typed either way is found.
+ */
 /** develop's rule for the quote after the prefix letters: one mark, a Hebrew letter after it. [analyse] also judges every subtitle by it (see [legacyMode]). */
 const PREFIX_QUOTE_LEGACY = /^([ובכלמשה]{1,4})["״“”'׳‘’„«»(](?=[א-ת])/
 /** While true, [normWord] drops the quote as develop did. [analyse] runs once as it is and once in this mode, hides what either run hides and warns if either warns: a text normalised the new way must not lose what the old way saw. */
 let legacyMode = false
 const inLegacy = <T>(f: () => T): T => { const was = legacyMode; legacyMode = true; try { return f() } finally { legacyMode = was } }
+const foldRussian = (w: string) => w.replace(/[\u0300\u0301]/g, '').replace(/[\u0450\u0451]/g, '\u0435').replace(/\u045d/g, '\u0438')
 const normWordOf = (w: string) =>
   w.normalize('NFC')
     .replace(/[­​-‏‪-‮⁠-⁤﻿]/g, '')
@@ -490,6 +618,7 @@ const normWordOf = (w: string) =>
     // One to three quote marks after the prefix letters of a word ("ל\"רוני\"", "ל''רוני", "ל(\"רוני", "ל'Danny") are part of how it was typed, not of the word ("צה\"ל" stays; neither does a possessive: "שלמה's").
     .replace(legacyMode ? PREFIX_QUOTE_LEGACY : /^([ובכלמשה]{1,5})["״“”'׳‘’„«»(\[{<‹‚`´′‛＂＇]{1,3}(?=\p{L})(?![sS]$)/u, '$1')
     .toLowerCase()
+    .replace(/^(?=.*[\u0400-\u052f]).*$/su, foldRussian)
 /** What [normWord] worked out before (the same words are compared again and again). */
 const normMemo = new Map<string, string>()
 const normMemoLegacy = new Map<string, string>()
@@ -1219,8 +1348,8 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   const next = w2.map((k) => words[k]?.start).find((x) => x !== undefined && x > cue.start && x < cue.end)
   let t = next ?? cue.start + len * (textA.length / (textA.length + textB.length))
   t = Math.min(cue.end - 0.2, Math.max(cue.start + 0.2, t))
-  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trm: undefined, wi: w1 }
-  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trm: undefined, wi: w2, speaker: cue.speaker }
+  const first: Cue = { ...cue, end: t, text: textA, tr: undefined, trs: undefined, trm: undefined, ok: undefined, pend: undefined, kept: undefined, wi: w1 }
+  const second: Cue = { ...cue, id: newCueId(), start: t, text: textB, tr: undefined, trs: undefined, trm: undefined, ok: undefined, pend: undefined, kept: undefined, wi: w2, speaker: cue.speaker }
   if (bleeped && bleeped.size > 0) {
     const was = analyse(cue, words, bleeped, orphans)
     const a = analyse(first, words, bleeped, orphans), b = analyse(second, words, bleeped, orphans)

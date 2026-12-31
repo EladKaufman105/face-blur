@@ -18,30 +18,15 @@ enum class ExportQuality { ORIGINAL, HIGH, SAVER }
 enum class ExportCodec { SAME, H264, HEVC }
 
 /**
- * One quality's result: the video bitrate asked for, the estimated size, that size as a percentage of "as the original"'s, and
+ * One quality's result: the video bitrate asked for, the estimated size, and
  * whether it comes out the same as "as the original" (the source is already compressed below the recommended rate).
  */
 data class QualityEstimate(
     val quality: ExportQuality,
     val bitrate: Int,
     val bytes: Long,
-    val percentOfOriginal: Int,
     val sameAsOriginal: Boolean,
 )
-
-/** Which sentence about the chosen quality is true for this video. */
-enum class QualityCase {
-    /** The usual one. */
-    PLAIN,
-    /** "As the original" with the source's bitrate scaled down to a smaller picture or fewer frames. */
-    SCALED,
-    /** "As the original" of an HEVC source written as H.264: the source's bitrate, without a promise about the look. */
-    OTHER_CODEC,
-    /** The source's bitrate isn't known. */
-    UNKNOWN,
-    /** The bitrate is the lowest the app asks for. */
-    FLOOR,
-}
 
 /** The short side the encoder really gave, when the device's encoder changed the size asked for (its fallback); 0: as asked. */
 fun encoderResizedTo(askedW: Int, askedH: Int, gotW: Int, gotH: Int): Int {
@@ -117,18 +102,6 @@ data class ExportOptions(
             kotlin.math.abs(copy(quality = ExportQuality.ORIGINAL).videoBitrate(info) - source) <= source * (1 - SAME_RATE)
     }
 
-    fun qualityCase(info: VideoInfo): QualityCase {
-        val source = sourceVideoBitrate(info)
-        return when {
-            rawBitrate(info) < MIN_BITRATE -> QualityCase.FLOOR
-            source <= 0 && quality != ExportQuality.SAVER -> QualityCase.UNKNOWN
-            quality != ExportQuality.ORIGINAL -> QualityCase.PLAIN
-            videoBitrate(info) < source * SAME_RATE -> QualityCase.SCALED
-            info.isHevc && !hevcOut(info) -> QualityCase.OTHER_CODEC
-            else -> QualityCase.PLAIN
-        }
-    }
-
     /** Video bitrate to ask the encoder for (bits per second). */
     fun videoBitrate(info: VideoInfo): Int = rawBitrate(info).roundToInt().coerceIn(MIN_BITRATE, MAX_BITRATE)
 
@@ -157,7 +130,6 @@ data class ExportOptions(
     fun qualityEstimates(info: VideoInfo, durationMs: Long = info.durationMs): List<QualityEstimate> {
         val original = copy(quality = ExportQuality.ORIGINAL)
         val originalRate = original.videoBitrate(info)
-        val originalBytes = original.estimatedBytes(info, durationMs)
         return ExportQuality.entries.map { q ->
             val o = copy(quality = q)
             val rate = o.videoBitrate(info)
@@ -166,7 +138,6 @@ data class ExportOptions(
                 quality = q,
                 bitrate = rate,
                 bytes = bytes,
-                percentOfOriginal = if (originalBytes > 0) (bytes * 100.0 / originalBytes).roundToInt() else 100,
                 // Within a few percent of "as the original": no smaller file is promised.
                 sameAsOriginal = q != ExportQuality.ORIGINAL && rate >= originalRate * SAME_RATE,
             )

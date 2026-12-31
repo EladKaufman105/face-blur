@@ -53,7 +53,7 @@ const [, , url, out] = process.argv
       // The empty state carries the privacy line itself (one short title and one line), and the dock has none of its own.
       const lead = await inView(p, '.home-empty-lead')
       if (!lead || !lead.whole || !lead.h) fail('the empty state line is not in view')
-      if (!(await p.textContent('.home-empty-lead')).includes('הכל מעובד על המכשיר')) fail('the empty state line text')
+      if (!(await p.textContent('.home-empty-lead')).includes('מעובדים על המכשיר ולא עולים לרשת')) fail('the empty state line text')
       if (await p.$('.home-start .privacy-line')) fail('the dock still has a privacy line')
       // The header is one row: the logo, the name, the settings (nothing else; the beta note and the import are in Settings).
       const head = await p.$eval('header.top', (e) => ({ h: e.getBoundingClientRect().height, text: e.textContent.trim(), note: !!e.querySelector('.beta-note, .beta-tag') }))
@@ -177,7 +177,7 @@ const [, , url, out] = process.argv
       if (await p.$('.tools')) fail('desktop: the quick tools row is back')
       if (!(await inView(p, '.batch-entry .several'))?.whole) fail('desktop: the batch button is not in view')
       if (!(await p.textContent('.hero')).includes('או גרור סרטון לכאן')) fail('desktop: the drop hint')
-      if (!(await p.textContent('.privacy-note')).includes('הכל מעובד על המכשיר')) fail('desktop: the small privacy line with projects')
+      if (!(await p.textContent('.privacy-note')).includes('מעובדים על המכשיר ולא עולים לרשת')) fail('desktop: the small privacy line with projects')
       if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('desktop: wider than the window')
       await p.screenshot({ path: `${out}/3_desktop.png` })
 
@@ -186,8 +186,8 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.settings-sheet[role=dialog]')
       const heads = await p.$$eval('.settings-sheet .set-h', (e) => e.map((x) => x.textContent.trim()))
       console.log('settings sections', JSON.stringify(heads))
-      if (JSON.stringify(heads) !== JSON.stringify(['כללי', 'נתונים ופרטיות', 'תבניות', 'אודות ONIT'])) fail('the settings sections: ' + heads)
-      for (const sel of ['.lang-seg', '.theme-seg', '.models-row', '.remembered-row', '.tpl-new', '.licences-row', '.about-link', '.about-version']) if (!(await p.$(`.settings-sheet ${sel}`))) fail('settings lacks ' + sel)
+      if (JSON.stringify(heads) !== JSON.stringify(['כללי', 'נתונים ופרטיות', 'אודות ONIT'])) fail('the settings sections: ' + heads)
+      for (const sel of ['.lang-seg', '.theme-seg', '.models-row', '.remembered-row', '.templates-row', '.licences-row', '.about-link', '.about-version']) if (!(await p.$(`.settings-sheet ${sel}`))) fail('settings lacks ' + sel)
       if (await p.$('.settings-sheet .sheet-switch')) fail('the switch back to the old phone editor is still in the settings')
       if ((await p.$$('.settings-sheet .models-sheet')).length) fail('Models is a page of its own, not part of the settings')
       await p.screenshot({ path: `${out}/4_settings_desktop.png` })

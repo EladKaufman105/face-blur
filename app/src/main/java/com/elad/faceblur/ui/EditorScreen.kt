@@ -99,7 +99,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -118,7 +117,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -196,6 +194,7 @@ import com.elad.faceblur.edit.EditModel
 import com.elad.faceblur.edit.EditPerson
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.edit.shownFaces
 import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.edit.StabilizeEffect
 import com.elad.faceblur.edit.PreviewSource
@@ -408,7 +407,7 @@ fun EditorScreen(
         Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
             // A phone's timeline is a rounded card; the tablet's runs edge to edge.
             val card = if (bar) Modifier.stageCard().background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier
-            Box(card) {
+            Box(Modifier.clearSelectionOnTap(ctrl).then(card)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
                 }
@@ -427,18 +426,11 @@ fun EditorScreen(
         Column(Modifier.animateContentSize(tween(220))) {
             if (sel != null && ctrl.sizePanel) SizePanel(ctrl, sel, busy)
             ctrl.selectedSfx?.takeIf { ctrl.sfxGainPanel }?.let { c ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = Space.L), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("עוצמה"), style = MaterialTheme.typography.labelLarge)
-                    var g by remember(c.id) { mutableFloatStateOf(c.gain) }
-                    Slider(
-                        value = g,
-                        onValueChange = { g = it },
-                        onValueChangeFinished = { ctrl.setSelectedSfxGain(g) },
-                        valueRange = 0f..2f,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    )
-                    Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum())
-                }
+                var g by remember(c.id) { mutableFloatStateOf(c.gain) }
+                AmountRow(
+                    t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it },
+                    Modifier.padding(horizontal = Space.L), onDone = { ctrl.setSelectedSfxGain(g) },
+                )
             }
             if (ctrl.splitPanel && ctrl.model.cues.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -600,7 +592,7 @@ fun EditorScreen(
             transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
             timeline = { dens, _ ->
                 val card = MaterialTheme.colorScheme.surfaceContainerHigh
-                Box(Modifier.fillMaxSize().stageCard().background(card)) {
+                Box(Modifier.fillMaxSize().clearSelectionOnTap(ctrl).stageCard().background(card)) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Timeline(
                             ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
@@ -732,7 +724,15 @@ fun EditorScreen(
     }
 
     if (ctrl.cueEditor) CueEditorDialog(ctrl, subStyle)
+    TargetAskDialog(ctrl)
 
+    SrtSaveDialogs(ctrl)
+    LaunchedEffect(ctrl.askExportAgain) {
+        if (ctrl.askExportAgain) {
+            exportSheet = true
+            ctrl.askExportAgain = false
+        }
+    }
     if (exportSheet) {
         ExportSheet(
             ctrl.session.info, export, onExportChange,
@@ -742,8 +742,6 @@ fun EditorScreen(
             onDismiss = { exportSheet = false },
             hasSubs = ctrl.model.cues.isNotEmpty(),
             hasTranslation = ctrl.hasTranslation,
-            onEditWatermark = { exportSheet = false; ctrl.pauser(); ctrl.watermarkPanel = true },
-            onSaveTemplate = onSaveTemplate?.let { save -> { exportSheet = false; save() } },
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
             noBlur = facts.warnNoBlur,
@@ -762,6 +760,12 @@ fun EditorScreen(
                 ctrl.openLineId = null
                 ctrl.showBleeps()
                 if (ctrl.model.cues.isNotEmpty()) ctrl.listEditor = true else ctrl.subsSheet = true
+            },
+            faces = remember(version, facts) { shownFaces(facts) { ctrl.model.exportFaces() } },
+            onOpenFaces = {
+                exportSheet = false
+                ctrl.openLineId = null
+                openGroup(ToolGroup.FACES)
             },
         )
     }
@@ -792,7 +796,9 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     // Back closes the menu first (the guides stay on).
     BackHandler(enabled = menu) { ctrl.safeMenu = false }
     Box(
-        modifier.fillMaxWidth().background(Color.Black)
+        modifier.fillMaxWidth().background(Color.Black).testTag(Tags.VIDEO_STAGE)
+            // The black around the video: a tap clears the selection, as on the video's own empty parts.
+            .then(if (full) Modifier else Modifier.clearSelectionOnTap(ctrl, menu) { menu && menuBounds.contains(it) })
             // A touch anywhere else on the stage closes the guides' menu (the guides stay on; the touch still does its own thing).
             .pointerInput(menu) {
                 if (!menu) return@pointerInput
@@ -851,34 +857,35 @@ internal fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit
     var strength by remember(s.strength) { mutableFloatStateOf(s.strength) }
     var padding by remember(s.padding) { mutableFloatStateOf(s.padding) }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-    PanelHeader(t("פנים"), Feature.FACES.tint, onDone) { AddBlurButton(ctrl, busy) }
+    PanelHeader(t("פנים"), Feature.FACES.tint, onDone)
     Column(
         Modifier
             .fillMaxWidth()
             .then(panelBody(372.dp, upTo = true))
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        FacesList(ctrl)
-        var look by rememberSaveable { mutableStateOf(false) }
-        Fold(
-            // The title says what is inside: the strength and the size were not found under "Look" alone.
-            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("מראה: סגנון וגודל") else t("מראה: סגנון, עוצמה וגודל"),
-            look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
-            value = when (s.mode) {
-                com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
-                com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
-                com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
-            },
-        ) {
-            BlurLookControls(
-                s.mode, strength, padding,
-                onMode = { ctrl.setBlur(mode = it) },
-                onStrength = { strength = it },
-                onPadding = { padding = it },
-                onDone = { ctrl.setBlur(strength = strength, padding = padding) },
-            )
+        FacesList(ctrl, addBlur = { AddBlurButton(ctrl, busy) }) {
+            var look by rememberSaveable { mutableStateOf(false) }
+            Fold(
+                t("עיצוב הטשטוש"),
+                look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
+                value = when (s.mode) {
+                    com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
+                    com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
+                    com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
+                },
+                icon = AppIcons.Tune, tint = Feature.FACES.tint,
+            ) {
+                BlurLookControls(
+                    s.mode, strength, padding,
+                    onMode = { ctrl.setBlur(mode = it) },
+                    onStrength = { strength = it },
+                    onPadding = { padding = it },
+                    onDone = { ctrl.setBlur(strength = strength, padding = padding) },
+                )
+            }
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -998,10 +1005,13 @@ private fun VideoWithOverlay(
     VideoFrame(aspect) {
         AndroidView(
             factory = { ctx ->
-                (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
+                val view = (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
+                val screen = ctx.resources.displayMetrics
+                val size = steadyPlayerSize(aspect, screen.widthPixels, screen.heightPixels, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
+                SteadyPlayerHost(view, size.width, size.height)
             },
             // The player is made again when its effects are cut back: the view must show the new one.
-            update = { if (it.player !== player) it.player = player },
+            update = { if (it.view.player !== player) it.view.player = player },
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
@@ -1067,6 +1077,12 @@ private class PlayerSync(
         freshFor = 0
         // A moment for the drawn frame to reach the screen.
         main.postDelayed({ ctrl.blurredFrameShown(serial) }, FRESH_FRAME_MS)
+    }
+
+    override fun onSurfaceSizeChanged(width: Int, height: Int) {
+        // A new surface (the view was moved into full screen or back, the app came back to the front) is given the next frame in
+        // the player's queue, not the one on screen: ask for ours again. (The box changing size never gets here: see [SteadyPlayerHost].)
+        if (started && width != 0 && height != 0) main.post { redraw() }
     }
 
     override fun onRenderedFirstFrame() {
@@ -1434,6 +1450,8 @@ private class SubtitleHit {
 private suspend fun PointerInputScope.videoGestures(ctrl: EditorController, subHit: SubtitleHit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        // The video's taps are its own: the player's box around it ([clearSelectionOnTap]) leaves them alone.
+        down.consume()
         if (ctrl.playing) {
             ctrl.pauser()
             return@awaitEachGesture
@@ -1446,8 +1464,10 @@ private suspend fun PointerInputScope.videoGestures(ctrl: EditorController, subH
         var panAcc = Offset.Zero
         var zoomAcc = 1f
         val slop = viewConfiguration.touchSlop
+        var upAt = down.uptimeMillis
         while (true) {
             val ev = awaitPointerEvent()
+            upAt = ev.changes.maxOf { it.uptimeMillis }
             if (ev.changes.none { it.pressed }) break
             val pan = ev.calculatePan()
             val zoom = ev.calculateZoom()
@@ -1475,13 +1495,14 @@ private suspend fun PointerInputScope.videoGestures(ctrl: EditorController, subH
             val r = subHit.rect
             val id = subHit.cueId
             val pad = 12.dp.toPx()
-            val onText = r != null && id != null && !ctrl.addMode && hit == null &&
+            // (A subtitle over the selected blur is "something else" to tap.)
+            val onText = r != null && id != null && !ctrl.addMode && (hit == null || hit == ctrl.selectedId) &&
                 down.position.x in (r.left - pad)..(r.right + pad) && down.position.y in (r.top - pad)..(r.bottom + pad)
             if (onText && ctrl.model.cue(id!!) != null) {
                 ctrl.selectCue(id)
                 ctrl.cueEditor = true
             } else {
-                ctrl.tap(down.position.x / w, down.position.y / h)
+                ctrl.tap(down.position.x / w, down.position.y / h, mayClear = upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
             }
         }
     }
@@ -1497,7 +1518,7 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
         val to = zoom.target(f)
         scope.launch { animate(from, to, animationSpec = tween(Motion.STATE)) { v, _ -> zoom.pxPerSec.floatValue = v } }
     }
-    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = Space.S)) {
+    Box(Modifier.fillMaxWidth().height(48.dp).clearSelectionOnTap(ctrl).padding(horizontal = Space.S).testTag(Tags.TRANSPORT)) {
         Text(
             // Played / total, left to right as in any player (also in Hebrew), digits of one width.
             buildAnnotatedString {
@@ -1625,8 +1646,8 @@ private class TimelineGeo(
     }
 
     /** Whether [x] is on the handle at a clip's start ([x0], drawn before it) or end ([x1], after it). */
-    private fun onStartHandle(x: Float, x0: Float) = x in (x0 - handleW / 2 - grab / 2)..(x0 - handleW / 2 + grab / 2)
-    private fun onEndHandle(x: Float, x1: Float) = x in (x1 + handleW / 2 - grab / 2)..(x1 + handleW / 2 + grab / 2)
+    private fun onStartHandle(x: Float, x0: Float, reach: Float) = x in (x0 - handleW / 2 - reach / 2)..(x0 - handleW / 2 + reach / 2)
+    private fun onEndHandle(x: Float, x1: Float, reach: Float) = x in (x1 + handleW / 2 - reach / 2)..(x1 + handleW / 2 + reach / 2)
     val nowUs = ctrl.timeOf(ctrl.frame)
 
     fun x(us: Long) = cx + (us - nowUs) / 1e6f * pxPerSec
@@ -1660,14 +1681,14 @@ private class TimelineGeo(
     }
 
     /** (cue id, is start edge) of the selected subtitle's handle under [p]. */
-    fun cueHandleAt(p: Offset): Pair<Int, Boolean>? {
+    fun cueHandleAt(p: Offset, reach: Float = grab): Pair<Int, Boolean>? {
         val c = ctrl.selectedCue ?: return null
         if (subsTop < 0 || p.y !in (subsTop - subsH * 0.4f)..(subsTop + subsH * 1.4f)) return null
         val x0 = cueX0(c)
         val x1 = cueX1(c)
         // On a short clip the two areas overlap: the nearer edge wins.
-        val s = onStartHandle(p.x, x0)
-        val e = onEndHandle(p.x, x1)
+        val s = onStartHandle(p.x, x0, reach)
+        val e = onEndHandle(p.x, x1, reach)
         if (s && e) return c.id to (abs(p.x - x0) <= abs(p.x - x1))
         if (s) return c.id to true
         if (e) return c.id to false
@@ -1675,7 +1696,7 @@ private class TimelineGeo(
     }
 
     /** (track id, is start edge) of the selected clip's handle under [p]. */
-    fun handleAt(p: Offset): Pair<Int, Boolean>? {
+    fun handleAt(p: Offset, reach: Float = grab): Pair<Int, Boolean>? {
         val id = ctrl.selectedId ?: return null
         rows.forEachIndexed { r, row ->
             val t = row.firstOrNull { it.id == id } ?: return@forEachIndexed
@@ -1683,8 +1704,8 @@ private class TimelineGeo(
             if (p.y !in (y - rowH * 0.4f)..(y + rowH * 1.4f)) return null
             val x0 = clipX0(t)
             val x1 = clipX1(t)
-            val s = onStartHandle(p.x, x0)
-            val e = onEndHandle(p.x, x1)
+            val s = onStartHandle(p.x, x0, reach)
+            val e = onEndHandle(p.x, x1, reach)
             if (s && e) return id to (abs(p.x - x0) <= abs(p.x - x1))
             if (s) return id to true
             if (e) return id to false
@@ -2058,6 +2079,9 @@ private suspend fun PointerInputScope.timelineGestures(
     val maxZoom = 900.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        // The timeline's taps are its own: the room around it ([clearSelectionOnTap]) leaves them alone.
+        down.consume()
+        var upAt = down.uptimeMillis
         flingJob[0]?.cancel()
         if (ctrl.playing) ctrl.pauser()
         // Any touch on the timeline closes a cut's bar; a tap on a cut (below) opens it again.
@@ -2077,6 +2101,7 @@ private suspend fun PointerInputScope.timelineGestures(
         val slop = viewConfiguration.touchSlop
         while (true) {
             val ev = awaitPointerEvent()
+            upAt = ev.changes.maxOf { it.uptimeMillis }
             val pressed = ev.changes.filter { it.pressed }
             if (pressed.isEmpty()) break
             val c0 = pressed.first()
@@ -2137,8 +2162,13 @@ private suspend fun PointerInputScope.timelineGestures(
                     onTap != null -> onTap()
                     sfxHit != null -> ctrl.selectSfx(sfxHit.id)
                     cue != null -> ctrl.focusCue(cue.id)
+                    // The clip of the blur already selected: cleared, as a tap on that blur in the video (and as the web).
+                    hit != null && hit.id == ctrl.selectedId && upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis -> ctrl.deselect()
                     hit != null -> ctrl.focus(hit.id)
-                    down.position.y > g0.rowsTop - 4f -> ctrl.deselect()
+                    // Nothing there (the ruler, the filmstrip, an empty lane, beside the clips): the selection is cleared. A tap on a
+                    // handle of the selected clip is a tap on the clip.
+                    g0.handleAt(down.position, reach = g0.handleW) == null && g0.cueHandleAt(down.position, reach = g0.handleW) == null &&
+                        upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis -> ctrl.deselect()
                 }
             }
             1 -> {
@@ -2184,7 +2214,7 @@ private fun StrengthPanel(ctrl: EditorController, busy: Boolean) {
     ) { ctrl.setBlur(strength = it) }
 }
 
-/** One slider of the selected blur: its name above, so the sliders of the panel line up. */
+/** One slider of the selected blur. */
 @Composable
 private fun BlurSlider(
     label: String,
@@ -2196,25 +2226,7 @@ private fun BlurSlider(
     onFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Slider(
-                value = value,
-                onValueChange = onChange,
-                onValueChangeFinished = onFinished,
-                valueRange = range,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).padding(end = 10.dp).height(36.dp).testTag(tag),
-            )
-            Text(
-                ltr(shown),
-                style = MaterialTheme.typography.labelMedium.tnum(),
-                modifier = Modifier.widthIn(min = 40.dp),
-                maxLines = 1,
-            )
-        }
-    }
+    AmountRow(label, ltr(shown), value, range, onChange, sliderModifier = Modifier.testTag(tag), enabled = enabled, onDone = onFinished)
 }
 
 // ---------------------------------------------------------------------- icons
@@ -2313,24 +2325,16 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     .then(panelBody(300.dp, upTo = true))
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 // The blurs, subtitles and sounds are changed in place: read here too, so every value below is drawn again after a change.
                 @Suppress("UNUSED_VARIABLE") val shown = ctrl.version
                 when {
                     sfx != null -> {
-                        PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
-                        Caption(t("עוצמה"))
-                        var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Slider(
-                                value = g,
-                                onValueChange = { g = it },
-                                onValueChangeFinished = { ctrl.setSelectedSfxGain(g) },
-                                valueRange = 0f..2f,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum(), modifier = Modifier.width(48.dp))
+                        MenuCard {
+                            PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
+                            var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
+                            AmountRow(t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it }, onDone = { ctrl.setSelectedSfxGain(g) })
                         }
                         PanelPair {
                             PanelButton(t("השמע"), { ctrl.playSelectedSfx() })
@@ -2339,24 +2343,28 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                         }
                     }
                     cue != null -> {
-                        val englishSpoken = cue.src == "en" || (cue.src == "" && cue.he.isBlank() && cue.en.isNotBlank())
-                        CueField(cue.srcText, t("טקסט"), rtl = !englishSpoken, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
-                        if (ctrl.hasTranslation) {
-                            CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
-                            HiddenTranslationNote(ctrl, cue)
+                        MenuCard {
+                            CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
+                            if (ctrl.hasTranslation) {
+                                TranslationLabelRow(ctrl.lineTranslate(cue.id), { ctrl.translateLine(cue.id) })
+                                CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
+                                HiddenTranslationNote(ctrl, cue)
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(t("דובר"), style = MaterialTheme.typography.labelLarge)
-                            SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
-                        }
-                        val at = ctrl.shown(cue)
-                        PropTimes(
-                            ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
-                            (at.endMs - at.startMs) / 1000f,
-                        )
-                        PanelPair {
-                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
-                            PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
+                        MenuCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("דובר"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
+                            }
+                            val at = ctrl.shown(cue)
+                            PropTimes(
+                                ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
+                                (at.endMs - at.startMs) / 1000f,
+                            )
+                            PanelPair {
+                                PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
+                                PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
+                            }
                         }
                         PanelPair {
                             PanelButton(t("פצל כאן"), { ctrl.pauser(); ctrl.splitSelectedCue() })
@@ -2367,17 +2375,23 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     sel != null -> {
                         val a = ctrl.timeOf(sel.start)
                         val b = ctrl.timeOf(sel.end) + ctrl.frameUs
-                        PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
-                        PanelPair {
-                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
-                            PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
+                        MenuCard {
+                            PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
+                            PanelPair {
+                                PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
+                                PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
+                            }
                         }
-                        SizePanel(ctrl, sel, busy)
-                        StrengthPanel(ctrl, busy)
-                        Caption(t("מעקב אחרי הפנים"))
-                        PanelPair {
-                            PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
-                            PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                        MenuCard {
+                            SizePanel(ctrl, sel, busy)
+                            StrengthPanel(ctrl, busy)
+                        }
+                        MenuCard {
+                            Caption(t("מעקב אחרי הפנים"))
+                            PanelPair {
+                                PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                                PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                            }
                         }
                         PanelPair {
                             PanelButton(t("פצל כאן"), { ctrl.splitSelected() }, enabled = !busy)

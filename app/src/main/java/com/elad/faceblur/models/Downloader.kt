@@ -1,5 +1,6 @@
 package com.elad.faceblur.models
 
+import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -9,6 +10,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 
 /** SHA-256 of files, as lowercase hex. */
 object Hashing {
@@ -35,7 +38,10 @@ object Hashing {
 /**
  * Downloads one model file: into a `.part` file (resumed with a Range request after a broken
  * connection or a restart), then checked for its size and SHA-256, then renamed over the final
- * file in one step. Nothing that fails the check is ever kept under the final name.
+ * file in one step. Nothing that fails the check is ever kept under the final name. A compressed
+ * file ([ModelFile.packed]) is checked as downloaded, then unpacked beside it, never past its
+ * registry size, and the unpacked file is checked too before it gets the name. The name comes
+ * from the registry only: nothing inside the download names a file.
  *
  * Only URLs that [allowUrl] accepts are opened, the first one and every redirect (HTTPS only, by
  * default: a redirect to plain HTTP is refused). No cookies, no identifiers: a plain GET.
@@ -72,17 +78,19 @@ class Downloader(
     ) {
         if (!m.pinned) return fetchUnpinned(m, part, dest, cancelled, onBytes)
         require(m.size > 0 && ModelRegistry.isSha256(m.sha256)) { "${m.name}: no size or checksum" }
+        require(!m.packed || ModelRegistry.isSha256(m.gzSha256)) { "${m.name}: no checksum of the download" }
         var failures = 0
         var restarted = false
         while (true) {
             if (cancelled()) throw CancellationException("download stopped")
-            if (part.length() > m.size) part.delete()
+            val whole = m.downloadSize
+            if (part.length() > whole) part.delete()
             try {
-                if (part.length() < m.size) transfer(m, part, cancelled, onBytes)
-                if (part.length() != m.size) throw IOException("${m.name}: ${part.length()} of ${m.size} bytes")
+                if (part.length() < whole) transfer(m, part, cancelled, onBytes)
+                if (part.length() != whole) throw IOException("${m.name}: ${part.length()} of $whole bytes")
                 onBytes(part.length())
                 onVerifying()
-                if (Hashing.sha256(part, cancelled) != m.sha256) {
+                if (Hashing.sha256(part, cancelled) != m.downloadSha256) {
                     part.delete()
                     // A resumed file may have been damaged before: once more from the start.
                     if (!restarted) {
@@ -92,7 +100,11 @@ class Downloader(
                     throw ChecksumMismatch(m.name)
                 }
                 dest.parentFile?.mkdirs()
-                Files.move(part.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                if (m.packed) {
+                    unpack(m, part, dest, cancelled)
+                } else {
+                    Files.move(part.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                }
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -110,6 +122,49 @@ class Downloader(
                 if (failures > retries) throw e
                 sleep(backoff(failures))
             }
+        }
+    }
+
+    /**
+     * Unpacks the checked download [part] into [dest]: written beside it, at most the file's size,
+     * checked, then renamed. A download that doesn't unpack to the registry's file is thrown away
+     * (it was the registry's download: trying again would give the same).
+     */
+    private fun unpack(m: ModelFile, part: File, dest: File, cancelled: () -> Boolean) {
+        val out = File(dest.parentFile, dest.name + ".unpack")
+        try {
+            val md = MessageDigest.getInstance("SHA-256")
+            var done = 0L
+            try {
+                GZIPInputStream(part.inputStream().buffered()).use { input ->
+                    FileOutputStream(out).use { o ->
+                        val buf = ByteArray(1 shl 16)
+                        while (true) {
+                            if (cancelled()) throw CancellationException("unpacking stopped")
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            done += n
+                            if (done > m.size) throw ZipException("more than ${m.size} bytes")
+                            md.update(buf, 0, n)
+                            o.write(buf, 0, n)
+                        }
+                    }
+                }
+            } catch (e: ZipException) {
+                part.delete()
+                throw ChecksumMismatch(m.name)
+            } catch (e: EOFException) {
+                part.delete()
+                throw ChecksumMismatch(m.name)
+            }
+            if (done != m.size || md.digest().joinToString("") { "%02x".format(it) } != m.sha256) {
+                part.delete()
+                throw ChecksumMismatch(m.name)
+            }
+            Files.move(out.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            part.delete()
+        } finally {
+            out.delete()
         }
     }
 
@@ -156,7 +211,7 @@ class Downloader(
      */
     private fun transfer(m: ModelFile, part: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit): Long {
         // A pinned file can't grow past its size; an unpinned one has no size.
-        val cap = if (m.pinned) m.size else Long.MAX_VALUE
+        val cap = if (m.pinned) m.downloadSize else Long.MAX_VALUE
         var url = URL(m.url)
         if (!allowUrl(url)) throw RefusedUrl(url)
         var redirects = 0
@@ -205,7 +260,7 @@ class Downloader(
                             if (done + n > cap) {
                                 out.close()
                                 part.delete()
-                                throw IOException("${m.name}: more than ${m.size} bytes")
+                                throw IOException("${m.name}: more than ${m.downloadSize} bytes")
                             }
                             out.write(buf, 0, n)
                             done += n

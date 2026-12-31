@@ -34,23 +34,25 @@ fun StabilizePanel(ctrl: EditorController) {
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Segments(
-                    listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")),
-                    ctrl.stabilizeLevel,
-                ) { ctrl.chooseStabilize(it) }
-                val p = ctrl.stabilizeProgress
-                val zoom = ctrl.stabilizeZoomPercent
-                when {
-                    p != null -> TaskPointer()
-                    ctrl.stabilize && zoom != null -> Text(
-                        t("התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.").format(zoom),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    else -> Text(
-                        t("קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                MenuCard {
+                    Segments(
+                        listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")),
+                        ctrl.stabilizeLevel,
+                    ) { ctrl.chooseStabilize(it) }
+                    val p = ctrl.stabilizeProgress
+                    val zoom = ctrl.stabilizeZoomPercent
+                    when {
+                        p != null -> TaskPointer()
+                        ctrl.stabilize && zoom != null -> Text(
+                            t("התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.").format(zoom),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        else -> Text(
+                            t("קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

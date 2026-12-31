@@ -16,9 +16,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -97,22 +97,18 @@ private fun RerunSheet(ctrl: EditorController, onDismiss: () -> Unit, onRun: (De
     val ready = store.statuses[pack]?.usable == true
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.XL)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
+            Modifier.fillMaxWidth().padding(horizontal = Space.L).padding(bottom = Space.L).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Text(t("זהה פנים שוב"), style = AppType.Title)
-            DetectionControls(detect, sensitivity, onDetect = { detect = it }, onSensitivity = { sensitivity = it })
-            // Never without the whole pack of the mode chosen: the "download to use" card first.
-            ModelCard(pack)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(t("ביטול")) }
-                Spacer(Modifier.width(Space.S))
-                PanelPrimary(t("הרץ"), { onRun(detect, sensitivity) }, Modifier.weight(1f).testTag(Tags.RERUN_RUN), enabled = ready)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                Text(t("זהה פנים שוב"), style = AppType.Title)
+                MenuCard { DetectionControls(detect, sensitivity, onDetect = { detect = it }, onSensitivity = { sensitivity = it }) }
+                // Never without the whole pack of the mode chosen: the "download to use" card first.
+                ModelCard(pack)
+            }
+            PanelPair {
+                PanelButton(t("ביטול"), onDismiss)
+                PanelPrimary(t("זהה"), { onRun(detect, sensitivity) }, Modifier.testTag(Tags.RERUN_RUN), enabled = ready)
             }
         }
     }
@@ -126,61 +122,56 @@ private fun RerunSheet(ctrl: EditorController, onDismiss: () -> Unit, onRun: (De
 private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, onDismiss: () -> Unit) {
     var mode by remember { mutableStateOf(RerunMode.ADD) }
     var keep by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(t("מה לעשות בטשטושים הקיימים?")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                Text(t("יש %d טשטושים בסרטון.").format(count), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    AskOption(
-                        selected = mode == RerunMode.ADD,
-                        title = t("הוסף לטשטושים הקיימים"),
-                        recommended = t("מומלץ"),
-                        detail = t("אף פעם לא פחות טשטושים. עריכות ידניות נשמרות."),
-                        warning = null,
-                        onSelect = { mode = RerunMode.ADD },
-                        tag = Tags.RERUN_ADD,
-                    )
-                    AskOption(
-                        selected = mode == RerunMode.REPLACE,
-                        title = t("החלף את הטשטושים הקיימים"),
-                        recommended = null,
-                        detail = t("עריכות ידניות נשמרות."),
-                        warning = t("שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו."),
-                        onSelect = { mode = RerunMode.REPLACE },
-                        tag = Tags.RERUN_REPLACE,
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().selectable(selected = keep, role = Role.Checkbox, onClick = { keep = !keep }).testTag(Tags.RERUN_REMEMBER),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = keep, onCheckedChange = null)
-                    Spacer(Modifier.width(Space.M))
-                    Text(t("זכור את הבחירה שלי"), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onChoose(mode, keep) }, shape = PanelCorners, modifier = Modifier.testTag(Tags.RERUN_ASK_GO)) { Text(t("המשך")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("ביטול")) } },
-    )
+    AskSheet(
+        t("מה לעשות בטשטושים הקיימים?"),
+        onDismiss = onDismiss,
+        leave = Answer(t("ביטול"), onClick = onDismiss),
+        go = Answer(t("המשך"), Tags.RERUN_ASK_GO) { onChoose(mode, keep) },
+    ) {
+        Text(t("יש %d טשטושים בסרטון.").format(count), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OptionCard(Modifier.selectableGroup()) {
+            AskOption(
+                selected = mode == RerunMode.ADD,
+                title = t("הוסף לטשטושים הקיימים"),
+                recommended = t("מומלץ"),
+                detail = t("אף פעם לא פחות טשטושים. עריכות ידניות נשמרות."),
+                warning = null,
+                onSelect = { mode = RerunMode.ADD },
+                tag = Tags.RERUN_ADD,
+            )
+            OptionDivider()
+            AskOption(
+                selected = mode == RerunMode.REPLACE,
+                title = t("החלף את הטשטושים הקיימים"),
+                recommended = null,
+                detail = t("עריכות ידניות נשמרות."),
+                warning = t("שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו."),
+                onSelect = { mode = RerunMode.REPLACE },
+                tag = Tags.RERUN_REPLACE,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().selectable(selected = keep, role = Role.Checkbox, onClick = { keep = !keep }).testTag(Tags.RERUN_REMEMBER),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = keep, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.onSurface, checkmarkColor = MaterialTheme.colorScheme.surface))
+            Spacer(Modifier.width(Space.M))
+            Text(t("זכור את הבחירה שלי"), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 @Composable
 private fun AskOption(selected: Boolean, title: String, recommended: String?, detail: String, warning: String?, onSelect: () -> Unit, tag: String) {
-    val shape = RoundedCornerShape(Radius.Card)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .padding(Space.M)
             .testTag(tag),
         verticalAlignment = Alignment.Top,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
         Spacer(Modifier.width(Space.M))
         Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

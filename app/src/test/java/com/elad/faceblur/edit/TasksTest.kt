@@ -67,10 +67,10 @@ class TasksTest {
         assertNull(sound.stop)
     }
 
-    @Test fun theDownloadSaysHowMuch() {
-        val d = tasksOf(TaskFacts(download = DownloadFact(3, 12)), size = { "$it MB" }).single()
+    @Test fun theDownloadShowsItsPercentAlone() {
+        val d = tasksOf(TaskFacts(download = DownloadFact(3, 12))).single()
         assertEquals(0.25f, d.progress)
-        assertEquals("\u20663 MB / 12 MB\u2069", d.hint)
+        assertNull(d.hint)
         val checking = tasksOf(TaskFacts(download = DownloadFact(checking = true))).single()
         assertEquals(t("בודק את המודל…"), checking.label)
         assertNull(checking.progress)

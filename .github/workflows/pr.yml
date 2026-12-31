@@ -114,6 +114,23 @@ jobs:
           bash ci/test_version.sh
           bash ci/test_pipeline_only.sh
 
+      # The tests above use fake SDK tools. This reads the latest release's APK with the runner's own, as a release does
+      # (a new apksigner that prints the signer another way once made every release a rebuild).
+      - name: Check the latest release's APK with the real SDK tools
+        if: steps.f.outputs.workflows == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # (Not releases/latest, which can be a models-N release.)
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select((.prerelease or .draft | not) and (.tag_name | test("^v[0-9.]+$")))][0]' > "$RUNNER_TEMP/latest.json"
+          NAME=$(jq -r '.tag_name | ltrimstr("v")' "$RUNNER_TEMP/latest.json")
+          CODE=$(jq -r '.body' "$RUNNER_TEMP/latest.json" | sed -n '1s/.*, build \([0-9]*\) (the Android versionCode).*/\1/p')
+          SHA=$(jq -r --arg n "ONIT-$NAME.apk" '.assets[] | select(.name == $n) | .digest | ltrimstr("sha256:")' "$RUNNER_TEMP/latest.json")
+          gh release download "v$NAME" --repo "$GITHUB_REPOSITORY" --pattern "ONIT-$NAME.apk" --dir "$RUNNER_TEMP"
+          bash ci/verify-rc.sh "$RUNNER_TEMP/ONIT-$NAME.apk" "$NAME" "$CODE" "$SHA"
+
       # Into main: done already on develop? Any doubt (an error, no match) runs the work.
       - name: Already built and tested on develop
         id: done
@@ -162,17 +179,35 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.ccache
-          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
           restore-keys: |
-            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'ci/fetch-bergamot.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/translate/**', 'app/src/main/cpp/lame/**') }}-
             ccache-debug-arm64-
 
       # One Gradle run: the debug APK, the instrumented tests compile (they run after the merge),
       # the JVM unit tests.
+      # sherpa-onnx is built from source (ci/fetch-sherpa-onnx.sh): kept until that file changes.
+      - uses: actions/cache@v5
+        with:
+          path: app/libs
+          key: sherpa-onnx-${{ hashFiles('ci/fetch-sherpa-onnx.sh') }}
+
+      # The Android jars the unit tests run on, kept until ci/fetch-robolectric.sh changes (which also checks the kept ones).
+      - name: Restore the unit tests' Android jars
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('ci/fetch-robolectric.sh') }}
+      - name: Fetch the unit tests' Android jars
+        run: bash ci/fetch-robolectric.sh
+
       - name: Debug build and unit tests
         shell: bash
         run: |
           bash ci/fetch-whisper.sh
+          bash ci/fetch-bergamot.sh
+          bash ci/fetch-tinyasr.sh
+          bash ci/fetch-sherpa-onnx.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
           set -o pipefail
@@ -180,6 +215,9 @@ jobs:
 
       - name: The APK holds the CPU libraries
         run: bash ci/check-native-libs.sh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: No Google telemetry in the APK
+        run: python3 -I ci/check-telemetry.py app/build/outputs/apk/debug/app-debug.apk
 
       # The errors as annotations, readable on the run page without signing in.
       - name: Build errors

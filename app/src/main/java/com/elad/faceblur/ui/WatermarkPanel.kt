@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -31,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -108,30 +108,33 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
             if (ok) change(w.copy(image = true, logo = ownLogo?.absolutePath, stamp = System.currentTimeMillis()))
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Segments(listOf(0 to t("בלי"), 1 to t("טקסט"), 2 to t("לוגו")), kind) { k ->
-            kind = k
-            when (k) {
-                0 -> change(w.copy(text = "", image = false))
-                1 -> change(w.copy(image = false, text = w.text.ifBlank { "@" }))
-                else -> if (hasLogo(context, w, ownLogo)) change(w.copy(image = true)) else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-        }
-        if (kind == 1) {
-            OutlinedTextField(
-                w.text, { change(w.copy(text = it.take(40), image = false)) },
-                singleLine = true, label = { Text(t("הטקסט")) }, modifier = Modifier.fillMaxWidth(),
-                // "@name" reads left to right in a Hebrew screen too.
-                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-            )
-        }
-        if (kind == 2) {
-            val logo by produceState<ImageBitmap?>(null, w.stamp, w.logo) {
-                value = withContext(Dispatchers.IO) {
-                    w.logoFile(context).takeIf { it.exists() && (ownLogo == null || w.logo != null) }?.let { android.graphics.BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+    // Its own cards, wherever it is used (the panel, the export sheet, a template): what it is and where it sits, then the text's look.
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        PanelActions {
+            CardBlock {
+                Segments(listOf(0 to t("בלי"), 1 to t("טקסט"), 2 to t("לוגו")), kind) { k ->
+                    kind = k
+                    when (k) {
+                        0 -> change(w.copy(text = "", image = false))
+                        1 -> change(w.copy(image = false, text = w.text.ifBlank { "@" }))
+                        else -> if (hasLogo(context, w, ownLogo)) change(w.copy(image = true)) else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                }
+                if (kind == 1) {
+                    OutlinedTextField(
+                        w.text, { change(w.copy(text = it.take(40), image = false)) },
+                        singleLine = true, label = { Text(t("הטקסט")) }, modifier = Modifier.fillMaxWidth(),
+                        // "@name" reads left to right in a Hebrew screen too.
+                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                    )
                 }
             }
-            PanelActions {
+            if (kind == 2) {
+                val logo by produceState<ImageBitmap?>(null, w.stamp, w.logo) {
+                    value = withContext(Dispatchers.IO) {
+                        w.logoFile(context).takeIf { it.exists() && (ownLogo == null || w.logo != null) }?.let { android.graphics.BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+                    }
+                }
                 ActionItem(
                     null, if (logo == null) t("בחר תמונה") else t("החלף תמונה"),
                     { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, tint = Feature.BACKGROUND.tint,
@@ -143,69 +146,61 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
                     },
                 )
             }
-        }
-        if (kind == 0) return@Column
-
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Caption(t("גודל"))
-                ValueSlider(w.size, 0.5f..3f) { change(w.copy(size = it)) }
-                Caption(t("שקיפות"))
-                // Shown as opacity: 100% is fully visible.
-                ValueSlider(w.opacity, 0.15f..1f) { change(w.copy(opacity = it)) }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Caption(t("מיקום"))
-                PositionGrid(w.position) { change(w.copy(position = it)) }
+            if (kind != 0) CardBlock {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ValueSlider(t("גודל"), w.size, 0.5f..3f) { change(w.copy(size = it)) }
+                        // Shown as transparency (100% would be fully see-through); kept as opacity, never under 15% of it.
+                        ValueSlider(t("שקיפות"), 1f - w.opacity, 0f..0.85f) { change(w.copy(opacity = (1f - it).coerceIn(0.15f, 1f))) }
+                    }
+                    Spacer(Modifier.width(Space.L))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Caption(t("מיקום"))
+                        PositionGrid(w.position) { change(w.copy(position = it)) }
+                    }
+                }
             }
         }
 
         if (kind == 1) {
-            Caption(t("פונט"))
-            FontRow(w.font) { change(w.copy(font = it, weight = 0)) }
-            FontAxes(w.font, w.weight, w.round) { wt, r -> change(w.copy(weight = wt, round = r)) }
-            Caption(t("צבע"))
-            Swatches(SubPresets.colors, w.color) { change(w.copy(color = it)) }
-            Caption(t("בולטות"))
-            Segments(
-                listOf(
-                    WatermarkLook.PLAIN to t("רגיל"),
-                    WatermarkLook.SHADOW to t("צל"),
-                    WatermarkLook.OUTLINE to t("קו מתאר"),
-                    WatermarkLook.BOX to t("רקע"),
-                ),
-                w.look,
-            ) { change(w.copy(look = it)) }
+            MenuCard {
+                Caption(t("גופן"))
+                FontRow(w.font) { change(w.copy(font = it, weight = 0)) }
+                FontAxes(w.font, w.weight, w.round) { wt, r -> change(w.copy(weight = wt, round = r)) }
+                Caption(t("צבע"))
+                Swatches(SubPresets.colors, w.color) { change(w.copy(color = it)) }
+                Caption(t("בולטות"))
+                Segments(
+                    listOf(
+                        WatermarkLook.PLAIN to t("רגיל"),
+                        WatermarkLook.SHADOW to t("צל"),
+                        WatermarkLook.OUTLINE to t("קו מתאר"),
+                        WatermarkLook.BOX to t("רקע"),
+                    ),
+                    w.look,
+                ) { change(w.copy(look = it)) }
+            }
         }
     }
 }
 
-/** A slider that reports when let go (the watermark is redrawn per change), with its value in %. */
+/** An [AmountRow] in % that reports when let go (the watermark is redrawn per change). */
 @Composable
-private fun ValueSlider(value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit) {
+private fun ValueSlider(name: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Slider(v, { v = it }, Modifier.weight(1f), valueRange = range, onValueChangeFinished = { onDone(v) })
-        Text(
-            ltr("${(v * 100).roundToInt()}%"),
-            style = MaterialTheme.typography.labelMedium.tnum(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(44.dp).padding(start = 6.dp),
-        )
-    }
+    AmountRow(name, ltr("${(v * 100).roundToInt()}%"), v, range, { v = it }, onDone = { onDone(v) })
 }
 
 /** 3x3 spots on a little frame; left and right as on the video, whatever the UI language. */
 @Composable
 private fun PositionGrid(selected: WatermarkPosition, onPick: (WatermarkPosition) -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.colorScheme.onSurface
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(
             Modifier
-                .size(width = 108.dp, height = 78.dp)
+                .size(132.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .background(if (LocalOnCard.current) trackColor else MaterialTheme.colorScheme.surfaceContainerHighest)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
         ) {
             for (row in 0..2) {
@@ -219,7 +214,7 @@ private fun PositionGrid(selected: WatermarkPosition, onPick: (WatermarkPosition
                         ) {
                             Box(
                                 Modifier
-                                    .size(if (sel) 14.dp else 8.dp)
+                                    .size(if (sel) 16.dp else 8.dp)
                                     .clip(CircleShape)
                                     .background(if (sel) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
                             )
@@ -246,8 +241,8 @@ private fun FontRow(selected: SubFont, onPick: (SubFont) -> Unit) {
                 Modifier
                     .width(84.dp)
                     .clip(shape)
-                    .border(if (sel) 2.5.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(if (sel) 2.5.dp else 1.dp, if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .background(if (LocalOnCard.current) raisedColor else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable { onPick(f) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -257,58 +252,12 @@ private fun FontRow(selected: SubFont, onPick: (SubFont) -> Unit) {
                     if (f == SubFont.SYSTEM) t("של המכשיר") else f.label,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-    }
-}
-
-/**
- * The watermark as it will be burned in, on a frame of the video cut to the export's shape
- * ([aspect]: width / height), drawn by the same code as the export.
- */
-@Composable
-fun WatermarkPreview(w: Watermark, frame: Bitmap?, aspect: Float, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, w, frame, aspect) {
-        value = withContext(Dispatchers.Default) {
-            val pw: Int
-            val ph: Int
-            if (aspect >= 1f) {
-                pw = 640; ph = (640 / aspect).roundToInt().coerceAtLeast(2)
-            } else {
-                ph = 640; pw = (640 * aspect).roundToInt().coerceAtLeast(2)
-            }
-            val bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            if (frame != null) {
-                // Center crop of the frame to the export's shape.
-                val fa = frame.width.toFloat() / frame.height
-                val src = if (fa > aspect) {
-                    val cw = (frame.height * aspect).roundToInt()
-                    Rect((frame.width - cw) / 2, 0, (frame.width + cw) / 2, frame.height)
-                } else {
-                    val ch = (frame.width / aspect).roundToInt()
-                    Rect(0, (frame.height - ch) / 2, frame.width, (frame.height + ch) / 2)
-                }
-                c.drawBitmap(frame, src, Rect(0, 0, pw, ph), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-            } else {
-                c.drawColor(android.graphics.Color.rgb(40, 44, 70))
-            }
-            if (w.enabled(context)) Watermark.draw(context, w, c, pw, ph)
-            bmp.asImageBitmap()
-        }
-    }
-    Box(
-        modifier
-            .heightIn(max = 240.dp)
-            .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2B2F48), Color(0xFF14172C)))),
-    ) {
-        image?.let { Image(it, t("תצוגה מקדימה של סימן המים"), Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
 }
 
@@ -323,7 +272,7 @@ fun WatermarkPanel(w: Watermark, onChange: (Watermark) -> Unit, onDone: () -> Un
                 .then(panelBody(372.dp, upTo = true))
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             WatermarkControls(w, onChange = onChange)
             Spacer(Modifier.height(4.dp))

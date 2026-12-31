@@ -26,7 +26,7 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type W = { text: string; from: number; to: number }
 const wordsOf = (text: string): W[] => [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], from: m.index!, to: m.index! + m[0].length }))
 const rtlText = (s: string) => {
-  const m = s.match(/[A-Za-zÀ-ɏ֐-ࣿ]/)
+  const m = s.match(/[A-Za-zÀ-ɏ\u0400-\u052f֐-ࣿ]/)
   return !!m && /[֐-ࣿ]/.test(m[0])
 }
 
@@ -98,8 +98,9 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
     case 'flicker': if (since < FLICKER_MS) alpha = FLICKER[Math.min(FLICKER.length - 1, Math.max(0, Math.floor(since / 50)))]; break
   }
 
-  // Each block laid out word by word (one word of it, in one-word mode).
-  type Block = { text: string; size: number; lh: number; rtl: boolean; placed: Placed[]; lines: number; activeIdx: number; visibleEnd: number; typed: boolean }
+  // Each block laid out word by word (one word of it, in one-word mode). Each language runs on its own: nothing of one block
+  // moves, resizes or restarts another. [pop]: one-word mode's pop of this block's word, around the middle of its place.
+  type Block = { text: string; size: number; lh: number; rtl: boolean; placed: Placed[]; lines: number; activeIdx: number; visibleEnd: number; typed: boolean; pop: number }
   const laid: Block[] = []
   blocks.forEach((full, bi) => {
     if (!full.trim()) return
@@ -109,11 +110,13 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
     const size = laid.length === 0 ? base : base * 0.86
     let text = full
     let words = ws
+    let wordPop = 1
     if (oneWord) {
-      if (a < 0) return
+      // No word of this block yet: its place is kept (a word is one line here), nothing is drawn.
+      if (a < 0) { laid.push({ text: '', size, lh: size * 1.24, rtl: false, placed: [], lines: 1, activeIdx: -1, visibleEnd: 0, typed: false, pop: 1 }); return }
       text = ws[a].text
       words = [{ text, from: 0, to: text.length }]
-      scale = Math.min(scale, pop((t - st0[a]) * 1000 / WORD_POP_MS))
+      wordPop = Math.min(1, pop((t - st0[a]) * 1000 / WORD_POP_MS))
     }
     ctx.font = `${weight} ${size}px ${family}`
     const rtl = rtlText(text)
@@ -125,6 +128,17 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
       const cur = lines[lines.length - 1]
       if (cur && cur.width + space + width <= maxW) { cur.items.push({ w: word, width }); cur.width += space + width }
       else lines.push({ items: [{ w: word, width }], width })
+    }
+    // No last line with one word alone: it takes the last word of the line above along.
+    const last = lines[lines.length - 1], above = lines[lines.length - 2]
+    if (above && last.items.length === 1 && above.items.length > 2) {
+      const it = above.items[above.items.length - 1]
+      if (it.width + space + last.width <= maxW) {
+        above.items.pop()
+        above.width -= space + it.width
+        last.items.unshift(it)
+        last.width += space + it.width
+      }
     }
     const placed: Placed[] = []
     lines.forEach((ln, li) => {
@@ -168,9 +182,9 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
         visibleEnd = Math.min(text.length, Math.max(0, Math.floor(since / perChar)))
       }
     }
-    laid.push({ text, size, lh: size * 1.24, rtl, placed, lines: lines.length, activeIdx: oneWord ? 0 : a, visibleEnd, typed: effect === 'typing' })
+    laid.push({ text, size, lh: size * 1.24, rtl, placed, lines: lines.length, activeIdx: oneWord ? 0 : a, visibleEnd, typed: effect === 'typing', pop: wordPop })
   })
-  if (!laid.length) return
+  if (!laid.some((b) => b.placed.length)) return
   const gap = base * 0.3
   const totalH = laid.reduce((s, b) => s + b.lines * b.lh, 0) + gap * (laid.length - 1)
   const margin = h * 0.04
@@ -187,6 +201,8 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
     ctx.font = `${weight} ${b.size}px ${family}`
     ctx.direction = b.rtl ? 'rtl' : 'ltr'
     const lineY = (li: number) => top + b.lh * (li + 0.5)
+    ctx.save()
+    if (b.pop !== 1) { const mid = top + (b.lines * b.lh) / 2; ctx.translate(w / 2, mid); ctx.scale(b.pop, b.pop); ctx.translate(-w / 2, -mid) }
     // A box behind each line (as far as it shows).
     if (st.box && b.visibleEnd > 0) {
       ctx.fillStyle = st.boxColor
@@ -232,6 +248,7 @@ export function drawCue(ctx: Ctx, blocks: string[], start: number, end: number, 
       passes(ctx, [p], b, lineY, st, b.visibleEnd, l.accent ? b.placed.indexOf(p) : -1)
       ctx.restore()
     }
+    ctx.restore()
     top += b.lines * b.lh + gap
   }
   ctx.restore()

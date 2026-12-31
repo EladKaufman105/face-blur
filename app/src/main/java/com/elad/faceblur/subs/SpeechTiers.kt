@@ -18,6 +18,24 @@ enum class SpeechModel(val fileName: String, val pack: PackId, val approxBytes: 
 /** How the user trades speed for accuracy (docs/specs/long-video.md, section 8). */
 enum class SpeechTier { STANDARD, ACCURATE, FAST }
 
+/** What runs a speech model (see [SpeechEngine]). */
+enum class EngineKind {
+    /** whisper.cpp (ggml files). */
+    WHISPER,
+
+    /** sherpa-onnx, an online zipformer2 transducer (ONNX files). */
+    ZIPFORMER,
+
+    /** tinyasr (.tzf files and Silero VAD). */
+    TINYASR;
+
+    /**
+     * Its word times are not good enough to bleep by ([LooseTimes]): a bleep over such a word covers generously, and the editor
+     * says so. Measured against whisper.cpp's DTW times: starts are off by a constant (corrected) and ends are not reliable.
+     */
+    val looseTimes: Boolean get() = this != WHISPER
+}
+
 /**
  * One speech model file: a [model] family (Hebrew or multilingual) at a [tier]. The Standard ones are [SpeechModel]'s own files
  * (templates and batches keep using those); the others are extra packs the user picks in the subtitle screen.
@@ -33,16 +51,36 @@ enum class SpeechVariant(
     val tier: SpeechTier,
     val approxBytes: Long,
     val sizeFactor: Float,
+    val engine: EngineKind = EngineKind.WHISPER,
+    /** The one spoken language the file knows (null: the whole family's). */
+    val speech: String? = null,
 ) {
     HE_STANDARD("ggml-ivrit-large-v3-turbo-q5_0.bin", PackId.SPEECH_HE, SpeechModel.HEBREW, SpeechTier.STANDARD, 574_041_195L, 1f),
     HE_ACCURATE("ggml-ivrit-large-v3-turbo-q8_0.bin", PackId.SPEECH_HE_Q8, SpeechModel.HEBREW, SpeechTier.ACCURATE, 874_188_075L, 1.3f),
     ANY_STANDARD("ggml-large-v3-turbo-q5_0.bin", PackId.SPEECH_ANY, SpeechModel.MULTILINGUAL, SpeechTier.STANDARD, 574_041_195L, 1f),
     ANY_ACCURATE("ggml-large-v3-turbo-q8_0.bin", PackId.SPEECH_ANY_Q8, SpeechModel.MULTILINGUAL, SpeechTier.ACCURATE, 874_188_075L, 1.3f),
     ANY_FAST("ggml-small-q5_1.bin", PackId.SPEECH_ANY_SMALL, SpeechModel.MULTILINGUAL, SpeechTier.FAST, 190_085_487L, 0.35f),
+
+    // The small speech models of the Fast tier, one language each. [fileName] is the pack's main file; the others sit beside it.
+    HE_FAST("he-zipformer-encoder.int8.onnx", PackId.SPEECH_HE_FAST, SpeechModel.HEBREW, SpeechTier.FAST, 72_316_960L, 0.1f, EngineKind.ZIPFORMER, "he"),
+    AR_FAST("tinyasr-ar.tzf", PackId.SPEECH_AR_FAST, SpeechModel.MULTILINGUAL, SpeechTier.FAST, 33_225_068L, 0.1f, EngineKind.TINYASR, "ar"),
     ;
 
+    /**
+     * Whether this file is what [model] runs for the spoken language [lang] ("auto", "he", ...). A multilingual Fast run of one language
+     * that has a small model of its own uses that one (also Hebrew: whisper small is poor there); auto, English and the rest keep
+     * whisper small.
+     */
+    fun serves(model: SpeechModel, lang: String): Boolean = when {
+        tier != SpeechTier.FAST -> this.model == model
+        model == SpeechModel.HEBREW -> this == HE_FAST
+        lang == "he" -> this == HE_FAST
+        lang == "ar" -> this == AR_FAST
+        else -> this == ANY_FAST
+    }
+
     companion object {
-        fun of(model: SpeechModel, tier: SpeechTier): SpeechVariant? = entries.firstOrNull { it.model == model && it.tier == tier }
+        fun of(model: SpeechModel, tier: SpeechTier, lang: String = "auto"): SpeechVariant? = entries.firstOrNull { it.tier == tier && it.serves(model, lang) }
         fun ofFile(fileName: String): SpeechVariant? = entries.firstOrNull { it.fileName == fileName }
     }
 }
@@ -101,14 +139,15 @@ object TierDefault {
     private fun standard(model: SpeechModel) = SpeechVariant.of(model, SpeechTier.STANDARD)!!
 
     /** A model counts as on the phone when any of its tiers is installed and checked. */
-    fun anyReady(model: SpeechModel, isReady: (SpeechVariant) -> Boolean): Boolean = SpeechVariant.entries.any { it.model == model && isReady(it) }
+    fun anyReady(model: SpeechModel, isReady: (SpeechVariant) -> Boolean): Boolean =
+        SpeechVariant.entries.any { it.model == model && it.engine == EngineKind.WHISPER && isReady(it) }
 
     /**
      * What the subtitle panel starts on. [userTier]: the tier the user picked for [model] (null: never picked). [offered]: the variants
-     * the phone can hold ([ModelManager.offered]). [isReady]: installed and checked.
+     * the phone can hold ([ModelManager.offered]). [isReady]: installed and checked. [lang]: the spoken language picked.
      */
-    fun pick(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, offered: List<SpeechVariant>, isReady: (SpeechVariant) -> Boolean): Pick {
-        if (userTier != null) return Pick(SpeechVariant.of(model, userTier)?.takeIf { it in offered } ?: standard(model))
+    fun pick(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, offered: List<SpeechVariant>, lang: String = "auto", isReady: (SpeechVariant) -> Boolean): Pick {
+        if (userTier != null) return Pick(SpeechVariant.of(model, userTier, lang)?.takeIf { it in offered } ?: standard(model))
         val wanted = SpeechVariant.of(model, defaultTier(model, totalRamBytes, i8mm))?.takeIf { it in offered } ?: return Pick(standard(model))
         if (isReady(wanted)) return Pick(wanted)
         // The default is not on the phone but another offered tier is (the same rule as [forBatch]): run on it now; the faster one is offered if it is the default.
@@ -133,7 +172,8 @@ object TierDefault {
     }
 
     /** The variant of [model] whose download is live ([hasJob]: queued, running, waiting; a failed one is not live), if any: the card follows it. A leftover `.part` file is not a job. */
-    fun followLive(model: SpeechModel, hasJob: (SpeechVariant) -> Boolean): SpeechVariant? = SpeechVariant.entries.firstOrNull { it.model == model && hasJob(it) }
+    fun followLive(model: SpeechModel, hasJob: (SpeechVariant) -> Boolean): SpeechVariant? =
+        SpeechVariant.entries.firstOrNull { it.model == model && it.engine == EngineKind.WHISPER && hasJob(it) }
 
     /** The variant a download should fetch for [model]: the default tier if the phone can hold it ([canHold]), else Standard. */
     fun toDownload(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, canHold: (SpeechVariant) -> Boolean): SpeechVariant =

@@ -38,10 +38,10 @@ class LicenceConsent(private val storage: AcceptanceStorage) {
 
 /**
  * The packs a tap asked for that wait for the user's acceptance, with what else the tap asked
- * for: when accepted, [ids] (and translation's pack, if [translation]) are requested as they were.
+ * for: when accepted, [ids] are requested as they were.
  * [needed] is what the dialog lists (one combined consent for "Download all").
  */
-data class ConsentAsk(val needed: List<Pack>, val ids: List<PackId>, val translation: Boolean)
+data class ConsentAsk(val needed: List<Pack>, val ids: List<PackId>)
 
 /** How the licence screens write a model's notice: the copyright line, then the full terms. */
 object LicenceText {

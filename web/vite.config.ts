@@ -91,7 +91,9 @@ export default defineConfig({
   base: './',
   plugins: [sharedGen(), preact(), ...(channel === 'beta' ? [beta()] : []), shell()],
   define: {
-    // The build's number on GitHub Actions (shown in the footer), "dev" locally.
+    // The version a deploy computed (ci/version.sh, passed by web.yml) and the build's number on GitHub Actions, shown in
+    // Settings (src/lib/version.ts); "dev" locally.
+    __VERSION__: JSON.stringify(process.env.ONIT_VERSION || 'dev'),
     __BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? 'dev'),
     __CHANNEL__: JSON.stringify(channel),
   },

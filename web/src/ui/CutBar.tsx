@@ -9,8 +9,7 @@ import { CtxActs } from './CtxActs'
 export function CutBar({ onRestore, onClose }: { onRestore: () => void; onClose: () => void }) {
   return (
     <div class="ctx-bar cut-bar" role="toolbar" aria-label={t('קטע חתוך')}>
-      <span class="ctx-color" />
-      <strong class="small ctx-name">{t('קטע חתוך')}</strong>
+      <strong style="color:var(--c-edit)" class="small ctx-name">{t('קטע חתוך')}</strong>
       <CtxActs>
         <button class="ctx-act cut-restore" onClick={onRestore} title={t('החזר')} aria-label={t('החזר')}>
           <UndoIcon size={20} />

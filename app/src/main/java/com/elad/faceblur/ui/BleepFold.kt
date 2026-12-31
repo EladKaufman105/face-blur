@@ -5,18 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,15 +23,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.i18n.tc
 
 /** A bleeped word that no subtitle holds: [k] its place in the recording's words. */
 internal data class OrphanWord(val k: Int, val text: String, val startMs: Long)
@@ -62,18 +57,21 @@ internal fun BleepFold(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
     hint: Boolean = true,
+    /** Its corners inside a card with other rows. */
+    shape: Shape? = null,
 ) {
     // What the closed section still says: how many, that the words show in the subtitles and that some have no subtitle (never out of view).
     val summary = listOfNotNull(
         when (count) {
             0 -> null
             1 -> t("מילה אחת")
-            else -> t("%d מילים").format(count)
+            else -> tc(count, "%d מילים")
         },
         t("מוצגות בכתוביות").takeIf { count > 0 && !maskWords },
         t("%d בלי כתובית").format(orphans.size).takeIf { orphans.isNotEmpty() },
     ).joinToString(" · ")
-    Fold(t("צפצוף\u200E"), open, { onOpen(!open) }, modifier.testTag(Tags.BLEEP_FOLD), value = summary.ifEmpty { null }) {
+    Fold(t("צפצוף\u200E"), open, { onOpen(!open) }, modifier.testTag(Tags.BLEEP_FOLD), value = summary.ifEmpty { null },
+        icon = AppIcons.Waveform, tint = Feature.SUBTITLES.tint, shape = shape) {
         if (hint) {
             Text(
                 t("כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט."),
@@ -85,16 +83,7 @@ internal fun BleepFold(
             Caption(t("במקום המילה"))
             Segments(listOf(true to t("צפצוף"), false to t("שקט")), tone, onTone)
         }
-        Row(
-            Modifier.fillMaxWidth().testTag(Tags.BLEEP_MASK).toggleable(maskWords, role = Role.Switch, onValueChange = onMaskWords).heightIn(min = MinTouch),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = Space.S)) {
-                Text(t("הסתר אותן גם בכתוביות"), style = MaterialTheme.typography.bodyMedium)
-                Text("****", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = maskWords, onCheckedChange = null)
-        }
+        SwitchRow(t("הסתר אותן גם בכתוביות"), maskWords, "****", Modifier.testTag(Tags.BLEEP_MASK), onChange = onMaskWords)
         if (orphans.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
                 Text(
@@ -119,7 +108,7 @@ internal fun BleepFold(
             }
         }
         if (count > 0) PanelActions {
-            ActionItem(Icons.Filled.Delete, t("נקה"), onClear, Modifier.testTag(Tags.BLEEP_CLEAR), tint = Feature.SUBTITLES.tint)
+            ActionItem(Icons.Filled.Delete, t("הסר את כל הצפצופים"), onClear, Modifier.testTag(Tags.BLEEP_CLEAR), tint = Feature.SUBTITLES.tint)
         }
     }
 }
@@ -129,7 +118,7 @@ internal fun bleepCount(ctrl: EditorController): Int = ctrl.model.bleepedSet().s
 
 /** [BleepFold] on the editor's own words. */
 @Composable
-internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier, hint: Boolean = true) {
+internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier, hint: Boolean = true, shape: Shape? = null) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val a = ctrl.audio
     BleepWatch(ctrl)
@@ -147,6 +136,7 @@ internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier
         onClear = ctrl::clearBleeps,
         modifier = modifier,
         hint = hint,
+        shape = shape,
     )
 }
 

@@ -12,7 +12,7 @@ const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, head, sideways, crowd, out] = process.argv
-const WARN_HE = 'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.'
+const WARN_HE = 'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.'
 const WARN_EN = "Selfie mode is very fast, but it's made for one person close to the camera. Small or distant faces in the background may not be blurred. Watch the result before you share it."
 
 ;(async () => {
@@ -123,6 +123,7 @@ const WARN_EN = "Selfie mode is very fast, but it's made for one person close to
     p = await page('he-IL')
     await p.waitForTimeout(600)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
     await p.waitForSelector('.tpl-sheet .tpl-detect')
@@ -152,6 +153,7 @@ const WARN_EN = "Selfie mode is very fast, but it's made for one person close to
     await p.goto(url)
     await p.waitForTimeout(600)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
     await p.waitForSelector('.tpl-sheet .tpl-detect')
     await p.click('.tpl-detect .mode-fast')

@@ -11,7 +11,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.IntentCompat
-import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.ui.FaceBlurTheme
 import com.elad.faceblur.ui.MainScreen
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +27,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         lockPhoneUpright()
-        applicationContext.let { app -> Thread { com.elad.faceblur.subs.SoundCleanup.sweepAtStart(app) }.start() }
+        applicationContext.let { app ->
+            Thread {
+                com.elad.faceblur.subs.SoundCleanup.sweepAtStart(app)
+                com.elad.faceblur.subs.MlKitLeftovers.delete(app)
+            }.start()
+        }
         if (savedInstanceState == null) handleShare(intent)
         // CI's check of the shipped build: a video it copied into the app's own folder.
         intent?.getStringExtra("selftest")?.let { name ->
@@ -38,7 +42,7 @@ class MainActivity : ComponentActivity() {
             val prefs = vm.prefs
             FaceBlurTheme(prefs.themeMode, prefs.palette) {
                 // The UI direction follows the app's language, not the phone's.
-                val dir = if (prefs.lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr
+                val dir = if (prefs.lang.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
                 CompositionLocalProvider(LocalLayoutDirection provides dir) {
                     MainScreen(vm)
                 }

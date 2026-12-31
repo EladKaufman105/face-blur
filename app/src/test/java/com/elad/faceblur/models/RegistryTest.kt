@@ -1,5 +1,6 @@
 package com.elad.faceblur.models
 
+import com.elad.faceblur.subs.TranslationRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,7 +38,14 @@ class RegistryTest {
             val mediapipe = Regex("^https://storage\\.googleapis\\.com/mediapipe-models/[a-z_]+/[a-z_]+/float(16|32)/[0-9]+/[A-Za-z0-9_.]+")
             // whisper.cpp's stock files on Hugging Face, at a commit (40 hex): the revision is the pin, the SHA-256 in the registry the check.
             val hf = Regex("^https://huggingface\\.co/ggerganov/whisper\\.cpp/resolve/[0-9a-f]{40}/ggml-[A-Za-z0-9_.-]+\\.bin")
-            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url) || hf.matches(f.url))
+            // The small speech models: ivrit.ai's zipformer and tinyasr's files, each at a commit.
+            val ivrit = Regex("^https://huggingface\\.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/[0-9a-f]{40}/sherpa-onnx/[A-Za-z0-9_.-]+")
+            val tinyasr = Regex("^https://raw\\.githubusercontent\\.com/dkaraush/tinyasr/[0-9a-f]{40}/models/[A-Za-z0-9_.-]+")
+            // Mozilla's own model storage for Firefox Translations: each training run's export has its own path. As for
+            // MediaPipe, the path alone isn't the pin: the SHA-256 and size of the download and of the unpacked file are.
+            val mozilla = Regex("^https://storage\\.googleapis\\.com/moz-fx-translations-data--303e-prod-translations-data/models/[a-z]{2}-[a-z]{2}/[A-Za-z0-9_.-]+/exported/[A-Za-z0-9_.-]+\\.gz")
+            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url) || hf.matches(f.url) || mozilla.matches(f.url) ||
+                    ivrit.matches(f.url) || tinyasr.matches(f.url))
         }
     }
 
@@ -104,11 +112,34 @@ class RegistryTest {
         assertEquals(190_085_487L, small.size)
         // The enum's file names are the registry's.
         for (v in com.elad.faceblur.subs.SpeechVariant.entries) {
-            assertEquals(v.fileName, r[v.pack].files.single().name)
+            assertEquals(v.fileName, r[v.pack].files.first().name)
             assertEquals(v.approxBytes, r[v.pack].bytes)
         }
-        // No Hebrew Fast tier: nothing passed the test.
-        assertNull(com.elad.faceblur.subs.SpeechVariant.of(com.elad.faceblur.subs.SpeechModel.HEBREW, com.elad.faceblur.subs.SpeechTier.FAST))
+    }
+
+    /** The small speech models of the Fast tier: every file the engines open, pinned, with its licence and credit. */
+    @Test
+    fun smallSpeechPacksAreWhole() {
+        val r = shipped()
+        val he = r[PackId.SPEECH_HE_FAST]
+        assertEquals(
+            listOf("he-zipformer-encoder.int8.onnx", com.elad.faceblur.subs.ZipformerEngine.DECODER, com.elad.faceblur.subs.ZipformerEngine.JOINER, com.elad.faceblur.subs.ZipformerEngine.TOKENS),
+            he.files.map { it.name },
+        )
+        for (f in he.files) {
+            assertTrue(f.url.contains("/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/"))
+            assertEquals("CC-BY-4.0", f.licence.licence)
+            assertTrue("credit", "Yakov Kolani" in f.licence.copyright && "thewh1teagle" in f.licence.copyright && "ivrit.ai" in f.licence.copyright)
+        }
+        for ((pack, lang) in listOf(PackId.SPEECH_AR_FAST to "ar")) {
+            val files = r[pack].files
+            assertEquals(listOf("tinyasr-$lang.tzf", com.elad.faceblur.subs.TinyAsrEngine.vadName(lang)), files.map { it.name })
+            assertEquals(listOf("Apache-2.0", "MIT"), files.map { it.licence.licence })
+        }
+        for (p in listOf(PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST)) {
+            assertNull(r[p].pending)
+            assertFalse(r[p].unpinned)
+        }
     }
 
     /** Grouping the faces of one person: SFace (OpenCV Zoo, Apache-2.0), one optional file, pinned by commit and SHA-256. */
@@ -140,6 +171,30 @@ class RegistryTest {
         assertEquals("3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b", f.sha256)
         assertEquals("https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite", f.url)
         assertEquals(PackId.SELFIE, shipped().packOf("blaze_face_full_range.tflite")?.id)
+    }
+
+    /** A language's translation pack holds both directions: what the app's routes ask for, each file compressed and pinned twice. */
+    @Test
+    fun translationPacksHoldBothDirections() {
+        val r = shipped()
+        for ((lang, id) in listOf("he" to PackId.TRANSLATE_HE, "ar" to PackId.TRANSLATE_AR, "ru" to PackId.TRANSLATE_RU)) {
+            val p = r[id]
+            val legs = listOf(TranslationRoute.Leg(lang, "en"), TranslationRoute.Leg("en", lang))
+            assertTrue(legs.all { it.pack == id })
+            assertEquals(legs.flatMap { listOf(it.model, it.vocab, it.shortlist) }.toSet(), p.files.map { it.name }.toSet())
+            for (f in p.files) {
+                assertTrue(f.name, f.packed && f.pinned)
+                assertTrue(f.name, ModelRegistry.isSha256(f.gzSha256))
+                assertTrue(f.name, f.gzSize in 1 until f.size)
+                assertEquals("MPL-2.0", f.licence.licence)
+            }
+            // The user downloads the compressed size; the device keeps the unpacked one.
+            assertEquals(p.files.sumOf { it.gzSize }, p.bytes)
+            assertEquals(p.files.sumOf { it.size }, p.diskBytes)
+            assertFalse(p.requiresAcceptance)
+        }
+        assertTrue(r[PackId.TRANSLATE_HE].recommended)
+        assertFalse(r[PackId.TRANSLATE_AR].recommended || r[PackId.TRANSLATE_RU].recommended)
     }
 
     @Test
@@ -274,9 +329,10 @@ class RegistryTest {
             if (e.info.licenceFile.isNotBlank()) assertNotNull("${e.id}: ${e.info.licenceFile} not found", asset(e.info.licenceFile))
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
-        // Models: the registry's, grouped, then the screen adds ML Kit's.
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
-        assertTrue(list.any { it.id == "mlkit" && it.kind == "model" })
+        // Models: the registry's, grouped (a translation pack: both directions share their terms, so one entry).
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0", "translate-he-0", "translate-ar-0", "translate-ru-0", "speech-he-fast-0", "speech-ar-fast-0", "speech-ar-fast-1"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        assertTrue(list.none { it.id == "mlkit" })
+        for (name in listOf("Bergamot", "Marian", "SentencePiece", "PCRE2", "Ruy", "cpuinfo", "fmt", "sse2neon", "Abseil")) assertTrue("$name listed", list.any { it.info.title.startsWith(name) })
     }
 
     // ---- the GPU models for more shapes (downloaded one by one) ----

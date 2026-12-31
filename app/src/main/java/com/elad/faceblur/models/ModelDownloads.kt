@@ -100,10 +100,17 @@ class ModelPrefs(context: Context) {
 }
 
 /**
- * "Download on mobile data?": the packs a tap asked for, their size, and whether translation's
- * pack (ML Kit) goes with them.
+ * "Download on mobile data?": the packs a tap asked for and their size.
+ * @param without asked before a batch or a template starts to translate: what goes on without the pack.
  */
-data class MeteredQuestion(val packs: List<PackId>, val bytes: Long, val translation: Boolean = false)
+class MeteredQuestion(val packs: List<PackId>, val bytes: Long, val without: Without? = null) {
+    /** What "without translation" is said of: a batch's videos, or the one a template is applied to. */
+    enum class Without { VIDEOS, VIDEO }
+
+    /** The user's answer ("Download now": true); null while open, and when it closed without one. */
+    var downloadNow: Boolean? = null
+        internal set
+}
 
 /**
  * The downloads of model packs: one at a time, in the order asked, each started only when the
@@ -152,7 +159,8 @@ class ModelDownloads private constructor(context: Context) {
         if (was) hebrewSwitch++
     }
     init { prefs.clearOldWish() }
-    private val downloader = Downloader()
+    @androidx.annotation.VisibleForTesting
+    internal var downloader = Downloader()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val queue = DownloadQueue()
@@ -211,17 +219,10 @@ class ModelDownloads private constructor(context: Context) {
         else -> Net.METERED
     }
 
-    /** Translation's pack was asked for with no network: it starts when one comes. */
-    @Volatile private var translationOnNetwork = false
-
-    private fun changed(n: Net) {
+    @androidx.annotation.VisibleForTesting
+    internal fun changed(n: Net) {
         if (n == net) return
         net = n
-        if (n != Net.NONE && translationOnNetwork) {
-            translationOnNetwork = false
-            val r = prefs.rule
-            TranslationPacks.download(wifiOnly = r.wifiOnly || (n == Net.METERED && TranslationPacks.APPROX_BYTES > r.askOverBytes))
-        }
         pump()
     }
 
@@ -236,47 +237,47 @@ class ModelDownloads private constructor(context: Context) {
         return p.files.sumOf { f ->
             val dest = File(store.dir, f.name)
             // An old version's file of the same size may still differ: counted whole then.
-            val size = f.expectedSize
+            val size = f.downloadSize
             if (f.pinned && dest.length() == f.size && store.status(id).installed != Installed.UPDATE_AVAILABLE) 0L
             else size - File(store.dir, f.name + ".part").length().coerceIn(0L, size)
         }
     }
 
     /**
-     * A tap on a download button: queues [ids] (those that can be downloaded), and translation's
-     * pack with them if [translation]; or asks first ([question]) when they are too big for mobile
-     * data by the user's rule. Nothing starts before the answer.
+     * A tap on a download button: queues [ids] (those that can be downloaded), or asks first
+     * ([question]) when they are too big for mobile data by the user's rule. Nothing starts before
+     * the answer. [ask] false: that question isn't put up; nothing is queued then either.
+     * @param translation a translation the user asked for needs [ids]: on mobile data it is asked about also where the rule
+     * would only wait for Wi-Fi ("Wi-Fi only", or an earlier "Wait for Wi-Fi"), so it can always be downloaded now.
+     * @param without see [MeteredQuestion].
      * @return what happens now ([NetDecision.WAIT_NETWORK]: the screen says it starts when online).
      */
-    fun request(ids: Collection<PackId>, translation: Boolean = false): NetDecision {
+    fun request(ids: Collection<PackId>, ask: Boolean = true, translation: Boolean = false, without: MeteredQuestion.Without? = null): NetDecision {
+        val offerMobile = translation && ask && net == Net.METERED
         val want = ids.distinct().filter { id ->
             val s = store.status(id)
-            s.installed != Installed.PENDING && s.installed != Installed.READY && !s.busy && !s.waiting
+            s.installed != Installed.PENDING && s.installed != Installed.READY && !s.busy && (!s.waiting || offerMobile)
         }
-        val withTranslation = translation && TranslationPacks.state != TranslationPacks.State.READY &&
-            TranslationPacks.state != TranslationPacks.State.DOWNLOADING && TranslationPacks.state != TranslationPacks.State.WAITING_WIFI
-        if (want.isEmpty() && !withTranslation) return NetDecision.START
+        if (want.isEmpty()) return NetDecision.START
         // Terms that need accepting come first, for every pack of the tap in one question. START is
         // returned while the consent is pending (nothing is queued, so no "waits for a connection"
         // toast); acceptConsent() asks again and returns the real decision.
         val unaccepted = store.consent.needed(want.map { store.registry[it] })
         if (unaccepted.isNotEmpty()) {
-            consentAsk = ConsentAsk(unaccepted, want, withTranslation)
+            consentAsk = ConsentAsk(unaccepted, want)
             return NetDecision.START
         }
-        val bytes = want.sumOf { bytesLeft(it) } + (if (withTranslation) TranslationPacks.APPROX_BYTES else 0L)
-        val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
+        val bytes = want.sumOf { bytesLeft(it) }
+        var d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
+        if (offerMobile && (d == NetDecision.WAIT_WIFI || want.any { store.status(it).waiting })) d = NetDecision.ASK
         if (d == NetDecision.ASK) {
+            // What an earlier try left is over: this one asks again.
+            for (id in want) if (store.status(id).job is Job.Failed) store.setJob(id, null)
+            if (!ask) return d
             // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
             if (question?.packs?.any { isHebrewPack(it) } == true && !want.any { isHebrewPack(it) }) endHebrewWish()
-            question = MeteredQuestion(want, bytes, withTranslation)
+            question = MeteredQuestion(want, bytes, without)
             return d
-        }
-        // ML Kit waits for Wi-Fi by itself when the rule says so; with no network at all it would
-        // fail at once, so it starts when a network comes ([changed]).
-        if (withTranslation) {
-            if (d == NetDecision.WAIT_NETWORK) translationOnNetwork = true
-            else TranslationPacks.download(wifiOnly = prefs.rule.wifiOnly || d == NetDecision.WAIT_WIFI)
         }
         enqueue(want, waitForWifi = false, mobile = false)
         identityWithFaces(want, bytes)
@@ -298,6 +299,21 @@ class ModelDownloads private constructor(context: Context) {
     }
 
     /**
+     * [request] for a translation the user asked for. @return the question it put up, for whoever waits on the answer
+     * to [withdraw] if they give up; null when it put up none.
+     */
+    fun requestTranslation(ids: Collection<PackId>, ask: Boolean = true, without: MeteredQuestion.Without? = null): MeteredQuestion? {
+        val before = question
+        request(ids, ask, translation = true, without = without)
+        return question.takeIf { it !== before }
+    }
+
+    /** Nobody waits for [q]'s answer any more: it closes, if it is still the open one. */
+    fun withdraw(q: MeteredQuestion?) {
+        if (q != null && question === q) question = null
+    }
+
+    /**
      * "Accept & download": the terms are recorded, and the tap goes on as it was (the network rule
      * still applies).
      * @return what [request] decides now ([NetDecision.WAIT_NETWORK]: the screen says it starts when online).
@@ -306,7 +322,7 @@ class ModelDownloads private constructor(context: Context) {
         val a = consentAsk ?: return NetDecision.START
         consentAsk = null
         store.consent.accept(a.needed)
-        return request(a.ids, a.translation)
+        return request(a.ids)
     }
 
     /** The consent was cancelled: nothing is queued and nothing is recorded. */
@@ -322,7 +338,9 @@ class ModelDownloads private constructor(context: Context) {
     fun answer(downloadNow: Boolean) {
         val q = question ?: return
         question = null
-        if (q.translation) TranslationPacks.download(wifiOnly = !downloadNow)
+        q.downloadNow = downloadNow
+        // "Continue without translation" asks for nothing: each video's translation then goes by the rule.
+        if (!downloadNow && q.without != null) return
         enqueue(q.packs, waitForWifi = !downloadNow, mobile = downloadNow)
         // ("Download now" was said to the sizes asked about, not to this one more.)
         identityWithFaces(q.packs, q.bytes)
@@ -470,20 +488,21 @@ class ModelDownloads private constructor(context: Context) {
         for (f in p.files) {
             val current = File(store.dir, f.name)
             if (Hashing.matches(current, f) { !ctx.isActive }) {
-                before += f.expectedSize
+                before += f.downloadSize
                 continue
             }
             val dest = if (update) store.stagedFile(f.name) else current
             if (update && Hashing.matches(dest, f) { !ctx.isActive }) {
-                before += f.expectedSize
+                before += f.downloadSize
                 continue
             }
             // Not in use (the pack isn't installed): an older file that isn't the registry's goes
             // now (a different Hebrew model of the same name, say), not after the new one is in.
             if (!update && current.exists()) current.delete()
             val part = File(store.dir, dest.name + ".part")
-            val size = f.expectedSize
-            val need = size - part.length().coerceIn(0L, size)
+            val size = f.downloadSize
+            // A compressed download is unpacked beside itself: room for both.
+            val need = size - part.length().coerceIn(0L, size) + (if (f.packed) f.size else 0L)
             val free = runCatching { StatFs(store.dir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
             if (free < need + SPACE_MARGIN) throw NoSpace()
             val base = before
@@ -509,6 +528,12 @@ class ModelDownloads private constructor(context: Context) {
         fun get(context: Context): ModelDownloads {
             instance?.let { return it }
             return synchronized(this) { instance ?: ModelDownloads(context).also { instance = it } }
+        }
+
+        /** Tests only: the next [get] makes a new one, for the test's own application. */
+        @androidx.annotation.VisibleForTesting
+        internal fun resetForTest() {
+            instance = null
         }
     }
 }

@@ -290,7 +290,7 @@ class DoneScreenTest {
         var stepsAside by mutableStateOf(true)
         var edits = 0
         var closes = 0
-        val prefs = AppPrefs(rule.activity)
+        val prefs = AppPrefs(rule.activity).apply { updateLang(Lang.HE) }
         val info = done().info
         rule.setContent {
             FaceBlurTheme(ThemeMode.DARK) {

@@ -158,6 +158,23 @@ export const snapRound = (r?: number) => ROUNDS.reduce((a, b) => (Math.abs(b - (
 /** Whether [font] has a roundness to choose (Allo). */
 export const isRounded = (font: SubFontId) => font === 'allo'
 
+/**
+ * Rubik's Cyrillic letters only (variable, 300..900), as the app's `SubFont.CYRILLIC_ASSET`: Russian in a font that has no
+ * Cyrillic is drawn with it, always this one, after the font itself in the family list (it has no other letters).
+ */
+export const CYRILLIC_FILE = 'rubik_cyrillic.ttf'
+/** Fonts that have Cyrillic letters of their own (the app's `SubFont.cyrillic`; the system font does too). */
+const OWN_CYRILLIC: SubFontId[] = ['allo', 'amatic', 'system']
+/** The weight of the Cyrillic beside a static font (the app's `SubFont.cyrillicWeight`). */
+const STATIC_CYRILLIC: Partial<Record<SubFontId, number>> = { secular: 800, suez: 800, varela: 500, karantina: 700 }
+
+/** The fallback face [c] needs for Russian: its family and the weights it is declared with (a variable font is drawn within them); null: none. */
+function cyrillicFace(c: FontChoice): { family: string; weight: string } | null {
+  if (!c.customFont && OWN_CYRILLIC.includes(c.font)) return null
+  const w = c.customFont ? 700 : STATIC_CYRILLIC[c.font]
+  return w ? { family: `ONIT Cyrillic ${w}`, weight: String(w) } : { family: 'ONIT Cyrillic', weight: '300 900' }
+}
+
 /** The family name and file of a bundled font (Allo per roundness). */
 function bundled(c: FontChoice): { family: string; file: string } | null {
   const f = SUB_FONTS.find((x) => x.id === c.font)
@@ -169,9 +186,11 @@ function bundled(c: FontChoice): { family: string; file: string } | null {
 
 /** The font family the canvas draws [c] with. */
 export function fontFamily(c: FontChoice): string {
-  if (c.customFont) return `'ONIT custom ${c.customFont}', system-ui, sans-serif`
+  const cyr = cyrillicFace(c)
+  const rest = (cyr ? `'${cyr.family}', ` : '') + 'system-ui, sans-serif'
+  if (c.customFont) return `'ONIT custom ${c.customFont}', ${rest}`
   const b = bundled(c)
-  return b ? `'${b.family}', system-ui, sans-serif` : 'system-ui, sans-serif'
+  return b ? `'${b.family}', ${rest}` : 'system-ui, sans-serif'
 }
 
 /** The weight drawn with: the variable font's chosen one (within its range), else bold. */
@@ -190,18 +209,20 @@ const loaded = new Map<string, Promise<boolean>>()
  * for an imported one, [custom] (its bytes). Resolves when it can be drawn with.
  */
 export function loadSubFont(c: FontChoice, fonts: FontFaceSet, base: string, custom?: ArrayBuffer | null): Promise<boolean> {
-  const f = SUB_FONTS.find((x) => x.id === c.font)
-  const b = c.customFont ? null : bundled(c)
-  const key = c.customFont ? 'custom:' + c.customFont : b?.file ?? ''
-  if (!key) return Promise.resolve(true)
-  if (c.customFont && !custom && !loaded.has(key)) return Promise.resolve(false)
+  const own = loadFace(c, fonts, base, custom)
+  const cyr = cyrillicFace(c)
+  if (!cyr || (!c.customFont && !bundled(c))) return own
+  const russian = loadOnce('cyrillic:' + cyr.weight, fonts, () => new FontFace(cyr.family, `url(${new URL('fonts/' + CYRILLIC_FILE, base).href})`, { weight: cyr.weight }))
+  return Promise.all([own, russian]).then(([a, b]) => a && b)
+}
+
+/** A face loaded once into [fonts]; one that failed (a dropped connection) is tried again next time, not remembered as lost. */
+function loadOnce(key: string, fonts: FontFaceSet, make: () => FontFace | null): Promise<boolean> {
   let p = loaded.get(key)
   if (!p) {
     p = (async () => {
       try {
-        const face = c.customFont
-          ? custom ? new FontFace(`ONIT custom ${c.customFont}`, custom) : null
-          : new FontFace(b!.family, `url(${new URL('fonts/' + b!.file, base).href})`, f!.weight ? { weight: `${f!.min ?? 100} ${f!.max ?? 900}` } : {})
+        const face = make()
         if (!face) return false
         await face.load()
         fonts.add(face)
@@ -211,8 +232,18 @@ export function loadSubFont(c: FontChoice, fonts: FontFaceSet, base: string, cus
       }
     })()
     loaded.set(key, p)
-    // A font that failed to load (a dropped connection) is tried again next time, not remembered as lost.
     p.then((ok) => { if (!ok && loaded.get(key) === p) loaded.delete(key) })
   }
   return p
+}
+
+function loadFace(c: FontChoice, fonts: FontFaceSet, base: string, custom?: ArrayBuffer | null): Promise<boolean> {
+  const f = SUB_FONTS.find((x) => x.id === c.font)
+  const b = c.customFont ? null : bundled(c)
+  const key = c.customFont ? 'custom:' + c.customFont : b?.file ?? ''
+  if (!key) return Promise.resolve(true)
+  if (c.customFont && !custom && !loaded.has(key)) return Promise.resolve(false)
+  return loadOnce(key, fonts, () => c.customFont
+    ? custom ? new FontFace(`ONIT custom ${c.customFont}`, custom) : null
+    : new FontFace(b!.family, `url(${new URL('fonts/' + b!.file, base).href})`, f!.weight ? { weight: `${f!.min ?? 100} ${f!.max ?? 900}` } : {}))
 }

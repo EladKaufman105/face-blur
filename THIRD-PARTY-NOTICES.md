@@ -13,9 +13,9 @@ ONIT's own licence is not covered here.
 ### Pack `faces` (face blur, batches and templates with blur)
 
 - **RetinaFace (MobileNetV2)** (`retinaface_mv2.onnx`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
-  - Trained on WIDER FACE. Architecture after biubug6/Pytorch_Retinaface (MIT).
-  - Not fully verified: The weights' terms are taken from the repository's MIT licence; the WIDER FACE dataset's own terms (shuoyang1213.me) could not be reached.
+  - The weights' licence is the repository's MIT. Trained on the WIDER FACE dataset, whose page (shuoyang1213.me/WIDERFACE) states "Creative Common License (cc by-nc-nd)", a non-commercial licence, and says nothing about models trained on it. Architecture after biubug6/Pytorch_Retinaface (MIT).
 - **YuNet (OpenCV Zoo)** (`face_detection_yunet_2023mar.onnx`): MIT. Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet>.
+  - The model's licence is MIT (OpenCV Zoo). Its training code (github.com/ShiqiYu/libfacedetection.train, linked from the OpenCV Zoo page) says it is trained on the WIDER FACE dataset, whose page (shuoyang1213.me/WIDERFACE) states "Creative Common License (cc by-nc-nd)", a non-commercial licence, and says nothing about models trained on it.
 - **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-1280x736.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
   - Converted to TFLite (float16 weights) from the RetinaFace ONNX model above.
 - **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-736x1280.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
@@ -26,10 +26,10 @@ ONIT's own licence is not covered here.
 - **PP-HumanSeg (OpenCV Zoo)** (`human_segmentation_pphumanseg_2023mar.onnx`): Apache-2.0. Copyright (c) 2021 PaddlePaddle Authors. All Rights Reserved. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg>.
 - **LR-ASPP MobileNetV3** (`lraspp_mbv3_512x288_fp16.onnx`): BSD-3-Clause. Copyright (c) Soumith Chintala 2016. Source: <https://github.com/pytorch/vision>.
   - torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.
-  - Not fully verified: The code's licence is torchvision's BSD-3-Clause; whether the pretrained weights (trained on a COCO subset) carry any further terms could not be checked (pytorch.org unreachable).
+  - Not fully verified: The code's licence is torchvision's BSD-3-Clause. torchvision's README says its pre-trained models "may have their own licenses or terms and conditions derived from the dataset used for training" (these weights: a COCO subset), so whether further terms apply to them is open.
 - **LR-ASPP MobileNetV3** (`lraspp_mbv3_288x512_fp16.onnx`): BSD-3-Clause. Copyright (c) Soumith Chintala 2016. Source: <https://github.com/pytorch/vision>.
   - torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.
-  - Not fully verified: The code's licence is torchvision's BSD-3-Clause; whether the pretrained weights (trained on a COCO subset) carry any further terms could not be checked (pytorch.org unreachable).
+  - Not fully verified: The code's licence is torchvision's BSD-3-Clause. torchvision's README says its pre-trained models "may have their own licenses or terms and conditions derived from the dataset used for training" (these weights: a COCO subset), so whether further terms apply to them is open.
 
 ### Pack `speakers` (speaker colors in subtitles)
 
@@ -40,7 +40,7 @@ ONIT's own licence is not covered here.
 ### Pack `identity` (grouping the faces of one person)
 
 - **SFace (OpenCV Zoo)** (`face_recognition_sface_2021dec.onnx`): Apache-2.0. Copyright (C) 2021 Shenzhen Institute of Artificial Intelligence and Robotics for Society. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface>.
-  - MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged.
+  - MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged. The OpenCV Zoo's README says "All files in this directory are licensed under Apache 2.0 License" and names no training dataset.
 
 ### Pack `selfie` (selfie detection mode (one close face))
 
@@ -51,8 +51,7 @@ ONIT's own licence is not covered here.
 ### Pack `speech-he` (Hebrew subtitles (ivrit.ai Whisper))
 
 - **ivrit.ai Whisper large-v3-turbo (Hebrew)** (`ggml-ivrit-large-v3-turbo-q5_0.bin`): Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml>.
-  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml and quantized to q5_0.
-  - Not fully verified: Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read.
+  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml and quantized to q5_0. Apache-2.0 per the model card of ivrit-ai/whisper-large-v3-turbo-ggml and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29).
 
 ### Pack `speech-any` (subtitles in any language (multilingual Whisper))
 
@@ -63,8 +62,7 @@ ONIT's own licence is not covered here.
 ### Pack `speech-he-q8` (Hebrew subtitles, more accurate (ivrit.ai Whisper q8_0))
 
 - **ivrit.ai Whisper large-v3-turbo (Hebrew)** (`ggml-ivrit-large-v3-turbo-q8_0.bin`): Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml>.
-  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1).
-  - Not fully verified: Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read.
+  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1). Apache-2.0 per the model card of ivrit-ai/whisper-large-v3-turbo-ggml and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29).
 
 ### Pack `speech-any-q8` (subtitles in any language, more accurate (multilingual Whisper q8_0))
 
@@ -78,6 +76,93 @@ ONIT's own licence is not covered here.
   - Converted to ggml and quantized to q5_1 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.
   - Not fully verified: The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card.
 
+### Pack `translate-he` (subtitle translation between Hebrew and English)
+
+- **Firefox Translations Hebrew-English (both directions)** (`model.heen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Hebrew-English (both directions)** (`lex.50.50.heen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Hebrew-English (both directions)** (`vocab.heen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Hebrew-English (both directions)** (`model.enhe.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Hebrew-English (both directions)** (`lex.50.50.enhe.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Hebrew-English (both directions)** (`vocab.enhe.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+
+### Pack `translate-ar` (subtitle translation between Arabic and English)
+
+- **Firefox Translations Arabic-English (both directions)** (`model.aren.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Arabic-English (both directions)** (`lex.50.50.aren.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Arabic-English (both directions)** (`vocab.aren.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Arabic-English (both directions)** (`model.enar.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Arabic-English (both directions)** (`lex.50.50.enar.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Arabic-English (both directions)** (`vocab.enar.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+
+### Pack `translate-ru` (subtitle translation between Russian and English)
+
+- **Firefox Translations Russian-English (both directions)** (`model.ruen.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Russian-English (both directions)** (`lex.50.50.ruen.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Russian-English (both directions)** (`vocab.ruen.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Russian-English (both directions)** (`model.enru.intgemm.alphas.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Russian-English (both directions)** (`lex.50.50.enru.s2t.bin`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+- **Firefox Translations Russian-English (both directions)** (`vocab.enru.spm`): MPL-2.0. Mozilla and the Firefox Translations contributors. Source: <https://github.com/mozilla/translations>.
+  - Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.
+  - Not fully verified: The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own.
+
+### Pack `speech-he-fast` (Hebrew subtitles, faster (ivrit.ai zipformer))
+
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-encoder.int8.onnx`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-decoder.int8.onnx`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-joiner.int8.onnx`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+- **ivrit.ai zipformer2-66m streaming (Hebrew)** (`he-zipformer-tokens.txt`): CC-BY-4.0. Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio. Source: <https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he>.
+  - The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.
+  - Not fully verified: The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field.
+
+### Pack `speech-ar-fast` (Arabic subtitles, faster (tinyasr))
+
+- **tinyasr (Arabic)** (`tinyasr-ar.tzf`): Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
+  - Downloaded gzipped and unpacked, otherwise unchanged, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **Silero VAD** (`tinyasr-ar-silero_vad.onnx`): MIT. Copyright (c) Silero Team. Source: <https://github.com/snakers4/silero-vad>.
+  - The copy that tinyasr ships.
+  - Not fully verified: tinyasr's README names it MIT; the copyright line was not quoted from its licence file.
+
 ### GPU face models for more video shapes (downloaded one by one, when a video needs one)
 
 - **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-480x832.tflite`, `retinaface-mv2-480x864.tflite`, `retinaface-mv2-544x960.tflite`, `retinaface-mv2-544x1280.tflite`, `retinaface-mv2-576x1280.tflite`, `retinaface-mv2-640x1280.tflite`, `retinaface-mv2-800x1280.tflite`, `retinaface-mv2-832x480.tflite`, `retinaface-mv2-864x480.tflite`, `retinaface-mv2-864x1280.tflite`, `retinaface-mv2-960x544.tflite`, `retinaface-mv2-960x1280.tflite`, `retinaface-mv2-1024x1280.tflite`, `retinaface-mv2-1088x1088.tflite`, `retinaface-mv2-1280x544.tflite`, `retinaface-mv2-1280x576.tflite`, `retinaface-mv2-1280x640.tflite`, `retinaface-mv2-1280x800.tflite`, `retinaface-mv2-1280x864.tflite`, `retinaface-mv2-1280x960.tflite`, `retinaface-mv2-1280x1024.tflite`, `retinaface-mv2-1280x1280.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
@@ -85,20 +170,16 @@ ONIT's own licence is not covered here.
 
 ## Other models
 
-- **ML Kit translation (Google)**: Google ML Kit Terms of Service. Google LLC. Source: <https://developers.google.com/ml-kit/terms>.
-  - On-device translation models (Hebrew and English), downloaded and managed by Google's ML Kit under Google's terms, not by ONIT's own downloader.
-  - Not fully verified: developers.google.com could not be reached: the terms' text was not read, and none is bundled. The link is the terms' address.
 - **Whisper, ONNX export with word timings (web)**: MIT. Copyright (c) 2022 OpenAI. Source: <https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped>.
   - The web app's subtitles run onnx-community's exports of OpenAI Whisper (base, small, large-v3-turbo) through Transformers.js; they download from Hugging Face on first use and stay in the browser.
   - Not fully verified: huggingface.co could not be reached: MIT is OpenAI Whisper's licence (verified at github.com/openai/whisper); the export repos' own cards were not read.
 - **ivrit.ai Whisper large-v3-turbo, community ONNX export (web)**: Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/instush/ivrit-whisper-large-v3-turbo-timestamped-onnx>.
-  - A community ONNX export of ivrit.ai's Hebrew fine-tune of Whisper large-v3-turbo (itself MIT, Copyright (c) 2022 OpenAI, at its base), pinned to one commit.
-  - Not fully verified: huggingface.co could not be reached: Apache-2.0 is what the repository already stated; neither the export's card nor ivrit.ai's was read.
+  - A community ONNX export (not an official ivrit.ai release) of ivrit.ai's Hebrew fine-tune of Whisper large-v3-turbo (itself MIT, Copyright (c) 2022 OpenAI, at its base), pinned to one commit. Apache-2.0 per the export's model card and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29).
 
 ## Libraries
 
 - **ONNX Runtime**: MIT. Copyright (c) Microsoft Corporation. All rights reserved.. Source: <https://github.com/microsoft/onnxruntime>.
-  - onnxruntime-web 1.31.1: MIT per its package.json, notice read from its dist files.
+  - onnxruntime-web 1.31.1: MIT per its package.json, notice read from its dist files. Android: linked into sherpa-onnx's library.
 - **OpenCV**: Apache-2.0. OpenCV team. Source: <https://github.com/opencv/opencv>.
   - OpenCV 4.10.0 (org.opencv:opencv), and a minimal build of it.
   - Not fully verified: The holder is named from the project, not quoted from a notice; its LICENSE file is the bare licence text.
@@ -108,6 +189,27 @@ ONIT's own licence is not covered here.
   - Not linked: the BlazeFace model and the decoding of its output follow MediaPipe's calculators.
   - Not fully verified: The holder is named from the project, not quoted from a notice; its LICENSE file is the bare licence text.
 - **whisper.cpp**: MIT. Copyright (c) 2023-2026 The ggml authors. Source: <https://github.com/ggml-org/whisper.cpp>.
+- **sherpa-onnx**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/sherpa-onnx>.
+  - sherpa-onnx 1.13.8, built from its source without text to speech and speaker diarization (so without espeak-ng). Runs the small Hebrew speech model.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **OpenFst**: Apache-2.0. The OpenFst authors. Source: <https://github.com/csukuangfj/openfst>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **kaldi-native-fbank, kaldi-decoder, kaldifst, simple-sentencepiece**: Apache-2.0. Xiaomi Corporation and the k2-fsa authors. Source: <https://github.com/k2-fsa/kaldi-decoder>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **KISS FFT**: BSD-3-Clause. Copyright (c) 2003-2010 Mark Borgerding. Source: <https://github.com/mborgerding/kissfft>.
+  - Linked into sherpa-onnx's library (through kaldi-native-fbank).
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **Eigen**: MPL-2.0. The Eigen authors. Source: <https://gitlab.com/libeigen/eigen>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **JSON for Modern C++**: MIT. Copyright (c) Niels Lohmann. Source: <https://github.com/nlohmann/json>.
+  - Linked into sherpa-onnx's library.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
+- **tinyasr**: Apache-2.0. The tinyasr authors (dkaraush). Source: <https://github.com/dkaraush/tinyasr>.
+  - Built from commit c2e03f26442a. Runs the small Arabic speech model.
+  - Not fully verified: The holder is named from the project, not quoted from a notice.
 - **LAME**: LGPL-2.0-or-later. The LAME project. Source: <https://lame.sourceforge.io>.
   - MP3 encoder (libmp3lame 3.100). Android: unmodified LAME source in app/src/main/cpp/lame, compiled into libonit_mp3.so together with the app's mp3_jni.c (CMakeLists.txt). Web: a WebAssembly build inside @mediabunny/mp3-encoder.
   - Not fully verified: The bundled text is the GNU Library GPL v2 (COPYING in app/src/main/cpp/lame); '-or-later' is LAME's own statement, not re-read from its source headers here. The web build's WASM wrapper is Mediabunny's (MPL-2.0).
@@ -123,6 +225,53 @@ ONIT's own licence is not covered here.
   - Mediabunny and @mediabunny/mp3-encoder, both MPL-2.0 (per their package.json).
 - **Preact**: MIT. Copyright (c) 2015-present Jason Miller. Source: <https://github.com/preactjs/preact>.
 - **Preact Signals**: MIT. Copyright (c) 2022-present Preact Team. Source: <https://github.com/preactjs/signals>.
+- **Bergamot translation engine (Mozilla)**: MPL-2.0. The Bergamot project and Mozilla. Source: <https://github.com/mozilla/translations>.
+  - The inference engine of Firefox Translations, unmodified but for build files and one line of Marian's logging.cpp that set up its own crash handlers (ci/fetch-bergamot.sh shows every change), at commit 69c16b73f5e9; the source is at the address above. Built into libonit_translate.so.
+- **Marian NMT (Mozilla's fork)**: MIT. Copyright (c) 2016 Marcin Junczys-Dowmunt, the University of Edinburgh, Adam Mickiewicz University. Source: <https://github.com/mozilla/translations>.
+  - Parts contributed by Intel, Copyright (C) 2017-2018 Intel Corporation (MIT). One line of src/common/logging.cpp is removed, so that it installs no crash handlers (ci/fetch-bergamot.sh).
+- **ssplit-cpp (sentence splitting)**: Apache-2.0. Copyright 2019 University of Edinburgh. Source: <https://github.com/mozilla/translations>.
+  - Without its nonbreaking-prefix files (LGPL), which are neither used nor shipped.
+- **PCRE2**: BSD-3-Clause WITH PCRE2-exception. Copyright (c) 1997-2007 University of Cambridge; Copyright (c) 2007-2024 Philip Hazel. Source: <https://github.com/PCRE2Project/pcre2>.
+  - PCRE2 10.45, without the just-in-time compiler.
+- **SentencePiece**: Apache-2.0. Copyright Google Inc.. Source: <https://github.com/google/sentencepiece>.
+  - With the parts of Abseil (Apache-2.0, Google) that it carries.
+- **darts-clone**: BSD-3-Clause. Copyright (c) 2008-2011, Susumu Yata. Source: <https://github.com/s-yata/darts-clone>.
+  - Carried by SentencePiece.
+- **esaxx**: MIT. Copyright (c) 2010 Daisuke Okanohara. Source: <https://github.com/hillbig/esaxx>.
+  - Carried by SentencePiece. Its suffix array code is sais-lite, Copyright (c) 2008-2009 Yuta Mori (MIT).
+- **Protocol Buffers (lite)**: BSD-3-Clause. Copyright 2008 Google Inc.. Source: <https://github.com/protocolbuffers/protobuf>.
+  - Carried by SentencePiece.
+- **Abseil (parts)**: Apache-2.0. Copyright The Abseil Authors. Source: <https://github.com/abseil/abseil-cpp>.
+  - Carried by SentencePiece.
+- **intgemm**: MIT. Copyright (c) 2017-2019 University of Edinburgh, Nikolay Bogoychev, Mateusz Chudyk, Kenneth Heafield, and Microsoft Corporation. Source: <https://github.com/kpu/intgemm>.
+- **Ruy**: Apache-2.0. Copyright Google LLC. Source: <https://github.com/google/ruy>.
+- **cpuinfo (and clog)**: BSD-2-Clause. Copyright (c) 2019 Google LLC; Copyright (c) 2017-2018 Facebook Inc.; Copyright (C) 2012-2017 Georgia Institute of Technology; Copyright (C) 2010-2012 Marat Dukhan. Source: <https://github.com/pytorch/cpuinfo>.
+- **simd_utils**: BSD-2-Clause. Copyright (c) 2019, JishinMaster. Source: <https://github.com/JishinMaster/simd_utils>.
+- **sse2neon**: MIT. Copyright (c) the sse2neon contributors. Source: <https://github.com/DLTcollab/sse2neon>.
+  - SSE calls on ARM's NEON, used through simd_utils. Its file states the MIT licence and names no single holder.
+- **yaml-cpp**: MIT. Copyright (c) 2008-2015 Jesse Beder. Source: <https://github.com/jbeder/yaml-cpp>.
+- **spdlog**: MIT. Copyright (c) 2016 Gabi Melman. Source: <https://github.com/gabime/spdlog>.
+- **fmt (the formatting library)**: BSD-2-Clause. Copyright (c) 2012 - 2015, Victor Zverovich. Source: <https://github.com/fmtlib/fmt>.
+  - Carried inside spdlog.
+- **Bounded MPMC queue (Dmitry Vyukov)**: BSD-2-Clause. Copyright (c) 2010-2011 Dmitry Vyukov. Source: <https://www.1024cores.net/home/lock-free-algorithms/queues/bounded-mpmc-queue>.
+  - Carried inside spdlog.
+- **pathie-cpp**: BSD-2-Clause. Copyright (c) 2015, 2017 Marvin Gülker. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/marian-fork/src/3rd_party/pathie-cpp>.
+- **Faiss (parts)**: MIT. Copyright (c) Facebook, Inc. and its affiliates. Source: <https://github.com/facebookresearch/faiss>.
+- **CLI11**: BSD-3-Clause. Copyright (c) 2017-2018 University of Cincinnati, developed by Henry Schreiner. Source: <https://github.com/CLIUtils/CLI11>.
+- **ExceptionWithCallStack (from Microsoft CNTK)**: MIT. Copyright (c) Microsoft. All rights reserved.. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/marian-fork/src/3rd_party/ExceptionWithCallStack.h>.
+  - Carried by Marian.
+- **XML/HTML scanner (xh_scanner)**: BSD-3-Clause. (C) Andrew Fedoniouk @ terrainformatica.com. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/src/translator/xh_scanner.h>.
+  - Carried by the Bergamot translator. Its file says "BSD license" without naming the clauses.
+- **umHalf (half-precision floats)**: BSD-3-Clause. Copyright (c) 2006-2008, Chris Maiwald, Alexander Gessler. Source: <https://github.com/mozilla/translations/tree/69c16b73f5e907466799d79e14b8df2241479c41/inference/marian-fork/src/3rd_party/half_float>.
+- **cnpy**: MIT. Copyright (c) Carl Rogers, 2011. Source: <https://github.com/rogersce/cnpy>.
+- **phf**: MIT. Copyright (c) 2014-2015 William Ahern. Source: <https://github.com/wahern/phf>.
+- **mio**: MIT. Copyright (c) 2018 mandreyel. Source: <https://github.com/mandreyel/mio>.
+- **zstr**: MIT. Copyright (c) 2015 Matei David, Ontario Institute for Cancer Research. Source: <https://github.com/mateidavid/zstr>.
+- **zlib**: Zlib. Copyright (C) 1995-2017 Jean-loup Gailly and Mark Adler. Source: <https://zlib.net>.
+  - zlib 1.2.11 as Marian carries it.
+- **ThreadPool**: Zlib. Copyright (c) 2012 Jakob Progsch, Václav Zeman. Source: <https://github.com/progschj/ThreadPool>.
+- **sse_mathfun**: Zlib. Copyright (C) 2007 Julien Pommier. Source: <http://gruntthepeon.free.fr/ssemath/>.
+  - With its NEON port (neon_mathfun), Copyright (C) 2011 Julien Pommier.
 
 ## Fonts
 

@@ -175,14 +175,14 @@ class PanelButtonsShotsTest {
         if (merge) {
             // The mode shows only its own two buttons and the way out.
             assertNamedPair(t("מזג"), t("הפרד"))
-            assertTrue("done merging takes the width", bounds(t("סיום מיזוג")).w >= 300f)
-            assertWhole(t("סיום מיזוג"))
+            assertTrue("done merging takes the width", bounds(t("סיום")).w >= 300f)
+            assertWhole(t("סיום"))
             for (tag in listOf(Tags.FACE_ALL, Tags.FACE_NONE)) rule.onNodeWithTag(tag).assertDoesNotExist()
-            for (text in listOf("אחד פנים של אותו אדם", "מזג והפרד ידנית", "זהה פנים שוב")) rule.onNodeWithText(t(text)).assertDoesNotExist()
+            for (text in listOf("מזג פנים של אותו אדם", "מזג והפרד ידנית", "זהה פנים שוב")) rule.onNodeWithText(t(text)).assertDoesNotExist()
         } else {
             assertPair(rule.onNodeWithTag(Tags.FACE_ALL).getBoundsInRoot(), rule.onNodeWithTag(Tags.FACE_NONE).getBoundsInRoot())
             assertWhole(t("הכל"), t("אף אחד"))
-            assertRows(t("אחד פנים של אותו אדם"), t("מזג והפרד ידנית"), t("זהה פנים שוב"))
+            assertRows(t("מזג פנים של אותו אדם"), t("מזג והפרד ידנית"), t("זהה פנים שוב"))
         }
     }
 
@@ -214,7 +214,7 @@ class PanelButtonsShotsTest {
         val ids = ctrl.model.tracks.map { it.id }
         for (id in ids.drop(1)) rule.runOnUiThread { ctrl.select(id); ctrl.deleteSelected() }
         rule.waitForIdle()
-        rule.onNodeWithText(t("סיום מיזוג")).assertDoesNotExist()
+        rule.onNodeWithText(t("סיום")).assertDoesNotExist()
         rule.onNodeWithTag(Tags.FACE_TILE).performClick()
         rule.waitForIdle()
         assertEquals("a tap turns the blur off", 0, ctrl.model.blursOn)
@@ -225,7 +225,7 @@ class PanelButtonsShotsTest {
         rule.runOnUiThread { repeat(4) { ctrl.undo() } }
         rule.waitForIdle()
         assertEquals(3, ctrl.model.tracks.size)
-        rule.onNodeWithText(t("סיום מיזוג")).assertDoesNotExist()
+        rule.onNodeWithText(t("סיום")).assertDoesNotExist()
     }
 
     /** The mode's row is at the foot of a long list: its hint and first tiles come into view. */
@@ -281,7 +281,7 @@ class PanelButtonsShotsTest {
         // The rows are further down the page than a screen shows: each is scrolled to, then measured whole.
         fun rows(vararg texts: String) = texts.forEach { rule.onNodeWithText(it).performScrollTo(); assertRows(it) }
         rows(t("ייבוא קובץ SRT"))
-        if (cues) rows(t("כל הכתוביות"), t("עיצוב"), t("שמור כתוביות (SRT)"), t("הוסף כתובית"), t("זיהוי דוברים")) else rows(t("או כתוב כתוביות בעצמך"))
+        if (cues) rows(t("שמור כתוביות (SRT)"), t("זהה דוברים"), t("צור כתוביות מחדש")) else rows(t("או כתוב כתוביות בעצמך"))
     }
 
     @Test fun subtitlesMade() = subtitles("11-subtitles", cues = true)
@@ -293,7 +293,7 @@ class PanelButtonsShotsTest {
         rule.runOnIdle { ctrl.listEditor = true }
         rule.waitForIdle()
         shoot("13-subtitles-list")
-        assertRows(t("שמור כתוביות (SRT)"), t("הוסף כתובית כאן"), t("חפש והחלף"))
+        assertNamedPair(t("הוסף כתובית כאן"), t("חפש והחלף"))
     }
 
     // ------------------------------------------------------------------ the selection's panel

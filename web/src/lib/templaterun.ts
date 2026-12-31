@@ -453,14 +453,14 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
       if (e instanceof Aborted) throw e
       notes.push((e as StepError).code === 'no-audio' ? t('לסרטון אין פס קול.') : t('הכתוביות לא נוצרו: %s', message(e)))
     }
-    // The translation, as the app's template (automatic: to English, English speech to Hebrew). The subtitles stay if it fails.
+    // The translation, as the app's template (into its language; an old one without: English, and English speech to Hebrew). The subtitles stay if it fails.
     if (s.translate && cues.length > 0) {
       try {
         within('translate', 1)
-        cues = await translateCues(cues, s.language, (stage, p) => within('translate', 1, stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : `${Math.round(p * 100)}%`), signal)
+        cues = await translateCues(cues, s.language, (stage, p) => within('translate', 1, stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : `${Math.round(p * 100)}%`), signal, s.translateTo)
       } catch (e) {
         if (signal?.aborted) throw new Aborted()
-        notes.push(translateNote(e))
+        notes.push(translateNote(e, cues.length))
       }
     }
     stepNo++
@@ -548,7 +548,7 @@ export function jobOf(file: File, s: TemplateSettings, p: Processed): ExportJob 
   const usable = bg.fill !== 'none'
   return {
     file, times: p.analysis.times, tracks: p.tracks, look: s.look, width: p.analysis.width, height: p.analysis.height, sfx: [],
-    watermark: s.watermark, cues: atShownTimes(dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false) })), p.cues, p.words, p.cuts, { shift: 0, noGaps: s.noGaps }, videoEndOf(p.analysis)), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,
+    watermark: s.watermark, cues: atShownTimes(dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false, false) })), p.cues, p.words, p.cuts, { shift: 0, noGaps: s.noGaps }, videoEndOf(p.analysis)), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,
     picture: { background: usable ? bg : null, masks: bg.key === 'person' && bg.fill !== 'none' ? p.picture?.masks ?? null : null, steady: p.steady, path: p.path },
   }
 }

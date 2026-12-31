@@ -258,7 +258,7 @@ const TEXT = {
     // The viewport meta: an upright phone lets the keyboard shrink the layout (resizes-content), a phone on its side and a tablet (600 px both ways, held either way) does not: its layout
     // follows the viewport's height and orientation, which a keyboard would flip (see lib/keyboard.ts).
     for (const [w, h, want] of [[390, 844, 'resizes-content'], [360, 640, 'resizes-content'], [844, 390, 'resizes-visual'], [640, 360, 'resizes-visual'], [800, 1280, 'resizes-visual'], [1280, 800, 'resizes-visual'], [820, 1180, 'resizes-visual']]) {
-      const q = await (await b.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })).newPage()
+      const q = await (await b.newContext({ locale: 'he-IL', viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })).newPage()
       await q.goto(url)
       const meta = await q.getAttribute('meta[name=viewport]', 'content')
       if (!meta.includes('interactive-widget=' + want) || (meta.match(/interactive-widget/g) ?? []).length !== 1) fail(`${w}x${h}: the viewport meta is "${meta}", wanted ${want}`)

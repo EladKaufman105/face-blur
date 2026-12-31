@@ -4,7 +4,7 @@
 // the job is over or cancelled, and a graphics processor that fails or hangs falls back to the CPU.
 import { signal } from '@preact/signals'
 import { storageKey } from './channel'
-import { lang, t } from '../i18n'
+import { language, t } from '../i18n'
 import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
@@ -359,6 +359,8 @@ export function currentPlan(d: Device = device.value, language: string | null = 
 }
 
 export const mbOf = (plan: SpeechPlan) => Math.max(1, Math.round(plan.bytes / 1e6))
+/** "574 MB" as one left-to-right run: inside Hebrew or Arabic the unit would otherwise come before the number. */
+export const mbLabel = (plan: SpeechPlan) => `\u2066${mbOf(plan)} MB\u2069`
 
 /** Whether the plan's two big files are already in the browser (so there is no download). */
 export async function planCached(plan: SpeechPlan): Promise<boolean> {
@@ -494,7 +496,8 @@ function limitFor(phase: keyof typeof LIMITS | 'recognize', plan: SpeechPlan): n
   return (forced > 0 ? forced : phase === 'recognize' ? recognizeLimit(plan) : LIMITS[phase]) * 1000
 }
 
-const readLang = (): string | null => { try { return localStorage.getItem(storageKey('subs.lang')) } catch { return null } }
+// (Persian isn't offered any more: a choice of it kept from before is "Automatic".)
+const readLang = (): string | null => { try { const v = localStorage.getItem(storageKey('subs.lang')); return v === 'persian' ? null : v } catch { return null } }
 /** The speech language the person chose last (null: automatic); kept per channel. Hebrew has its own model, so the plan follows it. */
 export const langChoice = signal<string | null>(readLang())
 export function setLangChoice(code: string | null) {
@@ -516,12 +519,12 @@ export function spokenLanguage(language: string | null): string {
 
 /** The automatic choice's chip: the language it resolves to (the app's) is in its name, so it is plain which language is decoded. */
 export function autoLabel(t: (s: string) => string): string {
-  const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', persian: 'פרסית' }
+  const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', russian: 'רוסית' }
   return `${t('אוטומטי')} (${t(names[appLanguage()] ?? 'אנגלית')})`
 }
 
 /** What "Automatic" decodes: the app's language (Hebrew in the Hebrew app, else English), never the chip tapped last. */
-export const appLanguage = (): string => (lang.value === 'he' ? 'hebrew' : 'english')
+export const appLanguage = (): string => language().speech
 
 /**
  * A worker that finished a job keeps its loaded model for a while: the next video (a batch, a second
@@ -729,7 +732,7 @@ function transcribeNow(
             } else {
               end(() => reject(new SpeechError(same
                 ? t('המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם אותו מודל.')
-                : t('המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם מודל קטן יותר (כ-%d MB, יורד פעם אחת).', mbOf(cpu)), 'gpu')))
+                : t('המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם מודל קטן יותר (כ-%s, יורד פעם אחת).', mbLabel(cpu)), 'gpu')))
             }
           })
           return
@@ -807,4 +810,4 @@ function transcribeNow(
 }
 
 /** What a job that needs a model that isn't downloaded says when there is no connection. */
-export const offlineModelText = () => t('צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.')
+export const offlineModelText = () => t('צריך מודל שלא הורד. התחבר לאינטרנט או הורד אותו קודם בהגדרות › מודלים.')

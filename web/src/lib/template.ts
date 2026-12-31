@@ -7,6 +7,7 @@
 // have the same feature, so a template can later be exported from one and imported in the other.
 // What only the web has (a logo or background picture as a data URL, the subtitle style's
 // bleep mask, speakers and show choice) goes in extra keys that the app ignores.
+import { savedTargetOf } from './translate.ts'
 import { roundUp } from './sensitivity'
 import { DEFAULT_LOOK, loadLook, type BlurMode, type Look } from './types'
 import { DEFAULT_SUB_STYLE, normalizeStyle, SUB_EFFECTS, SUB_FONTS, type SubStyle } from './substyle'
@@ -25,12 +26,14 @@ export type SubLang = 'NONE' | 'ORIGINAL' | 'TRANSLATED' | 'BOTH'
 
 /** Face blur. An undefined field is left as it is; [none]: no face blur at all. */
 export type BlurPart = { none?: boolean; mode?: BlurMode; strength?: number; padding?: number; sensitive?: boolean; /** Fast detection ([sensitive] wins). */ fast?: boolean; /** Selfie detection ([sensitive] and [fast] win). Older versions don't know it: normal detection there, never weaker. */ selfie?: boolean; /** 0..1 (lib/sensitivity.ts). */ sensitivity?: number }
-/** Subtitles. An undefined field is left as it is. [language]: 'he', 'en', 'ar', 'fa' or 'auto'. */
+/** Subtitles. An undefined field is left as it is. [language]: 'he', 'en', 'ar', 'ru' or 'auto'. */
 export type SubsPart = {
   create?: boolean
   model?: 'HEBREW' | 'MULTILINGUAL'
   language?: string
   translate?: boolean
+  /** The language it is translated into. Absent: a template from before it was chosen (the old automatic). 'none': no language picked (NO_TARGET). */
+  translateTo?: string
   style?: SubStyle
   splitWords?: number
   splitChars?: number
@@ -87,6 +90,7 @@ export type TemplateSettings = {
   /** The speech's language as Whisper names it (null: it finds it). */
   language: string | null
   translate: boolean
+  translateTo?: string
   subStyle: SubStyle
   split: { words: number; chars: number }
   noGaps: boolean
@@ -113,7 +117,8 @@ export type TemplateSettings = {
 export function savedLanguage(hebrewUi: boolean): string | null {
   try {
     const l = localStorage.getItem(storageKey('subs.lang'))
-    if (l) return l
+    // (Persian isn't offered any more: as no choice.)
+    if (l && l !== 'persian') return l
   } catch {}
   return hebrewUi ? 'hebrew' : null
 }
@@ -157,8 +162,8 @@ export function withExportOptions(s: TemplateSettings, o: ExportOptions): Templa
 }
 
 /** Whisper's name of the app's language code. */
-const LANG_OF: Record<string, string | null> = { he: 'hebrew', en: 'english', ar: 'arabic', fa: 'persian', auto: null }
-const CODE_OF: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', persian: 'fa' }
+const LANG_OF: Record<string, string | null> = { he: 'hebrew', en: 'english', ar: 'arabic', ru: 'russian', auto: null }
+const CODE_OF: Record<string, string> = { hebrew: 'he', english: 'en', arabic: 'ar', russian: 'ru' }
 /** The app's language code of Whisper's name (null: it finds it). */
 export const languageCode = (whisper: string | null): string => CODE_OF[whisper ?? ''] ?? 'auto'
 /** Whisper's name of the app's language code. */
@@ -181,6 +186,8 @@ export function applyTemplate(t: Template, base: TemplateSettings): TemplateSett
       createSubs: p.create ?? s.createSubs,
       language: p.language !== undefined ? (LANG_OF[p.language] ?? null) : s.language,
       translate: p.translate ?? s.translate,
+      // A template that says whether to translate says into what (none: the old automatic, not the last choice here).
+      translateTo: p.translate !== undefined ? savedTargetOf(p.translateTo) : s.translateTo,
       subStyle: p.style ? { ...p.style, show: s.subStyle.show } : s.subStyle,
       split: { words: p.splitWords ?? s.split.words, chars: p.splitChars ?? s.split.chars },
       noGaps: p.noGaps ?? s.noGaps,
@@ -204,7 +211,7 @@ export function templateOf(s: TemplateSettings, id: string, name: string, keep: 
   return only({
     id, name, group: 'USER', builtIn: false,
     blur: { none: s.blurOff, mode: s.look.mode, strength: s.look.strength, padding: s.look.padding, sensitive: s.sensitive, fast: s.fast && !s.sensitive, ...(s.selfie && !s.sensitive && !s.fast ? { selfie: true } : {}), sensitivity: s.sensitivity },
-    subs: { create: s.createSubs, language: CODE_OF[s.language ?? ''] ?? 'auto', translate: s.translate, style: { ...s.subStyle, show: undefined }, splitWords: s.split.words, splitChars: s.split.chars, noGaps: s.noGaps, burn: s.burn, saveSrt: s.saveSrt },
+    subs: { create: s.createSubs, language: CODE_OF[s.language ?? ''] ?? 'auto', translate: s.translate, translateTo: s.translateTo, style: { ...s.subStyle, show: undefined }, splitWords: s.split.words, splitChars: s.split.chars, noGaps: s.noGaps, burn: s.burn, saveSrt: s.saveSrt },
     voice: { voice: s.voice, denoise: s.denoise, enhance: s.enhance, loud: s.loud },
     cuts: { silences: s.cutSilences, minPauseMs: s.minPauseMs, fillers: s.cutFillers },
     background: s.background,
@@ -359,6 +366,7 @@ export function templateToJson(t: Template): Record<string, unknown> {
     if (s.model) j.model = s.model
     if (s.language !== undefined) j.language = s.language
     if (s.translate !== undefined) j.translate = s.translate
+    if (s.translateTo) j.translateTo = s.translateTo
     if (s.style) j.style = styleToJson(s.style)
     if (s.splitWords !== undefined) j.splitWords = s.splitWords
     if (s.splitChars !== undefined) j.splitChars = s.splitChars
@@ -405,7 +413,8 @@ export function templateFromJson(o: any): Template | null {
     const s = o.subs
     t.subs = {
       create: bool(s.create), model: s.model === 'HEBREW' || s.model === 'MULTILINGUAL' ? s.model : undefined,
-      language: typeof s.language === 'string' ? s.language : undefined, translate: bool(s.translate),
+      // (Persian isn't offered any more: a template saved with it detects the language, as the app.)
+      language: typeof s.language === 'string' ? (s.language === 'fa' ? 'auto' : s.language) : undefined, translate: bool(s.translate), translateTo: savedTargetOf(s.translateTo),
       style: s.style !== undefined ? styleFromJson(s.style) : undefined, splitWords: int(s.splitWords), splitChars: int(s.splitChars), noGaps: bool(s.noGaps),
       burn: ['NONE', 'ORIGINAL', 'TRANSLATED', 'BOTH'].includes(s.burn) ? s.burn : undefined, saveSrt: bool(s.saveSrt),
     }

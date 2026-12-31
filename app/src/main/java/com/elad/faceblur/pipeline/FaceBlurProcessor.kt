@@ -28,6 +28,8 @@ import com.elad.faceblur.edit.StabilizeEffect
 import com.elad.faceblur.edit.Stabilizer
 import com.elad.faceblur.analysis.MotionMeter
 import com.elad.faceblur.effects.CutEffect
+import com.elad.faceblur.effects.HoldEffect
+import com.elad.faceblur.effects.HoldFrames
 import androidx.media3.transformer.VideoEncoderSettings
 import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Det
@@ -59,6 +61,7 @@ import com.elad.faceblur.effects.DetectEffect
 import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.subs.BurnCue
 import com.elad.faceblur.subs.Srt
+import com.elad.faceblur.subs.SubEffect
 import com.elad.faceblur.subs.SubtitleOverlay
 import com.elad.faceblur.subs.SubtitleRenderer
 import com.elad.faceblur.subs.SubtitleStyle
@@ -77,6 +80,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.max
 
 class Settings(
     val mode: BlurMode,
@@ -429,6 +433,10 @@ class FaceBlurProcessor(private val context: Context) {
         if (burn.isNotEmpty()) overlays += SubtitleOverlay(burn, subStyle, SubtitleRenderer.get(context))
         if (export.watermark.enabled(context)) overlays += WatermarkOverlay(context, export.watermark)
         val subsEffect = if (overlays.isEmpty()) emptyList() else listOf<Effect>(OverlayEffect(ImmutableList.copyOf(overlays)))
+        // A frozen stretch of the source is one long frame: given again when a subtitle on it changes.
+        val cutUs = model.removed.map { (a, b) -> a * 1000 to b * 1000 }
+        val holdPlan = if (burn.isEmpty()) emptyMap() else HoldFrames.plan(analysis.times, info.durationMs * 1000, burn.map { it.startUs to it.endUs }, subStyle.effect != SubEffect.NONE, max(HoldFrames.STEP_US, (1_000_000 / max(1f, export.fps.toFloat().takeIf { it > 0 } ?: 30f)).toLong()), cutUs)
+        val holdEffect = if (holdPlan.isEmpty()) emptyList() else listOf<Effect>(HoldEffect(holdPlan))
         val share = decodeShare(model, audio, sound)
         val chain = audioChain(model, audio, bleepLevels(info, model, audio, sound, share, onProgress))
         val renderProgress = { p: Float -> onProgress(share + (1 - share) * p) }
@@ -460,7 +468,7 @@ class FaceBlurProcessor(private val context: Context) {
             .setEffects(
                 Effects(
                     audioFx,
-                    bgEffect + listOf<Effect>(blur) + steadyEffect + export.effects(info, reframe) + subsEffect + cutEffect +
+                    bgEffect + listOf<Effect>(blur) + steadyEffect + export.effects(info, reframe) + holdEffect + subsEffect + cutEffect +
                         listOfNotNull<Effect>(onPreview?.let { PreviewEffect(onFrame = it) }),
                 ),
             )

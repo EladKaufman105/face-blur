@@ -24,6 +24,7 @@ object TemplateRunner {
     suspend fun applyProcessing(ctrl: EditorController, s: TemplateSettings, onStep: (String?) -> Unit = {}): ProcessingNotes {
         val notes = ArrayList<String>()
         val warnings = ArrayList<String>()
+        var translation: String? = null
 
         // Subtitles first: filler words and silences read their word times.
         if (s.createSubs) {
@@ -32,33 +33,44 @@ object TemplateRunner {
             if (models == null || !models.isReady(models.runVariant(s.speechModel))) {
                 notes += t("מודל זיהוי הדיבור לא מוכן, אז לא נוצרו כתוביות")
             } else {
-                ctrl.setTranslateTransient(s.translate)
-                // A subtitle run going in the background (the user's, of another video) is not ours to stop, or to wait for for hours:
-                // the batch refuses to start with it (MainViewModel.startBatch); if one started since, this video says so.
-                val other = com.elad.faceblur.subs.SubtitleJobs.current?.takeIf { it.running && it.coroutine?.isCancelled != true }
-                if (other != null) {
-                    notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
-                } else {
-                    // Skipped or cancelled: the run is this video's own, it stops with it.
-                    ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
-                        // The default tier, only if its file is installed (a template or a batch never downloads).
-                        ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
-                        ctrl.awaitIdle()
-                    }
-                    if (ctrl.model.cues.isEmpty()) {
-                        notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
+                ctrl.setTranslateTransient(s.translate, s.translateTo)
+                try {
+                    // A subtitle run going in the background (the user's, of another video) is not ours to stop, or to wait for for hours:
+                    // the batch refuses to start with it (MainViewModel.startBatch); if one started since, this video says so.
+                    val other = com.elad.faceblur.subs.SubtitleJobs.current?.takeIf { it.running && it.coroutine?.isCancelled != true }
+                    if (other != null) {
+                        notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
                     } else {
-                        if (!s.split.isSentence) {
-                            ctrl.templateStepRun(stop = ctrl::stopSplit) {
-                                ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
-                                // The regrouping waits for the sound's envelope off the main thread.
+                        // Skipped or cancelled: the run is this video's own, it stops with it.
+                        ctrl.showNewTranslations = false
+                        try {
+                            ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
+                                // The default tier, only if its file is installed (a template or a batch never downloads).
+                                ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
                                 ctrl.awaitIdle()
                             }
+                        } finally {
+                            ctrl.showNewTranslations = true
                         }
-                        if (s.noGaps) ctrl.changeTiming(ctrl.subTiming.copy(noGaps = true))
-                        // Not a failure: the template asked for it.
-                        if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
+                        if (ctrl.model.cues.isEmpty()) {
+                            notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
+                        } else {
+                            // Said here: the notice the run left is overwritten by the template's own.
+                            if (s.translate) translation = ctrl.translationNote
+                            if (!s.split.isSentence) {
+                                ctrl.templateStepRun(stop = ctrl::stopSplit) {
+                                    ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
+                                    // The regrouping waits for the sound's envelope off the main thread.
+                                    ctrl.awaitIdle()
+                                }
+                            }
+                            if (s.noGaps) ctrl.changeTiming(ctrl.subTiming.copy(noGaps = true))
+                            // Not a failure: the template asked for it.
+                            if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
+                        }
                     }
+                } finally {
+                    ctrl.endTemplateTranslation()
                 }
             }
         }
@@ -135,7 +147,7 @@ object TemplateRunner {
             }
             if (ctrl.stabilizer == null) notes += t("הייצוב לא הופעל")
         }
-        return ProcessingNotes(notes, warnings)
+        return ProcessingNotes(notes, warnings, translation)
     }
 
     /**
@@ -162,9 +174,25 @@ object TemplateRunner {
  * What the template's processing reported. A [failures] entry is a step that didn't work out (the
  * video needs a look); a [warnings] entry is only worth knowing (nothing went wrong).
  */
-data class ProcessingNotes(val failures: List<String> = emptyList(), val warnings: List<String> = emptyList()) {
-    val hasFailures: Boolean get() = failures.isNotEmpty()
+data class ProcessingNotes(
+    val failures: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    /** Why the template's translation left subtitles untranslated: a failure too, and always said. */
+    val translation: String? = null,
+) {
+    val hasFailures: Boolean get() = allFailures.isNotEmpty()
+
+    /** The failures a batch item lists. */
+    val allFailures: List<String> get() = failures + listOfNotNull(translation)
 
     /** One line for a notice: a failure first, else a warning. */
     fun first(): String? = failures.firstOrNull() ?: warnings.firstOrNull()
+
+    /** The editor's notice after "apply": [before] or the first note, else [done], and the translation's reason. */
+    fun message(before: String?, done: String): String {
+        val head = before ?: first()
+        if (translation == null) return head ?: done
+        val start = head ?: done
+        return (if (start.endsWith(".")) start else "$start.") + " " + translation
+    }
 }

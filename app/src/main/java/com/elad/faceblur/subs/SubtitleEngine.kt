@@ -21,8 +21,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * A transcribed sentence: time range (ms), both texts, the spoken language ("he", "ar", "fa", "en"
- * or "") and when each of its spoken words is said. Hebrew, Arabic and Persian speech is in [he],
+ * A transcribed sentence: time range (ms), both texts, the spoken language ("he", "ar", "ru", "en"
+ * or "") and when each of its spoken words is said. Hebrew, Arabic and Russian speech is in [he],
  * English speech in [en] (see [SubLanguages]).
  */
 class SubLine(
@@ -38,8 +38,8 @@ class SubLine(
 class SubResult(val lines: List<SubLine>, val speechLang: String, val translated: Boolean)
 
 /**
- * Speech -> subtitles, all on the device: decode the audio, transcribe with Whisper, then
- * translate between Hebrew, English, Arabic and Persian with ML Kit.
+ * Speech -> subtitles, all on the device: decode the audio, transcribe with a [SpeechEngine] (Whisper, or a small model), then
+ * translate between Hebrew, English, Arabic and Russian ([Translator]).
  */
 object SubtitleEngine {
     /** AUDIO: decoding; SPEECH: recognition; PACK: downloading the translation pack; TRANSLATE. */
@@ -59,7 +59,7 @@ object SubtitleEngine {
     class ModelLoadException : IllegalStateException("model failed to load")
 
     /**
-     * @param lang language of the speech for the model ("he", "ar", "fa", "en" or "auto"). A language
+     * @param lang language of the speech for the model ("he", "ar", "ru", "en" or "auto"). A language
      *   that is not auto is forced: no detection.
      * @param translate also fill the other language (else lines have only the spoken one).
      * @param speed expected seconds of work per second of audio: recognition reports progress
@@ -96,7 +96,8 @@ object SubtitleEngine {
         val audioSec = sound.seconds.toFloat()
         val t0 = SystemClock.elapsedRealtime()
         // The model loads when the first chunk needs it (a resumed run with every chunk saved never loads it).
-        var h = 0L
+        var engine: SpeechEngine? = null
+        val kind = SpeechEngine.kindOf(java.io.File(modelPath))
         val raw = ArrayList<Triple<Long, Long, String>>()
         // Each word's token-level DTW times, in step with [raw] (null: the model has no DTW, or the word no letter with a time).
         val dtw = ArrayList<DtwSpan.Word?>()
@@ -127,11 +128,8 @@ object SubtitleEngine {
             val res = ChunkRunner.run(
                 sound, plan, lang, saved = saved, lockedLanguage = locked,
                 transcribe = { samples, l, onWin ->
-                    if (h == 0L) {
-                        h = WhisperNative.init(modelPath)
-                        if (h == 0L) throw ModelLoadException()
-                    }
-                    transcribeWindow(h, samples, l, threads, speed, onWin)
+                    val e = engine ?: SpeechEngine.of(java.io.File(modelPath), threads, speed).also { it.load(); engine = it }
+                    e.transcribe(samples, l, onWin)
                 },
                 onChunkDone = { c, w ->
                     if (journal != null && jf != null) journal.writeChunk(key, c, w)
@@ -153,7 +151,18 @@ object SubtitleEngine {
                 dtw += w.dtw
             }
         } finally {
-            if (h != 0L) WhisperNative.free(h)
+            engine?.free()
+        }
+        val envelope = speechEnvelope(sound)
+        // A small model's word times are not to be trusted ([LooseTimes]): starts corrected, ends from the next word and the sound.
+        if (kind.looseTimes) {
+            val fixed = LooseTimes.withEnds(LooseTimes.correct(raw.map { RawWord(it.first, it.second, it.third) }, kind), envelope, sound.durationMs)
+            raw.clear()
+            dtw.clear()
+            for (w in fixed) {
+                raw += Triple(w.startMs, w.endMs, w.text)
+                dtw += null
+            }
         }
         // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
         val byStart = raw.indices.sortedBy { raw[it].first }
@@ -167,24 +176,33 @@ object SubtitleEngine {
         val given = order.map { first[it] }
         val fwd = order.map { forward[it] }
         val dtwBy = order.map { dtwSpans[it] }
+        // What a bleep over each such word covers: by the times before the mending and after it, whichever reaches further.
+        val loose = if (!kind.looseTimes) null else {
+            val a = LooseTimes.bleepSpans(given.map { it.first }, envelope, sound.durationMs)
+            val b = LooseTimes.bleepSpans(order.map { mended[it].first }, envelope, sound.durationMs)
+            a.indices.map { min(a[it].first, b[it].first) to max(a[it].second, b[it].second) }
+        }
         var k = 0
         var withDtwN = 0
         var fellBack = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
-        val lines = sentences(mended, speechEnvelope(sound), sound.durationMs).map { s0 ->
+        val lines = sentences(mended, envelope, sound.durationMs).map { s0 ->
             val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g ->
                 val plain = TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second))
                 // A DTW span that disagrees with the recognizer's own word span is not trusted (see DtwSpan.checked).
                 val d = dtwBy[k]?.let { DtwSpan.checked(it, w.startMs to max(w.endMs, w.startMs + 80), Subtitles.bleepSpanMsOf(plain)) }
                 if (d != null) { withDtwN++; if (!d.trusted) fellBack++ }
-                if (d == null) plain else plain.withDtw(d.start, d.end, d.trusted)
+                val span = loose?.get(k)
+                if (span != null) {
+                    plain.asLoose(span.first, span.second)
+                } else if (d == null) plain else plain.withDtw(d.start, d.end, d.trusted)
             }.also { k++ } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
             val t = s.text
             when (val l = lineLanguage(t, detected)) {
                 "en" -> SubLine(s.startMs, s.endMs, "", t, l, s.words)
-                "he", "ar", "fa" -> SubLine(s.startMs, s.endMs, t, "", l, s.words)
+                "he", "ar", "ru", "fa" -> SubLine(s.startMs, s.endMs, t, "", l, s.words)
                 else -> SubLine(s.startMs, s.endMs, t, t, "", s.words)
             }
         }
@@ -192,7 +210,7 @@ object SubtitleEngine {
         if (!translate || lines.isEmpty()) return@withContext SubResult(lines, detected, false)
         val out = lines.toMutableList()
         val ok = try {
-            translateLines(lines.map { it.he to it.en }, lines.map { it.src }, null, onProgress) { i, he, en -> out[i] = SubLine(lines[i].startMs, lines[i].endMs, he, en, lines[i].src, lines[i].words) }
+            translateLines(context, lines.map { it.he to it.en }, lines.map { it.src }, null, onProgress) { i, he, en -> out[i] = SubLine(lines[i].startMs, lines[i].endMs, he, en, lines[i].src, lines[i].words) }
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -208,102 +226,71 @@ object SubtitleEngine {
         ChunkPlan.plan(sound.durationMs, if (sound.durationMs > ChunkPlan.SINGLE_PASS_SEC * 1000L) sound.envelope() else null, chunkSec)
 
     /**
-     * One Whisper call on a window of samples, as the chunk loop wants it: the words (ms relative to the window, noise left out) and
-     * the language. The native call blocks this thread; sibling coroutines relay cancellation to it and move the progress along
-     * with the clock (recognition reports progress only per 30 s window).
-     */
-    private suspend fun transcribeWindow(
-        h: Long,
-        samples: FloatArray,
-        lang: String,
-        threads: Int,
-        speed: Float,
-        onWindowProgress: (Float) -> Unit,
-    ): WindowResult {
-        val winSec = samples.size / AudioDecoder.RATE.toFloat()
-        val t0 = SystemClock.elapsedRealtime()
-        val expectedMs = max(2000f, winSec * speed * 1000f)
-        val reported = java.util.concurrent.atomic.AtomicInteger(0)
-        val done = AtomicBoolean(false)
-        val code = coroutineScope {
-            val watcher = launch {
-                try {
-                    awaitCancellation()
-                } finally {
-                    if (!done.get()) WhisperNative.cancel(h)
-                }
-            }
-            val ticker = launch {
-                while (isActive) {
-                    val byClock = clockProgress((SystemClock.elapsedRealtime() - t0) / expectedMs)
-                    onWindowProgress(max(reported.get() / 100f, byClock))
-                    delay(250)
-                }
-            }
-            // max length 1 = one segment per word, each with its own time.
-            val r = WhisperNative.transcribe(h, samples, lang, threads, 1, null) { p -> reported.set(p) }
-            done.set(true)
-            ticker.cancel()
-            watcher.cancel()
-            if (!isActive) throw kotlinx.coroutines.CancellationException()
-            r
-        }
-        if (code == 1) throw kotlinx.coroutines.CancellationException()
-        if (code == -3) throw WindowOutOfMemory()
-        if (code != 0) error("transcription failed ($code)")
-        return WhisperWords.collect(h, lang)
-    }
-
-    /**
-     * One text to translate: [text] in [from], into [to] ("he", "en", "ar" or "fa"). [from] "" means
+     * One text to translate: [text] in [from], into [to] ("he", "en", "ar" or "ru"). [from] "" means
      * the text is kept as it is.
      */
-    class Item(val text: String, val from: String, val to: String)
+    data class Item(val text: String, val from: String, val to: String)
 
     /**
      * What to translate for the (spoken-side, English-side) text [pairs] with spoken languages
-     * [srcs] ("he", "ar", "fa", "en" or ""): the pairs with one side empty. The source language
+     * [srcs] ("he", "ar", "ru", "en" or ""): the pairs with one side empty. The source language
      * comes from the line's [srcs] entry, else from the letters of its text; the target is
      * [SubLanguages.target] of it with [pick]. Null entries are pairs with nothing to do.
+     * [persianDocument]: the decision over the whole document when [pairs] are only part of it (null: they are all of it).
      */
-    fun items(pairs: List<Pair<String, String>>, srcs: List<String>, pick: String?): List<Item?> =
-        pairs.indices.map { i ->
+    fun items(pairs: List<Pair<String, String>>, srcs: List<String>, pick: String?, persianDocument: Boolean? = null): List<Item?> {
+        val persian = persianDocument
+            ?: SubLanguages.persianDocument(pairs.indices.map { srcs.getOrNull(it).orEmpty() }, pairs.map { it.first.ifBlank { it.second } })
+        return pairs.indices.map { i ->
             val (side, other) = pairs[i]
             if (side.isBlank() == other.isBlank()) return@map null
             val text = side.ifBlank { other }
             val known = srcs.getOrNull(i).orEmpty()
-            val from = if (SubLanguages.translatable(known)) known else SubLanguages.scriptLang(text).ifEmpty { if (side.isBlank()) "en" else "he" }
+            if (!SubLanguages.translatesFrom(known, text, persian)) return@map null
+            // A line that alone looks Persian in a document that isn't is Arabic.
+            val from = if (SubLanguages.translatable(known)) known else SubLanguages.scriptLang(text)
+                .let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.ARABIC else it }.ifEmpty { if (side.isBlank()) "en" else "he" }
             Item(text, from, SubLanguages.target(from, pick))
         }
+    }
 
     /**
      * Fills the missing text of each (spoken-side, English-side) pair, calling [onLine] as each
      * one is done: the translation goes in the slot that is empty. Throws if a translation pack
      * can't be downloaded or translating fails.
+     * @return how many lines the engine gave nothing for (they are left as they were).
      */
     suspend fun translateLines(
+        context: Context,
         pairs: List<Pair<String, String>>,
         srcs: List<String>,
         pick: String?,
         onProgress: (Stage, Float) -> Unit,
+        askForPacks: Boolean = true,
+        persianDocument: Boolean? = null,
         onLine: (Int, String, String) -> Unit,
-    ) {
-        val todo = items(pairs, srcs, pick).withIndex().filter { it.value != null }
-        if (todo.isEmpty()) return
+    ): Int {
+        val todo = items(pairs, srcs, pick, persianDocument).withIndex().filter { it.value != null }
+        if (todo.isEmpty()) return 0
+        var skipped = 0
         Translator.translate(
+            context,
             todo.map { it.value!! },
             onDownload = { onProgress(Stage.PACK, 0f) },
             onProgress = { onProgress(Stage.TRANSLATE, it) },
+            askForPacks = askForPacks,
+            onSkipped = { skipped++ },
         ) { k, out ->
             val i = todo[k].index
             val (he, en) = pairs[i]
             if (he.isBlank()) onLine(i, out, en) else onLine(i, he, out)
         }
+        return skipped
     }
 
     /**
-     * The spoken language of a line by which script most of its letters are in: "he", "ar", "fa"
-     * or "en"; "" (don't translate) for lines without letters and for English letters in speech
+     * The spoken language of a line by which script most of its letters are in: "he", "ar", "fa",
+     * "ru" or "en"; "" (don't translate) for lines without letters and for English letters in speech
      * that is in another language ([detected]: the Latin letters are then names or noise).
      */
     fun lineLanguage(text: String, detected: String): String {
@@ -315,6 +302,8 @@ object SubtitleEngine {
             (script == "ar" || script == "fa") && (detected == "ar" || detected == "fa") -> detected
             // Arabic letters in another language (Urdu, Pashto, Kurdish, Uyghur...): neither Arabic nor Persian, don't translate as one.
             (script == "ar" || script == "fa") && detected !in listOf("", "auto", "he", "en") -> ""
+            // Cyrillic letters in another language (Ukrainian, Bulgarian, Serbian...): not Russian, don't translate as it.
+            script == "ru" && detected !in listOf("", "auto", "he", "en", "ru") -> ""
             else -> script
         }
     }
@@ -333,6 +322,8 @@ object SubtitleEngine {
     fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null, durationMs: Long? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
         val groups = ArrayList<List<Triple<Long, Long, String>>>()
+        // The groups cut only for their length, in the middle of what is said.
+        val midway = HashSet<Int>()
         var cur = ArrayList<Triple<Long, Long, String>>()
         var chars = 0
         sorted.forEachIndexed { i, w ->
@@ -343,10 +334,20 @@ object SubtitleEngine {
             val pause = next != null && next.first - w.second > PAUSE_MS
             val full = next != null && chars + next.third.length > MAX_CHARS
             if (next == null || end || pause || full) {
+                if (full && !end && !pause) midway += groups.size
                 groups += cur
                 cur = ArrayList()
                 chars = 0
             }
+        }
+        // One word left alone after such a cut takes the end of the group before it along.
+        for (i in midway) {
+            val next = groups.getOrNull(i + 1)?.takeIf { it.size == 1 } ?: continue
+            val g = groups[i]
+            val n = takeAlong(g.map { it.third }, next[0].third)
+            if (n == 0) continue
+            groups[i] = g.dropLast(n)
+            groups[i + 1] = g.takeLast(n) + next
         }
         val thr = if (envelope != null && envelope.isNotEmpty()) SilenceFinder.quietBelow(envelope) else 0f
         // A group whose words are not one word of the text each (a word with a space in it) keeps the word times: its words could not be told
@@ -387,6 +388,19 @@ object SubtitleEngine {
         return out
     }
 
+    /**
+     * How many of the last words of [before] go with [lone], a word cut off alone: up to a comma among the last three, else one. 0 when
+     * [before] would be left with less than two. The same in the web's lib/subtitles.ts.
+     */
+    internal fun takeAlong(before: List<String>, lone: String): Int {
+        val most = min(3, before.size - 2)
+        if (most < 1) return 0
+        return (1..most).firstOrNull { n ->
+            before[before.size - n - 1].trimEnd().lastOrNull()?.let { it in COMMAS } == true && before.takeLast(n).sumOf { it.length + 1 } + lone.length <= MAX_CHARS
+        } ?: 1
+    }
+
+    private const val COMMAS = ",،;؛:"
     private const val PAUSE_MS = 700L
 
     /** Max characters per subtitle (about two short lines). */

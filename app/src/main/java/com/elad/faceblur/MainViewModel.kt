@@ -62,6 +62,7 @@ import com.elad.faceblur.template.fitSpeechModel
 import com.elad.faceblur.batch.BatchOwnFiles
 import com.elad.faceblur.batch.Batch
 import com.elad.faceblur.batch.BatchItem
+import com.elad.faceblur.batch.BatchTranslation
 import com.elad.faceblur.batch.BatchMath
 import com.elad.faceblur.batch.BatchService
 import com.elad.faceblur.batch.BatchState
@@ -84,9 +85,16 @@ sealed interface UiState {
     /**
      * @param stage 2 export, 3 MP3 (face detection runs in the editor, not here).
      */
-    data class Working(val info: VideoInfo, val stage: Int, val progress: Float, val subsOnly: Boolean = false) : UiState
+    data class Working(
+        val info: VideoInfo,
+        val stage: Int,
+        val progress: Float,
+        val subsOnly: Boolean = false,
+        /** The export waits for the translations made again after a bleep. */
+        val waitingTranslation: Boolean = false,
+    ) : UiState
     data class Editing(val info: VideoInfo, val editor: EditorController) : UiState
-    data class Done(val info: VideoInfo, val result: Outcome.Saved, val canEdit: Boolean, val subsOnly: Boolean = false, /** The faces were found with fast detection: its warning stays on the result. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false) : UiState
+    data class Done(val info: VideoInfo, val result: Outcome.Saved, val canEdit: Boolean, val subsOnly: Boolean = false, /** The faces were found with fast detection: its warning stays on the result. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false, /** Sentences whose translation was not ready, and is not in the video. */ val translationsLeft: Int = 0) : UiState
     /** A saved project whose video can't be read any more: pick it again. [wrong]: the last pick was another video. */
     data class Relink(val project: ProjectMeta, val wrong: Boolean = false) : UiState
     /**
@@ -155,13 +163,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** The export options in use now. */
-    val exportOptions: com.elad.faceblur.pipeline.ExportOptions get() = sessionExport ?: prefs.export
+    val exportOptions: com.elad.faceblur.pipeline.ExportOptions get() = baseExport.let { editor?.shownExport(it) ?: it }
+    private val baseExport get() = sessionExport ?: prefs.export
     /** The subtitle look in use now. */
     val subtitleStyle: SubtitleStyle get() = sessionSubStyle ?: prefs.subStyle
 
     /** A change to the export options: kept for this video if a template or project set them, else remembered. */
     fun changeExport(v: com.elad.faceblur.pipeline.ExportOptions) {
-        if (sessionExport != null) sessionExport = v else prefs.updateExport(v)
+        val kept = editor?.changedExport(v, baseExport) ?: v
+        if (sessionExport != null) sessionExport = kept else prefs.updateExport(kept)
     }
 
     /** A change to the subtitle look: kept for this video if a template set it, else remembered. */
@@ -459,8 +469,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The packs the batch needs and doesn't have (it doesn't start without them). */
     val batchMissingPacks: List<com.elad.faceblur.models.PackId> get() = batchSettings.packsOnThisPhone().filter { !packReady(it) }
 
-    /** Starts the batch in a foreground service (it goes on with the screen off) and shows its queue. */
+    /** The batch waiting for the answer about its translation pack. */
+    private var batchAsking: kotlinx.coroutines.Job? = null
+
+    /**
+     * Starts the batch. A translating template's pack is asked for first, once: the batch then runs,
+     * with it or without translation. Closing the question without an answer doesn't start it.
+     */
     fun startBatch() {
+        if (batchAsking?.isActive == true || state !is UiState.BatchSetup) return
+        if (blockedByBatch()) return
+        batchAsking = viewModelScope.launch {
+            val answer = BatchTranslation.ask(
+                com.elad.faceblur.models.ModelDownloads.get(getApplication()),
+                BatchTranslation.packs(batchSettings),
+                com.elad.faceblur.models.MeteredQuestion.Without.VIDEOS,
+            )
+            if (answer != BatchTranslation.Answer.CLOSED) launchBatch()
+        }
+    }
+
+    /** Starts the batch in a foreground service (it goes on with the screen off) and shows its queue. */
+    private fun launchBatch() {
         val setup = state as? UiState.BatchSetup ?: return
         if (blockedByBatch()) return
         // Never a batch with face blur but no face model (it would fail on every video), or without a model it needs.
@@ -497,6 +527,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Leaves the queue screen; the batch goes on in the background. */
     fun leaveBatch() {
+        batchAsking?.cancel()
         state = UiState.Empty
     }
 
@@ -546,7 +577,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The settings as they stand now, for a batch's template to lay over. */
     private fun currentSettings() = TemplateSettings(
         mode = mode, strength = strength, padding = padding, sensitive = sensitive, fast = fast, selfie = selfie, sensitivity = sensitivity,
-        translate = prefs.subsTranslate, subStyle = prefs.subStyle, export = prefs.export,
+        translate = prefs.subsTranslate, translateTo = prefs.translateTarget, subStyle = prefs.subStyle, export = prefs.export,
     )
 
     /** The packs applying template [id] to [ctrl] needs, beside the faces (subtitles, people), and doesn't have. */
@@ -571,14 +602,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * The template sheet's "apply": the look comes into the open video, its face detection (if it blurs) starts in the background
      * beside the editing, and its other steps run. A template without face blur never takes blur away.
+     * One that translates asks for a missing translation pack first ([BatchTranslation.ask]); closing that question applies nothing.
      */
     fun applyTemplate(ctrl: EditorController, id: String) {
+        templateAsking?.cancel()
+        val s = templates.find(id)?.let { templateSteps(ctrl, templates.usable(it, ArrayList())) }
+        // (Without a ready speech model no subtitles are made, so nothing to translate.)
+        val speaks = s != null && ctrl.models?.let { it.isReady(it.runVariant(s.speechModel)) } == true
+        val packs = if (speaks) BatchTranslation.packs(s!!).filter { !modelStore.isUsable(it) } else emptyList()
+        if (packs.isEmpty()) return startTemplate(ctrl, id)
+        templateAsking = editorScope.launch {
+            val downloads = com.elad.faceblur.models.ModelDownloads.get(getApplication())
+            val answer = BatchTranslation.ask(downloads, packs, com.elad.faceblur.models.MeteredQuestion.Without.VIDEO)
+            if (answer != BatchTranslation.Answer.CLOSED && ctrl === editor) startTemplate(ctrl, id, answer == BatchTranslation.Answer.WITHOUT)
+        }
+    }
+
+    /** @param withoutPack "Continue without translation" was answered: the translating step doesn't ask again. */
+    private fun startTemplate(ctrl: EditorController, id: String, withoutPack: Boolean = false) {
         val found = templates.find(id) ?: return
         val notes = ArrayList<String>()
         val tpl = templates.usable(found, notes)
         val s = templateSteps(ctrl, tpl)
         // Only for this video: the user's own export options and subtitle look stay as they are.
         if (tpl.export != null) sessionExport = s.export
+        // The template's choice of what is burned in, over an earlier one of this video.
+        tpl.subs?.burn?.let {
+            ctrl.subsShow = it
+            ctrl.subsPicked = false
+        }
         if (tpl.subs != null) sessionSubStyle = s.subStyle
         // Said and saved before anything waits: leaving at once leaves a project that knows face blur was asked for.
         if (tpl.blursFaces) {
@@ -589,6 +641,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ctrl.endTemplate()
         templateJob?.cancel()
         ctrl.templateRunning = true
+        ctrl.askForTranslationPacks = !withoutPack
         templateJob = editorScope.launch {
             val me = coroutineContext[Job]
             try {
@@ -614,7 +667,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else (missing ?: notes.firstOrNull())?.let { ctrl.notice = it }
             } finally {
                 // (A template applied over this one keeps it on.)
-                if (templateJob === me || templateJob?.isActive != true) ctrl.templateRunning = false
+                if (templateJob === me || templateJob?.isActive != true) {
+                    ctrl.templateRunning = false
+                    ctrl.askForTranslationPacks = true
+                }
             }
         }
     }
@@ -629,6 +685,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             createSubs = ctrl.model.cues.isNotEmpty(),
             speechModel = model, language = model.language,
             translate = ctrl.translateOnCreate,
+            translateTo = ctrl.translateTo ?: com.elad.faceblur.subs.SubLanguages.NONE.takeUnless { ctrl.translateAuto },
             subStyle = subtitleStyle,
             split = ctrl.split,
             noGaps = ctrl.subTiming.noGaps,
@@ -655,7 +712,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Saves the editor's choices as the user's template [name], with the [keep] categories (the files are copied off the main thread). */
     fun saveEditorAsTemplate(ctrl: EditorController, name: String, keep: Set<TemplateCategory>) {
         val id = templates.newId()
-        val tpl0 = settingsOf(ctrl).toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
+        var s = settingsOf(ctrl)
+        // A template made now never carries the old automatic: with no language picked it is saved without the translation, and that is said.
+        // What the menu shows as chosen is what is saved (the old automatic's language, or the one the translations are in, too).
+        val shown = ctrl.chosenTarget(ctrl.spokenLanguage)
+        val noTarget = s.translate && shown == null
+        if (s.translate) s = s.copy(translate = shown != null, translateTo = shown)
+        val tpl0 = s.toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -666,7 +729,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     tpl
                 }.getOrNull()
             }
-            ctrl.notice = if (saved != null) t("התבנית נשמרה") else t("התבנית לא נשמרה")
+            ctrl.notice = when {
+                saved == null -> t("התבנית לא נשמרה")
+                noTarget && TemplateCategory.SUBTITLES in keep -> t("התבנית נשמרה בלי תרגום: לא נבחרה שפת תרגום")
+                else -> t("התבנית נשמרה")
+            }
         }
     }
 
@@ -678,7 +745,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ctrl.templateJob = me
         try {
             val notes = TemplateRunner.applyProcessing(ctrl, s) { ctrl.templateStep = it }
-            ctrl.notice = first ?: notes.first() ?: t("התבנית הוחלה")
+            ctrl.notice = notes.message(first, t("התבנית הוחלה"))
         } finally {
             if (ctrl.templateJob === me) {
                 ctrl.templateJob = null
@@ -758,7 +825,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         autosave?.cancel()
         autosave = viewModelScope.launch {
-            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
+            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, ctrl.subTiming, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.subsShow, ctrl.subsPicked, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted, ctrl.session.checkDone, ctrl.session.okDone, ctrl.session.seenHoles, ctrl.session.lighterNoteClosed) }
                 .drop(1)
                 .collectLatest {
                     delay(1500)
@@ -873,7 +940,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 when (val st = j.opt("stabilize")) { is Boolean -> if (st) 2 else 0; is Number -> st.toInt(); else -> 0 },
                 com.elad.faceblur.project.subTimingOf(j),
             )
-            ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
+            ctrl.restoreTranslateTo(j.optString("translateTo"))
+            ctrl.subsShow = com.elad.faceblur.project.subsShowOf(j)
+            ctrl.subsPicked = j.optBoolean("subsPicked")
             j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }
             // The safe zone's view aid, as it was left with this project (older projects have none: off).
             j.optJSONObject("safeZone")?.let { z ->
@@ -882,6 +951,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { com.elad.faceblur.template.Platform.valueOf(z.optString("platform")) }.getOrNull()?.let { ctrl.restoreSafePlatform(it) }
             }
             editor = ctrl
+            ctrl.baseSubs = { baseExport.subs }
             ctrl.projectIdOf = { projectId }
             ctrl.attachSubtitleJob()
             projectId = id
@@ -1004,6 +1074,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val session = EditSession(info, Settings(mode, strength, padding, sensitive, fast, sensitivity, selfie), analysis, 0, subtitlesOnly = true)
                 val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
                 editor = ctrl
+                ctrl.baseSubs = { baseExport.subs }
                 ctrl.projectIdOf = { projectId }
                 ctrl.attachSubtitleJob()
                 beginProject(ctrl)
@@ -1111,6 +1182,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val history = com.elad.faceblur.pipeline.ExportHistory()
         // The progress screen speaks of subtitles only where that is what is being made.
         val words = subsOnly && ctrl.model.cues.isNotEmpty()
+        // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one.
+        val confirmed = ctrl.maskGate()
+        if (ctrl.autoTranslate.coming.isNotEmpty()) state = UiState.Working(s.info, 2, 0f, words, waitingTranslation = true)
+        val translationsLeft = ctrl.settleThenCheck(confirmed)
+        if (translationsLeft == null) {
+            ctrl.notice = t("בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.")
+            ctrl.askExportAgain = true
+            state = UiState.Editing(s.info, ctrl)
+            return
+        }
         state = UiState.Working(s.info, 2, 0f, words)
         saveProject(ctrl)
         // An export from the editor does not save .srt files by itself (there is no switch): "Save subtitles (SRT)"
@@ -1134,7 +1215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             exportStats = null
         }
         if (s.analysisMs > 0 && saved.renderMs > 0) prefs.renderRatio = saved.renderMs.toFloat() / s.analysisMs
-        state = UiState.Done(s.info, saved, canEdit = true, subsOnly = subsOnly, fast = !subsOnly && s.settings.fast, selfie = !subsOnly && s.settings.selfie)
+        state = UiState.Done(s.info, saved, canEdit = true, subsOnly = subsOnly, fast = !subsOnly && s.settings.fast, selfie = !subsOnly && s.settings.selfie, translationsLeft = translationsLeft)
     }
 
     private suspend fun guard(info: VideoInfo, onCancel: () -> UiState, block: suspend () -> Unit) {
@@ -1163,7 +1244,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A template being applied to the open editor. */
     private var templateJob: Job? = null
 
+    /** A template waiting for the answer about its translation pack. */
+    private var templateAsking: Job? = null
+
     private fun closeSession() {
+        batchAsking?.cancel()
         exportAudioOnly = false
         autosave?.cancel()
         autosave = null
@@ -1173,6 +1258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor?.forgetTemplate()
         templateJob?.cancel()
         templateJob = null
+        templateAsking?.cancel()
         // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
         editor?.markClosed()
         if (projectId == null) editor?.let { e ->

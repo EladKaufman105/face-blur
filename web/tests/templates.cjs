@@ -75,6 +75,7 @@ const [, , url, video1, video2, out] = process.argv
     await p.goto(url)
     await p.waitForTimeout(600)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
     if ((await p.$$('.tpl-item')).length !== 4) fail('the template list')
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
@@ -105,6 +106,41 @@ const [, , url, video1, video2, out] = process.argv
     }))
     console.log('stored:', JSON.stringify(stored.json).slice(0, 220))
     if (stored.json.v !== 1 || stored.json.blur.mode !== 'PIXELATE' || stored.json.group !== 'LOOK' || typeof stored.json.subs.style !== 'string' || JSON.parse(stored.json.subs.style).font !== 'HEEBO' || !stored.json.subs.create) fail('the stored template is not in the app shape')
+    // An area size saved from the editor's wider slider reads as 0% to 100%, and the stored number is not touched.
+    const pad = (v) => p.evaluate((v) => new Promise((resolve) => {
+      indexedDB.databases().then((dbs) => {
+        const r = indexedDB.open(dbs.find((x) => x.name.endsWith('-templates')).name)
+        r.onsuccess = () => {
+          const s = r.result.transaction('builtin', 'readwrite').objectStore('builtin')
+          const g = s.get('look.clean')
+          g.onsuccess = () => {
+            if (v === null) return resolve(g.result.json.blur.padding)
+            const was = g.result.json.blur.padding
+            g.result.json.blur.padding = v
+            s.put(g.result, s.keyPath ? undefined : 'look.clean').onsuccess = () => resolve(was)
+          }
+        }
+      })
+    }), v)
+    const was = await pad(null)
+    for (const [v, shown] of [[2.4, '100%'], [1.1, '0%']]) {
+      await pad(v)
+      await p.goto(url)
+      await p.waitForTimeout(600)
+      await p.click('.settings-btn')
+      await p.click('.templates-row')
+      await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
+      await p.waitForSelector('.tpl-sheet .tpl-strength')
+      const text = await p.$eval('.tpl-sheet input[aria-label="גודל האזור סביב הפנים"]', (e) => e.closest('.slider-row').querySelector('.amount-value').textContent)
+      if (text !== shown) fail(`a stored area of ${v} reads ${text}, not ${shown}`)
+      await p.click('.tpl-save')
+      await p.waitForSelector('.tpl-sheet', { state: 'detached' })
+      await p.waitForTimeout(300)
+      if ((await pad(null)) !== v) fail('saving changed the stored area size')
+    }
+    await pad(was ?? 1.6)
+    await p.goto(url)
+    await p.waitForTimeout(600)
     await p.setInputFiles('.hero input[type=file]', video1)
     await p.waitForSelector('.editor .tabs')
     await F.tapMenu(p, '.template-btn')
@@ -114,9 +150,10 @@ const [, , url, video1, video2, out] = process.argv
     await p.goto(url)
     await p.waitForTimeout(600)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     // It asks first (as the app does): Cancel keeps the edit, Restore throws it away.
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-restore-row')
-    await p.waitForSelector('.tpl-item[data-tpl="look.clean"] .tpl-restore-ask')
+    await p.waitForSelector('.tpl-restore-ask')
     if (!(await p.textContent('.tpl-restore-ask')).includes('לשחזר את התבנית המקורית?')) fail('the restore question')
     await p.click('.tpl-restore-no')
     if (!(await p.$('.tpl-item[data-tpl="look.clean"] .tpl-restore-row')) || (await p.$('.tpl-restore-ask'))) fail('Cancel did not keep the edit')
@@ -142,6 +179,7 @@ const [, , url, video1, video2, out] = process.argv
     await p.reload()
     await p.waitForTimeout(500)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
     if (await p.$('.tpl-item:not([data-tpl^="look."])')) fail('the deleted template came back')
     const restored = await p.evaluate(() => new Promise((resolve) => indexedDB.databases().then((dbs) => { const r = indexedDB.open(dbs.find((x) => x.name.endsWith('-templates')).name); r.onsuccess = () => { const g = r.result.transaction('builtin').objectStore('builtin').getAllKeys(); g.onsuccess = () => resolve(g.result) } })))
@@ -173,8 +211,8 @@ const [, , url, video1, video2, out] = process.argv
     if (!(await p.$('.batch-stay'))) fail('no notice to keep the tab open')
     // Cancelling asks first; "continue" keeps going.
     await p.click('.batch-cancel')
-    await p.waitForSelector('.confirm .batch-cancel-yes')
-    await p.click('.confirm .btn.ghost')
+    await p.waitForSelector('.batch-cancel-yes')
+    await p.click('.batch-cancel-no')
     await p.waitForTimeout(300)
     await p.screenshot({ path: `${out}/5_batch_running.png` })
     // Home while it runs: the banner shows and the entry to another batch is hidden (as in the app); the banner brings the queue back.
@@ -232,7 +270,7 @@ const [, , url, video1, video2, out] = process.argv
     // Deleting asks first, then removes the folder's projects.
     await p.click('.folder-delete')
     await p.waitForSelector('.folder-confirm')
-    await p.click('.folder-confirm .btn.ghost')
+    await p.click('.folder-delete-no')
     if (!(await p.$('.batch-folder'))) fail('cancel deleted the folder')
     await p.click('.folder-delete')
     await p.click('.folder-delete-yes')

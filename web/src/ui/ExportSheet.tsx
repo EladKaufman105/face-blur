@@ -1,12 +1,14 @@
 import '../lib/exportparity-en'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { chooseCodec, fpsChoices, outputSize, qualityEstimates, resolutionChoices, sizeText, wantedCodec, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
-import { qualityCase, qualityLine, qualityNoteText, sameText, type QualityCase, type TextInput } from '../lib/exporttext'
-import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
-import { CloseIcon, SaveIcon } from './icons'
+import { chooseCodec, fpsChoices, outputFps, outputSize, qualityEstimates, resolutionChoices, sizeText, wantedCodec, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
+import { qualityNoteText, sameText, type TextInput } from '../lib/exporttext'
+import { ASPECT_RATIO, cropFraction } from '../lib/camera'
+import { ChevronRightIcon, CloseIcon, FaceIcon, SaveIcon, TuneIcon } from './icons'
+import type { ExportFaces } from '../lib/exportfaces'
 
 import { noticeText, noticeTitle, type NoticeKind } from './DetectionNotice'
+import { fitSeg, SwitchRow, WarnBox } from './controls'
 
 type Props = {
   width: number
@@ -44,6 +46,9 @@ type Props = {
   bleepN?: number
   bleepShown?: boolean
   onOpenBleeps?: () => void
+  /** The faces in the exported video (lib/exportfaces.ts) and the way to their list; undefined: no line about them. */
+  faces?: ExportFaces & { holes: number }
+  onOpenFaces?: () => void
   /** Subtitles that may show a bleeped word (its text was edited): exporting asks first. */
   maskWarn?: number
   options: ExportOptions
@@ -54,20 +59,44 @@ type Props = {
   action?: string
 }
 
-export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']]
+export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המקור'], ['high', 'מאוזנת'], ['saver', 'חיסכון']]
 
-/** What a quality does, in words that are true for the video at hand (the template editor shows the same, with no numbers). As the app's `QualityNote`. */
-export function QualityNote({ quality, kind = 'plain', same = false }: { quality: ExportQuality; kind?: QualityCase; same?: boolean }) {
-  return <p class="small muted quality-note" style="margin:0">{qualityNoteText(t, quality, kind, same)}</p>
+/** What a quality does, said in the template editor (no video, so no numbers). As the app's `QualityNote`. */
+export function QualityNote({ quality, scaled = false }: { quality: ExportQuality; scaled?: boolean }) {
+  return <p class="small muted quality-note" style="margin:0">{qualityNoteText(t, quality, scaled)}</p>
+}
+
+/** On how many faces the blur is on, on how many off and how many places are to check: whether it is on, never that a face is covered. */
+function FacesRow({ faces, onClick }: { faces: ExportFaces & { holes: number }; onClick?: () => void }) {
+  // With every face partly off there is no "on" to say: what is off comes first.
+  const on = faces.on === 0 ? null : faces.on === 1 ? t('טשטוש פעיל על פנים אחת') : t('טשטוש פעיל על %d פנים', faces.on)
+  const off = faces.off === 0 ? null : on ? t('כבוי על %d', faces.off) : faces.off === 1 ? t('טשטוש כבוי על פנים אחת') : t('טשטוש כבוי על %d פנים', faces.off)
+  const holes = faces.holes === 0 ? null : faces.holes === 1 ? t('מקום אחד לבדיקה') : t('%d מקומות לבדיקה', faces.holes)
+  return (
+    <button class="export-faces" onClick={onClick}>
+      <FaceIcon size={20} />
+      <span class="grow">
+        {on}
+        {[off, holes].filter(Boolean).map((part, k) => <>{(on || k > 0) && ' · '}<strong>{part}</strong></>)}
+      </span>
+      <span class="flip"><ChevronRightIcon size={20} /></span>
+    </button>
+  )
 }
 
 /**
- * Before exporting, as the app's export sheet: a video or only the sound (MP3), the video's
- * resolution, frame rate, quality and codec. (The subtitles as an SRT file are not a choice here: the done screen and the subtitles panel offer them whenever there are subtitles.)
+ * Before exporting, as the app's export sheet: the resolution and the quality with its sizes, the subtitles (where there are any),
+ * and a closed "advanced" fold (frame rate, codec, only the sound as MP3). The frame's shape and the watermark are the Picture
+ * group's, "save as a template" the template sheet's. (The subtitles as an SRT file are not a choice here: the done screen and the
+ * subtitles panel offer them whenever there are subtitles.)
  */
 export function ExportSheet(p: Props) {
   const o = p.options
   const set = (patch: Partial<ExportOptions>) => p.onChange({ ...o, ...patch })
+  const mp3 = o.format === 'mp3'
+  // The sheet always opens on the video, the fold closed: an MP3 chosen last time must not be saved by surprise.
+  useLayoutEffect(() => { if (mp3) set({ format: 'mp4' }) }, [])
+  const [more, setMore] = useState(false)
   // The sizes of the frame's shape (a 9:16 frame of a wide video is narrower).
   const [cw, ch] = cropFraction(p.width, p.height, ASPECT_RATIO[o.aspect])
   // What "as the source" gives in the frame's shape: what its chip says.
@@ -105,6 +134,8 @@ export function ExportSheet(p: Props) {
   const chosen = estimates?.find((e) => e.quality === o.quality)
   const text: TextInput | null = known ? { o, srcW: p.width, srcH: p.height, srcFps: p.fps!, srcBitrate: p.srcBitrate!, sourceHevc: p.sourceHevc, hevc, cut: !!p.cut } : null
   const codecName = (c: 'avc' | 'hevc') => (c === 'hevc' ? 'HEVC' : 'H.264')
+  // What the export will have, on the fold's row: the frame rate, and the codec when it isn't the source's.
+  const value = [p.fps ? `\u2066${Math.round(outputFps(p.fps, o.fps))} fps\u2069` : null, o.codec === 'same' ? null : codecName(codec ?? wanted)].filter(Boolean).join(' · ')
   const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} aria-pressed={!!(on)} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
@@ -114,88 +145,94 @@ export function ExportSheet(p: Props) {
           <button class="icon-btn" aria-label={t('סגור')} onClick={p.onClose}><CloseIcon size={20} /></button>
         </div>
         <div class="sheet-body">
-          <h4 class="caption">{t('מה לשמור')}</h4>
-          <div class="seg seg2 export-format" role="radiogroup">
-            <button class={o.format === 'mp4' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp4'} onClick={() => set({ format: 'mp4' })}>{t('סרטון')}</button>
-            <button class={o.format === 'mp3' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp3'} onClick={() => set({ format: 'mp3' })}>{t('סאונד בלבד (MP3)')}</button>
-          </div>
-          {o.format === 'mp3' ? (
-            <p class="small muted" style="margin:0">{t('רק הסאונד, עם כל מה שעשית בו: חיתוכים, ניקוי, שינוי קול ואפקטים.')}</p>
-          ) : (
-            <>
-              <h4 class="caption">{t('פורמט')}</h4>
-              <div class="seg seg4 export-aspect" role="radiogroup">
-                {([['original', t('מקור')], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5']] as [Aspect, string][]).map(([a, label]) => (
-                  <button class={o.aspect === a ? 'on' : ''} role="radio" aria-checked={o.aspect === a} onClick={() => set({ aspect: a, shortSide: 0 })}><bdi dir="ltr">{label}</bdi></button>
-                ))}
-              </div>
-              <h4 class="caption">{t('רזולוציה')}</h4>
-              <div class="chips eq export-size">
-                {chip(!sizes.includes(o.shortSide), t('מקור (%s)', `${short}p`), () => set({ shortSide: 0 }))}
-                {sizes.map((s) => chip(o.shortSide === s, `${s}p`, () => set({ shortSide: s })))}
-              </div>
-              <h4 class="caption">{t('קצב פריימים')}</h4>
-              {p.fps ? (
-                <div class="chips eq export-fps">
-                  {chip(!rates.includes(o.fps), t('מקור (%s)', `\u2066${Math.round(p.fps)} fps\u2069`), () => set({ fps: 0 }))}
-                  {rates.map((f) => chip(o.fps === f, `\u2066${f} fps\u2069`, () => set({ fps: f })))}
+          {!mp3 && (
+            <div class="mcard">
+              <div class="mblock">
+                <h4 class="caption">{t('רזולוציה')}</h4>
+                <div class="chips eq export-size">
+                  {chip(!sizes.includes(o.shortSide), t('מקור (%s)', `${short}p`), () => set({ shortSide: 0 }))}
+                  {sizes.map((s) => chip(o.shortSide === s, `${s}p`, () => set({ shortSide: s })))}
                 </div>
-              ) : (
-                <p class="small muted" style="margin:0">{t('בודק את הסרטון…')}</p>
-              )}
-              <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
-              <div class="seg export-quality" role="radiogroup">
-                {QUALITIES.map(([q, label]) => {
-                  const e = estimates?.find((x) => x.quality === q)
-                  return (
-                    <button class={o.quality === q ? 'on' : ''} role="radio" aria-checked={o.quality === q} data-quality={q} onClick={() => set({ quality: q })}>
-                      <span class="seg-name">{t(label)}</span>
-                      {e && <span class="seg-under"><bdi dir="ltr">~{sizeText(e.bytes)}</bdi></span>}
-                    </button>
-                  )
-                })}
               </div>
-              {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(t, text!, chosen)}</p>}
-              {chosen?.sameAsOriginal && <p class="small muted export-same" style="margin:0">{sameText(t, text!)}</p>}
-              <QualityNote quality={o.quality} kind={text ? qualityCase(text) : 'plain'} same={!!chosen?.sameAsOriginal} />
-              {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
-              <h4 class="caption">{t('קידוד')}</h4>
-              <div class="seg" role="radiogroup">
-                {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
-                  <button class={o.codec === c ? 'on' : ''} role="radio" aria-checked={o.codec === c} onClick={() => set({ codec: c })}>{label}</button>
-                ))}
+              <div class="mblock">
+                <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
+                <div ref={fitSeg} class="seg export-quality" role="radiogroup">
+                  {QUALITIES.map(([q, label]) => {
+                    const e = estimates?.find((x) => x.quality === q)
+                    return (
+                      <button class={o.quality === q ? 'on' : ''} role="radio" aria-checked={o.quality === q} data-quality={q} onClick={() => set({ quality: q })}>
+                        <span class="seg-name">{t(label)}</span>
+                        {e && <span class="seg-under"><bdi dir="ltr">~{sizeText(e.bytes)}</bdi></span>}
+                      </button>
+                    )
+                  })}
+                </div>
+                {/* Only what changes the result, in view with the fold closed. */}
+                {chosen?.sameAsOriginal && <p class="small muted export-same" role="status" style="margin:0">{sameText(t, text!)}</p>}
+                {p.hdr && <p class="small hdr-note" role="note" style="margin:0;font-weight:600">{t('סרטון HDR יומר לצבעים רגילים.')}</p>}
+                {codec && codec !== wanted && <p class="small codec-note" role="note" style="margin:0;font-weight:600">{t('%s לא זמין בדפדפן הזה, הסרטון ייוצא ב-%s.', codecName(wanted), codecName(codec))}</p>}
               </div>
-              <p class="small muted codec-note" style="margin:0">
-                {codec && codec !== wanted ? t('%s לא זמין בדפדפן הזה, הסרטון ייוצא ב-%s.', codecName(wanted), codecName(codec)) : o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
-              </p>
-            </>
+            </div>
           )}
-          {p.hasCues && o.format !== 'mp3' && (
-            <>
-              <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
+          {p.hasCues && !mp3 && (
+            <div class="mcard"><div class="mblock">
+              <h4 class="caption">{t('כתוביות בסרטון')}</h4>
               {p.hasTranslation && p.onBurnLang ? (
-                <div class="seg seg4 burn-seg burn-lang" role="radiogroup">
+                <div ref={fitSeg} class="seg seg4 burn-seg burn-lang" role="radiogroup">
                   {([['src', t('כמו שנאמר')], ['tr', t('תרגום')], ['both', t('שתיהן')], ['none', t('בלי')]] as [string, string][]).map(([v, label]) => {
                     const on = v === 'none' ? o.burn === false : o.burn !== false && (p.burnLang ?? 'src') === v
                     return <button class={on ? 'on' : ''} role="radio" aria-checked={on} data-burn={v} onClick={() => { if (v === 'none') set({ burn: false }); else { set({ burn: true }); p.onBurnLang!(v as 'src' | 'tr' | 'both') } }}>{label}</button>
                   })}
                 </div>
               ) : (
-                <div class="seg seg2 burn-seg" role="radiogroup">
-                  <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('לצרוב בסרטון')}</button>
-                  <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('לא לצרוב')}</button>
+                <div ref={fitSeg} class="seg seg2 burn-seg" role="radiogroup">
+                  <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('עם כתוביות')}</button>
+                  <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('בלי')}</button>
                 </div>
               )}
-              <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
-            </>
+            </div></div>
           )}
+          {/* Held open with MP3 on: the switch that says only the sound is saved is never folded away. */}
+          <details class="card more look-fold export-more" open={more || mp3}>
+            <summary aria-disabled={mp3 ? 'true' : undefined} onClick={(e) => { e.preventDefault(); if (!mp3) setMore(!more) }}>
+              <TuneIcon size={20} /><span class="more-title">{t('מתקדם')}</span>{!mp3 && <span class="more-val">{value}</span>}
+            </summary>
+            <div class="export-rows">
+              {!mp3 && (
+                <>
+                  <div class="mblock">
+                    <h4 class="caption">{t('קצב פריימים')}</h4>
+                    {p.fps ? (
+                      <div class="chips eq export-fps">
+                        {chip(!rates.includes(o.fps), t('מקור (%s)', `\u2066${Math.round(p.fps)} fps\u2069`), () => set({ fps: 0 }))}
+                        {rates.map((f) => chip(o.fps === f, `\u2066${f} fps\u2069`, () => set({ fps: f })))}
+                      </div>
+                    ) : (
+                      <p class="small muted" style="margin:0">{t('בודק את הסרטון…')}</p>
+                    )}
+                  </div>
+                  <div class="mblock">
+                    <h4 class="caption">{t('קידוד')}</h4>
+                    <div ref={fitSeg} class="seg export-codec" role="radiogroup">
+                      {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
+                        <button class={o.codec === c ? 'on' : ''} role="radio" aria-checked={o.codec === c} onClick={() => set({ codec: c })}>{label}</button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+              <div class="mblock">
+                <SwitchRow cls="export-mp3" title={t('סאונד בלבד (MP3)')} text={mp3 ? t('הסרטון לא יישמר, רק הסאונד שלו.') : undefined} on={mp3} onChange={(on) => { setMore(true); set({ format: on ? 'mp3' : 'mp4' }) }} />
+              </div>
+            </div>
+          </details>
         </div>
         {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
         <div class="export-foot">
           {((p.bleepN ?? 0) > 0 || (p.lostBleeps ?? 0) > 0) && p.onOpenBleeps && (
             <div class="row export-bleeps" style="gap:8px;align-items:center">
               <span class="small grow">{(p.bleepN ?? 0) === 0 ? '' : p.bleepN === 1 ? t('מילה אחת מצופצפת') : t('%d מילים מצופצפות', p.bleepN ?? 0)}{p.bleepShown && (p.bleepN ?? 0) > 0 ? <strong style="color:var(--primary)"> · {t('מוצגות בכתוביות')}</strong> : null}</span>
-              <button class="btn ghost small-btn export-bleeps-open" onClick={p.onOpenBleeps}>{t('הגדרות צפצוף')}</button>
+              <button class="btn tonal small-btn export-bleeps-open" onClick={p.onOpenBleeps}>{t('הגדרות צפצוף')}</button>
             </div>
           )}
           {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
@@ -207,8 +244,10 @@ export function ExportSheet(p: Props) {
           )}
           {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
           {p.unsearched && !p.noBlur && o.format !== 'mp3' && <p class="small unsearched-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.')}</p>}
-          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <p class={'small export-detect-note detect-' + k} role="note" style="margin:0;color:var(--danger-text);font-weight:700">{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</p>)}
-          <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
+          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <WarnBox cls={'small export-detect-note detect-' + k}>{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</WarnBox>)}
+          {/* Neutral, under the warnings: it says what is on, and replaces none of them. */}
+          {p.faces && !p.noBlur && !p.unsearched && o.format !== 'mp3' && <FacesRow faces={p.faces} onClick={p.onOpenFaces} />}
+          <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {mp3 ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
       </div>
     </div>

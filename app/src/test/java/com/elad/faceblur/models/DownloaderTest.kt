@@ -1,5 +1,7 @@
 package com.elad.faceblur.models
 
+import java.util.zip.GZIPOutputStream
+import java.io.ByteArrayOutputStream
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -319,5 +321,51 @@ class DownloaderTest {
         assertTrue(Hashing.matches(f, file()))
         assertFalse(Hashing.matches(f, file(sum = "0".repeat(64))))
         assertFalse(Hashing.matches(File(dir, "none"), file()))
+    }
+
+    // ------------------------------------------------------------------ compressed files (the translation models)
+
+    private fun gzip(data: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(data) } }.toByteArray()
+
+    private fun sha(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+    private fun packed(gz: ByteArray, size: Long = body.size.toLong(), sum: String = sha) =
+        ModelFile("m.onnx", url("/m.onnx.gz"), size, sum, gzSize = gz.size.toLong(), gzSha256 = sha(gz))
+
+    @Test
+    fun aCompressedFileIsCheckedThenUnpackedAndChecked() {
+        val gz = gzip(body)
+        handler = { ex, _ -> serve(ex, gz) }
+        fetch(packed(gz))
+        assertArrayEquals(body, File(dir, "m.onnx").readBytes())
+        assertEquals(listOf("m.onnx"), dir.list()!!.toList())
+    }
+
+    @Test
+    fun aCompressedDownloadResumes() {
+        val gz = gzip(body)
+        handler = { ex, _ -> serve(ex, gz) }
+        File(dir, "m.onnx.part").writeBytes(gz.copyOf(100_000))
+        fetch(packed(gz))
+        assertEquals(listOf("bytes=100000-"), ranges.toList())
+        assertArrayEquals(body, File(dir, "m.onnx").readBytes())
+    }
+
+    /** Unpacking stops at the registry's size, and nothing is kept unless the unpacked bytes are the registry's. */
+    @Test
+    fun aCompressedFileThatUnpacksToSomethingElseIsNeverKept() {
+        val other = gzip(Random(8).nextBytes(300_000))
+        val longer = gzip(body + ByteArray(10_000_000))
+        val notGzip = body.copyOf(1000)
+        for (served in listOf(other, longer, notGzip, gzip(body).copyOf(1000))) {
+            handler = { ex, _ -> serve(ex, served) }
+            try {
+                fetch(packed(served))
+                fail("kept")
+            } catch (e: Downloader.ChecksumMismatch) {
+                // expected
+            }
+            assertEquals(emptyList<String>(), dir.list()!!.toList())
+        }
     }
 }

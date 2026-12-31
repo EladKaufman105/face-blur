@@ -1,6 +1,7 @@
+import { AskSheet } from './AskSheet'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { t, duration, lang } from '../i18n'
+import { t, duration, lang, language } from '../i18n'
 import { ThumbImg } from './ProjectThumb'
 import { deleteBatch, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
 import { committed, finishLeftovers, hiddenIds, scheduleDelete, undoable, undoDelete, UNDO_MS } from '../lib/projectdelete'
@@ -10,7 +11,7 @@ import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLi
 import './templates-en'
 
 /** The locale the text is formatted in: the app's language, not the browser's (a Hebrew app on an English phone is still 24 h, "17 בדצמ׳"). */
-const loc = () => (lang.value === 'en' ? 'en-US' : 'he-IL')
+const loc = () => language().locale
 
 /** "Today 18:29", "Yesterday 18:29", else the day ("17 Dec", "17 בדצמ׳"; with the year when it isn't this year). Formatted by Intl, in the app's language. */
 export function when(ms: number, now = new Date(), withTime = true): string {
@@ -190,8 +191,6 @@ const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB`
 
 /** The delete question, a bottom sheet (a dialog on a wide screen): whole on the screen, over the bottom bar, never squeezed into a card. */
 function DeleteSheet({ p, onCancel, onConfirm }: { p: ProjectMeta; onCancel: () => void; onConfirm: () => void }) {
-  const sheet = useRef<HTMLDivElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
   const closed = useRef(false)
   const pushed = useRef(false)
   const close = (how: 'cancel' | 'back') => {
@@ -206,38 +205,26 @@ function DeleteSheet({ p, onCancel, onConfirm }: { p: ProjectMeta; onCancel: () 
     if (pushed.current) { pushed.current = false; try { history.back() } catch {} }
     onConfirm()
   }
+  // The browser's back button closes it too.
   useEffect(() => {
-    cancel.current?.focus({ preventScroll: true })
     try { history.pushState({ onitDelete: 1 }, ''); pushed.current = true } catch {}
     const pop = () => { pushed.current = false; close('back') }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close('cancel') }
-      else if (e.key === 'Tab' && sheet.current) {
-        const b = [...sheet.current.querySelectorAll<HTMLElement>('button')]
-        if (!b.length) return
-        const i = b.indexOf(document.activeElement as HTMLElement)
-        if (e.shiftKey && i <= 0) { e.preventDefault(); b[b.length - 1].focus() }
-        else if (!e.shiftKey && i === b.length - 1) { e.preventDefault(); b[0].focus() }
-        else if (i < 0) { e.preventDefault(); b[0].focus() }
-      }
-    }
     addEventListener('popstate', pop)
-    addEventListener('keydown', key, true)
-    return () => { removeEventListener('popstate', pop); removeEventListener('keydown', key, true) }
+    return () => removeEventListener('popstate', pop)
   }, [])
   return (
-    <div class="sheet-back bottom-back delete-back" onClick={(e) => { if (e.target === e.currentTarget) close('cancel') }}>
-      <div class="sheet delete-sheet" ref={sheet} role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-body" tabIndex={-1}>
-        <h2 id="del-title" class="sheet-title">{t('למחוק את הפרויקט?')}</h2>
-        <p class="delete-name"><bdi>{p.name}</bdi></p>
-        <p id="del-body" class="delete-body">{t('יפונו %s. הסרטון המקורי לא יימחק.', size(p.bytes))}</p>
-        <p class="small muted delete-hint">{t('אפשר לבטל כמה שניות אחרי המחיקה.')}</p>
-        <div class="delete-actions">
-          <button class="btn danger-btn delete-yes" onClick={yes}>{t('מחק')}</button>
-          <button class="btn ghost delete-no" ref={cancel} onClick={() => close('cancel')}>{t('ביטול')}</button>
-        </div>
-      </div>
-    </div>
+    <AskSheet
+      cls="delete-sheet"
+      backCls="delete-back"
+      title={t('למחוק את הפרויקט?')}
+      leave={{ text: t('ביטול'), cls: 'delete-no', onClick: () => close('cancel') }}
+      go={{ text: t('מחק'), cls: 'delete-yes', onClick: yes }}
+      danger
+    >
+      <p class="delete-name"><bdi>{p.name}</bdi></p>
+      <p class="delete-body">{t('יפונו %s. הסרטון המקורי לא יימחק.', size(p.bytes))}</p>
+      <p class="small muted delete-hint">{t('אפשר לבטל כמה שניות אחרי המחיקה.')}</p>
+    </AskSheet>
   )
 }
 
@@ -261,7 +248,7 @@ function UndoToast({ onUndo }: { onUndo: () => void }) {
   return (
     <div class="snack undo-toast" ref={ref} role="status" aria-live="polite" style={{ '--undo-ms': `${UNDO_MS}ms` } as any}>
       <span class="snack-text">{t('הפרויקט נמחק')}</span>
-      <button class="undo-btn" onClick={onUndo}>{t('בטל')}</button>
+      <button class="undo-btn" onClick={onUndo}>{t('בטל פעולה')}</button>
       <span class="undo-bar" aria-hidden="true" />
     </div>
   )
@@ -444,14 +431,14 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
           </div>
         )}
         {folderDelete === f.id && working !== f.id && (
-          <div class="confirm folder-confirm">
-            <strong class="small">{t('למחוק את התיקייה?')}</strong>
-            <span class="small">{t('%d פרויקטים יימחקו (יפונו %s). הסרטונים ששמורים במכשיר, והסרטונים המקוריים, לא יימחקו.', f.items.length, size(bytes))}</span>
-            <div class="row">
-              <button class="btn small-btn danger-btn folder-delete-yes" onClick={async () => { await deleteBatch(f.id); setFolderDelete(null); reload() }}>{t('מחק')}</button>
-              <button class="btn ghost small-btn" onClick={() => setFolderDelete(null)}>{t('ביטול')}</button>
-            </div>
-          </div>
+          <AskSheet
+            cls="folder-confirm"
+            title={t('למחוק את התיקייה?')}
+            text={t('%d פרויקטים יימחקו (יפונו %s). הסרטונים ששמורים במכשיר, והסרטונים המקוריים, לא יימחקו.', f.items.length, size(bytes))}
+            leave={{ text: t('ביטול'), cls: 'folder-delete-no', onClick: () => setFolderDelete(null) }}
+            go={{ text: t('מחק'), cls: 'folder-delete-yes', onClick: () => { void deleteBatch(f.id).then(() => { setFolderDelete(null); reload() }) } }}
+            danger
+          />
         )}
         <Fold id={items} open={isOpen}>{() => [...f.items].sort((a, b) => a.created - b.created).map((p) => card(p))}</Fold>
       </div>
@@ -481,7 +468,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
       {visible.length === 0 ? (
         <div class="home-empty">
           <strong class="home-empty-title">{t('עורך וידאו פרטי')}</strong>
-          <p class="home-empty-lead">{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="home-empty-lead">{t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
           {emptyExtra}
         </div>
       ) : (
@@ -495,7 +482,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
               <span class="sr-only" role="status">{said}</span>
             </div>
           )}
-          <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
         </>
       )}
       {deleting && <DeleteSheet p={deleting} onCancel={() => cancelDelete(deleting)} onConfirm={() => doDelete(deleting)} />}

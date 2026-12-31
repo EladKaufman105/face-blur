@@ -1,32 +1,117 @@
 import { signal } from '@preact/signals'
-import { storageKey } from './lib/channel'
+import { BETA, storageKey } from './lib/channel'
 
-// Hebrew first (the strings are the keys), English on request, as in the Android app.
-export type Lang = 'he' | 'en'
+// The app is written in Hebrew (the strings are the keys); every other language is a table keyed by the Hebrew, as in the
+// Android app (i18n/I18n.kt). A language is one table and one entry in LANGS; nothing else should ask which language it is,
+// unless the question is really about that language (e.g. the Hebrew speech model). Hebrew and English are in the main bundle
+// (English also fills in for another table's missing string); every other table is its own file, loaded when its language is chosen.
+export type Lang = 'he' | 'en' | 'ar' | 'ru'
 
+export interface Language {
+  /** The language's name in itself, for the picker. */
+  name: string
+  dir: 'rtl' | 'ltr'
+  /** For dates and times (Western digits). */
+  locale: string
+  /** The speech language "Automatic" decodes (lib/speech.ts). */
+  speech: 'hebrew' | 'english' | 'arabic' | 'russian'
+  /** The privacy page in this language. */
+  privacy: string
+  /** The language's own file, for a language whose table isn't in the main bundle. */
+  load?: () => Promise<Table>
+}
+
+export interface Table {
+  /** The UI strings by their Hebrew text. */
+  table: Record<string, string>
+  /** Counts whose words change with the number: the forms by the locale's plural category. */
+  forms?: Record<string, Partial<Record<Intl.LDMLPluralRule, string>>>
+}
+
+export const LANGS: Record<Lang, Language> = {
+  he: { name: 'עברית', dir: 'rtl', locale: 'he-IL', speech: 'hebrew', privacy: 'privacy/' },
+  en: { name: 'English', dir: 'ltr', locale: 'en-US', speech: 'english', privacy: 'privacy/#en' },
+  ar: { name: 'العربية', dir: 'rtl', locale: 'ar-u-nu-latn', speech: 'arabic', privacy: 'privacy/#ar', load: () => import('./lang/ar').then((m) => ({ table: m.AR, forms: m.AR_PLURALS })) },
+  ru: { name: 'Русский', dir: 'ltr', locale: 'ru-RU', speech: 'russian', privacy: 'privacy/#ru', load: () => import('./lang/ru').then((m) => ({ table: m.RU, forms: m.RU_PLURALS })) },
+}
+
+/** The loaded tables of the languages that have their own file. */
+const tables: Partial<Record<Lang, Table>> = {}
+
+const isLang = (v: unknown): v is Lang => typeof v === 'string' && Object.hasOwn(LANGS, v)
+
+/** The first of the browser's languages that the app has, else English ("iw" is Hebrew's old code). */
+export function forDevice(tags: readonly string[]): Lang {
+  for (const tag of tags) {
+    const primary = tag.split(/[-_]/)[0].toLowerCase()
+    const code = primary === 'iw' ? 'he' : primary
+    if (isLang(code)) return code
+  }
+  return 'en'
+}
+
+/** Anything the app saved in an earlier visit: its settings, or the service worker that serves this page. */
+function usedBefore(): boolean {
+  try {
+    const prefix = storageKey('')
+    for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(prefix)) return true
+  } catch {}
+  // The beta lives under the release's address, so the release's worker may control its first visit: only one's own counts.
+  const worker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker?.controller?.scriptURL
+  return !!worker && worker.includes('channel=beta') === BETA
+}
+
+/**
+ * The saved choice. With none (decided once, then saved): a browser that used the app before stays in Hebrew, which was the
+ * only default; a new one takes its own language.
+ */
 function initial(): Lang {
+  // No page (the unit tests in Node): the language the app is written in.
+  if (typeof document === 'undefined') return 'he'
   try {
     const saved = localStorage.getItem(storageKey('lang'))
-    if (saved === 'he' || saved === 'en') return saved
+    if (isLang(saved)) return saved
   } catch {}
-  // Hebrew until the user picks English, as in the Android app (the browser's language is not asked).
-  return 'he'
+  const chosen = usedBefore() ? 'he' : forDevice(navigator.languages?.length ? navigator.languages : [navigator.language ?? ''])
+  // Saved at once: the first visit reloads (lib/isolation.ts), and by then the worker is there.
+  try { localStorage.setItem(storageKey('lang'), chosen) } catch {}
+  return chosen
 }
 
 export const lang = signal<Lang>(initial())
 
-export function setLang(l: Lang) {
-  lang.value = l
-  try { localStorage.setItem(storageKey('lang'), l) } catch {}
-  document.documentElement.lang = l
-  document.documentElement.dir = l === 'he' ? 'rtl' : 'ltr'
+/** The current language's entry. */
+export const language = (): Language => LANGS[lang.value]
+
+/** The language asked for last: a table that arrives after a later choice doesn't switch back to its language. */
+let wanted: Lang = lang.value
+
+/**
+ * Switches to [l], at once when its strings are already here. Else its file is loaded first, so the screen never shows a half
+ * of it; if the file can't be loaded, the current language stays (at startup: English stands in).
+ */
+export function setLang(l: Lang): Promise<void> {
+  wanted = l
+  const apply = () => {
+    if (wanted !== l) return
+    lang.value = l
+    try { localStorage.setItem(storageKey('lang'), l) } catch {}
+    document.documentElement.lang = l
+    document.documentElement.dir = LANGS[l].dir
+  }
+  const load = tables[l] ? undefined : LANGS[l].load
+  if (!load) {
+    apply()
+    return Promise.resolve()
+  }
+  return load().then((got) => { tables[l] = got; apply() }, () => { if (lang.value === l) apply() })
 }
 
 const EN: Record<string, string> = {
   // The "turn your phone" screen (a phone held sideways outside the full-screen preview).
   'סובב את הטלפון לאורך כדי לערוך': 'Rotate your phone to portrait to edit',
   // Offline: a job that needs a model that isn't in the browser.
-  'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.': 'This needs a model that isn\'t downloaded. Connect to the internet or download it in Settings → Models first.',
+  'צריך מודל שלא הורד. התחבר לאינטרנט או הורד אותו קודם בהגדרות › מודלים.': 'This needs a model that isn\'t downloaded. Connect to the internet or download it in Settings → Models first.',
   // The phone editor's tool sheet and its alert strip.
   'מילה מצופצפת אחת אבדה': 'One bleeped word was lost',
   '%d מילים מצופצפות אבדו': '%d bleeped words were lost',
@@ -88,7 +173,7 @@ const EN: Record<string, string> = {
   'זמן הבדיקה אם הפריים הוא חיתוך בין סצנות, בכל פריים.': 'The time to check whether a frame is a cut between scenes, per frame.',
   'זמן מיזוג התוצאות של שני המעברים בכל זיהוי.': 'The time of merging the two passes\' results in each detection.',
   'בזיהוי מורחב, פריים גדול נבדק גם בחלקים בגודלו המקורי כדי למצוא פנים קטנות ורחוקות. כמה אריחים רצו, וכמה זמן זה לוקח בכל זיהוי.': 'In extended detection, a big frame is also checked in pieces at its own size to find small, distant faces. How many tiles ran, and how long that takes in each detection.',
-  'הכל מעובד על המכשיר. שום דבר לא עולה לרשת.': 'Everything runs on your device. Nothing is uploaded.',
+  'הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.': 'Your videos are processed on the device and are not uploaded.',
   'טשטוש פנים בסרטון': 'Blur faces in a video',
   'הפנים מזוהות ומטושטשות אוטומטית. אפשר לבדוק ולתקן לפני השמירה.': 'Faces are found and blurred automatically. Check and fix before saving.',
   'בחר סרטון': 'Choose a video',
@@ -102,13 +187,12 @@ const EN: Record<string, string> = {
   'סלפי': 'Selfie',
   'מצב סלפי רץ על המעבד': 'Selfie mode runs on the CPU',
   'זיהוי סלפי': 'Selfie detection',
-  'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.': "Selfie mode is very fast, but it's made for one person close to the camera. Small or distant faces in the background may not be blurred. Watch the result before you share it.",
+  'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.': "Selfie mode is very fast, but it's made for one person close to the camera. Small or distant faces in the background may not be blurred. Watch the result before you share it.",
   'מצב סלפי: פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. כדאי לצפות בתוצאה.': 'Selfie mode: small or distant faces in the background may not be blurred. Watch the result.',
   'בודק כ-15 פריימים בכל שנייה של וידאו. מתאים לרוב הסרטונים.': 'Checks about 15 frames for every second of video. Right for most videos.',
   'זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.': "Fast detection misses fewer faces than before, but it may also blur a few things that aren't faces. In a crowd, check the result in the editor before you share it.",
   'זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך.': "Fast detection: it may blur things that aren't faces. In a crowd, check in the editor.",
   'רגילה': 'Default',
-  'הכי רגישה': 'Most sensitive',
   'רגישות %d%%': 'Sensitivity %d%%',
   'רגישות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל.': "Higher sensitivity also blurs faces the system is less sure of, so it may blur things that aren't faces too. It never blurs less than the default.",
   'מוצא יותר פנים קטנות ורחוקות, עם יותר טשטושים מיותרים.': 'Finds more small and distant faces, with more needless blurs.',
@@ -146,7 +230,7 @@ const EN: Record<string, string> = {
   'המעבד הגרפי': 'the GPU',
   'המעבד': 'the CPU',
   'בטלפון: השאר את המסך פתוח עד הסיום.': 'On a phone: keep the screen on until it finishes.',
-  'גרסת ווב': 'Web version',
+  'גרסה': 'Version',
   'על המעבד הגרפי': 'on the GPU',
   'על המעבד': 'on the CPU',
   'הדפדפן הזה לא נותן גישה למעבד הגרפי (WebGPU), אז הזיהוי איטי. ב-Chrome או Safari מעודכנים זה מהיר הרבה יותר.': "This browser doesn't give access to the GPU (WebGPU), so detection is slow. It's much faster in an up-to-date Chrome or Safari.",
@@ -163,17 +247,18 @@ const EN: Record<string, string> = {
   'עברית': 'Hebrew',
   'ערבית': 'Arabic',
   'אנגלית': 'English',
-  'פרסית': 'Persian',
+  'רוסית': 'Russian',
+  'אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.': 'Persian can\'t be translated. You can write the translation here by hand.',
   'צור כתוביות': 'Create subtitles',
   'מודל עברית': 'Hebrew model',
-  'מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".': 'The Hebrew model (ivrit.ai) is big and needs a lot of memory. If the page closes or hangs, choose "Faster".',
+  'מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחר "מהיר".': 'The Hebrew model (ivrit.ai) is big and needs a lot of memory. If the page closes or hangs, choose "Faster".',
   'באייפון ובאייפד מודל העברית (ivrit.ai) גדול מדי לזיכרון של הדפדפן, והדף היה נסגר. הכתוביות רצות במודל הקטן, ובעברית יהיו בו יותר טעויות.': 'On iPhone and iPad the Hebrew model (ivrit.ai) is too big for the browser\'s memory and the page would be closed. Subtitles run on the small model, which makes more mistakes in Hebrew.',
-  'עברו על הסרטון ובדקו שכל הפנים מטושטשות.': 'Play the video and make sure every face is blurred.',
+  'עבור על הסרטון ובדוק שכל הפנים מטושטשות.': 'Play the video and make sure every face is blurred.',
   'הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים.': 'The browser closed the page because of memory, so detection ran at a smaller size and without tiles.',
   'הדפדפן סגר את הדף בגלל זיכרון, והמכשיר גם איטי, אז נבדקו פחות פריימים, בגודל קטן יותר ובלי אריחים.': 'The browser closed the page because of memory and the device is also slow, so fewer frames were checked, at a smaller size and without tiles.',
   'מחכה לסיום זיהוי הפנים…': 'Waiting for face detection to finish…',
   'מחכה לסיום זיהוי הדיבור…': 'Waiting for speech recognition to finish…',
-  'הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים. עברו על הסרטון ובדקו שכל הפנים מטושטשות.': 'The browser closed the page because of memory, so detection ran at a smaller size and without tiles. Go over the video and check that every face is blurred.',
+  'הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים. עבור על הסרטון ובדוק שכל הפנים מטושטשות.': 'The browser closed the page because of memory, so detection ran at a smaller size and without tiles. Go over the video and check that every face is blurred.',
   'אין מספיק זיכרון במכשיר לזיהוי הדיבור. אפשר לבחור "מהיר" (מודל קטן יותר).': 'Not enough memory on this device for speech recognition. You can choose "Faster" (a smaller model).',
   'המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם אותו מודל.': "The graphics processor failed. Press again to continue on the processor with the same model.",
   'המעבד הגרפי לא הגיב. ממשיך על המעבד עם אותו מודל…': 'The graphics processor did not respond. Continuing on the processor with the same model…',
@@ -182,7 +267,7 @@ const EN: Record<string, string> = {
   'מודל העברית מדויק הרבה יותר בעברית': 'The Hebrew model is much more accurate for Hebrew',
   'לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הקטן שרץ עכשיו.': "For Hebrew subtitles we recommend ivrit.ai's Hebrew model. It is much more accurate than the small model that runs now.",
   'הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.': 'One-time download of %s. Wi-Fi is recommended. The model is stored on the device and runs offline.',
-  'בחרו אם להוריד ברשת סלולרית.': 'Choose whether to download on mobile data.',
+  'בחר אם להוריד ברשת סלולרית.': 'Choose whether to download on mobile data.',
   'השתמש במודל העברית': 'Use the Hebrew model',
   'לא עכשיו': 'Not now',
   'מודל עברית מדויק': 'Accurate Hebrew model',
@@ -197,7 +282,7 @@ const EN: Record<string, string> = {
   'במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.': 'On this device the Hebrew model is slow: several minutes for every half minute of speech. "Faster" finishes much sooner.',
   'הזיהוי רץ על המכשיר עם Whisper, והקול לא עוזב אותו.': 'Recognition runs on the device with Whisper, and the sound never leaves it.',
   'המודל כבר במכשיר.': 'The model is already on this device.',
-  'בפעם הראשונה יורד מודל של כ-%d MB (נשמר בדפדפן לפעמים הבאות).': 'The first time, a model of about %d MB is downloaded (kept by the browser for next times).',
+  'בפעם הראשונה יורד מודל של כ-%s (נשמר בדפדפן לפעמים הבאות).': 'The first time, a model of about %s is downloaded (kept by the browser for next times).',
   'איכות הזיהוי': 'Recognition quality',
   'מהיר': 'Fast',
   'איכות טובה יותר': 'Better quality',
@@ -209,13 +294,13 @@ const EN: Record<string, string> = {
   'טוען את המודל…': 'Loading the model…',
   'עובר למעבד…': 'Switching to the CPU…',
   'המעבד הגרפי לא הגיב. ממשיך על המעבד עם מודל קטן יותר…': 'The graphics processor did not respond. Continuing on the CPU with a smaller model…',
-  'המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם מודל קטן יותר (כ-%d MB, יורד פעם אחת).': 'The graphics processor did not work. You can press again to continue on the CPU with a smaller model (about %d MB, downloaded once).',
+  'המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם מודל קטן יותר (כ-%s, יורד פעם אחת).': 'The graphics processor did not work. You can press again to continue on the CPU with a smaller model (about %s, downloaded once).',
   'הזיהוי נתקע: אין התקדמות כבר %d שניות. אפשר לנסות שוב, או לבחור "מהיר".': 'Recognition got stuck: no progress for %d seconds. You can try again, or choose "Faster".',
   'הורדת המודל לא אושרה': 'The model download was not approved',
   'התבנית בוטלה': 'The template was cancelled',
   'מודל זיהוי דיבור': 'Speech recognition model',
   'להוריד את מודל זיהוי הדיבור?': 'Download the speech recognition model?',
-  'כדי ליצור כתוביות צריך מודל זיהוי דיבור. הוא יורד פעם אחת (כ-%d MB) ונשמר בדפדפן. מומלץ להיות ב-Wi-Fi.': 'Subtitles need a speech recognition model. It is downloaded once (about %d MB) and kept by the browser. Wi-Fi is recommended.',
+  'כדי ליצור כתוביות צריך מודל זיהוי דיבור. הוא יורד פעם אחת (כ-%s) ונשמר בדפדפן. מומלץ להיות ב-Wi-Fi.': 'Subtitles need a speech recognition model. It is downloaded once (about %s) and kept by the browser. Wi-Fi is recommended.',
   'בטלפון "מהיר" קטן יותר, חם פחות ומסיים מהר יותר.': 'On a phone, "Faster" is smaller, runs cooler and finishes sooner.',
   '"איכות טובה יותר" מדויק יותר, אבל גדול ואיטי יותר.': '"Better quality" is more exact, but bigger and slower.',
   'הורד והמשך': 'Download and continue',
@@ -234,14 +319,13 @@ const EN: Record<string, string> = {
   'קטע %d מתוך %d (30 שניות כל אחד)': 'Part %d of %d (30 seconds each)',
   'מכין את הקול…': 'Preparing the sound…',
   'לסרטון אין פס קול.': 'The video has no sound.',
-  'הורד SRT': 'Download SRT',
+  'שמור SRT לעריכה, בלי הסתרה': 'Save SRT for editing, unmasked',
   'מחק כתוביות': 'Delete subtitles',
   'למטה': 'Bottom',
   'באמצע': 'Middle',
   'למעלה': 'Top',
   'הטקסט': 'Text',
   'שינוי קול': 'Voice change',
-  'ללא': 'None',
   'עמוק': 'Deep',
   'גבוה': 'High',
   'רובוט': 'Robot',
@@ -252,7 +336,8 @@ const EN: Record<string, string> = {
   'המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.': "The word is bleeped because a neighbouring word's bleep covers it.",
   '%d מילים': '%d words',
   'סיום': 'Done',
-  'נקה': 'Clear',
+  'הסר את כל הצפצופים': 'Remove all bleeps',
+  'שאל שוב': 'Ask again',
   'צפצוף': 'Beep',
   'שקט': 'Silence',
   'כלים נוספים': 'More tools',
@@ -276,7 +361,7 @@ const EN: Record<string, string> = {
   'קו מתאר': 'Outline',
   'רקע': 'Box',
   'רקע\u200E': 'Background',
-  'שקיפות': 'Opacity',
+  'שקיפות': 'Transparency',
   'ווש': 'Whoosh',
   'ווש מהיר': 'Swoosh',
   'וויפ': 'Whip',
@@ -335,7 +420,6 @@ const EN: Record<string, string> = {
   'חפצים': 'Objects',
   // ONIT 2.0: the groups of tools, undo and redo, the keyboard, the theme.
   'בצע שוב': 'Redo',
-  'בטל': 'Undo',
   // The web UI redesign, phase 1: undo is "בטל פעולה", cancel is "ביטול"; the Brand group became the Picture group's watermark tab; the bleep settings are a fold in the subtitles list.
   'בטל פעולה': 'Undo',
   'צפצוף\u200E': 'Bleeps',
@@ -362,15 +446,17 @@ const EN: Record<string, string> = {
   'פצל': 'Split',
   'משווה פנים… %d%%': 'Comparing faces… %d%%',
   'לא נמצאו פנים של אותו אדם': 'No faces of the same person were found',
-  'פנים אוחדו לאנשים. אפשר לבטל.': 'Faces grouped into people. You can undo.',
-  'אחד פנים של אותו אדם': 'Group faces of the same person',
+  'פנים מוזגו לאנשים. אפשר לבטל.': 'Faces grouped into people. You can undo.',
+  'מזג פנים של אותו אדם': 'Group faces of the same person',
+  'מיקום': 'Position',
   'הורדה חד-פעמית, %s': 'One-time download, %s',
-  'איחוד הפנים נכשל. אפשר לנסות שוב.': 'Grouping the faces failed. You can try again.',
-  'איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.': 'Grouping the faces is waiting for Wi-Fi: your rule allows models to download only on Wi-Fi.',
-  'האיחוד לאנשים יופעל כשיהיה Wi-Fi': 'Grouping into people runs on Wi-Fi',
-  'האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.': 'Grouping into people did not finish. The faces stay blurred.',
-  'איחוד אוטומטי של פנים של אותו אדם': 'Group the faces of one person automatically',
-  'חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד.': 'Part of face detection. A one-time model download. The comparison runs on the device, and the faces are blurred even without it.',
+  'הורדה חד-פעמית, %s. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.': 'One-time download, %s. The comparison runs on the device, and no picture leaves it.',
+  'מיזוג הפנים נכשל. אפשר לנסות שוב.': 'Grouping the faces failed. You can try again.',
+  'מיזוג הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.': 'Grouping the faces is waiting for Wi-Fi: your rule allows models to download only on Wi-Fi.',
+  'המיזוג לאנשים יופעל כשיהיה Wi-Fi': 'Grouping into people runs on Wi-Fi',
+  'המיזוג לאנשים לא הושלם. הפנים נשארות מטושטשות.': 'Grouping into people did not finish. The faces stay blurred.',
+  'מיזוג אוטומטי של פנים של אותו אדם': 'Group the faces of one person automatically',
+  'חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי המיזוג.': 'Part of face detection. A one-time model download. The comparison runs on the device, and the faces are blurred even without it.',
   'מזג': 'Merge',
   'הפרד': 'Separate',
   'הפרד הכל': 'Separate all',
@@ -380,7 +466,7 @@ const EN: Record<string, string> = {
   'הקטע הופרד. אפשר לבטל.': 'The stretch was separated. You can undo.',
   'הקטעים הופרדו. אפשר לבטל.': 'The stretches were separated. You can undo.',
   'אותו אדם ב-%d קטעים': 'The same person in %d stretches',
-  'איחוד פנים של אותו אדם': 'Grouping the faces of one person',
+  'מיזוג פנים של אותו אדם': 'Grouping the faces of one person',
   'התחלה כאן': 'Start here',
   'סוף כאן': 'End here',
   'עקוב אחורה': 'Track back',
@@ -412,16 +498,9 @@ const EN: Record<string, string> = {
   'כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט.': 'To bleep a word: tap a line in the text, then the word. It is replaced by a bleep or silence.',
   'חיתוך לפי הטקסט': 'Cut by text',
   'פותח את רשימת הכתוביות': 'Opens the subtitles list',
-  'סיום מיזוג': 'Done merging',
-  'צפצוף מהיר': 'Quick bleep',
-  'צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.': 'Quick bleep: each tap on a word bleeps it or removes its bleep.',
   'הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים.': 'Tap a line to edit it, or to cut or bleep its words.',
-  'החזר את כל השורה': 'Bring back the whole line',
-  'חתוך את כל השורה': 'Cut the whole line',
   'טקסט השורה': 'Line text',
-  'בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים.': 'Choose a word to cut it from the video or bleep it. Editing the text does not change the words or the bleeps.',
   'החזר לסרטון': 'Bring back to the video',
-  'חתוך מהסרטון': 'Cut from the video',
   'בטל צפצוף': 'Remove bleep',
   'צפצף': 'Bleep',
   'אין כאן מילים מזוהות. אפשר לחתוך את כל השורה.': 'No recognized words here. You can cut the whole line.',
@@ -436,7 +515,8 @@ const EN: Record<string, string> = {
   'נחתכו %d שתיקות · %s שנ׳': 'Cut %d silences · %s s',
   'לא נמצאו מילות מילוי בכתוביות': 'No filler words found in the subtitles',
   'נחתכו %d מילות מילוי': 'Cut %d filler words',
-  'הקש על הסרטון במקום שצריך לטשטש': 'Tap the video where it should be blurred',
+  'הקש על הסרטון במקום שצריך לטשטש': 'Tap where to blur',
+  'גם ללוחית רישוי': 'License plates too',
   'טשטוש %d': 'Blur %d',
   'טשטוש ידני': 'Blur by hand',
   'לכל מה שלא נמצא, גם לוחית רישוי': 'For anything missed, like a license plate',
@@ -461,42 +541,26 @@ const EN: Record<string, string> = {
   'מודד את העוצמה…': 'Measuring the loudness…',
   'מיושר לעוצמה של הרשתות (%s), בלי עיוות': 'Matched to social media loudness (%s), without distortion',
   'כמו שטיקטוק, אינסטגרם ויוטיוב מצפים': 'What TikTok, Instagram and YouTube expect',
-  'מה לשמור': 'What to save',
   'סרטון': 'Video',
   'סאונד בלבד (MP3)': 'Sound only (MP3)',
-  'רק הסאונד, עם כל מה שעשית בו: חיתוכים, ניקוי, שינוי קול ואפקטים.': 'Only the sound, with everything you did to it: cuts, cleanup, voice change and effects.',
   'רזולוציה': 'Resolution',
   'מקור (%s)': 'Original (%s)',
   'קצב פריימים': 'Frame rate',
   'איכות וגודל קובץ': 'Quality and file size',
   'קידוד': 'Codec',
   'כמו המקור': 'Original',
-  'גבוהה': 'High',
+  'מאוזנת': 'Balanced',
   'חיסכון': 'Saver',
   'דוחס בקצב של המקור, כך שהאיכות כמעט זהה.': 'Compresses at the source\'s bitrate, so it looks almost the same.',
   'אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.': 'If the source is heavy, it is compressed more into a smaller file.',
-  'חצי מהקצב של "גבוהה": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.': 'Half the bitrate of High: fine detail and fast motion may look less sharp.',
+  'חצי מהקצב של "מאוזנת": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.': 'Half the bitrate of Balanced: fine detail and fast motion may look less sharp.',
   'הרזולוציה לא משתנה כאן, היא נבחרת למעלה.': 'The resolution doesn\'t change here: pick it above.',
   'הסרטון כבר דחוס, אז אין הבדל מהמקור': 'The video is already compressed, so there\'s no difference from the original',
-  '%s כמו במקור': '%s as the source',
-  'זה הקצב הנמוך ביותר שמקודדים בו.': 'This is the lowest bitrate used.',
-  'קצב המקור לא ידוע, אז נבחר קצב גבוה.': "The source's bitrate is unknown, so a high one is used.",
-  'קצב המקור לא ידוע, אז נבחר קצב מומלץ.': "The source's bitrate is unknown, so a recommended one is used.",
   'קצב המקור, מוקטן לפי הגודל ומספר הפריימים.': "The source's bitrate, scaled down to the size and frame rate.",
-  'דוחס בקצב של המקור.': "Compresses at the source's bitrate.",
   'הסרטון כבר דחוס, אז אין הבדל מ"כמו המקור"': 'The video is already compressed, so there\'s no difference from "Original"',
   '%s לא זמין בדפדפן הזה, הסרטון ייוצא ב-%s.': "%s isn't available in this browser, the video is exported as %s.",
-  '%s (במקור %s)': '%s (source %s)',
-  'בערך %s': 'about %s',
-  'חצי מהמקור': 'half the original',
-  '%d%% מהמקור': '%d%% of the original',
-  'חצי מ"כמו המקור"': 'half of "Original"',
-  '%d%% מ"כמו המקור"': '%d%% of "Original"',
-  'ללא שינוי': 'unchanged',
   'עוד כ-%s': '~%s left',
-  'אותו פורמט כמו הסרטון המקורי (%s).': 'Same format as the original video (%s).',
   'נפתח בכל מכשיר ואתר.': 'Opens on every device and site.',
-  'קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.': 'Smaller file at the same quality. Supported by most newer devices.',
   'שמור MP3': 'Save MP3',
   'ייצא': 'Export',
   'חזרה': 'Back',
@@ -533,7 +597,6 @@ const EN: Record<string, string> = {
   'התרגום נכשל: %s': 'Translation failed: %s',
   'תרגום': 'Translation',
   'תרגום על המכשיר זמין בכרום ובאדג׳ במחשב. בטלפון ובטאבלט אפשר לתרגם באפליקציה לאנדרואיד, או לכתוב את התרגום כאן ביד.': 'On-device translation is available in Chrome and Edge on a computer. On a phone or tablet, translate in the Android app, or type the translation here by hand.',
-  'לשפה': 'To',
   'מוריד את חבילת השפה… %d%': 'Downloading the language pack… %d%',
   'מתרגם… %d%': 'Translating… %d%',
   'תרגם שוב': 'Translate again',
@@ -545,6 +608,19 @@ const EN: Record<string, string> = {
   'אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת.': 'No room for a new subtitle here. You can split an existing one.',
   'אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת': "Can't split here: the subtitle is too short, has one word, or a hidden word would show",
   'הוסף כתובית כאן': 'Add a subtitle here',
+  'בחר לאיזו שפה לתרגם.': 'Choose a language to translate into.',
+  'צריך לבחור שפה אחרת משפת הדיבור.': 'Choose a language other than the spoken one.',
+  'לא נבחרה שפת תרגום': 'No translation language was chosen',
+  'נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.': '%d subtitles made, not translated: choose a language other than the spoken one.',
+  'תרגום ל…': 'Translate to…',
+  'חלוקה ותזמון': 'Splitting and timing',
+  'נגן מכאן': 'Play from here',
+  'הקש על מילה כדי לחתוך או לצפצף': 'Tap a word to cut or bleep it',
+  'חתוך מילה': 'Cut word',
+  'החזר שורה': 'Restore line',
+  'חתוך שורה': 'Cut line',
+  'התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה.': 'The translation is not shown in the video: it may contain a bleeped word, or its translation.',
+  'התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה. אין תרגום מפרסית.': 'The translation is not shown in the video: it may contain a bleeped word, or its translation. There is no translation from Persian.',
   'חפש והחלף': 'Find and replace',
   'חפש': 'Find',
   'החלף ב…': 'Replace with…',
@@ -554,7 +630,6 @@ const EN: Record<string, string> = {
   'עד 6 מילים': 'Up to 6 words',
   'משפט שלם': 'Sentence',
   'פצל במקום הסמן': 'Split at the cursor',
-  'חבר עם הבאה': 'Join with next',
   'היום': 'Today',
   'אתמול': 'Yesterday',
   'טשטוש אחד': '1 blur',
@@ -624,30 +699,24 @@ const EN: Record<string, string> = {
   'עיצוב': 'Style',
   'יצירה ותרגום': 'Create & translate',
   'הפנים לא יטושטשו בסרטון הזה: בתבנית הזו אין טשטוש פנים.': 'Faces will not be blurred in this video: this template has no face blur.',
-  'אפשר לשנות את המראה גם אחר כך, בעורך.': 'You can change the look later too, in the editor.',
+  'אפשר לשנות את העיצוב גם אחר כך, בעורך.': 'You can change the look later too, in the editor.',
   'סגנון': 'Style',
-  'עדין': 'Subtle',
   'גודל האזור סביב הפנים': 'Area around the face',
-  'צמוד': 'Tight',
-  'רחב': 'Wide',
   'בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר: בסרטון גדול הוא בודק כל פריים גם בחלקים כדי למצוא פנים קטנות ורחוקות, וזה לוקח כמה פעמים יותר זמן.': 'Checks every frame and also blurs faces the system is less sure of. Misses less, but may blur unneeded things, and is slower: on a big video it also checks every frame in pieces to find small, distant faces, which takes several times longer.',
   'טשטש ושמור': 'Blur and save',
   // The offer to add the app to the home screen
-  'הוסיפו את %s למסך הבית': 'Add %s to your home screen',
+  'הוסף את %s למסך הבית': 'Add %s to your home screen',
   'נפתח מהר כמו אפליקציה ומופיע בתפריט השיתוף של הגלריה': 'Opens fast like an app and shows up in the gallery\'s share menu',
-  'לחצו על כפתור השיתוף': 'Tap the Share button',
-  'בחרו "הוספה למסך הבית"': 'Choose "Add to Home Screen"',
-  'פתחו את תפריט הדפדפן': 'Open the browser menu',
-  'בחרו "הוספה למסך הבית" או "התקנה"': 'Choose "Add to Home screen" or "Install"',
+  'לחץ על כפתור השיתוף': 'Tap the Share button',
+  'בחר "הוספה למסך הבית"': 'Choose "Add to Home Screen"',
+  'פתח את תפריט הדפדפן': 'Open the browser menu',
+  'בחר "הוספה למסך הבית" או "התקנה"': 'Choose "Add to Home screen" or "Install"',
   'הוספה': 'Add',
   'הבנתי': 'Got it',
   // Sharing to the installed app
-  'אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה': 'You can also share a video from the gallery straight to the app',
-  'אחרי הוספת האתר למסך הבית אפשר לשתף אליו סרטונים ישירות מהגלריה.': 'Add the site to your home screen to share videos to it straight from the gallery.',
   // Font axes and the watermark's font
   'עובי': 'Weight',
   'עיגול': 'Roundness',
-  'פונט': 'Font',
   // Imported sounds
   'שלי': 'Mine',
   'כאן יופיעו צלילים שתייבא מהמכשיר (עד %d שניות כל אחד).': 'Sounds you import from your device show up here (up to %d seconds each).',
@@ -659,14 +728,11 @@ const EN: Record<string, string> = {
   'במקום המילה': 'Instead of the word',
   'הסתר אותן גם בכתוביות': 'Hide them in the subtitles too',
   'כתוביות בסרטון המיוצא': 'Subtitles in the exported video',
-  'לצרוב בסרטון': 'Burn into video',
-  'לא לצרוב': "Don't burn in",
-  'הכתוביות לא ייצרבו בסרטון.': "Subtitles won't be burned into the video.",
-  'הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.': 'Subtitles are burned into the picture and show in any player.',
+  'עם כתוביות': 'With subtitles',
   'צבעי דוברים': 'Speaker colors',
   'נמוך': 'Deep',
   'מוסווה': 'Disguised',
-  'ללא קול': 'No sound',
+  'בלי קול': 'No sound',
   // No faces, the two steps, the export as it's made
   'שלב 1 מתוך 2 · מזהה פנים': 'Step 1 of 2 · Finding faces',
   'תצוגה חיה של הייצוא': 'Live export preview',
@@ -678,7 +744,7 @@ const EN: Record<string, string> = {
   'פריים קודם': 'Previous frame',
   'פריים הבא': 'Next frame',
   'עברו %s': '%s elapsed',
-  'השאירו את הלשונית פתוחה': 'Keep this tab open',
+  'השאר את הלשונית פתוחה': 'Keep this tab open',
   'כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.': 'Watch the video before posting: automatic detection can miss turned, hidden or very small faces.',
   'כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.': 'Check the subtitles before posting: automatic speech recognition and translation can make mistakes.',
   'ערוך': 'Edit',
@@ -816,12 +882,25 @@ const EN: Record<string, string> = {
   'ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.': 'In %d subtitles a word that may be the bleeped word is shown, so it may be visible. Check them: fix the text, or bleep the word again.',
   'עבור לכתובית': 'Go to the subtitle',
   'מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.': 'A word that may be the bleeped word is shown, so it may be visible. Check it: fix the text, or bleep the word again.',
-  'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.': 'The translation is not shown in the video: it could give a bleeped word away. Translate again to get one from the masked text.',
+  'בדקתי, להציג': 'I checked, show it',
+  'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. תרגם שוב, או בטל את הצפצוף הזה.': 'The translation is not shown in the video and can\'t be approved: a bleep covers a word that isn\'t known. Translate again, or take that bleep off.',
+  'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. אין תרגום מפרסית, אז בטל את הצפצוף הזה.': 'The translation is not shown in the video and can\'t be approved: a bleep covers a word that isn\'t known. Persian can\'t be translated, so take that bleep off.',
+  'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. בטל את הצפצוף הזה.': 'The translation is not shown in the video and can\'t be approved: a bleep covers a word that isn\'t known. Take that bleep off.',
+  'תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו': 'One translation you edited by hand is hidden until you check it',
+  '%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם': '%d translations you edited by hand are hidden until you check them',
+  'תרגום שתוקן ביד הוחלף בתרגום חדש, כי אי אפשר לדעת שהוא לא מציג את המילה המצופצפת.': 'A translation corrected by hand was replaced by a new one, as there is no telling it doesn\'t show the bleeped word.',
+  'מחכה לתרגום…': 'Waiting for the translation…',
+  'בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.': 'Something changed while waiting, and a bleeped word may show. Check and confirm again.',
+  'התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.': 'The translation of one sentence was not ready, so it was left out.',
+  'התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.': 'The translation of %d sentences was not ready, so it was left out.',
+  'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.': 'The translation is not shown in the video: the bleeped word appears in it. Fix it, or translate again.',
+  'פיצול: הקש על המילה שתתחיל כתובית חדשה': 'Split: tap the word that starts a new subtitle',
+  'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.': 'The translation is not shown in the video: the bleeped word appears in it. Fix it.',
+  'מתרגם…': 'Translating…',
   'מילה מצופצפת אחת היא בלי כתובית, והיא נשארת מצופצפת בסאונד.': 'One bleeped word has no subtitle; it stays bleeped in the sound.',
   '%d מילים מצופצפות הן בלי כתובית, והן נשארות מצופצפות בסאונד.': '%d bleeped words have no subtitle; they stay bleeped in the sound.',
   'הסר את הצפצופים האלה': 'Remove these bleeps',
   'הקובץ כולל את כל המילים, בלי הסתרה: לעריכה': 'The file has every word, unmasked: for editing',
-  '(בלי הסתרה, לעריכה)': '(unmasked, for editing)',
   'להוריד SRT בלי הסתרה?': 'Download the SRT unmasked?',
   'קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.': 'The SRT will have the bleeped words as typed. Do not publish it.',
   'הורד': 'Download',
@@ -853,7 +932,7 @@ const EN: Record<string, string> = {
   'תצוגה: טשטוש או קווי מתאר': 'Preview: blur or outlines',
   // Run detection again, and the remembered choices.
   'זהה פנים שוב': 'Run detection again',
-  'הרץ': 'Run',
+  'זהה': 'Detect',
   'המשך': 'Continue',
   'עצור': 'Stop',
   'מזהה פנים…': 'Detecting faces…',
@@ -879,9 +958,9 @@ const EN: Record<string, string> = {
   '%d בחירות שמורות': '%d remembered choices',
   'שואלים בכל פעם': 'Asking each time',
   'אין בחירות שמורות': 'No remembered choices',
-  'כשתסמנו "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.': 'When you tick "Remember my choice" in a dialog, the choice shows up here, and you can clear it.',
-  'בחירות שנשמרו כדי שלא נשאל שוב. ניקוי מחזיר את השאלה.': 'Choices kept so we do not ask again. Clearing brings the question back.',
-  'נקה הכל': 'Clear all',
+  'כשתסמן "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לבחור "שאל שוב".': 'When you tick "Remember my choice" in a dialog, the choice shows up here with an "Ask again" button.',
+  'בחירות שנשמרו כדי שלא נשאל שוב. "שאל שוב" מחזיר את השאלה.': 'Choices kept so we do not ask again. "Ask again" brings the question back.',
+  'שאל שוב על הכל': 'Ask again about all',
   // Subtitle timing and "no gaps".
   'תזמון הכתוביות': 'Subtitle timing',
   '%s שנ׳ מוקדם יותר': '%s s earlier',
@@ -900,7 +979,15 @@ export function addEnglish(more: Record<string, string>) {
 }
 
 export function t(he: string, ...args: (string | number)[]): string {
-  let s = lang.value === 'en' ? EN[he] ?? he : he
+  const l = language()
+  let s = he
+  // Another language: its own text, else the English, else the Hebrew; a count takes the language's form for that number.
+  if (lang.value !== 'he') {
+    const own = tables[lang.value]
+    const n = args[0]
+    const form = typeof n === 'number' && own?.forms?.[he]?.[new Intl.PluralRules(l.locale).select(n)]
+    s = form || (own?.table[he] ?? EN[he] ?? he)
+  }
   for (const a of args) s = s.replace(/%[sd]/, String(a))
   return s
 }

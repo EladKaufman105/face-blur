@@ -42,10 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -155,7 +153,7 @@ private fun Selectable(selected: Boolean, onClick: () -> Unit, content: @Composa
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape)
+            .border(if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape)
             .clickable(onClick = onClick),
     ) { content() }
 }
@@ -171,8 +169,10 @@ private fun PresetsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) 
             Text(
                 t(p.name),
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
+                // A long name (Russian) takes a second line.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
@@ -278,12 +278,14 @@ internal fun Swatches(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
                 for (c in row) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         val sel = (c or 0xFF000000.toInt()) == (selected or 0xFF000000.toInt())
+                        // The chosen one's ring stands a little off its color, so it shows around a white one too.
                         Box(
                             Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
+                                .then(if (sel) Modifier.border(chosenRing, CircleShape).padding(4.dp).clip(CircleShape) else Modifier)
                                 .background(Color(c))
-                                .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else Color(0x55FFFFFF), CircleShape)
+                                .border(1.dp, Color(0x55FFFFFF), CircleShape)
                                 .clickable { onPick(c) },
                         )
                     }
@@ -307,11 +309,13 @@ private fun ColorsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
             listOf(0f to t("בלי"), 0.08f to t("דק"), 0.16f to t("בינוני"), 0.24f to t("עבה")),
             listOf(0f, 0.08f, 0.16f, 0.24f).minBy { kotlin.math.abs(it - style.outline) },
         ) { onChange(style.copy(outline = it)) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = style.shadow, onClick = { onChange(style.copy(shadow = !style.shadow)) }, label = { Text(t("צל")) })
-            FilterChip(selected = style.box, onClick = { onChange(style.copy(box = !style.box)) }, label = { Text(t("רקע")) })
-            FilterChip(selected = style.glow, onClick = { onChange(style.copy(glow = !style.glow)) }, label = { Text(t("זוהר")) })
-        }
+        ToggleChips(
+            listOf(
+                ChipToggle(t("צל"), style.shadow) { onChange(style.copy(shadow = !style.shadow)) },
+                ChipToggle(t("רקע"), style.box) { onChange(style.copy(box = !style.box)) },
+                ChipToggle(t("זוהר"), style.glow) { onChange(style.copy(glow = !style.glow)) },
+            ),
+        )
         if (style.box) {
             Caption(t("צבע הרקע"))
             Swatches(SubPresets.colors, style.boxColor) { c ->
@@ -329,7 +333,7 @@ private fun ColorsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
                     Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                        .border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
                         .clickable(enabled = n > 1) { editing = n }
                         .semantics { contentDescription = t("דובר %d").format(n) },
                     contentAlignment = Alignment.Center,
@@ -374,7 +378,7 @@ private fun EffectsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) 
             Selectable(style.effect == e, { onChange(style.copy(effect = e)) }) {
                 StylePreview(style.copy(effect = e), Modifier.fillMaxWidth().aspectRatio(1.6f)) { (loop * 1000).toLong() }
             }
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
         }
     }
 }
@@ -382,12 +386,7 @@ private fun EffectsTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) 
 @Composable
 private fun LayoutTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Caption(t("גודל"))
-            Spacer(Modifier.weight(1f))
-            Text(ltr("${(style.size * 100).roundToInt()}%"), style = MaterialTheme.typography.labelLarge.tnum())
-        }
-        Slider(value = style.size, onValueChange = { onChange(style.copy(size = it)) }, valueRange = 0.6f..2.2f)
+        AmountRow(t("גודל"), ltr("${(style.size * 100).roundToInt()}%"), style.size, 0.6f..2.2f, { onChange(style.copy(size = it)) })
         Row(verticalAlignment = Alignment.CenterVertically) {
             Caption(t("מיקום"))
             Spacer(Modifier.weight(1f))
@@ -396,7 +395,6 @@ private fun LayoutTab(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit) {
             listOf(0.15f to t("למעלה"), 0.5f to t("באמצע"), 0.7f to t("שליש תחתון"), 0.86f to t("למטה")),
             listOf(0.15f, 0.5f, 0.7f, 0.86f).firstOrNull { kotlin.math.abs(it - style.position) < 0.01f } ?: -1f,
         ) { onChange(style.copy(position = it)) }
-        Text(t("גובה מדויק"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Start)
-        Slider(value = style.position, onValueChange = { onChange(style.copy(position = it)) }, valueRange = 0.08f..0.95f)
+        AmountRow(t("גובה מדויק"), ltr("${(style.position * 100).roundToInt()}%"), style.position, 0.08f..0.95f, { onChange(style.copy(position = it)) })
     }
 }

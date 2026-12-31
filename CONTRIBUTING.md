@@ -27,7 +27,7 @@ With the repository setting "Automatically delete head branches" on, a feature b
 
 Commit messages are one short plain sentence about the user-visible effect. An area prefix is optional (`Editor: ...`, `Web: ...`).
 
-Every user-visible string needs its English text. The UI is Hebrew and English. Check with `python3 ci/i18n_check.py` (the app) and `python3 ci/web_i18n_check.py` (the web app).
+Every user-visible string needs its English, Arabic and Russian text. The UI is Hebrew, English, Arabic and Russian. Check with `python3 ci/i18n_check.py` (the app) and `python3 ci/web_i18n_check.py` (the web app).
 
 Definitions both apps use live in `shared/` (see `docs/shared-code.md`): today the safe zones (`shared/catalog/safezones.json`) and face detection's constants (`shared/detect/detect.json`). Edit the JSON, then run `python3 ci/shared_gen.py` (python3, standard library only) and commit what it writes in `app/src/main/java/com/elad/faceblur/gen/` and `web/src/gen/`. Never edit those by hand: `python3 ci/shared_gen.py --check` fails the PR checks when they differ. The web build runs the generator itself.
 
@@ -35,7 +35,7 @@ No change may make the web app's chunks bigger or analysis slower without saying
 
 ## Build locally
 
-- Android: `bash ci/fetch-whisper.sh && bash ci/fetch-opencv.sh && ./gradlew assembleDebug`
+- Android: `bash ci/fetch-whisper.sh && bash ci/fetch-tinyasr.sh && bash ci/fetch-sherpa-onnx.sh && bash ci/fetch-bergamot.sh && bash ci/fetch-opencv.sh && ./gradlew assembleDebug`
 - Web: `cd web && npm ci && npm run build`. Needs python3 with `onnx`, `numpy` and `onnxconverter-common`.
 - The NDK version is pinned in `app/build.gradle.kts` (the default of GitHub's ubuntu-24.04 runner image).
 - Models are not in the APK: the app downloads them on demand from `app/src/main/assets/model-registry.json`. The ONNX models the web app shares are in `models/`. A model update takes two PRs: one changing the file, then one bumping its pinned URL, size, sha256 and the pack's `version` in the registry. The multilingual Whisper is still `unpinned` (size check only) until `models.yml` mirrors it.

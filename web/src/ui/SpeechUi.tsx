@@ -10,7 +10,7 @@ import { modelSize } from '../lib/modelstore'
 import { iosDevice } from '../lib/lowmem'
 import { giveUpHebrew, hebrewBytes, showOffer, snoozedUntil, snoozeOffer, readyKnown, useHebrewModel, wantHebrew } from '../lib/hebrewoffer'
 import { jobs, readyPacks, refreshReady, question } from '../lib/modeldl'
-import { answerSpeechAsk, packPlan, setHebrewModel, device, gpuFailed, hebrew, spokenLanguage, mbOf, planCached, planFor, modelsVersion, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
+import { answerSpeechAsk, packPlan, setHebrewModel, device, gpuFailed, hebrew, spokenLanguage, mbOf, mbLabel, planCached, planFor, modelsVersion, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
 
 /** The plan now (the device's graphics processor is asked once, then the plan may change), and whether its files are already here. */
 export function useSpeechPlan(language: string | null = null): { plan: SpeechPlan; cached: boolean | null } {
@@ -62,7 +62,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
             <span class="qsize" dir="ltr">{have[k] ? t('במכשיר') : `${mbOf(sizes[k])} MB`}</span>
             <span class="qdesc">{t(note(q)!)}</span>
           </button>
-          {plan.quality === q && hebrewChoice && q === 'hebrew' && <p class="small speech-memory qwarn">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
+          {plan.quality === q && hebrewChoice && q === 'hebrew' && <p class="small speech-memory qwarn">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחר "מהיר".')}</p>}
           {plan.quality === q && slow && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
         </>
       ))}
@@ -132,7 +132,7 @@ export function SpeechAsk() {
       <div class="sheet" role="dialog" aria-modal="true" aria-label={t('מודל זיהוי דיבור')}>
         <h3 class="sheet-title">{t('להוריד את מודל זיהוי הדיבור?')}</h3>
         <div class="sheet-body">
-          <p style="margin:0">{t('כדי ליצור כתוביות צריך מודל זיהוי דיבור. הוא יורד פעם אחת (כ-%d MB) ונשמר בדפדפן. מומלץ להיות ב-Wi-Fi.', mbOf(plan))}</p>
+          <p style="margin:0">{t('כדי ליצור כתוביות צריך מודל זיהוי דיבור. הוא יורד פעם אחת (כ-%s) ונשמר בדפדפן. מומלץ להיות ב-Wi-Fi.', mbLabel(plan))}</p>
           <p class="small muted" style="margin:0">{d.weak ? t('בטלפון "מהיר" קטן יותר, חם פחות ומסיים מהר יותר.') : t('"איכות טובה יותר" מדויק יותר, אבל גדול ואיטי יותר.')}</p>
           <QualityChoice language={ask.language} />
         </div>
@@ -186,10 +186,10 @@ export function HebrewOfferCard() {
             <summary class="small muted">{t('פרטים')}</summary>
             <p class="small" style="margin:6px 0 0"><strong>{t('מודל העברית מדויק הרבה יותר בעברית')}</strong> {t('לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הקטן שרץ עכשיו.')}</p>
             <p class="small muted hebrew-offer-size" style="margin:4px 0 0">{t('הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.', size)}</p>
-            {d.weak && <p class="small hebrew-offer-memory" style="margin:4px 0 0">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
+            {d.weak && <p class="small hebrew-offer-memory" style="margin:4px 0 0">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחר "מהיר".')}</p>}
             {slow && <p class="small hebrew-offer-slow" style="margin:4px 0 0">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
           </details>
-          {question.value?.keys.includes('ivrit') && <p class="small muted" style="margin:0">{t('בחרו אם להוריד ברשת סלולרית.')}</p>}
+          {question.value?.keys.includes('ivrit') && <p class="small muted" style="margin:0">{t('בחר אם להוריד ברשת סלולרית.')}</p>}
         </>
       )}
       {running && (

@@ -1,5 +1,11 @@
 package com.elad.faceblur.ui
 
+import com.elad.faceblur.i18n.I18n
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.AndroidFont
+import android.graphics.Typeface
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +30,7 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +71,10 @@ val ColorScheme.isLight get() = background.luminance() > 0.5f
 /** The feature's color for text and icons on the current background. */
 val Feature.tint: Color
     @Composable get() = if (MaterialTheme.colorScheme.isLight) deep else color
+
+/** Text and icons on a fill of [tint]: white on the dark shade of the light theme, dark on the bright one. */
+val Feature.onTint: Color
+    @Composable get() = if (MaterialTheme.colorScheme.isLight) Color.White else Color(0xFF1B1B1B)
 
 /** Done, fine (the web's `--ok`). */
 val ColorScheme.ok: Color get() = if (isLight) Color(0xFF0B7A4B) else Color(0xFF4ADE9A)
@@ -216,10 +227,14 @@ private val Shapes = Shapes(
 @Composable
 private fun typography(): Typography {
     val assets = LocalContext.current.assets
-    return remember(assets) {
+    // Read here so the type follows a change of language: its font for Allo's missing letters, and cursive joining.
+    val lang = I18n.lang
+    return remember(assets, lang) {
         val families = HashMap<Pair<Int, Int>, FontFamily>()
         fun allo(opsz: Int, round: Int) = families.getOrPut(opsz to round) {
+            val extra = lang.uiFont
             runCatching {
+                if (extra != null) return@runCatching alloWithFallback(extra, opsz, round)
                 FontFamily(
                     listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black).map {
                         Font(
@@ -238,8 +253,11 @@ private fun typography(): Typography {
         fun TextStyle.r(weight: FontWeight? = null, spacing: Float? = null, round: Int = 50) = copy(
             fontFamily = allo(fontSize.value.toInt().coerceIn(9, 32), round),
             fontWeight = weight ?: fontWeight,
-            letterSpacing = spacing?.sp ?: letterSpacing,
+            letterSpacing = if (lang.joinedLetters) 0.sp else spacing?.sp ?: letterSpacing,
         )
+        // Lines of about the same length: no last line with one word alone. (Not bodyLarge: text fields use it, and their lines would
+        // move while typing.)
+        fun TextStyle.even() = copy(lineBreak = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Normal, LineBreak.WordBreak.Default))
         Typography(
             displayLarge = base.displayLarge.r(FontWeight.Black, -1f, 100),
             displayMedium = base.displayMedium.r(FontWeight.Black, -0.5f, 100),
@@ -249,11 +267,11 @@ private fun typography(): Typography {
             headlineMedium = base.headlineMedium.r(FontWeight.SemiBold, -0.25f, 100),
             headlineSmall = base.headlineSmall.r(FontWeight.Bold, round = 100),
             titleLarge = base.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp).r(FontWeight.SemiBold, 0f, 100),
-            titleMedium = base.titleMedium.r(FontWeight.SemiBold, 0f),
-            titleSmall = base.titleSmall.r(FontWeight.SemiBold, 0f),
+            titleMedium = base.titleMedium.r(FontWeight.SemiBold, 0f).even(),
+            titleSmall = base.titleSmall.r(FontWeight.SemiBold, 0f).even(),
             bodyLarge = base.bodyLarge.r(spacing = 0f),
-            bodyMedium = base.bodyMedium.r(spacing = 0f),
-            bodySmall = base.bodySmall.r(spacing = 0f),
+            bodyMedium = base.bodyMedium.r(spacing = 0f).even(),
+            bodySmall = base.bodySmall.r(spacing = 0f).even(),
             labelLarge = base.labelLarge.r(FontWeight.SemiBold, 0f),
             labelMedium = base.labelMedium.r(FontWeight.Medium, 0f),
             labelSmall = base.labelSmall.r(FontWeight.Normal, 0f),
@@ -312,4 +330,37 @@ private fun OnitTheme(colors: ColorScheme, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors, typography = typography(), shapes = Shapes) {
         CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
     }
+}
+
+private val UI_WEIGHTS = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black)
+
+/**
+ * Allo with a second font behind it for the letters it doesn't have (Arabic): each letter comes from the first font that has it, so
+ * Latin and digits stay Allo. Compose can't chain two families, so each weight is one Android typeface with the fallback inside.
+ */
+@OptIn(ExperimentalTextApi::class)
+private fun alloWithFallback(extra: String, opsz: Int, round: Int): FontFamily =
+    FontFamily(UI_WEIGHTS.map { FallbackFont(it, extra, opsz, round) })
+
+@OptIn(ExperimentalTextApi::class)
+private class FallbackFont(override val weight: FontWeight, val extra: String, val opsz: Int, val round: Int) :
+    AndroidFont(FontLoadingStrategy.Blocking, FallbackLoader, FontVariation.Settings()) {
+    override val style: FontStyle = FontStyle.Normal
+}
+
+private object FallbackLoader : AndroidFont.TypefaceLoader {
+    override fun loadBlocking(context: Context, font: AndroidFont): Typeface {
+        val f = font as FallbackFont
+        val w = f.weight.weight
+        fun family(path: String, axes: String) = android.graphics.fonts.FontFamily.Builder(
+            android.graphics.fonts.Font.Builder(context.assets, path).setWeight(w).setFontVariationSettings(axes).build(),
+        ).build()
+        return Typeface.CustomFallbackBuilder(family("fonts/allo_hebrew.ttf", "'wght' $w, 'opsz' ${f.opsz}, 'ROND' ${f.round}"))
+            .addCustomFallback(family(f.extra, "'wght' $w"))
+            .setStyle(android.graphics.fonts.FontStyle(w, android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT))
+            .setSystemFallback("sans-serif")
+            .build()
+    }
+
+    override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface = loadBlocking(context, font)
 }

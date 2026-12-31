@@ -132,6 +132,21 @@ class TranslationMaskTest {
     }
 
     @Test
+    fun russianSentencesAreMaskedBeforeTranslatingAndPersianIsLeftAlone() {
+        fun sentence(text: String, src: String) = EditModel(LongArray(10) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
+            .also { it.setSentences(listOf(NewCue(0, 3000, text, "", src, three))) }
+        val m = sentence("Меня зовут Алёна", "ru")
+        m.toggleBleep(m.cues[0].id, 2)
+        val j = m.translationJobs(true)[0]
+        assertEquals("Меня зовут ****" to "", j.pair)
+        assertEquals("ru", j.src)
+        // Persian from an older version: shown and exported as it is, never sent to the translator.
+        val fa = sentence("سلام چطوری رفیق", "fa")
+        assertTrue(fa.translationJobs(true).isEmpty())
+        assertEquals("سلام چطوری رفیق", fa.exportCues(true)[0].he)
+    }
+
+    @Test
     fun aSentenceWithNoTranslationYetIsTranslatedFromItsMaskedText() {
         val m = model(bleep = true, en = "")
         val j = m.translationJobs(true)
@@ -229,5 +244,96 @@ class TranslationMaskTest {
         assertEquals("Hello beautiful world", m.cues[0].en)
         // Nothing cut: it shows.
         assertEquals("Hello beautiful world", model(bleep = false).exportCues(true)[0].en)
+    }
+
+    // ------------------------------------------------------------------ the masked word is gone from the text
+
+    /** "שלום עולם יפה" translated while nothing was bleeped. */
+    private fun translated(): EditModel = model(bleep = false, en = "").also { m ->
+        val j = m.translationJobs(true)[0]
+        m.fillGroup(j.group, "Hello damn beautiful", true, j.source)
+    }
+
+    /** Nothing anywhere shows any of the translation: the video in every mode, both kinds of .srt file and the editor's own frame. */
+    private fun assertHidden(m: EditModel, only: (Cue) -> Boolean = { true }) {
+        for (c in m.cues.filter(only)) assertFalse(m.translationShown(c, true))
+        for (e in (m.exportCues(true) + m.automaticSrtCues()).filter(only)) {
+            assertEquals("", e.otherText)
+            for (lang in listOf(SubLang.BOTH, SubLang.TRANSLATED)) assertEquals(listOf(e.he), e.blocks(lang, emptySet(), translation = true))
+        }
+    }
+
+    @Test
+    fun deletingTheMaskedSubtitleDoesNotBringAnOldTranslationBack() {
+        val m = translated()
+        m.regroup(SplitRule(words = 1))
+        val last = m.cues.maxByOrNull { it.startMs }!!
+        m.toggleBleep(last.id, 0)
+        m.deleteCue(last.id)
+        assertEquals(2, m.cues.size)
+        assertHidden(m)
+        // Offered again, from what shows now; kept, and back once nothing is bleeped or the words are to show.
+        val jobs = m.translationJobs(true)
+        assertEquals(1, jobs.size)
+        assertTrue(jobs[0].overwrites)
+        assertEquals("שלום עולם", jobs[0].source)
+        assertTrue(m.cues.all { it.en.isNotBlank() })
+        assertTrue(m.cues.all { m.translationShown(it, false) })
+        m.clearBleeps()
+        assertTrue(m.cues.all { m.translationShown(it, true) })
+    }
+
+    @Test
+    fun deletingTheMaskedWordFromTheTextDoesNotBringAnOldTranslationBack() {
+        val m = translated()
+        val c = m.cues[0]
+        m.toggleBleep(c.id, 1)
+        m.editCueTexts(c.id, "שלום יפה", c.otherText)
+        assertHidden(m)
+        assertEquals("שלום יפה", m.translationJobs(true).single().source)
+    }
+
+    @Test
+    fun translatingAnotherLineLeavesTheStaleOneHidden() {
+        val m = model(bleep = false, en = "")
+        m.setSentences(listOf(NewCue(0, 3000, "שלום עולם יפה", "", "he", three), NewCue(4000, 5000, "להתראות", "", "he", null)))
+        val (first, second) = m.cues.sortedBy { it.startMs }
+        val j = m.translationJobs(true).first { it.group == first.group }
+        m.fillGroup(j.group, "Hello damn beautiful", true, j.source)
+        m.toggleBleep(first.id, 1)
+        m.editCueTexts(first.id, "שלום יפה", first.otherText)
+        val other = m.translationJobs(true).first { it.group == second.group }
+        assertTrue(m.fillIfUnchanged(other, "Bye", true))
+        assertHidden(m) { it.startMs == 0L }
+        assertTrue(m.translationShown(second, true))
+        assertEquals("Bye", m.exportCues(true)[1].en)
+        assertEquals(1, m.translationJobs(true).size)
+    }
+
+    @Test
+    fun aTranslationWithNoSourceIsHiddenWhereverTheBleepIs() {
+        val m = model(bleep = false)
+        // One made by hand (as an old project's), in a sentence of its own.
+        m.setSentences(listOf(NewCue(0, 3000, "שלום עולם יפה", "", "he", three), NewCue(4000, 5000, "להתראות", "Goodbye", "he", null)))
+        val (first, second) = m.cues.sortedBy { it.startMs }
+        assertNull(second.trm)
+        assertTrue(m.translationShown(second, true))
+        m.toggleBleep(first.id, 1)
+        assertHidden(m) { it.startMs == 4000L }
+        // The bleeped word is then in no subtitle at all: the sound still has its bleep, and nothing changes.
+        m.deleteCue(first.id)
+        assertTrue(m.bleeps.isNotEmpty())
+        assertHidden(m)
+        assertTrue(m.translationJobs(true).single().overwrites)
+    }
+
+    @Test
+    fun mergedSentencesAreTranslatedAgainInABleepedVideo() {
+        val m = model(bleep = false)
+        m.setSentences(listOf(NewCue(0, 3000, "שלום עולם יפה", "", "he", three), NewCue(3000, 4000, "להתראות", "", "he", null), NewCue(5000, 6000, "מילה", "", "he", null)))
+        for (j in m.translationJobs(true)) m.fillGroup(j.group, "x y z", true, j.source)
+        m.toggleBleep(m.cues.minByOrNull { it.startMs }!!.id, 0)
+        m.mergeWithNext(m.cues.minByOrNull { it.startMs }!!.id)
+        assertHidden(m) { it.startMs == 0L }
     }
 }

@@ -58,7 +58,7 @@ const [, , url, video, out] = process.argv
       run: document.querySelector('.rerun-run')?.textContent,
     }))
     console.log('sheet:', JSON.stringify(sheet))
-    if (sheet.title !== 'זהה פנים שוב' || sheet.modes.length !== 4 || !sheet.slider || sheet.run !== 'הרץ') fail('the sheet')
+    if (sheet.title !== 'זהה פנים שוב' || sheet.modes.length !== 4 || !sheet.slider || sheet.run !== 'זהה') fail('the sheet')
     if (sheet.modes.find((m) => m[1] === 'true')?.[0] !== 'רגיל') fail('the sheet starts on the detection the video had')
     for (const m of ['fast', 'selfie']) {
       await p.click(`.rerun-sheet .detect-mode .mode-${m}`)
@@ -86,8 +86,23 @@ const [, , url, video, out] = process.argv
     console.log('before a re-run:', JSON.stringify(base))
 
     // ---- Run -> the question (Add is first and recommended; Replace warns) -> Add, not remembered
+    // A press in the question's first moments does not tick its box, by the label or on the box itself; a later one does.
+    await p.evaluate(() => {
+      const o = new MutationObserver(() => {
+        const box = document.querySelector('.rerun-remember input')
+        if (!box) return
+        o.disconnect()
+        window.__early = [document.querySelector('.rerun-remember span'), box].map((e) => { e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); return box.checked })
+      })
+      o.observe(document.body, { childList: true, subtree: true })
+    })
     await run('normal')
     await p.waitForSelector('.rerun-ask')
+    await p.waitForTimeout(600)
+    const early = await p.evaluate(() => window.__early)
+    if (!early || early.some(Boolean)) fail('an early press ticked the box of a question: ' + JSON.stringify(early))
+    const late = () => p.evaluate(() => { document.querySelector('.rerun-remember span').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); return document.querySelector('.rerun-remember input').checked })
+    if (!(await late()) || (await late())) fail('a later press did not tick and untick the box')
     const ask = await p.evaluate(() => ({
       title: document.querySelector('.rerun-ask .sheet-title')?.textContent,
       sub: document.querySelector('.rerun-ask .muted')?.textContent,
@@ -182,7 +197,7 @@ const [, , url, video, out] = process.argv
     await p.waitForSelector('.remembered-sheet')
     item = await p.evaluate(() => [...document.querySelectorAll('.remembered-item')].map((e) => [e.querySelector('strong').textContent, e.querySelector('.remembered-value').textContent, e.querySelector('button').textContent, document.querySelector('.remembered-clear-all')?.textContent]))
     console.log('remembered (en):', JSON.stringify(item))
-    if (item[0]?.[1] !== 'Replace existing blurs' || item[0][2] !== 'Clear' || item[0][3] !== 'Clear all') fail('the list in English: ' + JSON.stringify(item))
+    if (item[0]?.[1] !== 'Replace existing blurs' || item[0][2] !== 'Ask again' || item[0][3] !== 'Ask again about all') fail('the list in English: ' + JSON.stringify(item))
     await p.screenshot({ path: `${out}/5_remembered_en.png` })
     await p.click('.remembered-clear')
     await p.waitForSelector('.remembered-empty')

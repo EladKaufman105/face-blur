@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { BUILD, VERSION } from '../lib/version'
 import { t } from '../i18n'
 import { BETA } from '../lib/channel'
 import { KEEP, SELFIE_NO_GPU, backendText, deviceLines, fmt, max, min, statsReport, type AnalysisStats, type Series } from '../lib/analysis-stats'
 
-declare const __BUILD__: string
 
 /*
  * The progress screen's stats panel (a tap on the percentage while faces are found): where the
@@ -232,7 +232,7 @@ export function AnalysisStatsPanel({ open, stats, video, percent, elapsed }: { o
 
   const copy = async () => {
     if (!a || !video) return
-    const app = `ONIT Web 2.0 (${__BUILD__}${BETA ? ', beta' : ''})`
+    const app = `ONIT Web ${VERSION} (${BUILD}${BETA && !VERSION.endsWith(' beta') ? ', beta' : ''})`
     await copyText(statsReport(a, { app, device: await deviceLines(), video, elapsedSec: elapsed(), percent }))
     setCopied(true)
   }

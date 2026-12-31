@@ -85,6 +85,8 @@ class LineListTest {
         tap(Tags.line(id))
         tap(Tags.word(0))
         tap(Tags.ACT_BEEP)
+        // A chosen word's actions stand in place of the line's: the word lets go first.
+        tap(Tags.word(0))
         tap(Tags.LINE_DELETE)
         rule.runOnIdle { assertTrue(ctrl.bleepFoldOpen) }
         rule.onNodeWithTag(Tags.orphan(0)).assertExists()
@@ -122,5 +124,16 @@ class LineListTest {
         tap(Tags.LINE_DELETE)
         rule.runOnIdle { assertNull(ctrl.openLineId) }
         rule.onNodeWithTag(Tags.LINE_OPEN).assertDoesNotExist()
+    }
+
+    @Test fun aTapIntoTheTextLetsTheChosenWordGo() {
+        val ctrl = controller()
+        show(ctrl)
+        tap(Tags.line(ctrl.model.cues.minBy { it.startMs }.id))
+        tap(Tags.word(0))
+        rule.onNodeWithTag(Tags.LINE_SPLIT).assertDoesNotExist()
+        tap(Tags.LINE_TEXT)
+        rule.onNodeWithTag(Tags.LINE_SPLIT).assertExists()
+        rule.onNodeWithTag(Tags.ACT_BEEP).assertDoesNotExist()
     }
 }

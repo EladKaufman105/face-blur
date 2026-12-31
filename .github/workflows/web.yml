@@ -92,6 +92,9 @@ jobs:
           ref: ${{ env.SOURCE }}
           path: _app
           persist-credentials: false
+          # History and tags for ci/version.sh; blob:none skips the big data branches' files.
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -105,6 +108,12 @@ jobs:
       - uses: ./.github/actions/apt-install
         with:
           packages: ffmpeg fonts-dejavu-core
+      # The version the site shows in Settings, computed as the app's (web/scripts/site-version.sh).
+      - name: Version
+        working-directory: _app
+        run: |
+          v=$(bash "$GITHUB_WORKSPACE/web/scripts/site-version.sh" "$CHANNEL")
+          echo "ONIT_VERSION=$v" >> "$GITHUB_ENV"
       - name: Build
         working-directory: _app/web
         run: |

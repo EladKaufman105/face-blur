@@ -41,7 +41,7 @@ export function EditorBrand() {
       <button ref={btn} class="icon-btn info-btn" aria-expanded={open} aria-label={t('מידע')} title={t('מידע')} onClick={() => setOpen(!open)}><InfoIcon size={20} /></button>
       {open && (
         <div class="info-pop" role="dialog" aria-label={t('מידע')} tabIndex={-1} ref={pop}>
-          <p class="tag"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
+          <p class="tag"><LockIcon size={14} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
           {BETA && <BetaNote />}
         </div>
       )}

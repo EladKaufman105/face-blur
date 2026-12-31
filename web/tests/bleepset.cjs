@@ -86,18 +86,21 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       if (await p.$(`${set} .orphan-bleeps`)) fail(tag + ': an orphan with every line there')
       await p.click('.clip.open .line-back')
       const srt = async () => {
+        await p.click('.panel-head [data-sub=make]')
         const d = p.waitForEvent('download')
         await p.click('.srt-save')
         if (await p.$('.srt-ask')) fail(tag + ': the SRT asked about a bleeped word that may show')
         const f = await d
         const path = `${out}/${tag}-${Date.now()}.srt`
         await f.saveAs(path)
+        await p.click('.panel-head [data-sub=list]')
         return fs.readFileSync(path, 'utf8')
       }
       let s = await srt()
       if (s.includes('לכולם') || !s.includes('****')) fail(tag + ': the bleeped word is in the SRT: ' + s)
       // the setting reaches the SRT: showing the words asks first (a shown word is never saved silently)
       await p.click(`${set} .mask-subs .switch`)
+      await p.click('.panel-head [data-sub=make]')
       await p.waitForSelector('.srt-save:has-text("SRT")')
       let asked = false
       p.once('download', () => { asked = true })
@@ -105,6 +108,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.waitForSelector('.srt-ask')
       if (asked) fail(tag + ': the SRT with the bleeped word was saved without asking')
       await p.click('.srt-ask-no')
+      await p.click('.panel-head [data-sub=list]')
       await p.click(`${set} .mask-subs .switch`)
       s = await srt()
       if (s.includes('לכולם')) fail(tag + ': the word is back in the SRT after hiding it again')

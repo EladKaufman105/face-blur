@@ -65,7 +65,7 @@ const fail = (m) => { throw new Error(m) }
       if (!['ok', 'check'].includes(await F.blurState(p))) fail(`${tag}: after a detection: ${await F.blurState(p)}`)
       await F.openFaces(p)
       const fold = await p.textContent('.look-fold > summary .more-title')
-      if (fold !== 'מראה: סגנון, עוצמה וגודל') fail(`${tag}: the fold's title: ${fold}`)
+      if (fold !== 'עיצוב הטשטוש') fail(`${tag}: the fold's title: ${fold}`)
       await p.$eval('.tl-face:not(.manual)', (e) => e.click())
       await p.waitForSelector('.ctx-bar .ctx-strength input', { state: 'attached', timeout: 10000 })
       await p.$eval('.ctx-bar .ctx-strength input', (e) => { e.value = '0.25'; e.dispatchEvent(new Event('input', { bubbles: true })) })
