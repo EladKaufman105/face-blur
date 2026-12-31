@@ -5,6 +5,7 @@ import type { Aspect } from '../lib/camera'
 import { TaskPointer } from './StatusStrip'
 import { RefreshIcon } from './icons'
 import { ActionItem, PanelActions, PanelPrimary } from './PanelButtons'
+import { AmountRow, fitSeg } from './controls'
 
 /** A long job over the whole video (finding the people, measuring the camera): how far, and to stop it. */
 export type PictureBusy = { what: 'people' | 'motion'; progress: number } | null
@@ -27,56 +28,54 @@ export function BackgroundCard(p: { bg: Background; onChange: (b: Background) =>
   return (
     <section class="card picture">
       <h3 class="section-title">{t('רקע\u200E')}</h3>
-      <h4 class="caption">{t('מה נשאר בתמונה')}</h4>
-      <div class="seg bg-key" role="radiogroup">
-        {([['person', 'אנשים'], ['green', 'מסך ירוק'], ['blue', 'מסך כחול']] as [BgKey, string][]).map(([k, label]) => (
-          <button class={b.key === k ? 'on' : ''} role="radio" aria-checked={b.key === k} onClick={() => set({ key: k })}>{t(label)}</button>
-        ))}
-      </div>
-      {b.key === 'person' ? (
-        p.template ? (
-          <p class="small muted" style="margin:0">{t('הרקע מוחלף אחרי שהאנשים בסרטון מזוהים (שלב נוסף בעיבוד).')}</p>
-        ) : people ? (
-          <Progress />
-        ) : !p.masksReady ? (
-          <>
-            <p class="small muted" style="margin:0">{t('קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר.')}</p>
-            <PanelPrimary cls="find-people" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה אנשים')}</PanelPrimary>
-          </>
-        ) : (
-          <PanelActions>
-            <ActionItem cls="find-people-again" icon={<RefreshIcon size={22} />} label={t('זהה שוב')} note={t('האנשים זוהו בכל הסרטון')} noteCls="people-ready" disabled={!!p.busy} onClick={p.onFindPeople} />
-          </PanelActions>
-        )
-      ) : (
-        <div class="slider-row">
-          <label>{t('רגישות')}</label>
-          <input type="range" min={0} max={1} step={0.01} value={b.tolerance} onInput={(e) => set({ tolerance: Number((e.currentTarget as HTMLInputElement).value) })} />
-        </div>
-      )}
-      <h4 class="caption">{t('מה מאחור')}</h4>
-      <div class="seg seg4 bg-fill" role="radiogroup">
-        {([['none', 'ללא'], ['blur', 'טשטוש'], ['color', 'צבע'], ['image', 'תמונה']] as [BgFill, string][]).map(([f, label]) => (
-          <button class={b.fill === f ? 'on' : ''} role="radio" aria-checked={b.fill === f} onClick={() => (f === 'image' && !b.image ? pick() : set({ fill: f }))}>{t(label)}</button>
-        ))}
-      </div>
-      {b.fill === 'color' && (
-        <div class="swatches">
-          {BG_COLORS.map((c) => (
-            <button class={'swatch' + (b.color === c ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />
+      <div class="mcard"><div class="mblock">
+        <h4 class="caption">{t('מה נשאר בתמונה')}</h4>
+        <div ref={fitSeg} class="seg bg-key" role="radiogroup">
+          {([['person', 'אנשים'], ['green', 'מסך ירוק'], ['blue', 'מסך כחול']] as [BgKey, string][]).map(([k, label]) => (
+            <button class={b.key === k ? 'on' : ''} role="radio" aria-checked={b.key === k} onClick={() => set({ key: k })}>{t(label)}</button>
           ))}
-          <label class="swatch custom" title={t('צבע אחר')}>
-            <input type="color" value={b.color} onInput={(e) => set({ color: (e.currentTarget as HTMLInputElement).value })} />
-          </label>
         </div>
-      )}
+        {b.key !== 'person' ? (
+          <AmountRow label={t('רגישות')} value={<bdi dir="ltr">{Math.round(b.tolerance * 100)}%</bdi>}>
+            <input type="range" min={0} max={1} step={0.01} value={b.tolerance} aria-label={t('רגישות')} onInput={(e) => set({ tolerance: Number((e.currentTarget as HTMLInputElement).value) })} />
+          </AmountRow>
+        ) : p.template ? (
+          <p class="small muted">{t('הרקע מוחלף אחרי שהאנשים בסרטון מזוהים (שלב נוסף בעיבוד).')}</p>
+        ) : !people && !p.masksReady ? (
+          <p class="small muted">{t('קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר.')}</p>
+        ) : null}
+      </div></div>
+      {b.key === 'person' && !p.template && (people ? <Progress /> : !p.masksReady ? <PanelPrimary cls="find-people" disabled={!!p.busy} onClick={p.onFindPeople}>{t('זהה אנשים')}</PanelPrimary> : null)}
+      <div class="mcard"><div class="mblock">
+        <h4 class="caption">{t('מה מאחור')}</h4>
+        <div ref={fitSeg} class="seg seg4 bg-fill" role="radiogroup">
+          {([['none', 'בלי'], ['blur', 'טשטוש'], ['color', 'צבע'], ['image', 'תמונה']] as [BgFill, string][]).map(([f, label]) => (
+            <button class={b.fill === f ? 'on' : ''} role="radio" aria-checked={b.fill === f} onClick={() => (f === 'image' && !b.image ? pick() : set({ fill: f }))}>{t(label)}</button>
+          ))}
+        </div>
+        {b.fill === 'color' && (
+          <div class="swatches">
+            {BG_COLORS.map((c) => (
+              <button class={'swatch' + (b.color === c ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />
+            ))}
+            <label class="swatch custom" title={t('צבע אחר')}>
+              <input type="color" value={b.color} onInput={(e) => set({ color: (e.currentTarget as HTMLInputElement).value })} />
+            </label>
+          </div>
+        )}
+        {b.key === 'person' && b.fill !== 'none' && !p.masksReady && !people && !p.template && (
+          <p class="small" style="color:#e5484d">{t('הרקע יוחלף אחרי שהאנשים יזוהו.')}</p>
+        )}
+      </div></div>
       {b.fill === 'image' && b.image && (
         <PanelActions>
           <ActionItem cls="bg-replace" icon={<img class="bg-thumb" src={b.image} alt="" />} label={t('החלף תמונה')} onClick={pick} />
         </PanelActions>
       )}
-      {b.key === 'person' && b.fill !== 'none' && !p.masksReady && !people && !p.template && (
-        <p class="small" style="margin:0;color:#e5484d">{t('הרקע יוחלף אחרי שהאנשים יזוהו.')}</p>
+      {b.key === 'person' && !p.template && !people && p.masksReady && (
+        <PanelActions>
+          <ActionItem cls="find-people-again" icon={<RefreshIcon size={22} />} label={t('זהה שוב')} note={t('האנשים זוהו בכל הסרטון')} noteCls="people-ready" disabled={!!p.busy} onClick={p.onFindPeople} />
+        </PanelActions>
       )}
       <input
         ref={input}
@@ -117,7 +116,8 @@ export function FrameCard({ aspect, onChange, hasFaces }: { aspect: Aspect; onCh
   return (
     <section class="card picture">
       <h3 class="section-title">{t('פורמט')}</h3>
-      <div class="seg seg4 frame-aspect" role="radiogroup">
+      <div class="mcard"><div class="mblock">
+      <div ref={fitSeg} class="seg seg4 frame-aspect" role="radiogroup">
         {([['original', t('מקור')], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5']] as [Aspect, string][]).map(([a, label]) => (
           <button class={aspect === a ? 'on' : ''} role="radio" aria-checked={aspect === a} onClick={() => onChange(a)}><bdi dir="ltr">{label}</bdi></button>
         ))}
@@ -125,6 +125,7 @@ export function FrameCard({ aspect, onChange, hasFaces }: { aspect: Aspect; onCh
       <p class="small muted" style="margin:0">
         {aspect === 'original' ? t('הסרטון יישמר בצורה המקורית שלו.') : hasFaces ? t('המסגרת עוקבת אחרי הפנים, כמו צלם. רואים אותה על הסרטון.') : t('בלי פנים שזוהו המסגרת נשארת באמצע. אפשר לזהות פנים בקבוצת הפנים.')}
       </p>
+      </div></div>
     </section>
   )
 }
@@ -135,7 +136,8 @@ export function StabilizeCard({ level, onLevel, busy, zoom, onCancel }: { level:
   return (
     <section class="card picture">
       <h3 class="section-title">{t('ייצוב')}</h3>
-      <div class="seg seg4 stabilize" role="radiogroup">
+      <div class="mcard"><div class="mblock">
+      <div ref={fitSeg} class="seg seg4 stabilize" role="radiogroup">
         {[t('כבוי'), t('קל'), t('בינוני'), t('חזק')].map((label, k) => (
           <button class={level === k ? 'on' : ''} role="radio" aria-checked={level === k} disabled={!!busy && !motion} onClick={() => onLevel(k)}>{label}</button>
         ))}
@@ -149,6 +151,7 @@ export function StabilizeCard({ level, onLevel, busy, zoom, onCancel }: { level:
       ) : (
         <p class="small muted" style="margin:0">{t('קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים.')}</p>
       )}
+      </div></div>
     </section>
   )
 }

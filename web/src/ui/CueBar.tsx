@@ -1,8 +1,9 @@
-import { canTranslate } from '../lib/translate'
 import { useEffect, useRef } from 'preact/hooks'
 import { t } from '../i18n'
 import { MAX_SPEAKERS } from '../lib/speakers'
-import type { Cue } from '../lib/subtitles'
+import { tokensOf, type Cue } from '../lib/subtitles'
+import type { HiddenKind } from '../lib/linetranslate'
+import { TrHidden, TrLabel, type LineState } from './LineTranslate'
 import { CloseIcon, CutIcon, DeleteIcon, EditIcon, EndHereIcon, MergeIcon, StartHereIcon } from './icons'
 import { SpeakerDot } from './Speakers'
 import { CtxActs } from './CtxActs'
@@ -24,8 +25,14 @@ type Props = {
   speakers: number
   /** A bleeped word of it is in none of its words' places in the text: it may show. */
   warn?: boolean
-  /** Its translation is hidden in the video (it could give a bleeped word away). */
-  trHidden?: boolean
+  /** Why its translation is hidden in the video (it could give a bleeped word away); null: it isn't. */
+  trHidden?: HiddenKind | null
+  /** Its "Translate" button. */
+  trState: LineState
+  onTranslate: () => void
+  onApprove: () => void
+  /** Split before the word at this character of the text. */
+  onSplitAt: (at: number) => void
   color: string
   chosen?: string[]
   onStart: () => void
@@ -51,36 +58,62 @@ export function stamp(sec: number): string {
   return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`
 }
 
-type FieldsProps = Pick<Props, 'cue' | 'hasTranslation' | 'speakers' | 'warn' | 'trHidden' | 'color' | 'chosen' | 'onText' | 'onTranslation' | 'onSpeaker' | 'hasPrev' | 'hasNext' | 'onMergePrev' | 'onMergeNext'>
+type FieldsProps = Pick<Props, 'cue' | 'hasTranslation' | 'speakers' | 'warn' | 'trHidden' | 'trState' | 'onTranslate' | 'onApprove' | 'onSplitAt' | 'color' | 'chosen' | 'onText' | 'onTranslation' | 'onSpeaker' | 'hasPrev' | 'hasNext' | 'onMergePrev' | 'onMergeNext'>
+
+/** [brief]: the times alone (the phone sheet's title row has no room for the length). */
+function CueTimes({ cue: c, brief }: { cue: Cue; brief?: boolean }) {
+  return (
+    <>
+      <strong class="cue-times num" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</strong>
+      {!brief && <span class="small muted num" dir="ltr">{t('%s שנ׳', (c.end - c.start).toFixed(1))}</span>}
+    </>
+  )
+}
 
 /** The subtitle's properties, as the app's: its text, translation, speaker and times, and merging with the one before or after it. */
-function CueFields(p: FieldsProps & { cls: string; children?: any }) {
+function CueFields(p: FieldsProps & { cls: string; noTimes?: boolean; children?: any }) {
   const c = p.cue
+  const tokens = tokensOf(c.text)
   return (
     <div class={'cue-props ' + p.cls}>
+      <div class="mcard"><div class="mblock">
       <label class="cue-field">
         <span class="small muted">{t('טקסט')}</span>
         <textarea class="cue-text cue-prop-text" dir="auto" rows={2} value={c.text} onInput={(e) => p.onText((e.currentTarget as HTMLTextAreaElement).value)} />
       </label>
       {(c.tr !== undefined || p.hasTranslation) && (
-        <label class="cue-field">
-          <span class="small muted">{t('תרגום')}</span>
-          <textarea class="cue-text cue-prop-tr" dir="auto" rows={2} value={c.tr ?? ''} onInput={(e) => p.onTranslation((e.currentTarget as HTMLTextAreaElement).value)} />
-        </label>
+        <div class="cue-field">
+          <TrLabel state={p.trState} onTranslate={p.onTranslate} />
+          <textarea class="cue-text cue-prop-tr" dir="auto" rows={2} aria-label={t('תרגום')} value={c.tr ?? ''} onInput={(e) => p.onTranslation((e.currentTarget as HTMLTextAreaElement).value)} />
+        </div>
       )}
       {p.warn && <p class="small cue-mask-warn" role="alert" style="margin:0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>}
-      {p.trHidden && <p class="small muted cue-tr-hidden" style="margin:0">{canTranslate() ? t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.') : t('התרגום לא מוצג, כי בסרטון יש מילה מצופצפת.')}</p>}
-      <div class="row cue-prop-row">
-        {p.speakers > 0 && (
-          <>
-            <span class="small">{t('דובר')}</span>
-            <SpeakerDot speaker={c.speaker} color={p.color} chosen={p.chosen} max={Math.min(MAX_SPEAKERS, p.speakers + 1)} onChange={p.onSpeaker} />
-          </>
-        )}
-        <div class="grow" />
-        <strong class="cue-times num" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</strong>
-        <span class="small muted num" dir="ltr">{t('%s שנ׳', (c.end - c.start).toFixed(1))}</span>
-      </div>
+      {p.trHidden && <TrHidden boxed kind={p.trHidden} onApprove={p.onApprove} />}
+      </div></div>
+      {(p.speakers > 0 || !p.noTimes) && (
+        <div class="row cue-prop-row">
+          {p.speakers > 0 && (
+            <>
+              <span class="small">{t('דובר')}</span>
+              <SpeakerDot speaker={c.speaker} color={p.color} chosen={p.chosen} max={Math.min(MAX_SPEAKERS, p.speakers + 1)} onChange={p.onSpeaker} />
+            </>
+          )}
+          {!p.noTimes && (
+            <>
+              <div class="grow" />
+              <CueTimes cue={c} />
+            </>
+          )}
+        </div>
+      )}
+      {tokens.length > 1 && (
+        <div class="cue-split-card">
+          <span class="small muted">{t('פיצול: הקש על המילה שתתחיל כתובית חדשה')}</span>
+          <div class="cue-split-words" dir="auto">
+            {tokens.map((w, k) => <button type="button" class="cue-split-word" disabled={k === 0} onClick={() => p.onSplitAt(w.i)}>{w.t}</button>)}
+          </div>
+        </div>
+      )}
       {p.children}
       <div class="p-pair cue-merge-row">
         <button class="btn tonal cue-merge-prev" disabled={!p.hasPrev} onClick={p.onMergePrev}>{t('מזג עם הקודמת')}</button>
@@ -129,7 +162,7 @@ export function CueBar(p: Props) {
   )
   // (The label on the button is the short one, the whole is its name for a screen reader and its tooltip.)
   const merge = p.hasNext ? t('מזג עם הבאה') : t('מזג עם הקודמת')
-  const props = <CueFields {...p} cls={p.sheet ? 'in-sheet' : ''} />
+  const props = <CueFields {...p} cls={p.sheet ? 'in-sheet' : ''} noTimes={p.sheet} />
   // A phone's sheet: closed with Esc as well, and the text field is where the focus goes.
   const field = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -142,9 +175,8 @@ export function CueBar(p: Props) {
   return (
     <>
       <div class="ctx-bar cue-bar" role="toolbar" aria-label={t('כתובית')}>
-        <span class="ctx-color" style="background:var(--amber)" />
         <div class="ctx-name cue-name">
-          <strong class="small">{t('כתובית')}</strong>
+          <strong style="color:var(--c-subs)" class="small">{t('כתובית')}</strong>
           <span class="small muted num cue-bar-times" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</span>
         </div>
         <CtxActs>
@@ -161,8 +193,9 @@ export function CueBar(p: Props) {
       {p.open && p.sheet && (
         <div class="sheet-back cue-sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onOpen(false) }}>
           <div class="sheet cue-sheet" role="dialog" aria-modal="true" aria-label={t('עריכת כתובית')} ref={field}>
-            <div class="row">
+            <div class="row cue-sheet-head">
               <h3 class="section-title grow" style="margin:0">{t('עריכת כתובית')}</h3>
+              <CueTimes cue={c} brief />
               <button class="icon-btn" aria-label={t('סגור')} onClick={() => p.onOpen(false)}><CloseIcon size={20} /></button>
             </div>
             <div class="sheet-body">

@@ -2,6 +2,10 @@ package com.elad.faceblur.models
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +31,7 @@ import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.ui.FaceBlurTheme
 import com.elad.faceblur.ui.MainScreen
 import com.elad.faceblur.ui.ModelsIntroSheet
-import com.elad.faceblur.ui.ModelsSettingsSheet
+import com.elad.faceblur.ui.ModelsSettingsContent
 import com.elad.faceblur.ui.Tags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -210,7 +214,7 @@ class ModelGateTest {
         inst.runOnMainSync { vm.closeEditor() }
     }
 
-    /** The first-launch sheet and Settings › Models (nothing is downloaded: no button that downloads is tapped). */
+    /** The first-launch sheet and Settings › Models's page (nothing is downloaded: no button that downloads is tapped). */
     @Test
     fun sheets() {
         ModelSeed.install()
@@ -221,7 +225,7 @@ class ModelGateTest {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     when (which) {
                         0 -> ModelsIntroSheet(onDismiss = {})
-                        else -> ModelsSettingsSheet(onDismiss = {})
+                        else -> Column(Modifier.verticalScroll(rememberScrollState())) { ModelsSettingsContent() }
                     }
                 }
             }

@@ -63,6 +63,8 @@ case "${1:?shard}" in
     node tests/fusion.cjs   # 1
     # Holes in the blur: a face lost for a moment is bridged, never over a hard cut, out through the edge or into another face; the suspected holes the notice tells; a stage's lights are not a cut (the app's HolesTest and iOS read the same vectors; pure, no browser).
     node tests/holes.cjs   # 1
+    # The export sheet's line about the faces: on how many the blur is on and off (partly off counts as off, cut out, by hand; the app's ExportFacesTest; pure, no browser).
+    node tests/exportfaces.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
     node tests/hybrid.cjs   # 1
     # Face re-identification's pure parts: tracks that are one person grouped by their face embeddings (the vectors the app's FaceReidTest reads too), never when they share a frame, every group pairwise alike, grouping only relabels (no track loses a frame, the blur's coverage never shrinks), the alignment onto SFace's template, the choice of crops, splitting and merging people by hand (pure, no browser).
@@ -80,6 +82,10 @@ case "${1:?shard}" in
     # A bleep over a word covers it by the recognizer's token-level DTW times (the app's DtwSpanTest checks the same vectors: DTW times and by-ear marks of 16 words, numbers only; pure, no browser).
     node tests/dtwspan.cjs   # 1
     node tests/cutsrt.cjs   # 1
+    # "Translate" for one subtitle and "I checked, show it": when a translation shows with and without a bleep, every way an approval becomes void, projects saved before it, the masked text only to the translator (pure, no browser).
+    node tests/linetranslate.cjs   # 1
+    # The translations when the bleeps change: brought back, made again from the masked text, or checked; hidden meanwhile (pure, no browser).
+    node tests/retranslate.cjs   # 1
     # What each export quality really gives: bitrate, size, "no difference" (the app's QualityEstimateTest has the same cases; pure, no browser).
     node tests/quality.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
@@ -105,6 +111,8 @@ case "${1:?shard}" in
     node tests/keyboard.cjs   # 1
     # The subtitle guards (a loop of a word or a phrase cut, a stuck window and the stock lines made up for silence dropped, normal sentences untouched) and the sound's resampler (a windowed sinc: tones in the band keep their level, tones above 8 kHz vanish, chunks equal the whole) (pure, no browser).
     node tests/resample.cjs   # 1
+    # The hidden game's rules, seeded: a fallen face and a touched dog or cat cost a life, a fast finger's whole segment hits, the streak's bonus, the difficulty curve, the magic cube, five taps to open, never more than three white flashes a second (none with less motion).
+    node tests/egg.cjs   # 1
     # Extended detection's tiled fine pass for small, distant faces (the plan: every pixel in a tile at the frame's own size, none over 640 px, overlap on the seams; flat tiles; a tile's faces back in the frame, seam boxes dropped; the tiles only ever add detections, never change a default box) (pure, no browser).
     node tests/tiles.cjs   # 1
     # The batch's time estimate by detection mode: Extended's tiles make its analysis several times slower, so each mode (Normal, Extended, Fast, Selfie) learns its own speed on this device (pure, no browser).
@@ -158,6 +166,8 @@ case "${1:?shard}" in
     t blurwanted.cjs "$U" $S/walk.mp4 $R/blurwanted   # ~160
     # A blurred or pixelated face has no ring of the original background when a background effect is on (a green screen keyed out, the people's mask): the faces are drawn from the frame with its new background, as the app does; no background: the same pixels as before; the export's canvas the same. Synthetic frame, the renderer run directly (no clip, no server).
     t ringbg.cjs $R/ringbg   # ~25
+    # The hidden game: five taps on the version in Settings open it (none of its files asked for before), a round played and lost, Escape, X and Back close it and leave Settings exactly as it was (he on a phone, en on a wide screen with less motion).
+    t egggame.cjs "$U" $R/egggame   # ~40, measured locally
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.
@@ -198,6 +208,10 @@ case "${1:?shard}" in
     t parity.cjs "$U" $S/speech_two.mp4 $R/parity ../app/src/main/assets/fonts/heebo.ttf   # 54
     # Subtitles on a phone (390 px): the one button on the first screen, the looks as drawn cards, one tap applies one, a subtitle edited where it is, 44 px targets. No model.
     t subsmobile.cjs "$U0" $S/speech_two.mp4 $R/subsmobile   # 10
+    # "Translate" for one subtitle and "I checked, show it" on a phone: both languages typed by hand, the button, a bleep, approvals and what voids them; the note and the .srt each time. No model, a stubbed translator.
+    t linetranslate-ui.cjs "$U0" $S/speech_two.mp4 $R/linetranslate   # [~20]
+    # The bleeped line translated again by itself, the typed one checked, undo, and a project reopened meanwhile. Stubbed translator.
+    t retranslate-ui.cjs "$U0" $S/speech_two.mp4 $R/retranslate   # [~60]
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
@@ -244,6 +258,8 @@ case "${1:?shard}" in
     t maskwarn.cjs "$U" $S/speech_two.mp4 $R/maskwarn   # 37
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.
     t srtsave.cjs "$U" $S/speech_two.mp4 $R/srtsave   # 12
+    # A question never takes the second tap of the double tap that opened it (real touch taps: the unmasked SRT, SRT with the masking off, Models' "Delete all"); the keyboard answers at once but not from a held key, and no shortcut reaches the editor under a question.
+    t askguard.cjs "$U1" $S/speech_two.mp4 $R/askguard   # ~120
     # The landing page (/home/): it loads whole, its parts work, its links lead to the editor.
     t home.cjs "http://localhost:4173/" $R/home   # 32
     # The watermark's logo kept between visits and a template's logo shown; the template editor asking before it drops changes, and "Edit" for the chosen template (ready screen, batch); the safe zone's switch, chooser and mock (9:16 only, never in the export); the thin scrubber over a phone's panel; the low-confidence rule.
@@ -363,6 +379,8 @@ case "${1:?shard}" in
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts   # ~280
     # Grouping never blocks or delays the blur (stress_cuts): "Wi-Fi only" on mobile data detects without grouping, every blur there, the export open and no model fetched, the panel says "Grouping into people runs on Wi-Fi", and Wi-Fi coming groups by itself; Cancel while the faces are compared keeps them blurred and ungrouped, opens the export and is not retried.
     t reidwifi.cjs "$U" $R/reidwifi $S/stress_cuts.mp4   # ~200, estimated
+    # The menus' shared controls: segments become chips when a name does not fit, a switch row is one switch, the watermark's number is transparency.
+    t controls.cjs "$U" $S/walk.mp4 $R/controls   # ~20, estimated
     # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the label that the faces are not blurred yet (up to three lines), the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
     t phonefeedback.cjs "$U1" $S/walk.mp4 $S/stress_cuts.mp4 $S/speech_en.mp4 $R/phonefeedback   # ~200, estimated
     # The label over the player while faces are searched for ("not blurred yet") fits the player box, at its top, with a toast, in a short box and in full screen (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.

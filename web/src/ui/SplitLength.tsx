@@ -10,7 +10,7 @@ const CHARS = [10, 15, 20, 25, 32, 42]
 /** The faded width at an edge with more beyond it (.split-row's mask). */
 const FADE = 16
 
-const nameOf = (rule: Split) => rule.chars ? t('עד %d תווים', rule.chars) : !rule.words ? t('משפט שלם') : rule.words === 1 ? t('עד מילה אחת') : t('עד %d מילים', rule.words)
+export const nameOf = (rule: Split) => rule.chars ? t('עד %d תווים', rule.chars) : !rule.words ? t('משפט שלם') : rule.words === 1 ? t('עד מילה אחת') : t('עד %d מילים', rule.words)
 
 export function SplitLength({ split, onPick, byChars, onByChars }: { split: Split; onPick: (rule: Split) => void; byChars: boolean; onByChars: (chars: boolean) => void }) {
   const [open, setOpen] = useState(false)

@@ -19,7 +19,7 @@ demo network -e wifi show -e level 4 -e fully true
 demo network -e mobile hide
 demo notifications -e visible false
 demo status -e volume hide -e bluetooth hide -e location hide -e alarm hide -e mute hide
-timeout 5400 adb shell am instrument -w -e class com.elad.faceblur.StoreShotsTest \
+timeout 5400 adb shell am instrument -w -e storeLang "$STORE_LANG" -e class com.elad.faceblur.StoreShotsTest \
   com.elad.faceblur.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/instrument.txt"
 adb logcat -d -v time | grep -iE "AndroidRuntime|FATAL|TestRunner|faceblur|whisper" | tail -n 600 > "$OUT/logcat.txt"
 adb pull /sdcard/Android/data/com.elad.faceblur/files/store "$OUT/"

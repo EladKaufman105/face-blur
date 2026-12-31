@@ -789,7 +789,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tapping the subtitle on the video opens the line dialog without writing the Properties text field first (`SubsCueStage.tap`): the dialog can load the old text, and a word split can use an offset of the old text (bounds-safe; Undo recovers). [ios] (round 1) — flush before setting `session.editorCueID`.
 - A pending SRT import survives a new, unreadable pick: the panel shows "no subtitles found" with "Replace the subtitles?", and Replace imports the earlier file (the app clears it on every pick, `SrtImport.kt`). [ios] (round 1) — `pendingImport = nil` at the start of `readSrt` and in the failed-read branch of `SubsMakeView.readFile`.
 - The Faces panel keeps its own buttons (All/None, group and merge-by-hand rows, "סיום מיזוג" and its quiet style, the re-run row, find faces, the identity model card). [ios] — move them to `ios/ONIT/UI/PanelButtons.swift`.
-- The line editor's cut/bleep word buttons have no icons and no filled "on" state, the quick bleep chip keeps its old style, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
+- The line editor's cut/bleep word buttons have no icons and no filled "on" state, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
 - `ios/DESIGN.md` still lists `SubsActionRow` (deleted) and its "Buttons" row does not name `PanelPrimaryStyle`, `PanelButtonStyle`, `PanelPair`, `PanelActions`. [ios]
 - No test for the list view's "replace subtitles?" question after an SRT import, nor for the split tab following undo; the new menus were not seen in a screenshot or on a device. [ios]
 
@@ -871,11 +871,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Translation shown and hidden with bleeps (PR #203, review round 3): not fixed in the PR
 
-- No browser test types into a translation box (`Editor.tsx`, `EditorTabs.tsx`): going back to `{ tr }` there would bring back a privacy leak that `splitmask.cjs` (library only) wouldn't catch. [web] — with a stubbed translator, type in both boxes, bleep a word, check the note and the .srt. Do this one first.
-- Without a bleep, an outdated (hidden) translation can show again after its subtitle is joined with one of unknown source (`mergeCues`). [web] — keep a joined `trm` for the no-bleep check only.
-- Where the browser has no translator the note always blames a bleeped word, also when the translation is hidden because the text changed. [web] — word it by whether anything is bleeped.
 - `ios/scripts/make_fixtures_subs_speak_translate.mjs` still calls the web's old signature without `bleeped`, and its cases set only `trm`: a regeneration would test only the no-bleep rule. [ios] — part of the port of the rule (see Privacy).
-- The comment "Stricter than the web app's `trVisible`" (`EditModel.kt`) is out of date: the rule is the same now. [app] — reword.
 
 ## The small speech models' phone trial (PR #202): not fixed in the PR
 
@@ -939,3 +935,75 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `ci/print-shots.py` prints only the first 240 of 311 screenshots. [tests] — raise `MAX_SHEETS` or print by name.
 - `langfirst.cjs` may fail against the dev server (it matches built file names only). [tests]
 - Automatic translation of English speech goes to Hebrew in every UI language. [app, web] (`web/src/lib/translate.ts`, `SubLanguages.target`) — an Arabic or Russian UI should get its own language.
+
+## Translate one line, approval, subtitle dialog (PR #209, review round 1)
+
+- An answer of "Translate" that is dropped (the text or the translation changed meanwhile) says nothing. [app, web] (`EditorController.translateLine`/`translateDraft`, `web/src/ui/LineTranslate.tsx`) — a short note to tap again.
+- The subtitle editor's draft is lost when the process dies or the font size changes, and Back discards it without asking. [app] (`ui/CueEditorDialog.kt`) — keep the draft with `rememberSaveable`, ask before discarding a changed one.
+- The split card shows for a one-word subtitle, where nothing can be split. [app] (`SplitCard`) — show it from two words.
+
+## Translate one line, approval (PR #209, review round 2)
+
+- Some different words count as the same for the approval, as for the masking: `C++`/`C`, `5%`/`5`. [app, web]
+
+## Translations after a bleep
+
+- A "Translate again" of the whole video that is running while a word is bleeped keeps its answers as made from the old text: they are hidden, and not queued again. [app, web] — queue them like the others.
+- The question before an export or a save compares the translations too, so one arriving during the wait asks again. [app] (`edit/MaskGate.kt`)
+- `.clip .btn.tonal` overrides the new button fill. [web] (`styles.css`)
+- No Cancel in the 15 s wait for translations. [web] (`Editor.tsx`)
+- A translator that never answers leaves "מתרגם…" until a reload. [web] (`useRetranslate.ts`)
+- An export returns silently if the sound is still being processed after the wait. [web] (`Editor.tsx`, `startExport`)
+- The question asked again before saving an .srt stays unseen when another tab is open. [web] (`EditorTabs.tsx`)
+- The notice that a bleep hid typed translations has no button to open the first of them. [app, web]
+- "Export" pressed while an .srt waits for translations closes the sheet and says nothing. [web] (`Editor.tsx`)
+- A bleep added during the export's wait is not counted in "not ready". [app, web]
+- The app's automatic translation run is not stopped when the editor closes. [app] (`edit/AutoTranslate.kt`)
+- `CensorShotsTest.narrowWithLargeText` checks little. [app]
+- Joining a sentence that waits after an un-bleep can leave `****` in a video without bleeps. [app]
+- The speed test's time limit for a tap on a long video is too loose to catch a small slowdown. [web] (`tests/retranslate.cjs`)
+- An approved translation of the bleeped line is hidden without a notice after un-bleep and bleep again. [app, web]
+- A video translated again into another language while a word is bleeped: that line can end in the earlier language, with no Translate button. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
+- A line whose spoken text is edited (or that is split) during the first translation of the video ends with no translation and no message; the app says how many. [web]
+- Typing exactly the same translation again while the video is translated does not keep it. [app, web]
+- A word bleeped just before the whole video's answer arrives: the line stays hidden, with its Translate button, and is not translated by itself. [web]
+- Many lines waiting for a new translation at once (after find and replace): choosing their languages is slow, up to seconds for 500 lines in Arabic. [app, web] (`useRetranslate.ts`, `linetranslate.ts` `lineTarget`; `edit/AutoTranslate.kt` `review`)
+- "Replace all" in the spoken text makes a translation count as edited by hand, so a bleep elsewhere hides it instead of translating it again. [app] (`EditModel.replaceAll`)
+- After an un-bleep, an older typed translation that comes back hidden is not counted in the notice. [app, web]
+- A sentence with a cleared translation in one of its parts is not translated again when a bleep elsewhere hides it. [app] (`EditModel.kt`, `older`)
+- A translation approved while it still has `****` is hidden without a notice when the last bleep is removed. [app]
+- Empty translation fields ("add by hand") deleted while the video is being translated come back with the answer. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
+
+## Menu cards (PR #213)
+
+- The export footer is a little taller with boxed notes, so `FOOTER_SHARE` switches to scrolling the whole sheet slightly sooner on small screens or with large text. [app]
+- The "find faces again" sheet is a little taller as cards. [web]
+- `CardsShotsTest`'s template check compares the visible height of "Apply" with its own height, so a squeezed button would pass: also ask for at least 48 dp. [app]
+- Faces with the detection settings open and selfie chosen without its model: the download card sits between the types and the selfie warning. Put it after the warning, as in "run again". [app]
+- The Russian add-mode hint reads clipped: "Можно и номера машин" is better than "И номера машин". [app, web]
+- The word "כתובית" in the subtitle bar sits about 4 px closer to the edge than the names in the blur and cut bars. [web] (`styles.css`, `.ctx-bar > strong`)
+
+## Hidden mini game (PR #212, review)
+
+- Keyboard focus can leave the game while it is open. [both] (from #212) — keep focus inside it: a focus trap on the web, and in the app no focus for what is under it.
+- The end card is cut on screens under about 320 px high. [web] (from #212) — let the panel scroll, or shrink it by height.
+- Repeated taps on the version before the game's chunk arrives can open it twice. [web] (from #212) — ignore taps while the chunk is loading.
+- Not tested: ON_STOP pausing, the SoundPool's release, a long press on the version opening the speed test, and the capture flag after closing while the page is pictured. [app] (from #212) — add them to `EggShotsTest`.
+- The iOS app has no hidden game, and seven taps on its version still open the speed test. [ios] (from #212) — port the game, or move the speed test to a long press there too.
+- The game: the browser's Forward button counts as Back (it closes a paused game), and playing after it can leave one extra Back step. [web] (`ui/egg/game.ts`, `pop`)
+- The game: "Another round" may show the pause card for one frame. [app] (`ui/egg/EggScreen.kt`, `carded`)
+
+## Subtitle menus in cards (PR #215)
+
+- "Complete translation" on a video spoken in two languages still sends a line already in the chosen language to the other default (English, or Hebrew for English). [app] (`SubtitleEngine.translateLines` with a target) — leave such a line out.
+- The template editor's subtitle style is opened by a hand-made row, not a `Fold`. [app] (`ui/TemplateEditor.kt`, `SubsEdit`, from #213) — use `Fold`.
+- On a tablet the side panel closes with an X where the phone's sheet says "סיום". [web] — one word for both.
+- The browser's Back button in Settings > Models or Templates, and in most questions, leaves the site: only the project-delete question is closed by it. [web] (from #214) — give the pages and `AskSheet` their own history entry.
+- After a failed release (`build.yml` on `main`) the site, deployed beside it, shows the version that was about to be released until the next deploy. [web] (from #214, `web/scripts/site-version.sh`) — deploy it after the tag exists, or take only released tags.
+- If a question is replaced while a finger is dragging the sheet, the sheet may stay half-dragged until the next touch. [app]
+
+## Shorter export sheet
+
+- The export sheet, its faces line and the name "Balanced" are not in the iOS app yet. [ios] — port them; the faces line says only whether the blur is on, as the app's and the web's.
+- The frame's shape changed in Picture does not reset a chosen smaller resolution, as the sheet's own shape chips did: the chips show "source" and the size stored is ignored when the frame has none that big. [app] [web] — reset it where the shape is chosen.
+- The export screen's faces line: "off for 1 · 2 places to check" puts two numbers side by side, and with large text the line can break between the number and its word. Give the places a line of their own. [app, web] (`ExportFacesRow`, `ExportSheet.tsx`)

@@ -169,18 +169,30 @@ class StoreShotsTest {
         note("exported $clip")
     }
 
-    /** The words said in clip 2, and their translation into the app's language. */
-    private fun cues(l: Lang) = if (l.name == "AR") listOf(
-        NewCue(980, 3010, "اليوم نتحدث مع داني.", "Today, we're talking with Danny.", "en", null),
-        NewCue(3010, 4480, "هيا نبدأ!", "Let's get started!", "en", null),
-    ) else listOf(
-        NewCue(980, 3010, "Сегодня мы говорим с Дани.", "Today, we're talking with Danny.", "en", null),
-        NewCue(3010, 4480, "Давайте начнём!", "Let's get started!", "en", null),
-    )
+    /** The words said in the clip (3 in Hebrew, 2 in English), and their translation. */
+    private fun cues(l: Lang) = when (l.name) {
+        "HE" -> listOf(
+            NewCue(200, 3100, "היום אנחנו מדברים עם דני.", "Today we're talking with Danny.", "he", null),
+            NewCue(3800, 4700, "בואו נתחיל.", "Let's get started.", "he", null),
+        )
+        "EN" -> listOf(
+            NewCue(980, 3010, "היום אנחנו מדברים עם דני.", "Today, we're talking with Danny.", "en", null),
+            NewCue(3010, 4480, "בואו נתחיל!", "Let's get started!", "en", null),
+        )
+        "AR" -> listOf(
+            NewCue(980, 3010, "اليوم نتحدث مع داني.", "Today, we're talking with Danny.", "en", null),
+            NewCue(3010, 4480, "هيا نبدأ!", "Let's get started!", "en", null),
+        )
+        else -> listOf(
+            NewCue(980, 3010, "Сегодня мы говорим с Дани.", "Today, we're talking with Danny.", "en", null),
+            NewCue(3010, 4480, "Давайте начнём!", "Let's get started!", "en", null),
+        )
+    }
 
     @Test fun shots() {
         rule.mainClock.autoAdvance = false
-        for (l in Lang.entries.filter { it.name in LANGS }) {
+        val only = InstrumentationRegistry.getArguments().getString("storeLang")
+        for (l in Lang.entries.filter { only == null || it.name == only }) {
             lang = l
             step("faces") {
                 val c = open("1")
@@ -193,9 +205,9 @@ class StoreShotsTest {
                 shot("03b-choose-faces", c)
             }
             step("speaking") {
-                val c = open("2")
+                val c = open(if (l == Lang.HE) "3" else "2")
                 faces(c)
-                main { c.changeTranslateTo(l.name.lowercase()); c.model.setSentences(cues(l)); c.refresher() }
+                main { c.changeTranslateTo(when (l) { Lang.HE -> "en"; Lang.EN -> "he"; else -> l.name.lowercase() }); c.model.setSentences(cues(l)); c.refresher() }
                 tap(Tags.group("SUBTITLES"))
                 runCatching { tap("tab.list") }
                 main { vm.changeExport(vm.exportOptions.copy(subs = SubLang.BOTH)) }
@@ -203,8 +215,8 @@ class StoreShotsTest {
                 closeStrip()
                 shot("05-two-languages", c)
                 main { vm.changeExport(vm.exportOptions.copy(subs = SubLang.ORIGINAL)) }
-                val cue = main { c.model.cues.first { it.srcText.contains("Danny") } }
-                val i = cue.srcText.split(" ").indexOfFirst { it.contains("Danny") }
+                val cue = main { c.model.cues.first { it.srcText.contains("Danny") || it.srcText.contains("דני") } }
+                val i = cue.srcText.split(" ").indexOfFirst { it.contains("Danny") || it.contains("דני") }
                 main { note("bleeped=" + c.model.toggleBleep(cue.id, i)); c.refresher() }
                 main { c.deselect() }
                 tap(Tags.group("SOUND"))
@@ -239,9 +251,5 @@ class StoreShotsTest {
     private fun closeStrip() {
         pump(2500)
         note("close strip: " + runCatching { tap(Tags.STATUS_CLOSE) }.isSuccess)
-    }
-
-    private companion object {
-        val LANGS = setOf("RU")
     }
 }

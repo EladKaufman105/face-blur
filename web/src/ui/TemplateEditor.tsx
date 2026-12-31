@@ -1,10 +1,12 @@
+import { AskSheet } from './AskSheet'
 import { DetectControls } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { lang, t } from '../i18n'
 import { type BlurMode } from '../lib/types'
 import { LANGUAGES } from '../lib/subtitles'
-import { canTranslate } from '../lib/translate'
+import { autoTarget, canTranslate, LANG_NAMES, NO_TARGET, targetLang } from '../lib/translate'
+import { savedTarget, saveTarget } from '../lib/translatepref'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { NO_WATERMARK } from '../lib/watermark'
 import { DEFAULT_EXPORT, type ExportCodec } from '../lib/exportopts'
@@ -18,11 +20,12 @@ import { CloseIcon, DeleteIcon, EditIcon } from './icons'
 import { SubStyleCard } from './SubStyleCard'
 import { SplitLength } from './SplitLength'
 import { BackgroundCard, FrameCard, StabilizeCard } from './PictureTab'
-import { CleanupCard, SwitchRow, WatermarkTab } from './EditorTabs'
+import { CleanupCard, WatermarkTab } from './EditorTabs'
 import { TemplatePreview, lastFrame } from './TemplatePreview'
 import { templateLabel } from './TemplatePicker'
 import './templates-en'
 import './home-en'
+import { AmountRow, fitSeg, SwitchRow } from './controls'
 
 const TITLES: Record<TemplateCategory, string> = {
   blur: 'טשטוש פנים', subs: 'כתוביות', voice: 'קול', cuts: 'חיתוכים', background: 'רקע', stabilize: 'ייצוב', export: 'ייצוא וסימן מים',
@@ -40,14 +43,14 @@ const withValue = (list: number[], v: number | undefined, ascending = false) => 
 /** Asks before the user's changes to a built-in look are thrown away (the app's "Restore the original template?"). */
 function RestoreAsk({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
   return (
-    <div class="confirm tpl-restore-ask" role="alertdialog" aria-label={t('לשחזר את התבנית המקורית?')}>
-      <strong class="small">{t('לשחזר את התבנית המקורית?')}</strong>
-      <span class="small">{t('השינויים שעשית ב"%s" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.', name)}</span>
-      <div class="row" style="flex-wrap:wrap">
-        <button class="btn small-btn danger-btn tpl-restore-yes" onClick={onYes}>{t('שחזר')}</button>
-        <button class="btn ghost small-btn tpl-restore-no" onClick={onNo}>{t('ביטול')}</button>
-      </div>
-    </div>
+    <AskSheet
+      cls="tpl-restore-ask"
+      title={t('לשחזר את התבנית המקורית?')}
+      text={t('השינויים שעשית ב"%s" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.', name)}
+      leave={{ text: t('ביטול'), cls: 'tpl-restore-no', onClick: onNo }}
+      go={{ text: t('שחזר'), cls: 'tpl-restore-yes', onClick: onYes }}
+      danger
+    />
   )
 }
 
@@ -65,6 +68,9 @@ type Props = { template: Template; onClose: () => void; /** Saved (or restored t
  * ("include in template") - with the web app's own controls. A built-in look is edited here too
  * (and can be restored); the other templates can be renamed.
  */
+/** The blur area's size as shown: a stored value from outside this slider's range reads as its end (and is not changed). */
+const areaPercent = (padding: number) => Math.min(100, Math.max(0, Math.round((padding - 1.2) / 0.8 * 100)))
+
 export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const [draft, setDraft] = useState<Template>(template)
   const [name, setName] = useState(template.name)
@@ -78,6 +84,13 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const [askRestore, setAskRestore] = useState(false)
   const [splitByChars, setSplitByChars] = useState<boolean | null>(null)
   const dirty = name !== template.name || !sameJson(draft, template)
+  // The template's translation: what it says, or what the old automatic meant for one saved before the language was chosen.
+  // A translation with no language chosen yet, or into the speech's own language, isn't saved (and Save says why).
+  const speech = targetLang(draft.subs?.language)
+  const translateTo = draft.subs?.translateTo ?? autoTarget(speech ?? 'he')
+  const translating = !!draft.subs?.create && !!draft.subs?.translate
+  const untargeted = translating && (draft.subs?.translateTo === NO_TARGET || (speech !== undefined && draft.subs?.translateTo === speech))
+  const saveWhy = untargeted && <p class="small tpl-save-why" role="status" style="margin:0;color:var(--primary)">{draft.subs?.translateTo === NO_TARGET ? t('בחר לאיזו שפה לתרגם.') : t('צריך לבחור שפה אחרת משפת הדיבור.')}</p>
   const leave = useRef<() => void>(() => {})
   leave.current = () => { if (askRestore) setAskRestore(false); else if (askLeave) setAskLeave(false); else if (dirty) setAskLeave(true); else onClose() }
   useEffect(() => {
@@ -158,21 +171,19 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 {!blur.none && (
                   <>
                     <h4 class="caption">{t('סגנון')}</h4>
-                    <div class="seg tpl-mode" role="radiogroup">
+                    <div ref={fitSeg} class="seg tpl-mode" role="radiogroup">
                       {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
                         <button class={blur.mode === m ? 'on' : ''} role="radio" aria-checked={blur.mode === m} onClick={() => patch('blur', { mode: m })}>{modeLabel(m)}</button>
                       ))}
                     </div>
                     {blur.mode !== 'solid' && (
-                      <div class="slider-row">
-                        <label>{t('עוצמה')}</label>
-                        <input type="range" class="tpl-strength" min={0} max={1} step={0.01} value={blur.strength ?? 0.6} onInput={(e) => patch('blur', { strength: Number((e.currentTarget as HTMLInputElement).value) })} />
-                      </div>
+                      <AmountRow label={t('עוצמה')} value={<bdi dir="ltr">{Math.round((blur.strength ?? 0.6) * 100)}%</bdi>}>
+                        <input type="range" class="tpl-strength" min={0} max={1} step={0.01} value={blur.strength ?? 0.6} aria-label={t('עוצמה')} onInput={(e) => patch('blur', { strength: Number((e.currentTarget as HTMLInputElement).value) })} />
+                      </AmountRow>
                     )}
-                    <div class="slider-row">
-                      <label>{t('גודל האזור סביב הפנים')}</label>
-                      <input type="range" min={1.2} max={2} step={0.01} value={blur.padding ?? 1.6} onInput={(e) => patch('blur', { padding: Number((e.currentTarget as HTMLInputElement).value) })} />
-                    </div>
+                    <AmountRow label={t('גודל האזור סביב הפנים')} value={<bdi dir="ltr">{areaPercent(blur.padding ?? 1.6)}%</bdi>}>
+                      <input type="range" min={1.2} max={2} step={0.01} value={blur.padding ?? 1.6} aria-label={t('גודל האזור סביב הפנים')} onInput={(e) => patch('blur', { padding: Number((e.currentTarget as HTMLInputElement).value) })} />
+                    </AmountRow>
                     <DetectControls cls="tpl-detect" value={{ mode: modeOf(!!blur.sensitive, !!blur.fast, !!blur.selfie), sensitivity: blur.sensitivity ?? 0 }} onChange={(d) => d.mode !== modeOf(!!blur.sensitive, !!blur.fast, !!blur.selfie)
                       // selfie is written only when on (as the app's template files): undefined clears it.
                       ? patch('blur', { sensitive: d.mode === 'extended', fast: d.mode === 'fast', selfie: d.mode === 'selfie' ? true : undefined })
@@ -184,7 +195,17 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
             {cat('subs', subs && (
               <>
                 <SwitchRow cls="tpl-create" title={t('ליצור כתוביות אוטומטית')} text={t('זיהוי הדיבור במכשיר, לכל סרטון')} on={!!subs.create} onChange={(on) => patch('subs', { create: on })} />
-                {subs.create && <SwitchRow cls="tpl-translate" title={t('הוסף תרגום')} text={t('אוטומטי: לאנגלית, ודיבור באנגלית לעברית.') + ' ' + (canTranslate() ? t('עברית, אנגלית, ערבית ורוסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).'))} on={!!subs.translate} onChange={(on) => patch('subs', { translate: on, burn: !on && (subs.burn === 'TRANSLATED' || subs.burn === 'BOTH') ? 'ORIGINAL' : subs.burn })} />}
+                {subs.create && <SwitchRow cls="tpl-translate" title={t('הוסף תרגום')} text={canTranslate() ? t('עברית, אנגלית, ערבית ורוסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).')} on={!!subs.translate} onChange={(on) => patch('subs', { translate: on, translateTo: on ? savedTarget() ?? NO_TARGET : undefined, burn: !on && (subs.burn === 'TRANSLATED' || subs.burn === 'BOTH') ? 'ORIGINAL' : subs.burn })} />}
+                {subs.create && subs.translate && (
+                  <>
+                    <h4 class="caption">{t('תרגום ל…')}</h4>
+                    <div ref={fitSeg} class="seg tpl-translate-to" role="radiogroup" aria-label={t('תרגום ל…')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== speech).length}, 1fr)` }}>
+                      {LANG_NAMES.filter(([code]) => code !== speech).map(([code, label]) => (
+                        <button class={translateTo === code ? 'on' : ''} role="radio" aria-checked={translateTo === code} onClick={() => { saveTarget(code); patch('subs', { translateTo: code }) }}>{t(label)}</button>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <h4 class="caption">{t('שפת הדיבור')}</h4>
                 <div class="chips">
                   {chip(subs.language === undefined, t('השפה שבחרתי'), () => setDraft((d) => ({ ...d, subs: { ...d.subs, language: undefined } })))}
@@ -198,16 +219,16 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
                 {subs.create && subs.translate ? (
                   // With a translation, as the app's: what the video shows of it.
-                  <div class="seg tpl-burn" role="radiogroup" style="grid-template-columns:repeat(4,1fr)">
+                  <div ref={fitSeg} class="seg tpl-burn" role="radiogroup" style="grid-template-columns:repeat(4,1fr)">
                     {([['ORIGINAL', 'כמו שנאמר'], ['TRANSLATED', 'תרגום'], ['BOTH', 'שתיהן'], ['NONE', 'בלי']] as [SubLang, string][]).map(([v, label]) => {
                       const on = (subs.burn ?? 'ORIGINAL') === v
                       return <button class={on ? 'on' : ''} role="radio" aria-checked={on} data-burn={v} onClick={() => patch('subs', { burn: v })}>{t(label)}</button>
                     })}
                   </div>
                 ) : (
-                  <div class="seg seg2 tpl-burn" role="radiogroup">
-                    <button class={subs.burn !== 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn !== 'NONE'} onClick={() => patch('subs', { burn: 'ORIGINAL' })}>{t('לצרוב בסרטון')}</button>
-                    <button class={subs.burn === 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn === 'NONE'} onClick={() => patch('subs', { burn: 'NONE' })}>{t('לא לצרוב')}</button>
+                  <div ref={fitSeg} class="seg seg2 tpl-burn" role="radiogroup">
+                    <button class={subs.burn !== 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn !== 'NONE'} onClick={() => patch('subs', { burn: 'ORIGINAL' })}>{t('עם כתוביות')}</button>
+                    <button class={subs.burn === 'NONE' ? 'on' : ''} role="radio" aria-checked={subs.burn === 'NONE'} onClick={() => patch('subs', { burn: 'NONE' })}>{t('בלי')}</button>
                   </div>
                 )}
                 <SwitchRow title={t('שמור גם קובץ כתוביות SRT')} text={t('לפלטפורמות שמציגות כתוביות בעצמן.')} on={!!subs.saveSrt} onChange={(on) => patch('subs', { saveSrt: on })} />
@@ -257,14 +278,14 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                   {withValue(RATES, exp.fps).map((v) => chip((exp.fps ?? 0) === v, v ? `⁦${v} fps⁩` : t('מקור'), () => patch('export', { fps: v })))}
                 </div>
                 <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
-                <div class="seg" role="radiogroup">
+                <div ref={fitSeg} class="seg" role="radiogroup">
                   {QUALITIES.map(([q, label]) => (
                     <button class={(exp.quality ?? 'original') === q ? 'on' : ''} role="radio" aria-checked={(exp.quality ?? 'original') === q} onClick={() => patch('export', { quality: q })}>{t(label)}</button>
                   ))}
                 </div>
-                <QualityNote quality={exp.quality ?? 'original'} kind={(exp.quality ?? 'original') === 'original' && ((exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original') ? 'scaled' : 'plain'} />
+                <QualityNote quality={exp.quality ?? 'original'} scaled={(exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original'} />
                 <h4 class="caption">{t('קידוד')}</h4>
-                <div class="seg" role="radiogroup">
+                <div ref={fitSeg} class="seg" role="radiogroup">
                   {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
                     <button class={(exp.codec ?? 'same') === c ? 'on' : ''} role="radio" aria-checked={(exp.codec ?? 'same') === c} onClick={() => patch('export', { codec: c })}>{label}</button>
                   ))}
@@ -276,31 +297,33 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
           </div>
         </div>
         {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
+        {saveWhy}
         <div class="tpl-foot">
           {edited && <button class="btn tonal tpl-restore" onClick={() => setAskRestore(true)}>{t('שחזר מקור')}</button>}
           <span class="grow" />
-          <button class="btn ghost" onClick={() => leave.current()}>{t('ביטול')}</button>
-          <button class="btn primary tpl-save" disabled={busy || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
+          <button class="btn tonal tpl-cancel" onClick={() => leave.current()}>{t('ביטול')}</button>
+          <button class="btn primary tpl-save" disabled={busy || untargeted || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
         </div>
         {askRestore && <RestoreAsk name={templateLabel(template)} onNo={() => setAskRestore(false)} onYes={async () => { await restoreTemplate(template.id); onSaved?.(template.id); onClose() }} />}
         {askLeave && (
-          <div class="confirm tpl-leave" role="alertdialog" aria-label={t('לשמור את השינויים?')}>
-            <strong class="small">{t('לשמור את השינויים?')}</strong>
-            <span class="small">{t('עשית שינויים בתבנית שלא נשמרו.')}</span>
-            <div class="row" style="flex-wrap:wrap">
-              <button class="btn small-btn primary tpl-leave-save" disabled={busy || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
-              <button class="btn ghost small-btn tpl-leave-keep" onClick={() => setAskLeave(false)}>{t('המשך לערוך')}</button>
-              <button class="btn small-btn danger-btn tpl-leave-discard" onClick={onClose}>{t('בטל שינויים')}</button>
-            </div>
-          </div>
+          <AskSheet
+            cls="tpl-leave"
+            title={t('לשמור את השינויים?')}
+            text={t('עשית שינויים בתבנית שלא נשמרו.')}
+            leave={{ text: t('המשך לערוך'), cls: 'tpl-leave-keep', onClick: () => setAskLeave(false) }}
+            discard={{ text: t('בטל שינויים'), cls: 'tpl-leave-discard', onClick: onClose }}
+            go={{ text: t('שמור'), cls: 'tpl-leave-save', disabled: busy || untargeted || (!template.builtIn && !name.trim()), onClick: save }}
+          >
+            {saveWhy}
+          </AskSheet>
         )}
       </div>
     </div>
   )
 }
 
-/** The templates, as a list in the settings: edit, duplicate, rename and delete (a built-in look: edit, duplicate, restore). */
-export function TemplatesManager({ headingId }: { headingId?: string } = {}) {
+/** The templates, on their own page from the settings: edit, duplicate, rename and delete (a built-in look: edit, duplicate, restore). */
+export function TemplatesManager() {
   const [editing, setEditing] = useState<Template | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -328,37 +351,35 @@ export function TemplatesManager({ headingId }: { headingId?: string } = {}) {
           </div>
           <div class="tpl-acts">
             <button class="icon-btn tpl-edit" aria-label={`${t('עריכה')}: ${templateLabel(tp)}`} title={t('עריכה')} onClick={() => setEditing(tp)}><EditIcon size={20} /></button>
-            <button class="btn ghost small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
-            {!tp.builtIn && <button class="btn ghost small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
-            {edited && <button class="btn ghost small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
+            <button class="btn tonal small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
+            {!tp.builtIn && <button class="btn tonal small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
+            {edited && <button class="btn tonal small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
             {!tp.builtIn && <button class="icon-btn danger tpl-del" aria-label={`${t('מחק')}: ${tp.name}`} title={t('מחק')} onClick={() => setDeleting(deleting === tp.id ? null : tp.id)}><DeleteIcon size={20} /></button>}
           </div>
         </div>
         {restoring === tp.id && <RestoreAsk name={templateLabel(tp)} onNo={() => setRestoring(null)} onYes={async () => { await restoreTemplate(tp.id); setRestoring(null) }} />}
         {deleting === tp.id && (
-          <div class="confirm">
-            <span class="small">{t('התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.', tp.name)}</span>
-            <div class="row">
-              <button class="btn small-btn danger-btn tpl-del-yes" onClick={async () => { await deleteTemplate(tp.id); setDeleting(null) }}>{t('מחק')}</button>
-              <button class="btn ghost small-btn" onClick={() => setDeleting(null)}>{t('ביטול')}</button>
-            </div>
-          </div>
+          <AskSheet
+            cls="tpl-del-ask"
+            title={t('למחוק את התבנית?')}
+            text={t('התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.', tp.name)}
+            leave={{ text: t('ביטול'), cls: 'tpl-del-no', onClick: () => setDeleting(null) }}
+            go={{ text: t('מחק'), cls: 'tpl-del-yes', onClick: () => { void deleteTemplate(tp.id).then(() => setDeleting(null)) } }}
+            danger
+          />
         )}
       </div>
     )
   }
   return (
     <>
-      <div class="row set-sec-head">
-        <h3 class="set-h grow" id={headingId}>{t('תבניות')}</h3>
-        <button class="btn tonal small-btn tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>
-      </div>
-      <p class="small muted" style="margin:0">{t('מראה ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>
+      <p class="small muted" style="margin:0">{t('עיצוב ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>
       {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
       <h4 class="caption">{t('התבניות שלי')}</h4>
-      {users.length === 0 ? <p class="small muted" style="margin:0">{t('עדיין אין תבניות. בעורך: ייצוא, ואז "שמור כתבנית".')}</p> : <div class="tpl-list">{users.map(row)}</div>}
+      {users.length === 0 ? <p class="small muted" style="margin:0">{t('עדיין אין תבניות. בעורך: תבנית, ואז "שמור את ההגדרות כתבנית".')}</p> : <div class="tpl-list">{users.map(row)}</div>}
       <h4 class="caption">{t('מובנות')}</h4>
       <div class="tpl-list">{looks.map(row)}</div>
+      <button class="btn tonal p-wide tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>
       {editing && <TemplateEditor key={editing.id} template={editing} onClose={() => setEditing(null)} />}
     </>
   )

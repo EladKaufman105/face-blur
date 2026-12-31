@@ -15,15 +15,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +32,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +67,9 @@ import com.elad.faceblur.pipeline.ExportOptions
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/** What to do in the "add a blur" mode, and what it is for (also something that is not a face). */
+internal fun addBlurHint() = t("הקש על הפנים שצריך לטשטש") + "\n" + t("גם ללוחית רישוי")
+
 /**
  * Messages, and the progress of work that runs in the background (following a face, making
  * subtitles): off the faces, at the video's bottom edge. Never on the timeline.
@@ -83,7 +82,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         if (ctrl.addMode) {
-            Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
+            Banner(addBlurHint(), action = t("ביטול")) { ctrl.addMode = false }
         }
         if (ctrl.timesRefused) {
             val msg = timesRefusedText()
@@ -185,7 +184,8 @@ internal fun FramePanel(export: ExportOptions, onChange: (ExportOptions) -> Unit
 /** "Add blur" for the privacy panel: a blur where you tap on the video, then follows the face. */
 @Composable
 internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
-    TextButton(
+    SmallButton(
+        t("הוסף טשטוש"),
         onClick = {
             ctrl.pauser()
             ctrl.addMode = true
@@ -195,11 +195,8 @@ internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
         // With the search's player failed the cover takes the taps, so there is nowhere to place one until the search ends.
         enabled = !busy && !ctrl.searchPlayerFailed,
         modifier = Modifier.testTag(Tags.ADD_BLUR),
-    ) {
-        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(Space.XS))
-        Text(t("הוסף טשטוש"))
-    }
+        icon = Icons.Filled.Add,
+    )
 }
 
 /**

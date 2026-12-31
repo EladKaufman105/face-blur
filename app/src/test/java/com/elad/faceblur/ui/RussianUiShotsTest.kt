@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -103,7 +102,7 @@ class RussianUiShotsTest {
 
     @Composable
     private fun SettingsPage(wide: Boolean) = SettingsFrame(t("הגדרות"), wide, onBack = {}) {
-        SettingsBody(SettingsState(Lang.RU, ThemeMode.DARK, t("שואלים בכל פעם"), "2.0"), SettingsActions())
+        SettingsBody(SettingsState(Lang.RU, ThemeMode.DARK, t("שואלים בכל פעם"), "1.4.0"), SettingsActions())
     }
 
     private fun controller(cues: Boolean = true): EditorController {
@@ -157,7 +156,7 @@ class RussianUiShotsTest {
         shot("00-ru-06-export-warnings-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצוא"),
-                onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = false,
+                audioOnly = false, onAudioOnly = {}, noBlur = false,
                 fast = true, maskWarn = 2,
             )
         }
@@ -168,7 +167,7 @@ class RussianUiShotsTest {
         shot("00-ru-07-export-no-blur-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = false, hasTranslation = false, action = t("ייצוא"),
-                onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = true,
+                audioOnly = false, onAudioOnly = null, noBlur = true,
             )
         }
     }
@@ -203,7 +202,7 @@ class RussianUiShotsTest {
         rule.onNodeWithTag(Tags.TEMPLATE_EDITOR_NAME).performTextInput("2")
         rule.onNodeWithTag(Tags.TEMPLATE_EDITOR_CLOSE).performClick()
         rule.waitForIdle()
-        rule.onNode(isDialog()).captureRoboImage("build/shots/00-ru-13-leave-template-360.png")
+        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-ru-13-leave-template-360.png")
     }
 
     /** Settings > Models: what each model gives. */
@@ -219,7 +218,7 @@ class RussianUiShotsTest {
         shot("00-ru-15-export-translated-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצוא"),
-                onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = false,
+                audioOnly = false, onAudioOnly = {}, noBlur = false,
             )
         }
     }

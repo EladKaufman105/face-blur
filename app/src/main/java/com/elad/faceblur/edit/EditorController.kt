@@ -263,8 +263,6 @@ class EditorController(
         val was = panel
         panel = if (open) p else if (panel == p) null else panel
         if (was != panel) {
-            // Quick bleep is a mode of one visit to the list.
-            if (was == EditorPanel.LIST) quickBleep = false
             // Each visit opens the bleeps section again when it holds a word with no subtitle.
             seenOrphans = emptySet()
             if (was == EditorPanel.VOICE) SfxPlayer.stop()
@@ -323,8 +321,18 @@ class EditorController(
     var translateOnCreate by mutableStateOf(prefs?.subsTranslate ?: false)
         private set
 
-    /** What subtitles are translated into: "he", "en", "ar" or "ru"; null: English (Hebrew for English speech). This session only. */
-    var translateTo by mutableStateOf<String?>(null)
+    /**
+     * What subtitles are translated into: "he", "en", "ar" or "ru". Null: none is picked, or, with [translateAuto], the old automatic.
+     * Starts with the last pick; a pick is remembered ([changeTranslateTo]), a template's is this session's only.
+     */
+    var translateTo by mutableStateOf(prefs?.translateTarget?.takeIf { SubLanguages.translatable(it) })
+        private set
+
+    /**
+     * A project or a template saved when the target could be left "automatic": it translates as that did (English, and
+     * English speech to Hebrew) until a language is chosen.
+     */
+    var translateAuto by mutableStateOf(prefs?.subsTranslate == true && prefs?.translateTarget == null)
         private set
     private var pendingTextSnapshot = false
     private var subsJob: Job? = null
@@ -338,6 +346,9 @@ class EditorController(
         set(v) = showPanel(EditorPanel.VOICE, v)
     /** The line of the subtitles list that is open for editing (kept here: it stays open over a layout change and a visit elsewhere). */
     var openLineId by mutableStateOf<Int?>(null)
+    /** "Split and timing" at the top of the text list is open. */
+    var splitFoldOpen by mutableStateOf(false)
+
     /** The bleep settings at the top of the list are open. */
     var bleepFoldOpen by mutableStateOf(false)
     /** The bleep settings are to be opened and scrolled into view (the list or Subtitles > Create takes it). */
@@ -352,8 +363,7 @@ class EditorController(
         bleepFoldOpen = true
         bleepReveal = true
     }
-    /** In the open line every tap on a word bleeps it (or takes its bleep off); it stays on from line to line. */
-    var quickBleep by mutableStateOf(false)
+
     /** Bleeps and robot sound for the player, rebuilt on changes (read on the audio thread). */
     @Volatile var voiceDsp: VoiceDsp? = null
         private set
@@ -393,7 +403,11 @@ class EditorController(
     private var sliderGesture = false
     private var rebuildPending = false
 
+    /** Translations on their way after a change of the bleeps. */
+    val autoTranslate by lazy { AutoTranslate(this, appContext, scope) { sync() } }
+
     private fun sync() {
+        autoTranslate.review()
         version = model.version
         rebuildVoice()
         if (selectedId != null && model.track(selectedId!!) == null) selectedId = null
@@ -980,8 +994,27 @@ class EditorController(
     val context: Context? get() = appContext
 
     /** Whether new subtitles are translated, for this session only (a template's choice; not remembered). */
-    fun setTranslateTransient(v: Boolean) {
+    fun setTranslateTransient(v: Boolean, target: String? = null) {
         translateOnCreate = v
+        if (v) {
+            translateTo = target?.takeIf { SubLanguages.translatable(it) }
+            translateAuto = target.isNullOrEmpty()
+            translationOff = target == SubLanguages.NONE
+        }
+    }
+
+    /** A template or a batch that translates with no language picked: it translates nothing, also over translations already there. */
+    private var translationOff = false
+
+    /** Its run is over: what the person makes from here goes by what the menu shows. */
+    fun endTemplateTranslation() { translationOff = false }
+
+    /** Why the [lines] new subtitles that should be translated can't be (null: they can, or none should). */
+    internal fun untranslatable(lines: Int): String? = when {
+        !translateOnCreate || translateAuto -> null
+        translateTo == null -> t("לא נבחרה שפת תרגום")
+        translateTo == spokenLanguage -> t("נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.").format(lines)
+        else -> null
     }
 
     /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
@@ -1088,6 +1121,8 @@ class EditorController(
                 val r = job.result ?: return@launch
                 // Keep the transcription even if translating fails or is stopped.
                 splitJob.cancel()
+                // The language of the translations these lines replace.
+                val translatedInto = documentTarget(null)
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
                 splitApplied = split
@@ -1100,7 +1135,14 @@ class EditorController(
                     return@launch
                 }
                 if (!sidePanels) subsSheet = false
-                if (translateOnCreate) {
+                // None was picked and the menu showed the old translations' language: the new lines get it (not remembered).
+                if (translateOnCreate && !translateAuto && !translationOff && translateTo == null) translateTo = translatedInto
+                val why = untranslatable(r.lines.size)
+                if (why != null) {
+                    // The note too: a template's or batch's video gives it as the reason.
+                    translationNote = why
+                    notice = why
+                } else if (translateOnCreate) {
                     notice = t("נוצרו %d כתוביות. מתרגם…").format(r.lines.size)
                     translateMissing()
                 } else {
@@ -1231,7 +1273,7 @@ class EditorController(
         var shown = subsShow ?: baseSubs()
         if (shown == SubLang.ORIGINAL && !subsPicked) shown = SubLang.BOTH
         subsShow = shown
-        if (shown == SubLang.NONE) return t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")
+        if (shown == SubLang.NONE) return t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"כתוביות בסרטון המיוצא\".")
         return null
     }
 
@@ -1266,6 +1308,138 @@ class EditorController(
 
     /** Whether [c]'s translation is hidden in the video: it may carry a bleeped word (see [EditModel.translationShown]). */
     fun translationHidden(c: Cue) = c.otherText.isNotBlank() && !model.translationShown(c, audio.maskWords)
+
+    /** A line editor's Save: its draft, one undo step. */
+    fun saveLine(draft: EditModel.LineDraft) {
+        if (model.saveDraft(draft)) sync()
+    }
+
+    /** Split from a line editor: the draft is saved and split before word [k], in one undo step. False: it can't be split there. */
+    fun saveAndSplit(draft: EditModel.LineDraft, k: Int): Boolean {
+        val done = model.saveThen(draft) { model.splitCueAtWord(draft.id, k) >= 0 }
+        sync()
+        if (!done) notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
+        return done
+    }
+
+    /** Merge from a line editor, with the one before or after: the draft is saved and merged, in one undo step. */
+    fun saveAndMerge(draft: EditModel.LineDraft, previous: Boolean) {
+        model.saveThen(draft) { if (previous) model.mergeWithPrevious(draft.id) else model.mergeWithNext(draft.id) }
+        sync()
+    }
+
+    // ------------------------------------------------------------------ one sentence ("Translate" under a line edited by hand)
+
+    /** What the "Translate" button of a subtitle's line does now. */
+    enum class LineTranslate {
+        /** Nothing to translate: no button. */
+        HIDDEN,
+        READY,
+        RUNNING,
+
+        /** Another subtitle or translation job runs. */
+        BLOCKED,
+    }
+
+    /** The sentence (group) being translated by its own button. */
+    private var translatingGroup by mutableStateOf<Int?>(null)
+
+    /** "Translate" on one line with no language chosen: the question of which is open, for speech in this one. */
+    var askTargetFrom by mutableStateOf<String?>(null)
+        private set
+
+    fun closeTargetAsk() { askTargetFrom = null }
+
+    /** [draft]: what a line editor holds that is not saved yet. */
+    fun lineTranslate(id: Int, draft: EditModel.LineDraft? = null): LineTranslate {
+        val c = model.cue(id) ?: return LineTranslate.HIDDEN
+        if (!hasTranslation) return LineTranslate.HIDDEN
+        if (translatingGroup == c.group && subsProgress != null) return LineTranslate.RUNNING
+        if (draft == null && c.group in autoTranslate.coming) return LineTranslate.RUNNING
+        val needs = if (draft == null) model.needsTranslation(id, audio.maskWords) else model.withDraft(draft) { model.needsTranslation(id, audio.maskWords) } == true
+        return when {
+            !needs -> LineTranslate.HIDDEN
+            subsBusy -> LineTranslate.BLOCKED
+            else -> LineTranslate.READY
+        }
+    }
+
+    /** Translates the sentence of subtitle [id] again, from its masked text; one undo step brings the old translation back. */
+    fun translateLine(id: Int) {
+        val job = model.sentenceJob(id, audio.maskWords) ?: return
+        val pick = model.translationTarget(job, translateTo, translateAuto)
+        if (pick == null) {
+            askTargetFrom = model.sourceLanguage(job)
+            return
+        }
+        translateSentence(job, pick) { out ->
+            if (model.fillAsStep(job, out, audio.maskWords)) sync()
+        }
+    }
+
+    /**
+     * The same for a line editor's [draft]: [onDone] gets the translation, for the draft (nothing is changed here), or why there is none.
+     * Returns the run, for the editor to cancel when it closes; null when none started.
+     */
+    fun translateDraft(draft: EditModel.LineDraft, onDone: (EditModel.Fill?, String?) -> Unit): Job? {
+        val mask = audio.maskWords
+        val job = model.withDraft(draft) { model.sentenceJob(draft.id, mask) } ?: return null
+        val pick = model.withDraft(draft) { model.translationTarget(job, translateTo, translateAuto) }
+        if (pick == null) {
+            askTargetFrom = model.sourceLanguage(job)
+            return null
+        }
+        return translateSentence(job, pick, { onDone(null, it) }) { out ->
+            model.withDraft(draft) { model.fillOf(job, out) }?.let { onDone(it, null) }
+        }
+    }
+
+    /** One sentence through the engine, as [translateMissing] does them all: it asks about a missing pack, then goes on by itself. */
+    private fun translateSentence(job: EditModel.TranslationJob, pick: String, onFailed: (String) -> Unit = {}, onLine: (String) -> Unit): Job? {
+        val ctx = appContext ?: return null
+        if (subsJob?.isActive == true) return null
+        translatingGroup = job.group
+        subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
+        // (Atomic: a run cancelled before it starts still takes its progress down.)
+        return scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            try {
+                val skipped = SubtitleEngine.translateLines(
+                    ctx,
+                    listOf(job.pair),
+                    listOf(job.src),
+                    pick,
+                    { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
+                    true,
+                    model.persianDocument(),
+                ) { _, he, en ->
+                    val out = if (job.pair.first.isBlank()) he else en
+                    main.post { if (translatingGroup == job.group) onLine(out) }
+                }
+                // The post above, before the run is over.
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c -> main.post { c.resumeWith(Result.success(Unit)) } }
+                if (skipped > 0) {
+                    notice = TranslationNotes.skipped(skipped)
+                    onFailed(TranslationNotes.skipped(skipped))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val why = translationFailed(e)
+                notice = why
+                onFailed(why)
+                android.util.Log.w("FaceBlur", "translation failed", e)
+            } finally {
+                translatingGroup = null
+                subsProgress = null
+                sync()
+            }
+        }.also { subsJob = it }
+    }
+
+    /** "I checked, show it" under a hidden translation. */
+    fun approveTranslation(id: Int) {
+        if (model.approveTranslation(id, audio.maskWords)) sync()
+    }
 
     /** Translates the subtitles that have only one language (again, after a failure). */
     fun translateSubtitles() {
@@ -1303,6 +1477,13 @@ class EditorController(
             }
             return
         }
+        // What the menu shows as chosen; null only for the old automatic.
+        val target = if (translateAuto) null else chosenTarget(spokenLanguage)
+        if (!translateAuto && target == null) {
+            translationNote = t("לא נבחרה שפת תרגום")
+            notice = translationNote
+            return
+        }
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
         // Translations that were typed by hand and are hidden get replaced: one step brings them back.
         if (todo.any { it.overwrites }) model.beginTranslationBatch()
@@ -1311,7 +1492,7 @@ class EditorController(
                 ctx,
                 todo.map { it.pair },
                 todo.map { it.src },
-                translateTo,
+                target,
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
                 ask,
                 // Only the lines that need it are sent: Arabic or Persian is decided by all of them.
@@ -1376,7 +1557,12 @@ class EditorController(
 
     fun changeAudio(a: AudioEdit) {
         if (a == audio) return
+        val masking = a.maskWords != audio.maskWords
         audio = a
+        if (masking) {
+            autoTranslate.review()
+            version = model.version
+        }
         dspVersion = -1
         rebuildVoice()
         voiceApplier()
@@ -2590,11 +2776,22 @@ class EditorController(
     /** Bleeps the recording's word [k] or puts it back. Returns true when it stays bleeped because a neighbour's bleep covers it. */
     fun toggleBleepWord(k: Int): Boolean {
         val was = k in model.bleepedSet()
+        val typed = model.cues.filter { it.trm == null && it.otherText.isNotBlank() && !translationHidden(it) }.mapTo(HashSet()) { it.id }
         val on = model.toggleBleepWord(k)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
         if (was && on) return true
-        if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
+        // Translations typed by hand that this tap hides: said, so that it is no surprise.
+        val hid = model.cues.count { it.id in typed && it.pend == 0 && translationHidden(it) }
+        val says = listOfNotNull(
+            if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.") else null,
+            when {
+                hid == 0 -> null
+                hid == 1 -> t("תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו")
+                else -> t("%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם").format(hid)
+            },
+        )
+        if (says.isNotEmpty()) notice = says.joinToString("\n")
         return false
     }
 
@@ -2664,6 +2861,71 @@ class EditorController(
     val srtLeftOut: Int get() {
         @Suppress("UNUSED_VARIABLE") val v = version
         return model.automaticSrtLeftOut()
+    }
+
+    /** What of the video may show a bleeped word now: asked about before an export or a save, and again when the wait is over. */
+    fun maskGate() = MaskGate(
+        warned = maskWarned.mapTo(HashSet()) { "${it.id}\n${it.he}\n${it.en}" },
+        shown = if (audio.maskWords) emptySet() else model.bleeps.map { it.key to it.value }.toSet(),
+    )
+
+    /**
+     * Waits for the translations on their way, then asks again of what will be written.
+     * @return how many are left out, or null when it may show more than [confirmed] was asked about: then nothing is written.
+     */
+    suspend fun settleThenCheck(confirmed: MaskGate): Int? {
+        val left = autoTranslate.settle()
+        return left.takeUnless { maskGate().worseThan(confirmed) }
+    }
+
+    /** A video export held back because of [settleThenCheck]: the export sheet opens again. */
+    var askExportAgain by mutableStateOf(false)
+
+    /** "Save SRT" of the panel: here, so that it goes on when the panel is closed. */
+    var srtWaiting by mutableStateOf(false)
+        private set
+
+    /** How many subtitles the question before saving is about (0: bleeped words shown as they are); null: not asked. */
+    var srtAsk by mutableStateOf<Int?>(null)
+
+    /** What was saved (ok, what to say), or null. */
+    var srtResult by mutableStateOf<Pair<Boolean, String>?>(null)
+    private var srtJob: kotlinx.coroutines.Job? = null
+
+    fun askSrt() {
+        val warned = maskWarned.size
+        if (warned > 0 || srtShowsBleeps) srtAsk = warned
+    }
+
+    /**
+     * Saves the .srt files with [write] once the translations on their way are in; [confirmed]: what the person said yes to.
+     * [leftOut] words the note about translations that did not come.
+     */
+    fun saveSrtNow(confirmed: MaskGate, leftOut: (Int) -> String, write: suspend (String, List<com.elad.faceblur.subs.Srt.SrtFile>) -> Pair<Boolean, String>) {
+        srtAsk = null
+        if (srtJob?.isActive == true) return
+        srtJob = scope.launch {
+            srtWaiting = autoTranslate.coming.isNotEmpty()
+            val left = try { settleThenCheck(confirmed) } finally { srtWaiting = false }
+            if (left == null) {
+                srtAsk = maskWarned.size
+                return@launch
+            }
+            // Read in the same breath as the question was asked again.
+            val files = srtFiles()
+            val name = srtSaveName
+            srtResult = if (files.isEmpty()) {
+                false to t("אין טקסט בכתוביות לשמירה.")
+            } else {
+                val saved = write(name, files)
+                if (left > 0) saved.first to saved.second + "\n" + leftOut(left) else saved
+            }
+        }
+    }
+
+    fun cancelSrt() {
+        srtJob?.cancel()
+        srtWaiting = false
     }
 
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
@@ -2846,12 +3108,53 @@ class EditorController(
         if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
     }
 
-    /** Picks what subtitles are translated into (null: English, or Hebrew for English speech). */
-    fun changeTranslateTo(v: String?) {
-        translateTo = v?.takeIf { SubLanguages.translatable(it) }
+    /** The person picks what subtitles are translated into; remembered for the next video. */
+    fun changeTranslateTo(v: String) {
+        if (!SubLanguages.translatable(v)) return
+        translateTo = v
+        translateAuto = false
+        translationOff = false
+        prefs?.updateTranslateTarget(v)
     }
 
+    /**
+     * The language shown chosen for speech in [from] (null: not known); null: none is, so there is nothing to translate into.
+     * With none picked yet, a video that has translations goes on in their language.
+     */
+    fun chosenTarget(from: String?): String? = when {
+        translateAuto -> SubLanguages.target(from ?: SubLanguages.HEBREW, null)
+        translateTo == null -> documentTarget(from)
+        else -> translateTo?.takeIf { it != from }
+    }
+
+    /** The language most of the translations are in, never [from] (null: there is none). */
+    private fun documentTarget(from: String?): String? = model.cues
+        .mapNotNull { c -> c.otherText.takeIf { it.isNotBlank() }?.let(SubLanguages::scriptLang) }
+        .filter { SubLanguages.translatable(it) && it != from }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+
+    /** What a saved project keeps: a language, "" for the old automatic, "none" for not chosen. */
+    val savedTranslateTo: String get() = translateTo ?: if (translateAuto) "" else "none"
+
+    fun restoreTranslateTo(saved: String) {
+        translateAuto = saved.isEmpty()
+        translationOff = false
+        translateTo = if (translateAuto) null else saved.takeIf { SubLanguages.translatable(it) } ?: prefs?.translateTarget?.takeIf { SubLanguages.translatable(it) }
+    }
+
+    /** The language most of the subtitles are spoken in (null: there are none). */
+    val spokenLanguage: String?
+        get() = model.cues.map { c ->
+            c.src.takeIf { SubLanguages.translatable(it) } ?: SubLanguages.scriptLang(c.srcText)
+        }.filter { SubLanguages.translatable(it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+
     fun changeTranslateOnCreate(v: Boolean) {
+        if (v && !translateOnCreate) {
+            // Turned on now: never the old automatic. With no pick, that is what is kept, so nothing later reads it as one.
+            if (translateAuto) translateTo = prefs?.translateTarget?.takeIf { SubLanguages.translatable(it) }
+            translateAuto = false
+            if (prefs != null && prefs.translateTarget == null) prefs.updateTranslateTarget(SubLanguages.NONE)
+        }
+        translationOff = false
         translateOnCreate = v
         prefs?.updateSubsTranslate(v)
     }
@@ -2970,7 +3273,7 @@ class EditorController(
     fun groupFaces() {
         if (peopleJob?.isActive == true || model.tracks.size < 2) return
         if (!identityReady) {
-            notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+            notice = t("כדי למזג פנים של אותו אדם צריך את מודל ההשוואה")
             return
         }
         pauser()
@@ -3079,19 +3382,19 @@ class EditorController(
                 sync()
                 val after = model.people().size
                 if (auto) {
-                    if (joined && after < before) notice = t("פנים אוחדו לאנשים. אפשר לבטל.")
+                    if (joined && after < before) notice = t("פנים מוזגו לאנשים. אפשר לבטל.")
                 } else {
-                    notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+                    notice = if (joined && after < before) t("%d פנים מוזגו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
-                if (!auto) notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה") else gaveUpGrouping()
+                if (!auto) notice = t("כדי למזג פנים של אותו אדם צריך את מודל ההשוואה") else gaveUpGrouping()
             } catch (e: Throwable) {
                 android.util.Log.w("ONIT", "grouping faces failed", e)
                 // By itself a failure says nothing and is not retried in a loop: the blurs stay as they are, the button stays.
                 if (auto) gaveUpGrouping()
-                else notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
+                else notice = t("מיזוג הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
                 if (heldFaces) store?.release(com.elad.faceblur.models.PackId.FACES)
                 if (heldId) store?.release(com.elad.faceblur.models.PackId.IDENTITY)

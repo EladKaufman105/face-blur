@@ -59,9 +59,9 @@ class RussianShotsTest {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Caption(t("שפת הדיבור"))
-                            Chips(speechLanguageOptions(), SubLanguages.RUSSIAN) {}
+                            ChoiceChips(speechLanguageOptions(), SubLanguages.RUSSIAN) {}
                             Caption(t("תרגום ל…"))
-                            Chips(listOf<Pair<String?, String>>(null to t("אוטומטי")) + SubLanguages.TRANSLATION.map { it to languageName(it) }, SubLanguages.RUSSIAN) {}
+                            ChoiceChips(listOf<Pair<String?, String>>(null to t("אוטומטי")) + SubLanguages.TRANSLATION.map { it to languageName(it) }, SubLanguages.RUSSIAN) {}
                         }
                     }
                 }

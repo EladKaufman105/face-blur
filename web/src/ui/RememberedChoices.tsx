@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { lang, t } from '../i18n'
 import { clearAllChoices, clearChoice, remembered } from '../lib/choices'
 import { listRemembered } from '../lib/choicestore'
-import { CloseIcon } from './icons'
+import { CheckIcon, ChevronRightIcon, CloseIcon } from './icons'
 
 /** A label in the app's language. The registry (shared/prefs/choices.json) has Hebrew and English: the other languages have these labels in their table, by the Hebrew. */
 const label = (x: { he: string; en: string }) => {
@@ -18,11 +18,12 @@ export function RememberedChoicesRow() {
   return (
     <>
       <button class="remembered-row" onClick={() => setOpen(true)} aria-haspopup="dialog">
+        <span class="row-ic"><CheckIcon size={24} /></span>
         <span class="grow">
           <strong>{t('בחירות שנשמרו')}</strong>
           <span class="small muted">{n > 0 ? t('%d בחירות שמורות', n) : t('שואלים בכל פעם')}</span>
         </span>
-        <span class="muted flip" aria-hidden="true">›</span>
+        <span class="muted flip chev"><ChevronRightIcon /></span>
       </button>
       {open && <RememberedChoicesSheet onClose={() => setOpen(false)} />}
     </>
@@ -48,22 +49,24 @@ function RememberedChoicesSheet({ onClose }: { onClose: () => void }) {
           {list.length === 0 ? (
             <div class="remembered-empty">
               <strong>{t('אין בחירות שמורות')}</strong>
-              <p class="small muted" style="margin:4px 0 0">{t('כשתסמנו "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.')}</p>
+              <p class="small muted" style="margin:4px 0 0">{t('כשתסמן "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לבחור "שאל שוב".')}</p>
             </div>
           ) : (
             <>
-              <p class="small muted" style="margin:0">{t('בחירות שנשמרו כדי שלא נשאל שוב. ניקוי מחזיר את השאלה.')}</p>
+              <p class="small muted" style="margin:0">{t('בחירות שנשמרו כדי שלא נשאל שוב. "שאל שוב" מחזיר את השאלה.')}</p>
+              <div class="mc">
               {list.map(({ key, value }) => (
                 <div class="remembered-item" data-key={key.id}>
                   <span class="grow"><strong>{label(key)}</strong><span class="small remembered-value">{label(value)}</span></span>
-                  <button class="btn tonal small-btn remembered-clear" onClick={() => clearChoice(key.id)}>{t('נקה')}</button>
+                  <button class="btn tonal small-btn remembered-clear" onClick={() => clearChoice(key.id)}>{t('שאל שוב')}</button>
                 </div>
               ))}
+              </div>
             </>
           )}
         </div>
         {list.length > 0 && (
-          <div class="actions"><button class="btn ghost remembered-clear-all" onClick={clearAllChoices}>{t('נקה הכל')}</button></div>
+          <div class="actions"><button class="btn tonal small-btn remembered-clear-all" onClick={clearAllChoices}>{t('שאל שוב על הכל')}</button></div>
         )}
       </div>
     </div>

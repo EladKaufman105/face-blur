@@ -232,7 +232,7 @@ async function makeNext(from, to) {
     // Subtitles with a model that isn't downloaded: the message, now, no hang.
     await p.click('.tabs [data-g=subs]')
     await p.waitForSelector('.speech-offline', { timeout: 15000 })
-    const OFFLINE = 'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.'
+    const OFFLINE = 'צריך מודל שלא הורד. התחבר לאינטרנט או הורד אותו קודם בהגדרות › מודלים.'
     const msg = (await p.textContent('.speech-offline')).trim()
     if (msg !== OFFLINE) fail('the offline text: ' + msg)
     await p.click('.subs-create')

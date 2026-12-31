@@ -2,7 +2,8 @@
 //  1. a lighter detection says it once, with a close button (44 px); closed, it stays closed after the project is reopened;
 //  2. running detection again brings it back;
 //  3. suspected holes (the saved blurs replaced with ones that stop and come back): the line says how many places are left, each tap of
-//     "check" goes to the next one, after the last it is done, and stays done after a reopen;
+//     "check" goes to the next one, after the last it is done, and stays done after a reopen; the export sheet's faces line says
+//     the places left, and no more after them;
 //  4. what says faces are not blurred (all off, some people off) has no close button; holes are said before "some are off";
 //  5. a saved blur's guessed boxes (lib/cover.ts) are drawn in the preview and burned into the export.
 // Run: node tests/checknotice.cjs <url> <video with faces> <out dir>
@@ -14,6 +15,15 @@ const [, , url, video, out] = process.argv
 const fail = (m) => { throw new Error(m) }
 const strip = (p) => p.evaluate(() => { const s = document.querySelector('.status-strip:not(.task)'); if (!s) return null; const x = s.querySelector('.status-close')?.getBoundingClientRect(); return { state: s.dataset.state, text: s.textContent, close: x ? [x.width, x.height] : null } })
 const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').currentTime)
+/** The export sheet's line about the faces, the sheet closed again. */
+const facesLine = async (p) => {
+  await p.click('.export-bar .btn.primary')
+  await p.waitForSelector('.export-sheet')
+  const text = (await p.textContent('.export-faces')).trim()
+  await p.click('.export-sheet .icon-btn')
+  await p.waitForSelector('.export-sheet', { state: 'detached' })
+  return text
+}
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -98,6 +108,8 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
     s = await strip(p)
     if (s.state !== 'check' || !s.text.includes('ב-2 מקומות') || !s.close) fail('two holes: ' + JSON.stringify(s))
     await p.screenshot({ path: `${out}/2_holes.png` })
+    let line = await facesLine(p)
+    if (line !== 'טשטוש פעיל על פנים אחת · 2 מקומות לבדיקה') fail('the export line with two places not gone to: ' + line)
     const t0 = await video_(p)
     await p.click('.status-fix')
     await p.waitForTimeout(600)
@@ -112,6 +124,8 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
     await reopen()
     s = await strip(p)
     if (s && s.text.includes('ייתכן')) fail('gone through, back after a reopen: ' + JSON.stringify(s))
+    line = await facesLine(p)
+    if (line !== 'טשטוש פעיל על פנים אחת') fail('the export line after the places were gone to: ' + line)
     console.log('3: two places, each tap the next, done after the last, stays done')
     // ---- 3b: several holes in one place. "Check" marks only what it shows.
     const quiet = async (when) => { const x = await strip(p); if (x && x.text.includes('ייתכן')) fail(when + ': ' + JSON.stringify(x)) }

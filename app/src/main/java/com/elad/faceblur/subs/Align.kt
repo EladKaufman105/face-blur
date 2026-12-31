@@ -148,6 +148,27 @@ object Align {
         return (listOf(n) + parts(n).filter { it.isNotEmpty() }).any { p -> hitForms(p).any { f -> keys.contains(f) } }
     }
 
+    /** A number, its digits apart by spaces, hyphens, dots, brackets or slashes (the web's `numbersOf`, character for character). */
+    private val NUMBER = Regex("[0-9](?:[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200F\\u2028\\u2029\\u202F\\u205F\\u2060\\u3000\\uFEFF\\-.()/\\u05BE\\u2010-\\u2015]*[0-9])*")
+
+    /** The numbers of [text], Arabic-Indic and Persian digits as 0 to 9, without what keeps their digits apart. */
+    private fun numbersOf(text: String): List<String> {
+        val ascii = buildString { for (c in text) append(if (c in '\u0660'..'\u0669' || c in '\u06F0'..'\u06F9') '0' + (c.code and 0xF) else c) }
+        return NUMBER.findAll(ascii).map { m -> m.value.filter { it in '0'..'9' } }.toList()
+    }
+
+    /** Whether [text] says one of the [bleeped] words of [words] as it is (with a Hebrew prefix too): the web's `says`. */
+    fun says(text: String, words: List<SpokenWord>, bleeped: Set<Int>): Boolean {
+        fun now(): Boolean {
+            val keys = bleeped.mapNotNull { words.getOrNull(it) }.mapTo(HashSet()) { keyOf(it.text) }
+            if (keys.isEmpty()) return false
+            // A number said with its digits apart ("050-1234567") is the same number.
+            val bare = keys.map { numbersOf(it).joinToString("") }.filter { it.length >= 4 }
+            return tokensOf(text).any { hit(it.t, keys) } || (bare.isNotEmpty() && numbersOf(text).any { n -> bare.any { it in n } })
+        }
+        return now() || inLegacy { now() }
+    }
+
     /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
     private fun near(a: String, b: String): Boolean {
         if (a.isEmpty() || b.isEmpty() || a == b) return false

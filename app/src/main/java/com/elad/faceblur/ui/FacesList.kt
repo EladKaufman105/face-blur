@@ -22,6 +22,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,33 +52,46 @@ import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.FaceThumbs
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.models.Installed
+import com.elad.faceblur.models.ModelDownloads
+import com.elad.faceblur.models.Net
+import com.elad.faceblur.models.PackId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
- * Every face as a tile, in the privacy panel: tap one to turn its blur off or back on, All / None
- * for everyone at once. Each is one undo step. In a session opened without face detection it
- * offers "Find faces" in their place.
+ * The faces panel's cards, in one order: what is running, the faces as tiles (tap one to turn its blur off or back on, All / None
+ * for everyone at once; each is one undo step), [look] (the look of every blur) and then the other actions. In a session opened
+ * without face detection it offers "Find faces" in the tiles' place. [addBlur] is the "add a blur" button, in the first card.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun FacesList(ctrl: EditorController) {
+internal fun FacesList(ctrl: EditorController, addBlur: (@Composable () -> Unit)? = null, look: @Composable () -> Unit = {}) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) { FacesCards(ctrl, addBlur, look) }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun FacesCards(ctrl: EditorController, addBlur: (@Composable () -> Unit)?, look: @Composable () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val tracks = ctrl.model.tracks
     if (ctrl.session.subtitlesOnly) {
-        DetectionCard(ctrl)
-        if (tracks.isEmpty()) return
+        // (The button is in one card only: the tiles' where there are tiles.)
+        DetectionCard(ctrl, addBlur.takeIf { tracks.isEmpty() })
+        if (tracks.isEmpty()) {
+            look()
+            return
+        }
     }
     if (tracks.isEmpty()) {
-        if (ctrl.session.subtitlesOnly) return
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        ctrl.findFacesProgress?.let { MenuCard { DetectionProgress(ctrl, it) } }
+        MenuCard {
             Text(t("לא נמצאו פנים בסרטון."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!ctrl.session.subtitlesOnly) {
-                ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
-                PanelActions { RerunAction(ctrl) }
-            }
+            addBlur?.invoke()
         }
+        look()
+        PanelActions { RerunAction(ctrl) }
         return
     }
     val context = LocalContext.current
@@ -112,13 +126,24 @@ internal fun FacesList(ctrl: EditorController) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Text(
-            if (grouped) t("%d מתוך %d אנשים מטושטשים").format(ctrl.model.peopleOn, people.size)
-            else t("%d מתוך %d מטושטשות").format(ctrl.model.blursOn, tracks.size),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.bringIntoViewRequester(top),
-        )
+    // What is running, over the tiles.
+    if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { MenuCard { DetectionProgress(ctrl, it) } }
+    // Not while the faces are compared: its result makes people of its own.
+    if (canGroup && peopleProgress != null) TaskPointer()
+    MenuCard {
+        // The count and the button on one line, the button under it where large text leaves no room beside.
+        FlowRow(
+            Modifier.fillMaxWidth().bringIntoViewRequester(top),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (grouped) t("%d מתוך %d אנשים מטושטשים").format(ctrl.model.peopleOn, people.size)
+                else t("%d מתוך %d מטושטשות").format(ctrl.model.blursOn, tracks.size),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            addBlur?.invoke()
+        }
         if (merging) hint()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             people.forEachIndexed { k, p ->
@@ -143,36 +168,78 @@ internal fun FacesList(ctrl: EditorController) {
         if (!merging) hint()
         if (merging) {
             val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
-            // Not while the faces are compared: its result makes people of its own.
-            if (!grouping) TaskPointer()
             PanelPair {
                 PanelButton(t("מזג"), { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() }, enabled = grouping && picked.size == 2)
                 PanelButton(t("הפרד"), { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() }, enabled = grouping && one != null && one.tracks.size > 1)
             }
-            PanelQuiet(t("סיום מיזוג"), { editing = false; picked = emptyList() })
-            if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
+            PanelQuiet(t("סיום"), { editing = false; picked = emptyList() })
         } else {
             PanelPair {
                 PanelButton(t("הכל"), { ctrl.setAllBlursOff(false) }, Modifier.testTag(Tags.FACE_ALL))
                 PanelButton(t("אף אחד"), { ctrl.setAllBlursOff(true) }, Modifier.testTag(Tags.FACE_NONE))
             }
-            if (canGroup && peopleProgress != null) TaskPointer()
-            if (grouping && !ctrl.identityReady) {
-                if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
-                // Not this menu's main job: the tonal button.
-                ModelCard(com.elad.faceblur.models.PackId.IDENTITY, primary = false)
-            }
-            if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
-            if (grouping || !ctrl.session.subtitlesOnly) {
-                PanelActions {
-                    if (grouping) {
-                        ActionItem(AppIcons.Person, t("אחד פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
-                        ActionItem(AppIcons.MergeDown, t("מזג והפרד ידנית"), { editing = true; picked = emptyList() }, opens = true, tint = Feature.FACES.tint)
-                    }
-                    if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
-                }
-            }
         }
+    }
+    look()
+    if (merging) return
+    // Without its model the comparison is one row with the download; while the model is on its way, its card with the progress.
+    val downloads = rememberDownloads()
+    val identity = downloads.store.statuses[PackId.IDENTITY]
+    val needsModel = grouping && !ctrl.identityReady
+    val offer = needsModel && identity != null && identity.job == null &&
+        (identity.installed == Installed.MISSING || identity.installed == Installed.NEEDS_UPDATE)
+    if (needsModel) {
+        if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
+        // Not this menu's main job: the tonal button.
+        if (!offer) ModelCard(PackId.IDENTITY, primary = false)
+    }
+    if (grouping || !ctrl.session.subtitlesOnly) {
+        PanelActions {
+            if (grouping) {
+                if (offer) IdentityOffer(downloads, update = identity?.installed == Installed.NEEDS_UPDATE)
+                else ActionItem(AppIcons.Person, t("מזג פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
+                ActionItem(AppIcons.MergeDown, t("מזג והפרד ידנית"), { editing = true; picked = emptyList() }, opens = true, tint = Feature.FACES.tint)
+            }
+            if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
+        }
+    }
+}
+
+/**
+ * "Merge faces of the same person" before its model is on the phone: the row says what the download is (and that no picture leaves
+ * the device) and has its button, under the words where large text leaves no room beside them.
+ */
+@Composable
+private fun IdentityOffer(downloads: ModelDownloads, update: Boolean) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val offline = downloads.net == Net.NONE
+    val under = LocalDensity.current.fontScale > 1.3f
+    val button: @Composable () -> Unit = {
+        SmallButton(
+            if (update) t("עדכן") else t("הורד"),
+            { requestPacks(context, downloads, listOf(PackId.IDENTITY)) },
+            Modifier.testTag(Tags.modelDownload(PackId.IDENTITY)),
+            enabled = !offline,
+            icon = AppIcons.Download,
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth().background(colors.surfaceContainerHigh).testTag(Tags.modelCard(PackId.IDENTITY)).semantics(mergeDescendants = true) {}.padding(horizontal = Space.M, vertical = Space.S),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.M),
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(AppIcons.Person, null, Modifier.size(22.dp), tint = Feature.FACES.tint) }
+        Column(Modifier.weight(1f)) {
+            Text(t("מזג פנים של אותו אדם"), style = MaterialTheme.typography.titleSmall)
+            // A model that is too old says so: "one-time" would be untrue of a second download.
+            val about = if (update) t("המודל במכשיר ישן מדי לגרסה הזו של ONIT") + ". " + t("ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
+                else t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
+            Text(about, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, color = colors.error)
+            if (under) button()
+        }
+        if (!under) button()
     }
 }
 
@@ -184,7 +251,7 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
             .size(72.dp)
             .clip(RoundedCornerShape(Radius.Control))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.tertiary else if (off) MaterialTheme.colorScheme.outlineVariant else Feature.FACES.tint, RoundedCornerShape(Radius.Control))
+            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.onSurface else if (off) MaterialTheme.colorScheme.outlineVariant else Feature.FACES.tint, RoundedCornerShape(Radius.Control))
             .toggleable(value = !off, role = Role.Checkbox, onValueChange = { onToggle() })
             .semantics { contentDescription = label; stateDescription = state }
             .testTag(Tags.FACE_TILE),
@@ -214,41 +281,50 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
  * it runs, how far it is and Cancel. Where face blur was asked for and never finished, a deliberate way to go on without it.
  */
 @Composable
-private fun DetectionCard(ctrl: EditorController) {
+private fun DetectionCard(ctrl: EditorController, addBlur: (@Composable () -> Unit)?) {
     val progress = ctrl.findFacesProgress
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         if (progress != null) {
-            DetectionProgress(ctrl, progress)
-            Text(
-                t("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            MenuCard {
+                DetectionProgress(ctrl, progress)
+                Text(
+                    t("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                addBlur?.invoke()
+            }
             return@Column
         }
-        Text(
-            t("הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו."),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        MenuCard {
+            Text(
+                t("הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו."),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // Never without the whole pack of the detection chosen (selfie mode: its own): the "download to use" card first.
         val pack = if (ctrl.session.settings.detect == com.elad.faceblur.analysis.DetectMode.SELFIE) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
-        ModelCard(pack)
         var how by rememberSaveable { mutableStateOf(false) }
+        // With the settings open the card is under the types: choosing one there never moves what is above the finger.
+        if (!how) ModelCard(pack)
         val s = ctrl.session.settings
-        Fold(t("זיהוי"), how, { how = !how }, Modifier.testTag(Tags.BLUR_SETTINGS), value = detectionSummary(s.detect, s.sensitivity)) {
+        // The choice's own warning stays in view with the settings folded.
+        if (!how && s.fast) FastDetectionWarning()
+        if (!how && s.selfie) SelfieDetectionWarning()
+        // The main button right under the words: in view on a half-open sheet. Adding by hand and the settings come after it.
+        PanelPrimary(t("זהה פנים"), ctrl::findFaces, Modifier.testTag(Tags.FIND_FACES), enabled = ctrl.segmentProgress == null)
+        if (addBlur != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { addBlur() }
+        if (ctrl.session.faceBlurPending) {
+            PanelQuiet(t("בלי טשטוש פנים"), ctrl::dropFaceBlur, Modifier.testTag(Tags.DROP_BLUR))
+        }
+        Fold(t("זיהוי"), how, { how = !how }, Modifier.testTag(Tags.BLUR_SETTINGS), value = detectionSummary(s.detect, s.sensitivity), icon = AppIcons.Face, tint = Feature.FACES.tint) {
             DetectionControls(
                 s.detect, s.sensitivity,
                 onDetect = { ctrl.chooseDetection(it, ctrl.session.settings.sensitivity) },
                 onSensitivity = { ctrl.chooseDetection(ctrl.session.settings.detect, it) },
+                underTypes = { ModelCard(pack) },
             )
-        }
-        // The choice's own warning stays in view with the settings folded.
-        if (!how && s.fast) FastDetectionWarning()
-        if (!how && s.selfie) SelfieDetectionWarning()
-        PanelPrimary(t("זהה פנים"), ctrl::findFaces, Modifier.testTag(Tags.FIND_FACES), enabled = ctrl.segmentProgress == null)
-        if (ctrl.session.faceBlurPending) {
-            TextButton(onClick = ctrl::dropFaceBlur, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.DROP_BLUR)) { Text(t("בלי טשטוש פנים")) }
         }
     }
 }

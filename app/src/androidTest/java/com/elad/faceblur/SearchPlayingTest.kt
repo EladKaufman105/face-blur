@@ -519,7 +519,7 @@ class SearchPlayingTest {
         waitFor(240_000, "grouped") { ctrl.peopleProgress == null && ctrl.model.compared.isNotEmpty() }
         main {
             if (ctrl.model.blursOn != blurs) fail("grouping changed what is blurred")
-            if (ctrl.notice?.startsWith("איחוד הפנים נכשל") == true) fail(ctrl.notice.orEmpty())
+            if (ctrl.notice?.startsWith("מיזוג הפנים נכשל") == true) fail(ctrl.notice.orEmpty())
         }
     }
 }

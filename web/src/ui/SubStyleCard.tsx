@@ -9,6 +9,7 @@ import { SubPresetRow } from './SubPresets'
 import { EffectCards, FontCard } from './StyleCards'
 import { FontIcon } from './icons'
 import { ActionItem, PanelActions } from './PanelButtons'
+import { AmountRow, fitSeg } from './controls'
 
 const BOX_COLORS = ['#000000b8', '#000000e6', '#fffffff2', '#ff2d55e6', '#4d8dffe6', '#34e07ae6']
 const POSITIONS: [number, string][] = [[0.14, 'למעלה'], [0.5, 'באמצע'], [0.7, 'שליש תחתון'], [0.86, 'למטה']]
@@ -101,15 +102,15 @@ function StyleCard({ style, onStyle, file }: { style: SubStyle; onStyle: (s: Sub
       )}
 
       <h4 class="caption">{t('קו מתאר')}</h4>
-      <div class="seg outline" role="radiogroup">
+      <div ref={fitSeg} class="seg outline" role="radiogroup">
         {[t('בלי'), t('דק'), t('עבה')].map((label, k) => (
           <button class={outline === k ? 'on' : ''} role="radio" onClick={() => set({ outline: [0, 0.1, 0.18][k] })}>{label}</button>
         ))}
       </div>
-      <div class="row wrap">
-        <label class="check"><input type="checkbox" checked={style.shadow} onChange={(e) => set({ shadow: (e.currentTarget as HTMLInputElement).checked })} /> {t('צל')}</label>
-        <label class="check"><input type="checkbox" checked={style.glow} onChange={(e) => set({ glow: (e.currentTarget as HTMLInputElement).checked })} /> {t('זוהר')}</label>
-        <label class="check"><input type="checkbox" class="box-check" checked={style.box} onChange={(e) => set({ box: (e.currentTarget as HTMLInputElement).checked })} /> {t('רקע')}</label>
+      <div class="chips multi">
+        {([['shadow', t('צל'), ''], ['glow', t('זוהר'), ''], ['box', t('רקע'), ' box-check']] as const).map(([key, label, extra]) => (
+          <button type="button" class={'chip' + (style[key] ? ' on' : '') + extra} role="checkbox" aria-checked={style[key]} onClick={() => set({ [key]: !style[key] })}>{label}</button>
+        ))}
       </div>
       {style.box && (
         <>
@@ -135,19 +136,17 @@ function StyleCard({ style, onStyle, file }: { style: SubStyle; onStyle: (s: Sub
 </>
 <>
       <h4 class="caption tab-name">{t('גודל ומיקום')}</h4>
-      <div class="slider-row">
-        <label>{t('גודל')}</label>
-        <input type="range" min={0.6} max={2.2} step={0.05} value={style.size} onInput={(e) => set({ size: Number((e.currentTarget as HTMLInputElement).value) })} />
-      </div>
-      <div class="seg seg4 positions-seg" role="radiogroup">
+      <AmountRow label={t('גודל')} value={<bdi dir="ltr">{Math.round(style.size * 100)}%</bdi>}>
+        <input type="range" min={0.6} max={2.2} step={0.05} aria-label={t('גודל')} value={style.size} onInput={(e) => set({ size: Number((e.currentTarget as HTMLInputElement).value) })} />
+      </AmountRow>
+      <div ref={fitSeg} class="seg seg4 positions-seg" role="radiogroup">
         {POSITIONS.map(([v, label]) => (
           <button class={Math.abs(style.position - v) < 0.03 ? 'on' : ''} role="radio" onClick={() => set({ position: v })}>{t(label)}</button>
         ))}
       </div>
-      <div class="slider-row">
-        <label>{t('גובה מדויק')}</label>
-        <input type="range" min={0.05} max={0.95} step={0.01} value={style.position} onInput={(e) => set({ position: Number((e.currentTarget as HTMLInputElement).value) })} />
-      </div>
+      <AmountRow label={t('גובה מדויק')} value={<bdi dir="ltr">{Math.round(style.position * 100)}%</bdi>}>
+        <input type="range" min={0.05} max={0.95} step={0.01} aria-label={t('גובה מדויק')} value={style.position} onInput={(e) => set({ position: Number((e.currentTarget as HTMLInputElement).value) })} />
+      </AmountRow>
 </>
       </details>
     </section>

@@ -69,11 +69,52 @@ class TaskCancelTest {
     }
 
     /** As the app starts a template (MainViewModel.applyTemplateAsync). */
-    private fun startTemplate(ctrl: EditorController, s: TemplateSettings) {
+    private fun launchTemplate(ctrl: EditorController, s: TemplateSettings) {
         val job = scope.launch(start = CoroutineStart.LAZY) { TemplateRunner.applyProcessing(ctrl, s) }
         ctrl.templateJob = job
         job.start()
+    }
+
+    private fun startTemplate(ctrl: EditorController, s: TemplateSettings) {
+        launchTemplate(ctrl, s)
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Runs the main thread's tasks one at a time until [done], waiting for the background threads between them. */
+    private fun step(what: String, done: () -> Boolean) {
+        val main = shadowOf(Looper.getMainLooper())
+        var i = 0
+        while (!done() && i++ < 5_000) if (main.isIdle) Thread.sleep(2) else main.runOneTask()
+        assertTrue(what, done())
+    }
+
+    /**
+     * Starts a template and stops in the middle of its step, [turns] main-thread tasks after [busy] became true, with the next one
+     * already waiting: 0, the step's work has not begun; 1, the sound was read; 2, the result is there and lands with the next task.
+     * One task at a time. 0 is always reached; a background part that ends before the main thread could suspend posts nothing, so one task
+     * can then cover two of these places, or land the result: false when it landed, which says nothing about a cancel.
+     */
+    private fun startTemplateInto(ctrl: EditorController, s: TemplateSettings, turns: Int, busy: () -> Boolean): Boolean {
+        launchTemplate(ctrl, s)
+        step("the template's step starts", busy)
+        val main = shadowOf(Looper.getMainLooper())
+        repeat(turns) {
+            step("the step goes on") { !main.isIdle || !busy() }
+            if (!busy()) return false
+            main.runOneTask()
+        }
+        step("the step's next task waits") { !main.isIdle || !busy() }
+        return busy()
+    }
+
+    /** A controller whose template was stopped by [startTemplateInto]: tried again, on a new one, while the result landed first. */
+    private fun stoppedInto(s: TemplateSettings, turns: Int, busy: (EditorController) -> Boolean): EditorController {
+        repeat(50) {
+            val ctrl = withSound()
+            if (startTemplateInto(ctrl, s, turns) { busy(ctrl) }) return ctrl
+            settle { ctrl.templateJob?.isActive != true }
+        }
+        throw AssertionError("the step always landed before turn $turns")
     }
 
     private val cut = TemplateSettings(cutSilences = true, minPauseMs = 500)
@@ -114,14 +155,14 @@ class TaskCancelTest {
     }
 
     @Test fun aCancelledTemplateCutsNothing() {
-        val ctrl = withSound()
-        startTemplate(ctrl, cut)
-        assertTrue(ctrl.cutBusy)
-        ctrl.stopTemplate()
-        settle()
-        assertEquals(0, ctrl.cutCount)
-        assertFalse(ctrl.cutBusy)
-        assertNull(ctrl.templateJob)
+        for (turns in 0..2) {
+            val ctrl = stoppedInto(cut, turns) { it.cutBusy }
+            ctrl.stopTemplate()
+            settle()
+            assertEquals("cancelled after $turns", 0, ctrl.cutCount)
+            assertFalse(ctrl.cutBusy)
+            assertNull(ctrl.templateJob)
+        }
     }
 
     @Test fun aTemplatesLoudnessLandsWhenItIsLetRun() {
@@ -132,13 +173,13 @@ class TaskCancelTest {
     }
 
     @Test fun aCancelledTemplateChangesNoLoudness() {
-        val ctrl = withSound()
-        startTemplate(ctrl, loud)
-        assertTrue(ctrl.loudnessBusy)
-        ctrl.stopTemplate()
-        settle()
-        assertFalse(ctrl.audio.loud)
-        assertFalse(ctrl.loudnessBusy)
+        for (turns in 0..2) {
+            val ctrl = stoppedInto(loud, turns) { it.loudnessBusy }
+            ctrl.stopTemplate()
+            settle()
+            assertFalse("cancelled after $turns", ctrl.audio.loud)
+            assertFalse(ctrl.loudnessBusy)
+        }
     }
 
     @Test fun theUsersOwnCutAndPeoplePassGoOn() {

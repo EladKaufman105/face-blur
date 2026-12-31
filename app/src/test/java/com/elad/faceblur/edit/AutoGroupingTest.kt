@@ -68,7 +68,7 @@ class AutoGroupingTest {
         c.groupByItself()
         idle()
         assertEquals(1, c.model.people().size)
-        assertEquals("פנים אוחדו לאנשים. אפשר לבטל.", c.notice)
+        assertEquals("פנים מוזגו לאנשים. אפשר לבטל.", c.notice)
         assertNull(c.peopleProgress)
         c.undo()
         assertEquals(3, c.model.people().size)

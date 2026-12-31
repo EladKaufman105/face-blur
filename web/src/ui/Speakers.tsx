@@ -48,6 +48,7 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
   }
   return (
     <section class="card speakers">
+      <div class="mcard"><div class="mblock">
       <h3 class="section-title">{t('זיהוי דוברים')}</h3>
       <p class="small muted" style="margin:0">{found.size > 1 ? t('נמצאו %d דוברים. הקש על הנקודה ליד כתובית כדי להחליף דובר.', found.size) : t('כל דובר בצבע משלו, גם ברשימת הכתוביות')}</p>
       {run !== null ? (
@@ -67,12 +68,13 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
               {[...found].sort((a, b) => a - b).map((s) => (
                 <span class="speaker-tag"><span class="speaker-dot" style={{ background: speakerColor(color, s, chosen) }}>{s}</span>{t('דובר %d', s)}</span>
               ))}
-              <button class="btn ghost small-btn" onClick={() => onCues(cues.map(({ speaker, ...c }) => c), true)}>{t('נקה')}</button>
+              <button class="btn tonal small-btn" onClick={() => onCues(cues.map(({ speaker, ...c }) => c), true)}>{t('הסר')}</button>
             </div>
           )}
         </>
       )}
       {error && <p class="small" style="margin:0;color:var(--primary)">{error}</p>}
+      </div></div>
     </section>
   )
 }

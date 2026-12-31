@@ -11,6 +11,8 @@ import com.elad.faceblur.batch.BatchTranslation
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.NewCue
+import com.elad.faceblur.edit.SplitRule
+import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.edit.TranslationNotes
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.models.Downloader
@@ -74,11 +76,17 @@ class TranslationDownloadTest {
 
     private val big = ByteArray(4 shl 20) { it.toByte() }
 
+    /** Every line the engine was given. */
+    private val sent = java.util.Collections.synchronizedList(ArrayList<String>())
+
     private val engine = object : TranslationEngine {
         override fun open(first: String, second: String?): TranslationEngine.Session {
             if (broken) throw RuntimeException("no engine")
             return object : TranslationEngine.Session {
-                override fun translate(line: String) = "Hello"
+                override fun translate(line: String): String {
+                    sent += line
+                    return "Hello"
+                }
                 override fun close() {}
             }
         }
@@ -169,6 +177,7 @@ class TranslationDownloadTest {
         val info = VideoInfo(android.net.Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
         val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0), scope, ctx, models, null)
         ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום", "", "he", null)))
+        ctrl.changeTranslateTo(SubLanguages.ENGLISH)
         return ctrl
     }
 
@@ -188,6 +197,160 @@ class TranslationDownloadTest {
     private fun assertTranslated(ctrl: EditorController) {
         assertNull(ctrl.translationNote)
         assertEquals("Hello", ctrl.model.cues.single().en)
+    }
+
+    /** Two words, the second a name, translated once with the pack already there. */
+    private fun bleepable(): EditorController {
+        val ctrl = controller()
+        ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום דני", "", "he", listOf(TimedWord(0, 900), TimedWord(1500, 2400)))))
+        return ctrl
+    }
+
+    @Test
+    fun afterTheBleepsTheSentenceIsTranslatedAgainFromTheMaskedText() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        sent.clear()
+        // Quick taps: on, off, on. One run, after the last.
+        ctrl.toggleBleepWord(1)
+        ctrl.toggleBleepWord(1)
+        ctrl.toggleBleepWord(1)
+        assertEquals(1, ctrl.autoTranslate.coming.size)
+        assertTrue(ctrl.translationHidden(ctrl.model.cues.single()))
+        assertTrue(sent.isEmpty())
+        until("translated again") { ctrl.autoTranslate.coming.isEmpty() }
+        assertEquals(listOf("שלום XXXX"), sent.toList())
+        assertTrue(!ctrl.translationHidden(ctrl.model.cues.single()))
+    }
+
+    @Test
+    fun anExportWaitsForIt() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        var left: Int? = null
+        scope.launch { left = ctrl.autoTranslate.settle() }
+        until("settled") { left != null }
+        assertEquals(0, left)
+        assertEquals("Hello", ctrl.model.exportCues(true).single().en)
+    }
+
+    /** The bleeped word typed another way: the warning's case. */
+    private fun misspell(ctrl: EditorController) {
+        ctrl.model.setCueTexts(ctrl.model.cues.single().id, "שלום היי לדן", ctrl.model.cues.single().en)
+        assertTrue(ctrl.maskGate().warned.isNotEmpty())
+    }
+
+    @Test
+    fun anEditDuringAVideoExportsWaitAsksAgain() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        val confirmed = ctrl.maskGate()
+        var out: Pair<Boolean, Int?> = false to null
+        scope.launch { out = true to ctrl.settleThenCheck(confirmed) }
+        misspell(ctrl)
+        until("settled") { out.first }
+        assertNull(out.second)
+        // Asked again, with what is there now: it goes.
+        out = false to null
+        val again = ctrl.maskGate()
+        scope.launch { out = true to ctrl.settleThenCheck(again) }
+        until("settled again") { out.first }
+        assertEquals(0, out.second)
+    }
+
+    private fun srtDuringAWait(meanwhile: (EditorController) -> Unit) {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        val written = ArrayList<String>()
+        val save = { ctrl.saveSrtNow(ctrl.maskGate(), { "" }) { name, _ -> written += name; true to name } }
+        save()
+        meanwhile(ctrl)
+        until("asked again") { ctrl.srtAsk != null }
+        assertTrue(written.isEmpty())
+        assertNull(ctrl.srtResult)
+        save()
+        until("saved") { ctrl.srtResult != null }
+        assertEquals(1, written.size)
+    }
+
+    @Test
+    fun anEditDuringTheSrtsWaitAsksAgain() = srtDuringAWait(::misspell)
+
+    @Test
+    fun switchingHidingOffDuringTheSrtsWaitAsksAgain() = srtDuringAWait { it.changeAudio(it.audio.copy(maskWords = false)) }
+
+    @Test
+    fun aCancelledSrtWaitSavesNothing() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        ctrl.toggleBleepWord(1)
+        var written = 0
+        ctrl.saveSrtNow(ctrl.maskGate(), { "" }) { name, _ -> written++; true to name }
+        turn()
+        ctrl.cancelSrt()
+        until("translated") { ctrl.autoTranslate.coming.isEmpty() }
+        repeat(5) { turn() }
+        assertEquals(0, written)
+        assertTrue(!ctrl.srtWaiting)
+    }
+
+    /** Through the controller: a typed translation on another line is hidden by a bleep, everywhere, and that is said. */
+    @Test
+    fun aTypedTranslationIsHiddenByABleepAndSaid() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        ctrl.model.setSentences(
+            listOf(
+                NewCue(0, 3000, "שלום דני", "", "he", listOf(TimedWord(0, 900), TimedWord(1500, 2400))),
+                NewCue(4000, 6000, "נתראה מחר", "", "he", listOf(TimedWord(4000, 4900), TimedWord(5000, 5900))),
+            ),
+        )
+        translate(ctrl)
+        val other = ctrl.model.cues.maxBy { it.startMs }
+        ctrl.model.setCueTexts(other.id, other.he, "À demain, Dany")
+        assertTrue(!ctrl.translationHidden(other))
+        ctrl.toggleBleepWord(1)
+        assertTrue(ctrl.notice.orEmpty(), t("תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו") in ctrl.notice.orEmpty())
+        until("translated again") { ctrl.autoTranslate.coming.isEmpty() }
+        assertTrue(ctrl.translationHidden(other))
+        assertEquals("À demain, Dany", other.en)
+        assertEquals("", ctrl.model.exportCues(true).last().en)
+        assertTrue(ctrl.srtFiles().isNotEmpty() && ctrl.srtFiles().none { "demain" in it.text })
+    }
+
+    @Test
+    fun aFailedOneIsLeftOutAndSaid() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        translate(ctrl)
+        broken = true
+        ctrl.toggleBleepWord(1)
+        var left: Int? = null
+        scope.launch { left = ctrl.autoTranslate.settle() }
+        until("settled") { left != null }
+        assertEquals(1, left)
+        assertEquals("", ctrl.model.exportCues(true).single().en)
+    }
+
+    @Test
+    fun withoutThePackNothingIsDownloadedAndItStaysHidden() {
+        downloads(unmetered = true)
+        val ctrl = bleepable()
+        ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום דני", "Hello Danny", "he", listOf(TimedWord(0, 900), TimedWord(1500, 2400)))))
+        ctrl.toggleBleepWord(1)
+        repeat(60) { turn() }
+        assertTrue(ctrl.autoTranslate.coming.isEmpty())
+        assertTrue(ctrl.translationHidden(ctrl.model.cues.single()))
+        assertTrue(!ModelStore.get(ctx).isUsable(PackId.TRANSLATE_HE))
+        assertTrue(sent.isEmpty())
     }
 
     @Test
@@ -371,6 +534,52 @@ class TranslationDownloadTest {
         assertTranslated(ctrl)
     }
 
+    /**
+     * "Translate" under one line: only its sentence, from the masked text, across the sentence's subtitles, in one undo step; and
+     * dropped when the line was edited while it was on its way.
+     */
+    @Test
+    fun oneSentenceIsTranslatedByItsButton() {
+        downloads(unmetered = true)
+        val ctrl = controller()
+        val three = listOf(TimedWord(0, 1000), TimedWord(1000, 2000), TimedWord(2000, 3000))
+        ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום עולם יפה", "Old words here", "he", three), NewCue(4000, 6000, "להתראות", "", "he", null)))
+        val whole = ctrl.model.cues.first()
+        val group = whole.group
+        ctrl.model.toggleBleep(whole.id, 1)
+        ctrl.model.regroup(SplitRule(words = 1))
+        // It goes on waiting for its automatic translation after the regroup; the button is what is tested here.
+        ctrl.model.cues.forEach { it.pend = 0 }
+        val sentence = ctrl.model.cues.filter { it.group == group }
+        // (Regrouping makes new subtitles: the one tapped is the sentence's first.)
+        val id = sentence.minBy { it.startMs }.id
+        assertEquals(3, sentence.size)
+        fun translations() = ctrl.model.cues.sortedBy { it.startMs }.map { it.en }
+        val before = translations()
+        fun run(meanwhile: () -> Unit = {}) {
+            ctrl.translateLine(id)
+            assertEquals(EditorController.LineTranslate.RUNNING, ctrl.lineTranslate(id))
+            meanwhile()
+            until("translation") { ctrl.subsProgress == null }
+            repeat(5) { turn() }
+        }
+
+        // Edited meanwhile: nothing comes in, and the button stays.
+        run { ctrl.model.setCueTexts(id, "היי", ctrl.model.cue(id)!!.en) }
+        assertEquals(before, translations())
+        assertEquals(EditorController.LineTranslate.READY, ctrl.lineTranslate(id))
+
+        sent.clear()
+        run()
+        assertTrue(sent.isNotEmpty() && sent.none { "עולם" in it || "להתראות" in it })
+        // The other sentence is left alone, and every subtitle of this one has its source.
+        assertEquals("", translations().last())
+        assertTrue(ctrl.model.cues.filter { it.group == ctrl.model.cue(id)!!.group }.all { it.trm != null })
+        assertEquals(EditorController.LineTranslate.HIDDEN, ctrl.lineTranslate(id))
+        ctrl.model.undo()
+        assertEquals(before, translations())
+    }
+
     /** A translation that was asked for is shown with the spoken text, in this video only. */
     @Test
     fun aNewTranslationIsShownWithTheSpokenText() {
@@ -402,7 +611,7 @@ class TranslationDownloadTest {
             // Kept as this video's choice, as it was.
             assertEquals(choice, ctrl.subsShow)
             // "None": the notice says where to turn it on.
-            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")))
+            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"כתוביות בסרטון המיוצא\".")))
         }
     }
 
@@ -422,7 +631,7 @@ class TranslationDownloadTest {
         assertEquals(SubLang.BOTH, subsShowOf(saveAndLoad()))
         ctrl.subsShow = null
         ctrl.subsPicked = false
-        ctrl.changeTranslateTo(null)
+        ctrl.restoreTranslateTo("")
         val after = saveAndLoad()
         assertNull(subsShowOf(after))
         assertTrue(!after.optBoolean("subsPicked"))

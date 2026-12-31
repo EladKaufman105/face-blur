@@ -203,7 +203,7 @@ export function summary(a: AnalysisStats): string {
 }
 
 export interface ReportContext {
-  /** "ONIT Web 2.0 (build 123, beta)" */
+  /** "ONIT Web 1.4.0 (123)", the version from lib/version.ts */
   app: string
   /** The browser and the device, one line each (see [deviceLines]). */
   device: string[]

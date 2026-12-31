@@ -16,6 +16,11 @@ import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } 
 import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
 import { giveUpHebrew } from '../lib/hebrewoffer'
 import { useTask } from '../lib/tasks'
+import { hiddenKind } from '../lib/linetranslate'
+import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
+import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
+import { useRetranslate } from './useRetranslate'
+import { useLineTranslate, TargetAsk } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -30,6 +35,7 @@ import { CutTab, wordSpan } from './CutTab'
 import { addCuts, CutMap, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
 import { isFiller } from '../lib/silence'
 import { freshTrackId, idMarkOf } from '../lib/ids'
+import { exportFaces } from '../lib/exportfaces'
 import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { SfxScheduler, type SfxClip } from '../lib/sfx'
@@ -50,7 +56,7 @@ import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, typedTr, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCue, splitCueAtTime, approvalStamp, approved, typedTr, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -64,7 +70,7 @@ import { isMemoryError } from '../lib/memerr'
 import { useWakeLock } from '../lib/wakelock'
 import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
 import type { AnalysisStats } from '../lib/analysis-stats'
-import { translateCues, translateNote } from '../lib/translate'
+import { translateCues, translateNote, canTranslate } from '../lib/translate'
 import { releaseSpeechForExport, speechEnvelope } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
@@ -84,6 +90,7 @@ import { killedCount, lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
+import { AmountRow, fitSeg, WarnBox } from './controls'
 
 type Props = {
   file: File
@@ -146,6 +153,20 @@ const hook = (name: string): number | null => (location.hostname === 'localhost'
 /** A test counter on the page (renders of the editor, frames drawn): only on localhost. */
 const count = (name: string) => { if (location.hostname === 'localhost') { const w = window as any; w[name] = (w[name] | 0) + 1 } }
 const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], detectDrawMs: (): number => hook('__onitDetectDrawMs') ?? DETECT_DRAW_MS, failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true }
+
+/** What a tap does while a blur is added by hand. The licence-plate line goes when the hint would take over about a quarter of the video. */
+function AddHint() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!, view = el.closest('.screen')!.querySelector<HTMLElement>('.view')!
+    const fit = () => { el.classList.remove('short'); el.classList.toggle('short', el.scrollHeight > view.clientHeight * 0.27) }
+    const watch = new ResizeObserver(fit)
+    watch.observe(view)
+    fit()
+    return () => watch.disconnect()
+  }, [])
+  return <div class="screen-hint" ref={ref}>{t('הקש על הסרטון במקום שצריך לטשטש')}<small>{t('גם ללוחית רישוי')}</small></div>
+}
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   count('__onitRenderCount')
@@ -770,7 +791,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         // What is hidden is decided on the stored subtitle (a typed line's words go by its time); only its times here are the shown ones.
         const own = state.current.cues.find((c) => c.id === cue.id) ?? cue
         const text = state.current.subStyle.maskBleeped === false ? own.text : maskCue(own, state.current.words, state.current.bleeped, state.current.orphans)
-        const blocks = shownText(own, text, st.show, st.maskBleeped !== false, state.current.bleeped.size > 0).split('\n')
+        const blocks = shownText(own, text, st.show, st.maskBleeped !== false, state.current.bleeped.size > 0, approved(own, state.current.words, state.current.bleeped, state.current.orphans, state.current.cues)).split('\n')
         const sayEnd = cue.shown?.sayEnd ?? cue.end
         const said = st.show === 'tr' ? null : cueWordTimes(text, own.wi, state.current.words, own.start, own.end)
         const times = st.show === 'tr' ? [] : [said && state.current.showView.words(said, { start: cue.start, end: cue.end, sayEnd })]
@@ -1161,11 +1182,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             // The template's translation (as the app's): each subtitle that still says what was translated, and has no translation typed meanwhile, takes it.
             run(t('מתרגם… %d%', 0))
             try {
-              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal)).map((c) => [c.id, c]))
+              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal, tpl.translateTo)).map((c) => [c.id, c]))
               setCues((now) => now.map((c) => { const x = tr.get(c.id); return x && x.text === c.text && !c.tr ? { ...c, tr: x.tr, trs: x.trs } : c }))
             } catch (e) {
               if (ctl.signal.aborted) return
-              notes.push(translateNote(e))
+              notes.push(translateNote(e, cs.length))
             }
           }
         } catch (e) {
@@ -1492,7 +1513,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const setSfxH = (v: SfxClip[] | ((s: SfxClip[]) => SfxClip[])) => { record(); setSfx(v) }
   const setCuesH = (v: Cue[], step = false) => { record(!step); setCues(v) }
   /** Bleeped words are part of the undo steps (a quick run of taps is one). */
-  const setBleepedH = (v: Set<number>) => { record(true); setBleeped(v) }
+  const setBleepedH = (v: Set<number>) => {
+    record(true)
+    setBleeped(v)
+    // A translation that showed is brought back or waits to be made again (lib/retranslate.ts): the same undo step.
+    const { cues: now, words: w, bleeped: was } = state.current
+    const from = { words: w, bleeped: was, orphans: orphansOf(now, was, w) }, to = { words: w, bleeped: v, orphans: orphansOf(now, v, w) }
+    const next = afterBleeps(now, from, to, canTranslate())
+    setCues(next)
+    // Translations typed by hand that this change hides: said, so that it is no surprise.
+    const hid = subStyle.maskBleeped === false ? 0 : typedHidden(now, next, from, to)
+    if (hid > 0) setNotice(hid === 1 ? t('תרגום אחד שערכת ביד מוסתר עד שתבדוק אותו') : t('%d תרגומים שערכת ביד מוסתרים עד שתבדוק אותם', hid))
+  }
   /** The subtitles replaced as one undo step, with the words and the bleeps that belong to them. */
   const replaceSubs = (c: Cue[], w: Word[], b: Set<number>) => { record(false); setCues(c); setWords(w); setBleeped(b) }
   const setTracksH = (v: Track[] | ((s: Track[]) => Track[]), merge = false) => { record(merge); setTracks(v) }
@@ -2051,6 +2083,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const n = cueWi(selCue).filter((k) => bleeped.has(k) && !cues.some((c) => c.id !== selCue.id && cueWi(c).includes(k))).length
     if (n > 0) setNotice(n === 1 ? t('הכתובית נמחקה. מילה מצופצפת אחת נשארת מצופצפת בסאונד.') : t('הכתובית נמחקה. %d מילים מצופצפות נשארות מצופצפות בסאונד.', n))
   }
+  /** Split before the word at [at] of the selected subtitle's text (its properties' word chips). */
+  const splitSelAt = (at: number) => {
+    if (!selCue) return
+    const parts = splitCue(selCue, at, words, bleeped, orphans)
+    if (!parts) { setNotice(t('אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת')); return }
+    setCuesH(cues.flatMap((c) => (c.id === selCue.id ? parts : [c])), true)
+  }
   const patchCue = (patch: Partial<Cue>) => { if (selCue) setCuesH(cues.map((c) => (c.id === selCue.id ? { ...c, ...patch } : c))) }
   const bleepMarks = useMemo(() => bleepRanges(words, bleeped), [words, bleeped])
   const cueSpeakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
@@ -2090,6 +2129,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     : { kind: 'ok', blurred: peopleBlurred.length, total: people.length }
   /** Only blurs by hand, faces never searched for (and nothing failed): said in the strip and the export sheet, the Detect button is the fix. */
   const unsearched = !analyzed && rerunProgress === null && (unfinished || tracks.length > 0)
+  // The export sheet's line about the faces: not before a search finished or while one runs, not where one of its two warnings about no blur says it, not for nothing.
+  const faceCount = exportOpen && analyzed && rerunProgress === null && enabled.length > 0 ? exportFaces(people, off, an.times, cutMap) : null
+  // (With the places the strip still says are to check.)
+  const exportFaceCount = faceCount && faceCount.on + faceCount.off > 0 ? { ...faceCount, holes: openHoles.length } : undefined
   /** Turn blur on: the faces are looked for, in the background, with the detection chosen in the Faces panel (normal by default). */
   const startDetect = () => { if (following) return; void startRerun(detectChoice, 'add') }
   useWakeLock(rerunProgress !== null)
@@ -2169,14 +2212,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const key = ungroupedKey(state.current.tracks)
     autoTried.current.add(key)
     groupAuto.current = auto ? key : null
-    if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
+    if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('מיזוג הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
     if (!auto) video.current?.pause()
     const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
     groupAbort.current = w
     setGrouping(0)
     const done = () => { w.terminate(); if (groupAbort.current === w) { groupAbort.current = null; groupAuto.current = null }; setGrouping(null) }
     // A failure leaves the blurs as they are (ungrouped, still blurred); by itself it says nothing, the panel's line and button stay.
-    const failed = () => { done(); if (!auto) setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
+    const failed = () => { done(); if (!auto) setNotice(t('מיזוג הפנים נכשל. אפשר לנסות שוב.')) }
     w.onmessage = (e: MessageEvent<ReidMessage>) => {
       const m = e.data
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
@@ -2197,7 +2240,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's,
       // and never one of a person that has a stretch turned off.
       setTracksH((prev) => settleAlone(addPeopleTo(prev, groups, state.current.off), same))
-      setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
+      setNotice(t('פנים מוזגו לאנשים. אפשר לבטל.'))
     }
     w.onerror = failed
     // What was sent, to be checked against the blurs as they are when the answer comes: a blur edited meanwhile (split, trimmed, followed
@@ -2279,11 +2322,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** A subtitle's text with the bleeped words hidden (unless they're to show as said). */
   const masked = (c: Cue) => (subStyle.maskBleeped === false ? c.text : maskCue(c, words, bleeped, orphans))
   /** What the video shows of a subtitle: its masked text, and its translation where that can't give a masked word away. */
-  const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0)
+  const okd = (c: Cue) => approved(c, words, bleeped, orphans, cues)
+  const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0, okd(c))
   /** The subtitles as the video and the .srt file have them: the words cut out of the video taken out first (a translation goes with them), then what shows. */
-  const exportedCues = () =>
+  const exportedCues = () => {
+    // An approval is of the whole subtitle: asked before its text is swapped for the masked one.
+    const ok = new Set(cues.filter(okd).map((c) => c.id))
     // The masking is the preview's (decided on the whole subtitle); the cut words are taken out of that, and it is never masked again.
-    atShownTimes(dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0) })), cues, words, cuts, subTiming, dur)
+    return atShownTimes(dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false, bleeped.size > 0, ok.has(c.id)) })), cues, words, cuts, subTiming, dur)
+  }
   /** The subtitles whose text was edited so that a bleeped word of theirs may show (see [maskWarning]). */
   // Only the subtitles that changed are checked again (a cue object is replaced when it is edited).
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
@@ -2294,6 +2341,51 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const by = warnCache.current.byCue
     return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
   }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
+  const lineCtx = { cues, words, bleeped, maskOn: subStyle.maskBleeped !== false, orphans }
+  const lineTr = useLineTranslate(lineCtx, subsBusy || tplBusy, (next) => setCuesH(next, true), setNotice)
+  /** "I checked, show it": this translation as it is now, one undo step. */
+  const approveTr = (id: number) => {
+    const c = cues.find((q) => q.id === id)
+    const ok = c && approvalStamp(c, words, bleeped, orphans, cues)
+    // Nothing that can be approved: no undo step for nothing.
+    if (ok) setCuesH(cues.map((q) => (q.id === id ? { ...q, ok, pend: undefined } : q)), true)
+  }
+  const retr = useRetranslate(cues, { words, bleeped, orphans }, subStyle.maskBleeped !== false,
+    (c, all) => !showsTr(c, { words, bleeped, orphans }, all), setCues, setNotice)
+  // An approval that no longer matches is forgotten, so going back to what was approved asks again.
+  useLayoutEffect(() => {
+    if (cues.every((c) => !c.ok || approved(c, words, bleeped, orphans, cues))) return
+    setCues(cues.map((c) => (!c.ok || approved(c, words, bleeped, orphans, cues) ? c : { ...c, ok: undefined })))
+  }, [cues, words, bleeped, orphans])
+  // Read again after a wait, so the export is of what is there then.
+  const startExport = useRef<(left?: number, confirmed?: MaskGate) => void>(() => {})
+  const gate = () => maskGate(cues, { words, bleeped, orphans }, subStyle.maskBleeped !== false)
+  const [waitingExport, setWaitingExport] = useState(false)
+  useTask('retranslate-wait', waitingExport ? { kind: 'translate', label: t('מחכה לתרגום…'), progress: null } : null)
+  startExport.current = (left, confirmed) => {
+      // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
+      // Face detection still running (blur on): nothing partly blurred is ever exported, the button waits for it.
+      if (tplBusy || soundBlocked || rerunProgress !== null) { setExportOpen(false); return }
+      // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
+      if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
+      setExportOpen(false)
+      saveExportOptions(exportOpts)
+      // Translations on their way after a bleep are waited for; one that does not come is left out, never the old one. (An MP3 has no text.)
+      if (left === undefined && retr.coming.size > 0 && exportOpts.format !== 'mp3') {
+        if (waitingExport) return
+        const asked = gate()
+        setWaitingExport(true)
+        void retr.settle().then((n) => { setWaitingExport(false); startExport.current(n, asked) })
+        return
+      }
+      // The editor stayed open while it waited: asked again of what would be written now.
+      if (confirmed && worseThan(gate(), confirmed)) {
+        setExportOpen(true)
+        setNotice(t('בזמן ההמתנה משהו השתנה ואולי תיראה מילה מצופצפת. בדוק ואשר שוב.'))
+        return
+      }
+      onExport({ translationsLeft: left, blur: analyzed, file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+  }
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: atShown(selCue),
@@ -2305,7 +2397,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     sheet: phone,
     speakers: cueSpeakers > 1 ? cueSpeakers : 0,
     warn: maskWarned.some((c) => c.id === selCue.id),
-    trHidden: subStyle.maskBleeped !== false && !!selCue.tr && !trVisible(selCue, maskCue(selCue, words, bleeped, orphans), bleeped.size > 0),
+    trHidden: hiddenKind(selCue, lineCtx),
+    trState: lineTr.state(selCue),
+    onTranslate: () => lineTr.run(selCue.id),
+    onApprove: () => approveTr(selCue.id),
+    onSplitAt: (at: number) => splitSelAt(at),
     color: subStyle.color,
     chosen: subStyle.speakerColors,
     onStart: () => cueEdgeHere(true),
@@ -2442,42 +2538,54 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {!narrow && tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
           </div>
   )
+  const addBlurBtn = (
+    <button type="button" class={'btn tonal small-btn add-blur' + (adding ? ' on' : '')} title={t('לכל מה שלא נמצא, גם לוחית רישוי')} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }}>
+      {adding ? <CloseIcon size={18} /> : <AddIcon size={18} />} {adding ? t('ביטול') : t('הוסף טשטוש')}
+    </button>
+  )
   const panelBody = (
     <>
         {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
           <section class={'card detect-card' + (rerunProgress !== null ? ' rerun-progress' : '')}>
-            <h3 class="section-title">{t('פנים')}</h3>
+            <h3 class="section-title keep">{t('פנים')}</h3>
             {rerunProgress !== null ? (
               <>
                 <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping).replace('%%', '%') : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
                 <AnalysisStatsPanel open={detDebug && !!detStats} stats={detStats} video={detVideo} percent={Math.min(99, Math.floor(rerunProgress * 100))} elapsed={() => (performance.now() - detStarted.current) / 1000} />
                 <p class="small muted" style="margin:8px 0 0">{t('אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.')}</p>
+                {/* A blur can be placed by hand while the search runs. (With faces on the list, the button is in their card.) */}
+                {!analyzed && tracks.length === 0 && addBlurBtn}
               </>
             ) : (
               <>
-                <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
-                <details class="more detect-opts">
-                  <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
-                  <DetectControls value={detectChoice} onChange={setDetectChoice} />
-                </details>
+                {/* Fast's and selfie's warnings stay in view with the settings folded (open, they show their own): then it is the warning, the button, the words. */}
+                {(detectChoice.mode === 'fast' || detectChoice.mode === 'selfie') && <WarnBox cls="small detect-warn">{detectChoice.mode === 'selfie' ? t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.') : t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.')}</WarnBox>}
+                <div class="mcard detect-words"><div class="mblock"><p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p></div></div>
+                {/* The main button right under the words: in view on a half-open sheet. Adding by hand and the settings come after it. */}
                 <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
+                {!analyzed && tracks.length === 0 && addBlurBtn}
                 {/* Blur was asked for and never finished: a deliberate way to go on without it (the app's same button). */}
                 {blurWanted && <button type="button" class="btn ghost drop-blur" style="width:100%" onClick={() => { setBlurWanted(false); setDetFail(null) }}>{t('בלי טשטוש פנים')}</button>}
+                <div class="mcard">
+                  <div class="mblock">
+                    <details class="more detect-opts">
+                      <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
+                      <DetectControls value={detectChoice} onChange={setDetectChoice} />
+                    </details>
+                  </div>
+                </div>
               </>
             )}
           </section>
         )}
-        {tab === 'faces' && S('manual') && (
-          <section class="card">
-            <PanelActions>
-              <ActionItem cls={'add-blur' + (adding ? ' on' : '')} icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לכל מה שלא נמצא, גם לוחית רישוי')} opens={!adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
-            </PanelActions>
-          </section>
-        )}
         {tab === 'faces' && (analyzed || tracks.length > 0) && (
           <>
-        {S('list') && <section class="card">
-          <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+        {S('list') && <section class="card faces-card">
+          <div class="mcard"><div class="mblock">
+          <div class="faces-head">
+            <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted faces-count">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+            {addBlurBtn}
+          </div>
           {tracks.length === 0 ? (
             <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
           ) : (
@@ -2506,7 +2614,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                       const one = mergePick.length === 1 ? people.find((p) => p.key === mergePick[0]) : undefined
                       return <button class="btn tonal p-wide separate-all" disabled={!one || one.tracks.length < 2} onClick={() => separateAll(one!)}>{t('הפרד הכל')}</button>
                     })()}
-                    <button class="btn p-wide p-quiet merge-done" onClick={() => { setMergeMode(false); setMergePick([]) }}>{t('סיום מיזוג')}</button>
+                    <button class="btn p-wide p-quiet merge-done" onClick={() => { setMergeMode(false); setMergePick([]) }}>{t('סיום')}</button>
                   </div>
                 </>
               ) : (
@@ -2516,27 +2624,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                     <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
                     <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
                   </PanelPair>
-                  {canGroup && grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים יופעל כשיהיה Wi-Fi')}</p>}
-                  {canGroup && grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
+                  {canGroup && grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('המיזוג לאנשים יופעל כשיהיה Wi-Fi')}</p>}
+                  {canGroup && grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('המיזוג לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
                 </>
               )}
             </>
           )}
-          {!mergeMode && (analyzed || canGroup || people.length > 1) && (
-            <PanelActions cls="faces-acts">
-              {tracks.length > 0 && canGroup && (
-                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('אחד פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
-              )}
-              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
-              {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
-            </PanelActions>
-          )}
+          </div></div>
         </section>}
 
         {S('look') && <details class="card more look-fold">
-          {/* The title says what is inside: the strength and the size were not found under "Look" alone. */}
-          <summary><span class="more-title">{look.mode === 'solid' ? t('מראה: סגנון וגודל') : t('מראה: סגנון, עוצמה וגודל')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
-          <div class="seg" role="radiogroup">
+          <summary><TuneIcon size={20} /><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
+          <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
                 {m === 'blur' ? t('טשטוש') : m === 'pixelate' ? t('פיקסלים') : t('כיסוי')}
@@ -2544,17 +2643,24 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             ))}
           </div>
           {look.mode !== 'solid' && (
-            <div class="slider-row">
-              <label>{t('עוצמה')}</label>
-              <input type="range" min={0} max={1} step={0.01} value={look.strength} onInput={(e) => setLook({ ...look, strength: Number((e.currentTarget as HTMLInputElement).value) })} />
-            </div>
+            <AmountRow label={t('עוצמה')} value={<bdi dir="ltr">{Math.round(look.strength * 100)}%</bdi>}>
+              <input type="range" min={0} max={1} step={0.01} value={look.strength} aria-label={t('עוצמה')} onInput={(e) => setLook({ ...look, strength: Number((e.currentTarget as HTMLInputElement).value) })} />
+            </AmountRow>
           )}
-          <div class="slider-row">
-            <label>{t('גודל')}</label>
-            <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
-          </div>
+          <AmountRow label={t('גודל')} value={<bdi dir="ltr">{Math.round((look.padding - 1.1) / 1.3 * 100)}%</bdi>}>
+            <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} aria-label={t('גודל')} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
+          </AmountRow>
         </details>}
 
+        {S('list') && !mergeMode && (analyzed || canGroup || people.length > 1) && (
+            <PanelActions cls="faces-acts">
+              {tracks.length > 0 && canGroup && (
+                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('מזג פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
+              )}
+              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
+              {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
+            </PanelActions>
+          )}
           </>
         )}
         {tab === 'sound' && S('clean') && (
@@ -2609,7 +2715,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
-            panelOpen={panelOpen}
             focusList={listFocus}
             openFold={foldOpen}
             cuts={cuts}
@@ -2617,6 +2722,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             srtCues={() => cutCues(exportedCues(), cutMap)}
             onBusy={setSubsBusy}
             onLost={setLost}
+            onSrtWait={retr.coming.size === 0 ? null : async () => {
+              setWaitingExport(true)
+              const left = await retr.settle()
+              setWaitingExport(false)
+              if (left > 0) setNotice(left === 1 ? t('התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.') : t('התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.', left))
+            }}
             onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
             hidden={tab !== 'subs'}
             part={narrow ? subsPart : undefined}
@@ -2624,10 +2735,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             file={file}
             cues={cues}
             onCues={setCuesH}
+            line={lineTr}
+            onApprove={approveTr}
             words={words}
             onReplace={replaceSubs}
             bleeped={bleeped}
             onBleeped={setBleepedH}
+            onPlay={(at) => { const v = video.current; if (!v) return; v.currentTime = at; if (!playLocked) v.play().catch(() => {}) }}
             tone={tone}
             onTone={setTone}
             style={subStyle}
@@ -2903,12 +3017,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [notYetNow, notYetThen] = t('הפנים עוד לא טושטשו · הטשטוש יופיע בסיום').split(' · ')
   const notYetLabel = <div class="not-yet" role="status">{notYetNow}<span class="more"> · {notYetThen}</span>{playLocked && !playing && <small id="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</small>}</div>
   const safeBar = safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />
-  const addHint = adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>
+  const addHint = adding && <AddHint />
   // (The app's toast, a model ready or failed, over the full-screen preview too: the page's own is outside the full-screen element.)
   const messages = <>{notice && <div class="toast" role="status">{notice}</div>}{fullOpen.value && <ModelToast />}</>
   const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>
   return (
     <>
+    {lineTr.ask != null && <TargetAsk from={lineTr.ask} onClose={lineTr.closeAsk!} />}
     {rerunSheet && <RerunSheet initial={detectedAs()} onRun={rerunChosen} onClose={() => setRerunSheet(false)} />}
     {rerunAsk && (
       <RerunAsk
@@ -3179,7 +3294,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {!hidden && rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <NoticeToast key={rerunToast.token} cls="rerun-toast" text={rerunToast.text} action={t('בטל')} lift={snackLift} onAction={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+      <NoticeToast key={rerunToast.token} cls="rerun-toast" text={rerunToast.text} action={t('בטל פעולה')} lift={snackLift} onAction={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
     )}
     {!hidden && timesRefused && subTiming.shift !== 0 && !full && (
       <NoticeToast cls="timing-toast" text={t('כדי לקבוע זמנים ידנית צריך לאפס את תזמון הכתוביות')} action={t('איפוס')} lift={null}
@@ -3212,6 +3327,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}
+        faces={exportFaceCount}
+        onOpenFaces={() => {
+          video.current?.pause()
+          setExportOpen(false)
+          setSubTab({ ...subTab, faces: 'list' })
+          pickGroup('faces', true)
+        }}
         reducedBy={an.reducedBy}
         lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
         hdr={srcInfo?.hdr ?? null}
@@ -3226,16 +3348,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         options={exportOpts}
         onChange={setExportOpts}
         onClose={() => setExportOpen(false)}
-        onGo={() => {
-          // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
-          // Face detection still running (blur on): nothing partly blurred is ever exported, the button waits for it.
-          if (tplBusy || soundBlocked || rerunProgress !== null) { setExportOpen(false); return }
-          // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
-          if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
-          setExportOpen(false)
-          saveExportOptions(exportOpts)
-          onExport({ blur: analyzed, file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
-        }}
+        onGo={() => startExport.current()}
       />
     )}
     </>

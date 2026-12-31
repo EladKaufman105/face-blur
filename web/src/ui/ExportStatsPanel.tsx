@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { BUILD, VERSION } from '../lib/version'
 import { t } from '../i18n'
 import { BETA } from '../lib/channel'
 import { deviceLines } from '../lib/analysis-stats'
@@ -6,7 +7,6 @@ import { exportReport, fmt, type AudioStep, type ExportStats } from '../lib/expo
 import { chartPaths, copyText } from './AnalysisStatsPanel'
 import { KEEP } from '../lib/analysis-stats'
 
-declare const __BUILD__: string
 
 /*
  * The export's progress screen's stats panel (a tap on the percentage, as the analysis screen's): how fast
@@ -64,7 +64,7 @@ function value(c: CellId, e: ExportStats, elapsedSec: number, leftSec: number | 
     case 'time': return { num: mmss(elapsedSec), after: leftSec !== null ? t('עוד כ-%s', `\u2066${mmss(leftSec)}\u2069`) : undefined }
     case 'audio': return { num: f.audio.map(audioText).join(' · ') }
     case 'size': return f.srcWidth === f.width && f.srcHeight === f.height
-      ? { num: `${f.width}×${f.height}`, after: t('ללא שינוי') }
+      ? { num: `${f.width}×${f.height}`, after: t('בלי שינוי') }
       : { num: `${f.srcWidth}×${f.srcHeight} → ${f.width}×${f.height}`, unit: 'px' }
     case 'bitrate': return { num: (f.bitrate / 1e6).toFixed(1), unit: 'Mbps' }
   }
@@ -136,7 +136,7 @@ export function ExportStatsPanel({ open, stats, percent, elapsedSec, leftSec }: 
   }
   const copy = async () => {
     if (!e) return
-    const app = `ONIT Web 2.0 (${__BUILD__}${BETA ? ', beta' : ''})`
+    const app = `ONIT Web ${VERSION} (${BUILD}${BETA && !VERSION.endsWith(' beta') ? ', beta' : ''})`
     await copyText(exportReport(e, { app, device: await deviceLines(), elapsedSec, percent }))
     setCopied(true)
   }

@@ -46,7 +46,7 @@ export function TemplateSheet({ onApply, onSave, onClose }: { onApply: (tp: Temp
           <div class="tpl-list" role="radiogroup" aria-label={t('תבניות')}>
             <button class={'tpl-opt' + (pick === null ? ' on' : '')} role="radio" aria-checked={pick === null} data-tpl="none" onClick={() => setPick(null)}>
               <span class="radio" aria-hidden="true" />
-              <span class="grow"><b>{t('ללא תבנית')}</b><span class="small muted">{t('בלי שינוי: ההגדרות נשארות כמו שהן')}</span></span>
+              <span class="grow"><b>{t('בלי תבנית')}</b><span class="small muted">{t('בלי שינוי: ההגדרות נשארות כמו שהן')}</span></span>
             </button>
             {list.map((tp) => (
               <button class={'tpl-opt' + (pick === tp.id ? ' on' : '')} role="radio" aria-checked={pick === tp.id} data-tpl={tp.id} onClick={() => setPick(tp.id)}>
@@ -55,11 +55,12 @@ export function TemplateSheet({ onApply, onSave, onClose }: { onApply: (tp: Temp
               </button>
             ))}
           </div>
-          {blursFaces(chosen) && <p class="small muted tpl-blur-note" role="note">{t('התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך.')}</p>}
-        </div>
-        <div class="actions tpl-actions">
-          <button class="btn primary tpl-apply" onClick={() => (chosen ? onApply(chosen) : onClose())}>{t('החל תבנית')}</button>
           <PanelActions><ActionItem cls="save-template-btn" icon={<AddIcon size={22} />} label={t('שמור את ההגדרות כתבנית')} opens onClick={onSave} /></PanelActions>
+        </div>
+        {/* Last and pinned: what the chosen one does, and the button. */}
+        <div class="actions tpl-actions">
+          {blursFaces(chosen) && <p class="small muted tpl-blur-note" role="note">{t('התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך.')}</p>}
+          <button class="btn primary tpl-apply" onClick={() => (chosen ? onApply(chosen) : onClose())}>{t('החל תבנית')}</button>
         </div>
       </div>
     </div>

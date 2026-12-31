@@ -1,0 +1,82 @@
+/* The tool menus as cards (the app's PanelActions, CardBlock and MenuCard): rows of one card with hairlines between them,
+   12 px corners, 8 px between cards, 16 px at the sides; an outline only in the light theme. */
+.mcard { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; background: var(--surface-2); border-radius: var(--radius-card); overflow: clip; }
+/* (Clip, not hidden: a hidden box may be squeezed to nothing as a row of the panel's grid.) */
+.p-actions, .card.look-fold { overflow: clip; }
+.mcard > * + * { border-top: 1px solid var(--outline-soft); }
+.mblock { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; min-width: 0; padding: 10px 12px; }
+.mblock > * { min-width: 0; margin-block: 0; }
+.mblock > :is(.caption, .slider-row, .switch-row, .seg, .chips, .swatches, p, .text-in) { margin: 0 !important; }
+/* Four names side by side still fit one row inside a card on a narrow phone. */
+.mcard .seg:not([data-wrap]) { gap: 2px; padding: 3px; }
+.mcard .seg:not([data-wrap]) button { padding-inline: 2px; }
+/* The four detection types need nearly the panel's whole width to stay one row on a narrow phone. */
+.mblock .seg.detect-mode:not([data-wrap]) { margin-inline: -10px !important; }
+.mcard > .p-actions { border-radius: 0; background: transparent; }
+/* A card's own tone is the tonal button's: the raised one there, with an outline. */
+.mcard .btn.tonal { background: var(--seg-raised); box-shadow: inset 0 0 0 1px var(--outline); }
+:root[data-theme='light'] :is(.mcard, .p-actions, .look-fold) { box-shadow: inset 0 0 0 1px var(--outline-soft); }
+@media (prefers-color-scheme: light) { :root[data-theme='system'] :is(.mcard, .p-actions, .look-fold) { box-shadow: inset 0 0 0 1px var(--outline-soft); } }
+
+/* A section that holds cards is only their column (on a wide screen too, where a section is a card itself). */
+.card:has(> .mcard), .card.picture, .card.cut, .card.faces-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; background: none; border: 0; box-shadow: none; padding: 0; }
+.card:is(.picture, .cut, .faces-card) > * { margin-block: 0; }
+
+.panel > .panel-head { padding-inline: var(--space-4); }
+.panel > .panel-body { padding-inline: var(--space-4); gap: var(--space-2); }
+:is(.panel-body, .sheet, .cue-side, .batch, .batch-setup) .btn:not(.chip-btn) { border-radius: var(--radius-card); }
+
+/* Faces: the title over the count, "Add blur" beside them; the button under them where there is no room beside. */
+.faces-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.faces-head .section-title.keep::before { content: none; }
+.faces-head .section-title.keep { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; margin: 0 !important; }
+.faces-head .faces-count { font-weight: 500; }
+.faces-head .btn.add-blur { min-height: var(--touch); display: inline-flex; align-items: center; gap: var(--space-1); }
+.faces-head .btn.add-blur.on { box-shadow: inset 0 0 0 2px var(--g, var(--text)); }
+.card.look-fold, .panel-body .card.look-fold { background: var(--surface-2); border: 0; border-radius: var(--radius-card); padding: 0 12px; }
+.look-fold > summary { min-height: 52px; font: var(--text-label); }
+.look-fold > summary > svg { flex: none; color: var(--g, var(--text-2)); }
+.look-fold[open] { padding-bottom: 10px; }
+.look-fold[open] > summary { border-bottom: 1px solid var(--outline-soft); margin: 0 -12px 8px; padding-inline: 12px; }
+
+/* The watermark: the sliders, and the place beside them where there is room. */
+.mark-place { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
+/* Under this width a name and its number would run into each other: the place goes under the sliders. */
+.mark-place > .grow { display: grid; gap: var(--space-2); flex: 1 1 150px; min-width: 0; }
+.mark-place .positions { justify-content: start; }
+
+/* A template's category is one card; the batch's sections have the cards' corners and no outline in the dark. */
+.tpl-cat { background: var(--surface-2); border-radius: var(--radius-card); border: 0; }
+:is(.batch, .batch-setup) .card { border-radius: var(--radius-card); }
+
+/* Faces before and during a search: "Add blur" is the second button, a row of its own under the main one or the words. */
+.detect-card > .add-blur { display: flex; align-items: center; justify-content: center; gap: var(--space-1); width: 100%; min-height: var(--touch); margin-top: var(--space-2); }
+/* The add hint's second line: what else can be blurred this way. */
+.screen-hint:has(small) { white-space: normal; width: max-content; max-width: calc(100% - 24px); text-align: center; border-radius: var(--radius-card); }
+.screen-hint small { display: block; opacity: 0.85; }
+/* Batch sections are cards too: no outline in the dark theme (a failed video keeps its red one). */
+:is(.batch, .batch-setup) .card:not(.failed) { border-color: transparent; }
+:root[data-theme='light'] :is(.batch, .batch-setup) .card:not(.failed) { border-color: var(--outline-soft); }
+@media (prefers-color-scheme: light) { :root[data-theme='system'] :is(.batch, .batch-setup) .card:not(.failed) { border-color: var(--outline-soft); } }
+/* In the template editor a category is the card: what comes from the tools' panels lies straight on it, in line with the other rows. */
+.tpl-cat-body .mcard { background: none; box-shadow: none !important; border-radius: 0; }
+.tpl-cat-body .mblock { padding-inline: 0; }
+.screen-hint.short small { display: none; }
+/* Folded, fast's and selfie's warning is over the button and the words go under it; open, the settings show their own. */
+.detect-card > .detect-warn { margin: 0; order: -2; }
+.detect-card > .detect-warn ~ .detect-faces { order: -1; }
+.detect-card:has(.detect-opts[open]) > .detect-warn { display: none; }
+/* (On a phone's sheet the panel's header already says it, and the room is the button's.) */
+.detect-card:has(> .detect-warn) > .section-title { order: -3; }
+.editor.tsheet .detect-card:has(> .detect-warn):not(:has(.detect-opts[open])) > .section-title { display: none !important; }
+
+/* The export sheet's "advanced" fold: rows of one card with hairlines between them. */
+.export-rows { margin: 0 -12px; }
+.export-rows > * + * { border-top: 1px solid var(--outline-soft); }
+.export-more[open] { padding-bottom: 0 !important; }
+.export-more[open] > summary { margin-bottom: 0 !important; }
+.export-more > summary[aria-disabled] { cursor: default; }
+/* The export footer's line about the faces: a plain row that opens the list. */
+.export-faces { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 48px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+.export-faces > svg, .export-faces .flip { flex: none; color: var(--muted); }
+.export-more > summary[aria-disabled]::after { display: none; }

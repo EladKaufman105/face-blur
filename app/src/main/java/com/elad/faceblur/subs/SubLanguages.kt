@@ -24,6 +24,9 @@ object SubLanguages {
     const val OLD_PERSIAN = "fa"
     const val AUTO = "auto"
 
+    /** A translation switched on with no language picked: nothing is translated, and it is said. (No target at all, null or "", is the old automatic of what an older version saved.) */
+    const val NONE = "none"
+
     /** The languages translation works between. */
     val TRANSLATION = listOf(HEBREW, ENGLISH, ARABIC, RUSSIAN)
 

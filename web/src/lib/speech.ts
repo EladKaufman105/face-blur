@@ -359,6 +359,8 @@ export function currentPlan(d: Device = device.value, language: string | null = 
 }
 
 export const mbOf = (plan: SpeechPlan) => Math.max(1, Math.round(plan.bytes / 1e6))
+/** "574 MB" as one left-to-right run: inside Hebrew or Arabic the unit would otherwise come before the number. */
+export const mbLabel = (plan: SpeechPlan) => `\u2066${mbOf(plan)} MB\u2069`
 
 /** Whether the plan's two big files are already in the browser (so there is no download). */
 export async function planCached(plan: SpeechPlan): Promise<boolean> {
@@ -730,7 +732,7 @@ function transcribeNow(
             } else {
               end(() => reject(new SpeechError(same
                 ? t('המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם אותו מודל.')
-                : t('המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם מודל קטן יותר (כ-%d MB, יורד פעם אחת).', mbOf(cpu)), 'gpu')))
+                : t('המעבד הגרפי לא הצליח. אפשר ללחוץ שוב כדי להמשיך על המעבד עם מודל קטן יותר (כ-%s, יורד פעם אחת).', mbLabel(cpu)), 'gpu')))
             }
           })
           return
@@ -808,4 +810,4 @@ function transcribeNow(
 }
 
 /** What a job that needs a model that isn't downloaded says when there is no connection. */
-export const offlineModelText = () => t('צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.')
+export const offlineModelText = () => t('צריך מודל שלא הורד. התחבר לאינטרנט או הורד אותו קודם בהגדרות › מודלים.')

@@ -670,8 +670,7 @@ class EditorScreenTest {
                         Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
                             ExportSheetBody(
                                 info, ExportOptions(watermark = Watermark(text = "@onit", position = WatermarkPosition.CENTER, size = 1.6f)), {},
-                                onExport = {}, hasSubs = true, hasTranslation = true, action = "export", onEditWatermark = {},
-                                onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = true,
+                                onExport = {}, hasSubs = true, hasTranslation = true, action = "export", audioOnly = false, onAudioOnly = {}, noBlur = true,
                             )
                         }
                     }
@@ -709,7 +708,7 @@ class EditorScreenTest {
                     Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
                         ExportSheetBody(
                             info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = false, action = "export",
-                            onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = false, maskWarn = 2,
+                            audioOnly = false, onAudioOnly = null, noBlur = false, maskWarn = 2,
                         )
                     }
                 }
@@ -1005,7 +1004,7 @@ class EditorScreenTest {
                     Box(Modifier.size(360.dp, 560.dp).testTag("sheetRoom")) {
                         ExportSheetBody(
                             info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = true, action = "export",
-                            onEditWatermark = null, onSaveTemplate = {}, audioOnly = false, onAudioOnly = null, noBlur = true, maskWarn = 3,
+                            audioOnly = false, onAudioOnly = null, noBlur = true, maskWarn = 3,
                         )
                     }
                 }
@@ -1749,7 +1748,7 @@ class EditorScreenTest {
             if (ctrl.model.people().size != people0 - 1) fail("merge: ${ctrl.model.people().size} people, expected ${people0 - 1}")
             if (ctrl.model.track(a)!!.personKey != ctrl.model.track(b)!!.personKey) fail("merge: the two stretches are not one person")
             // Done editing, then the merged person's tile is a privacy toggle for both stretches.
-            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום מיזוג")).performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום")).performScrollTo().performClick(); rule.waitForIdle()
             tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
             if (!off(a) || !off(b)) fail("turning the merged person off must un-blur both stretches (a=${off(a)}, b=${off(b)})")
             othersUntouched()

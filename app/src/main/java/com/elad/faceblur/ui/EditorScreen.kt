@@ -99,7 +99,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -118,7 +117,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -196,6 +194,7 @@ import com.elad.faceblur.edit.EditModel
 import com.elad.faceblur.edit.EditPerson
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.edit.shownFaces
 import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.edit.StabilizeEffect
 import com.elad.faceblur.edit.PreviewSource
@@ -427,18 +426,11 @@ fun EditorScreen(
         Column(Modifier.animateContentSize(tween(220))) {
             if (sel != null && ctrl.sizePanel) SizePanel(ctrl, sel, busy)
             ctrl.selectedSfx?.takeIf { ctrl.sfxGainPanel }?.let { c ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = Space.L), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("עוצמה"), style = MaterialTheme.typography.labelLarge)
-                    var g by remember(c.id) { mutableFloatStateOf(c.gain) }
-                    Slider(
-                        value = g,
-                        onValueChange = { g = it },
-                        onValueChangeFinished = { ctrl.setSelectedSfxGain(g) },
-                        valueRange = 0f..2f,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    )
-                    Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum())
-                }
+                var g by remember(c.id) { mutableFloatStateOf(c.gain) }
+                AmountRow(
+                    t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it },
+                    Modifier.padding(horizontal = Space.L), onDone = { ctrl.setSelectedSfxGain(g) },
+                )
             }
             if (ctrl.splitPanel && ctrl.model.cues.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -732,7 +724,15 @@ fun EditorScreen(
     }
 
     if (ctrl.cueEditor) CueEditorDialog(ctrl, subStyle)
+    TargetAskDialog(ctrl)
 
+    SrtSaveDialogs(ctrl)
+    LaunchedEffect(ctrl.askExportAgain) {
+        if (ctrl.askExportAgain) {
+            exportSheet = true
+            ctrl.askExportAgain = false
+        }
+    }
     if (exportSheet) {
         ExportSheet(
             ctrl.session.info, export, onExportChange,
@@ -742,8 +742,6 @@ fun EditorScreen(
             onDismiss = { exportSheet = false },
             hasSubs = ctrl.model.cues.isNotEmpty(),
             hasTranslation = ctrl.hasTranslation,
-            onEditWatermark = { exportSheet = false; ctrl.pauser(); ctrl.watermarkPanel = true },
-            onSaveTemplate = onSaveTemplate?.let { save -> { exportSheet = false; save() } },
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
             noBlur = facts.warnNoBlur,
@@ -762,6 +760,12 @@ fun EditorScreen(
                 ctrl.openLineId = null
                 ctrl.showBleeps()
                 if (ctrl.model.cues.isNotEmpty()) ctrl.listEditor = true else ctrl.subsSheet = true
+            },
+            faces = remember(version, facts) { shownFaces(facts) { ctrl.model.exportFaces() } },
+            onOpenFaces = {
+                exportSheet = false
+                ctrl.openLineId = null
+                openGroup(ToolGroup.FACES)
             },
         )
     }
@@ -853,34 +857,35 @@ internal fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit
     var strength by remember(s.strength) { mutableFloatStateOf(s.strength) }
     var padding by remember(s.padding) { mutableFloatStateOf(s.padding) }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-    PanelHeader(t("פנים"), Feature.FACES.tint, onDone) { AddBlurButton(ctrl, busy) }
+    PanelHeader(t("פנים"), Feature.FACES.tint, onDone)
     Column(
         Modifier
             .fillMaxWidth()
             .then(panelBody(372.dp, upTo = true))
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        FacesList(ctrl)
-        var look by rememberSaveable { mutableStateOf(false) }
-        Fold(
-            // The title says what is inside: the strength and the size were not found under "Look" alone.
-            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("מראה: סגנון וגודל") else t("מראה: סגנון, עוצמה וגודל"),
-            look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
-            value = when (s.mode) {
-                com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
-                com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
-                com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
-            },
-        ) {
-            BlurLookControls(
-                s.mode, strength, padding,
-                onMode = { ctrl.setBlur(mode = it) },
-                onStrength = { strength = it },
-                onPadding = { padding = it },
-                onDone = { ctrl.setBlur(strength = strength, padding = padding) },
-            )
+        FacesList(ctrl, addBlur = { AddBlurButton(ctrl, busy) }) {
+            var look by rememberSaveable { mutableStateOf(false) }
+            Fold(
+                t("עיצוב הטשטוש"),
+                look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
+                value = when (s.mode) {
+                    com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
+                    com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
+                    com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
+                },
+                icon = AppIcons.Tune, tint = Feature.FACES.tint,
+            ) {
+                BlurLookControls(
+                    s.mode, strength, padding,
+                    onMode = { ctrl.setBlur(mode = it) },
+                    onStrength = { strength = it },
+                    onPadding = { padding = it },
+                    onDone = { ctrl.setBlur(strength = strength, padding = padding) },
+                )
+            }
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -2209,7 +2214,7 @@ private fun StrengthPanel(ctrl: EditorController, busy: Boolean) {
     ) { ctrl.setBlur(strength = it) }
 }
 
-/** One slider of the selected blur: its name above, so the sliders of the panel line up. */
+/** One slider of the selected blur. */
 @Composable
 private fun BlurSlider(
     label: String,
@@ -2221,25 +2226,7 @@ private fun BlurSlider(
     onFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Slider(
-                value = value,
-                onValueChange = onChange,
-                onValueChangeFinished = onFinished,
-                valueRange = range,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).padding(end = 10.dp).height(36.dp).testTag(tag),
-            )
-            Text(
-                ltr(shown),
-                style = MaterialTheme.typography.labelMedium.tnum(),
-                modifier = Modifier.widthIn(min = 40.dp),
-                maxLines = 1,
-            )
-        }
-    }
+    AmountRow(label, ltr(shown), value, range, onChange, sliderModifier = Modifier.testTag(tag), enabled = enabled, onDone = onFinished)
 }
 
 // ---------------------------------------------------------------------- icons
@@ -2338,24 +2325,16 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     .then(panelBody(300.dp, upTo = true))
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 // The blurs, subtitles and sounds are changed in place: read here too, so every value below is drawn again after a change.
                 @Suppress("UNUSED_VARIABLE") val shown = ctrl.version
                 when {
                     sfx != null -> {
-                        PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
-                        Caption(t("עוצמה"))
-                        var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Slider(
-                                value = g,
-                                onValueChange = { g = it },
-                                onValueChangeFinished = { ctrl.setSelectedSfxGain(g) },
-                                valueRange = 0f..2f,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum(), modifier = Modifier.width(48.dp))
+                        MenuCard {
+                            PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
+                            var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
+                            AmountRow(t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it }, onDone = { ctrl.setSelectedSfxGain(g) })
                         }
                         PanelPair {
                             PanelButton(t("השמע"), { ctrl.playSelectedSfx() })
@@ -2364,23 +2343,28 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                         }
                     }
                     cue != null -> {
-                        CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
-                        if (ctrl.hasTranslation) {
-                            CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
-                            HiddenTranslationNote(ctrl, cue)
+                        MenuCard {
+                            CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
+                            if (ctrl.hasTranslation) {
+                                TranslationLabelRow(ctrl.lineTranslate(cue.id), { ctrl.translateLine(cue.id) })
+                                CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
+                                HiddenTranslationNote(ctrl, cue)
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(t("דובר"), style = MaterialTheme.typography.labelLarge)
-                            SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
-                        }
-                        val at = ctrl.shown(cue)
-                        PropTimes(
-                            ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
-                            (at.endMs - at.startMs) / 1000f,
-                        )
-                        PanelPair {
-                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
-                            PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
+                        MenuCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("דובר"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
+                            }
+                            val at = ctrl.shown(cue)
+                            PropTimes(
+                                ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
+                                (at.endMs - at.startMs) / 1000f,
+                            )
+                            PanelPair {
+                                PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
+                                PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
+                            }
                         }
                         PanelPair {
                             PanelButton(t("פצל כאן"), { ctrl.pauser(); ctrl.splitSelectedCue() })
@@ -2391,17 +2375,23 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     sel != null -> {
                         val a = ctrl.timeOf(sel.start)
                         val b = ctrl.timeOf(sel.end) + ctrl.frameUs
-                        PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
-                        PanelPair {
-                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
-                            PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
+                        MenuCard {
+                            PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
+                            PanelPair {
+                                PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
+                                PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
+                            }
                         }
-                        SizePanel(ctrl, sel, busy)
-                        StrengthPanel(ctrl, busy)
-                        Caption(t("מעקב אחרי הפנים"))
-                        PanelPair {
-                            PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
-                            PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                        MenuCard {
+                            SizePanel(ctrl, sel, busy)
+                            StrengthPanel(ctrl, busy)
+                        }
+                        MenuCard {
+                            Caption(t("מעקב אחרי הפנים"))
+                            PanelPair {
+                                PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                                PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                            }
                         }
                         PanelPair {
                             PanelButton(t("פצל כאן"), { ctrl.splitSelected() }, enabled = !busy)

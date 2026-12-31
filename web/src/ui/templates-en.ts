@@ -3,10 +3,13 @@
 import { addEnglish } from '../i18n'
 
 addEnglish({
+  'למחוק את התבנית?': 'Delete the template?',
+  'עיצוב, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה': 'Look, destination and processing for videos: rename, duplicate, edit and delete',
   'לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.': "Couldn't save in the browser (no room left?). The change lasts until the page closes.",
   'זיהוי האנשים נכשל, אז הרקע לא הוחלף': 'Finding the people failed, so the background wasn’t replaced',
   // Templates
   'תבנית': 'Template',
+  'עדיין אין תבניות. בעורך: תבנית, ואז "שמור את ההגדרות כתבנית".': 'No templates yet. In the editor: Template, then "Save the settings as a template".',
   'תבניות': 'Templates',
   'התבניות שלי': 'My templates',
   'מובנות': 'Built-in',
@@ -33,8 +36,7 @@ addEnglish({
   'התבנית נשמרה': 'Template saved',
   'מה ייכנס לתבנית: הבחירות של הסרטון הזה, לפי הקטגוריות שנבחרו. מה שלא נכנס לא ישתנה כשמחילים אותה.': 'What goes into the template: this video’s choices, by the categories chosen. What isn’t in it won’t change when it’s applied.',
   'קטגוריה שכבויה לא משנה כלום: ההגדרות הנוכחיות נשארות.': 'A category that’s switched off changes nothing: the current settings stay.',
-  'מראה ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.': 'Look and processing for videos: subtitles, blur, voice, cuts and export. Pick a template on the video screen and when processing several videos.',
-  'עדיין אין תבניות. בעורך: ייצוא, ואז "שמור כתבנית".': 'No templates yet. In the editor: "Save as template".',
+  'עיצוב ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.': 'Look and processing for videos: subtitles, blur, voice, cuts and export. Pick a template on the video screen and when processing several videos.',
   'התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.': 'The template "%s" will be deleted. Videos already processed won’t change.',
   'שחזר מקור': 'Restore original',
   'שכפל': 'Duplicate',
@@ -84,7 +86,6 @@ addEnglish({
   'הכתוביות לא נוצרו: %s': 'Subtitles weren’t created: %s',
   // A template's translation
   'הוסף תרגום': 'Add a translation',
-  'אוטומטי: לאנגלית, ודיבור באנגלית לעברית.': 'Automatic: into English, and English speech into Hebrew.',
   'עברית, אנגלית, ערבית ורוסית, במכשיר': 'Hebrew, English, Arabic and Russian, on the device',
   'הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).': 'This browser doesn’t translate on the device (Chrome and Edge on a computer do).',
   'הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן): הכתוביות יישארו בשפת הדיבור.': 'This browser doesn’t translate on the device (Chrome and Edge on a computer do): the subtitles will stay in the spoken language.',
@@ -115,7 +116,7 @@ addEnglish({
   'לפני שמתחילים': 'Before starting',
   'זמן משוער': 'Estimated time',
   'ההערכה משתפרת אחרי שהמכשיר הזה מעבד כמה סרטונים.': 'The estimate gets better after this device has processed a few videos.',
-  'כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%d MB).': 'Subtitles need a speech-recognition model, downloaded once (%d MB).',
+  'כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%s).': 'Subtitles need a speech-recognition model, downloaded once (%s).',
   'אין מספיק מקום בדפדפן לשמירת הפרויקטים (%s פנוי, צריך כ-%s). אפשר להסיר סרטונים או למחוק פרויקטים.': 'Not enough space in the browser to keep the projects (%s free, needs about %s). Remove some videos or delete projects.',
   'השאר את הלשונית פתוחה עד הסוף: העיבוד נעצר אם היא נסגרת. המסך יישאר דלוק.': 'Keep the tab open until the end: processing stops if it’s closed. The screen stays on.',
   'השאר את הלשונית ואת המסך פתוחים עד הסוף: העיבוד נעצר אם הם נסגרים.': 'Keep the tab and the screen open until the end: processing stops if they close.',

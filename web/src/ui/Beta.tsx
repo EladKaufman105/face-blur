@@ -1,6 +1,7 @@
 // The beta web app's own parts (only in the beta build, see lib/channel.ts): the BETA tag on the
 // logo as on the Android beta's icon, a note that it may have bugs with a way back to the release,
 // and copying projects from the release.
+import { ChevronRightIcon, ShareIcon, UploadIcon, WarnLineIcon } from './icons'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { addEnglish, t, duration } from '../i18n'
 import { importReleaseProjects, listReleaseProjects, ReleaseTooNew, type ReleaseProject } from '../lib/import-release'
@@ -55,8 +56,8 @@ export function BetaAboutRows() {
   en()
   return (
     <>
-      <div class="settings-row beta-row"><span class="grow"><strong>{t('בטא: ייתכנו באגים')}</strong></span></div>
-      <a class="settings-row about-link beta-link" href="../"><span class="grow"><strong>{t('לגרסה הרגילה')}</strong></span><span class="muted flip" aria-hidden="true">›</span></a>
+      <div class="settings-row beta-row"><span class="row-ic"><WarnLineIcon size={24} /></span><span class="grow"><strong>{t('בטא: ייתכנו באגים')}</strong></span></div>
+      <a class="settings-row about-link beta-link" href="../"><span class="row-ic"><ShareIcon size={24} /></span><span class="grow"><strong>{t('לגרסה הרגילה')}</strong></span><span class="muted flip chev"><ChevronRightIcon /></span></a>
     </>
   )
 }
@@ -68,8 +69,9 @@ export function ImportFromRelease({ onDone }: { onDone: () => void }) {
   return (
     <>
       <button class="settings-row import-release" onClick={() => setOpen(true)}>
+        <span class="row-ic"><UploadIcon size={24} /></span>
         <span class="grow"><strong>{t('ייבוא מ-ONIT')}</strong><span class="small muted">{t('עותקים של פרויקטים מ-ONIT הרגילה בדפדפן הזה. המקוריים נשארים כמו שהם.')}</span></span>
-        <span class="muted flip" aria-hidden="true">›</span>
+        <span class="muted flip chev"><ChevronRightIcon /></span>
       </button>
       {open && <ImportSheet onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone() }} onCopied={onDone} />}
     </>

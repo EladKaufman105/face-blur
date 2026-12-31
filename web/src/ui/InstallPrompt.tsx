@@ -61,20 +61,20 @@ export function InstallPrompt({ mode, onGone }: { mode: InstallMode; onGone: () 
         <div class="inst-head">
           <img class="inst-icon" src={new URL('icons/icon-192.png', document.baseURI).href} alt="" width="56" height="56" />
           <div class="inst-text">
-            <h2 id="inst-title" class="sheet-title">{t('הוסיפו את %s למסך הבית', name)}</h2>
+            <h2 id="inst-title" class="sheet-title">{t('הוסף את %s למסך הבית', name)}</h2>
             <p id="inst-body" class="inst-benefit">{t('נפתח מהר כמו אפליקציה ומופיע בתפריט השיתוף של הגלריה')}</p>
           </div>
         </div>
         {mode === 'ios' && (
           <ol class="inst-steps">
-            <li><span class="inst-n">1</span><span>{t('לחצו על כפתור השיתוף')} <Share /></span></li>
-            <li><span class="inst-n">2</span><span>{t('בחרו "הוספה למסך הבית"')} <PlusSquare /></span></li>
+            <li><span class="inst-n">1</span><span>{t('לחץ על כפתור השיתוף')} <Share /></span></li>
+            <li><span class="inst-n">2</span><span>{t('בחר "הוספה למסך הבית"')} <PlusSquare /></span></li>
           </ol>
         )}
         {mode === 'manual' && (
           <ol class="inst-steps">
-            <li><span class="inst-n">1</span><span>{t('פתחו את תפריט הדפדפן')} <Dots /></span></li>
-            <li><span class="inst-n">2</span><span>{t('בחרו "הוספה למסך הבית" או "התקנה"')} <PlusSquare /></span></li>
+            <li><span class="inst-n">1</span><span>{t('פתח את תפריט הדפדפן')} <Dots /></span></li>
+            <li><span class="inst-n">2</span><span>{t('בחר "הוספה למסך הבית" או "התקנה"')} <PlusSquare /></span></li>
           </ol>
         )}
         <div class="actions inst-actions">

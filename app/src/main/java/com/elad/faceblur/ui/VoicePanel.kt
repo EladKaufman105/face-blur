@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,11 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -58,7 +57,7 @@ internal fun voiceLabel(v: VoiceFx) = when (v) {
     VoiceFx.HIGH -> t("גבוה")
     VoiceFx.ROBOT -> t("רובוט")
     VoiceFx.DISGUISE -> t("מוסווה")
-    VoiceFx.MUTE -> t("ללא קול")
+    VoiceFx.MUTE -> t("בלי קול")
 }
 
 /** The sound effects library: tap one to add it at the playhead, the play button to hear it. */
@@ -84,74 +83,65 @@ private fun SfxTab(ctrl: EditorController) {
     val sounds = if (category == SfxCategory.MINE) mine else SfxLibrary.builtins.filter { it.category == category }
     Column(Modifier.fillMaxWidth().then(panelBody())) {
         // The categories wrap (no sideways scroller inside the sheet's page).
-        FlowRow(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.L),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (c in SfxCategory.entries) {
-                FilterChip(
-                    selected = category == c,
-                    onClick = { category = c },
-                    label = { Text(t(c.label)) },
-                )
-            }
+        MenuCard(Modifier.padding(horizontal = Space.L)) {
+            ChoiceChips(SfxCategory.entries.map { it to t(it.label) }, category, { category = it })
         }
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.L, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = Space.L, vertical = Space.S),
         ) {
-            Text(
-                if (category == SfxCategory.MINE && mine.isEmpty()) t("כאן יופיעו צלילים שתייבא מהטלפון (עד 20 שניות כל אחד).")
-                else t("הקש על צליל כדי להוסיף אותו במיקום הנוכחי. ▶ כדי לשמוע."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (snd in sounds) {
-                    Surface(
-                        onClick = { ctrl.addSfx(snd.id) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
-                            IconButton(onClick = { SfxPlayer.play(context, snd.id) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Filled.PlayArrow, t("השמע"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(t(snd.name), style = MaterialTheme.typography.labelLarge)
-                            if (!snd.builtin) {
-                                IconButton(onClick = { SfxLibrary.delete(context, snd.id); userVersion++ }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Filled.Close, t("מחק"), Modifier.size(14.dp))
+            MenuCard {
+                Text(
+                    if (category == SfxCategory.MINE && mine.isEmpty()) t("כאן יופיעו צלילים שתייבא מהטלפון (עד 20 שניות כל אחד).")
+                    else t("הקש על צליל כדי להוסיף אותו במיקום הנוכחי. ▶ כדי לשמוע."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (snd in sounds) {
+                        Surface(
+                            onClick = { ctrl.addSfx(snd.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = raisedColor,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
+                                IconButton(onClick = { SfxPlayer.play(context, snd.id) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Filled.PlayArrow, t("השמע"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                }
+                                Text(t(snd.name), style = MaterialTheme.typography.labelLarge)
+                                if (!snd.builtin) {
+                                    IconButton(onClick = { SfxLibrary.delete(context, snd.id); userVersion++ }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Filled.Close, t("מחק"), Modifier.size(14.dp))
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (category == SfxCategory.MINE) Surface(
-                    onClick = { if (!importing) picker.launch(arrayOf("audio/*")) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (importing) t("מייבא…") else t("ייבוא צליל"), style = MaterialTheme.typography.labelLarge)
+                    if (category == SfxCategory.MINE) Surface(
+                        onClick = { if (!importing) picker.launch(arrayOf("audio/*")) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (importing) t("מייבא…") else t("ייבוא צליל"), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
-            }
-            val n = ctrl.model.sfx.size
-            if (n > 0) {
-                Text(
-                    if (n == 1) t("צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.")
-                    else t("%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.").format(n),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                val n = ctrl.model.sfx.size
+                if (n > 0) {
+                    Text(
+                        if (n == 1) t("צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.")
+                        else t("%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.").format(n),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }
@@ -190,7 +180,7 @@ private fun SoundBody(content: @Composable ColumnScope.() -> Unit) {
             .then(panelBody())
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Space.L, vertical = Space.S),
-        verticalArrangement = Arrangement.spacedBy(Space.M),
+        verticalArrangement = Arrangement.spacedBy(Space.S),
         content = content,
     )
 }
@@ -206,43 +196,37 @@ internal fun CleanupTab(
     onEnhance: (Boolean) -> Unit,
     onLoud: (Boolean) -> Unit,
 ) {
-    Text(t("הסרת רעשי רקע"), style = MaterialTheme.typography.titleSmall)
-    Text(t("מזגן, רוח, תנועה, זמזום. נשמע מיד בנגן."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), denoise, onDenoise)
-    CleanupRow(t("שיפור קול"), t("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"), enhance, true, onEnhance)
-    CleanupRow(
-        t("עוצמה לרשתות"),
-        if (measuring) t("מודד את העוצמה…")
-        else if (loud) t("מיושר לעוצמה של הרשתות (%s), בלי עיוות").format(ltr("%+.1f dB".format(gainDb)))
-        else t("כמו שטיקטוק, אינסטגרם ויוטיוב מצפים"),
-        loud, !measuring, onLoud,
-    )
+    PanelActions {
+        CardBlock {
+            Text(t("הסרת רעשי רקע"), style = MaterialTheme.typography.titleSmall)
+            Text(t("מזגן, רוח, תנועה, זמזום. נשמע מיד בנגן."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), denoise, onDenoise)
+        }
+        CardBlock { SwitchRow(t("שיפור קול"), enhance, t("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"), onChange = onEnhance) }
+        CardBlock {
+            SwitchRow(
+                t("עוצמה לרשתות"),
+                loud,
+                if (measuring) t("מודד את העוצמה…")
+                else if (loud) t("מיושר לעוצמה של הרשתות (%s), בלי עיוות").format(ltr("%+.1f dB".format(gainDb)))
+                else t("כמו שטיקטוק, אינסטגרם ויוטיוב מצפים"),
+                enabled = !measuring,
+                onChange = onLoud,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VoiceTab(voice: VoiceFx, onVoice: (VoiceFx) -> Unit) {
-    Caption(t("שינוי קול"))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-        for (fx in VoiceFx.entries) {
-            FilterChip(selected = voice == fx, onClick = { onVoice(fx) }, label = { Text(voiceLabel(fx)) })
-        }
-    }
-    Text(
-        t("שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה."),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-/** A switch with a title and a line about it. */
-@Composable
-private fun CleanupRow(title: String, sub: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    MenuCard {
+        Caption(t("שינוי קול"))
+        ChoiceChips(VoiceFx.entries.map { it to voiceLabel(it) }, voice, onVoice)
+        Text(
+            t("שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

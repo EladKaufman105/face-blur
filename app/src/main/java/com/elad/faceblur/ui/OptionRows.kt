@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -53,35 +52,31 @@ internal fun <T> OptionRows(
     enabled: Boolean = true,
     warning: (@Composable () -> Unit)? = null,
 ) {
-    Column(
-        modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = group },
-        verticalArrangement = Arrangement.spacedBy(Space.S),
-    ) {
-        for (o in options) {
+    OptionCard(modifier.selectableGroup().semantics { contentDescription = group }) {
+        options.forEachIndexed { i, o ->
             val on = o.value == selected
-            Surface(
-                shape = RoundedCornerShape(Radius.Card),
-                color = if (on) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-                border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
+            if (i > 0) OptionDivider()
+            Row(
+                Modifier
                     .fillMaxWidth()
                     .testTag(tag(o.value))
-                    .selectable(selected = on, enabled = enabled, role = Role.RadioButton) { onSelect(o.value) },
+                    .selectable(selected = on, enabled = enabled, role = Role.RadioButton) { onSelect(o.value) }
+                    .heightIn(min = MinTouch)
+                    .padding(horizontal = Space.M, vertical = Space.S),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(Modifier.heightIn(min = MinTouch).padding(horizontal = Space.M, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = on, onClick = null, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
-                    Column(Modifier.weight(1f).padding(start = Space.M)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
-                            Text(o.name, style = AppType.Body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            if (o.size != null) {
-                                Text(o.size, style = AppType.Body.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                RadioButton(selected = on, onClick = null, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
+                Column(Modifier.weight(1f).padding(start = Space.M)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+                        Text(o.name, style = AppType.Body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        if (o.size != null) {
+                            Text(o.size, style = AppType.Body.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (o.note != null) Text(o.note, style = AppType.Body.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (o.note != null) Text(o.note, style = AppType.Body.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (on && warning != null) warning()
+            if (on && warning != null) Column(Modifier.padding(start = Space.M, end = Space.M, bottom = Space.S)) { warning() }
         }
     }
 }

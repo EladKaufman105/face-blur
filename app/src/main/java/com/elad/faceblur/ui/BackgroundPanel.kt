@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +32,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -80,76 +77,64 @@ fun BackgroundPanel(ctrl: EditorController) {
                     .then(panelBody(300.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
-                Caption(t("מה נשאר בתמונה"))
-                Segments(
-                    listOf(BgKey.PERSON to t("אנשים"), BgKey.GREEN to t("מסך ירוק"), BgKey.BLUE to t("מסך כחול")),
-                    b.key,
-                ) { ctrl.changeBackground(b.copy(key = it)) }
-                if (b.key == BgKey.PERSON) {
-                    val p = ctrl.segmentProgress
-                    // Finding the people needs the people model: its "download to use" card first.
-                    val ctx = LocalContext.current
-                    val peopleStore = remember { com.elad.faceblur.models.ModelStore.get(ctx) }
-                    val peopleReady = peopleStore.statuses[com.elad.faceblur.models.PackId.PEOPLE]?.usable == true
-                    if (p == null) ModelCard(com.elad.faceblur.models.PackId.PEOPLE)
-                    when {
-                        p != null -> TaskPointer()
-                        !ctrl.masksReady -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                t("קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר."),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            PanelPrimary(t("זהה אנשים"), ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady, icon = AppIcons.Person)
-                        }
-                        else -> PanelActions {
-                            ActionItem(
-                                Icons.Filled.Refresh, t("זהה שוב"), ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady,
-                                note = t("האנשים זוהו בכל הסרטון"), noteColor = MaterialTheme.colorScheme.primary, tint = Feature.BACKGROUND.tint,
-                            )
-                        }
-                    }
-                } else {
-                    // How far from the screen's color still counts as screen.
-                    // (Keyed on the value too: a template or an undo can change it under the same color.)
-                    var tol by remember(b.key, b.tolerance) { mutableFloatStateOf(b.tolerance) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("רגישות"), style = MaterialTheme.typography.bodyMedium)
-                        Slider(
-                            value = tol,
-                            onValueChange = { tol = it; ctrl.changeBackground(ctrl.background.copy(tolerance = it)) },
-                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                MenuCard {
+                    Caption(t("מה נשאר בתמונה"))
+                    Segments(
+                        listOf(BgKey.PERSON to t("אנשים"), BgKey.GREEN to t("מסך ירוק"), BgKey.BLUE to t("מסך כחול")),
+                        b.key,
+                    ) { ctrl.changeBackground(b.copy(key = it)) }
+                    if (b.key != BgKey.PERSON) {
+                        // How far from the screen's color still counts as screen.
+                        // (Keyed on the value too: a template or an undo can change it under the same color.)
+                        var tol by remember(b.key, b.tolerance) { mutableFloatStateOf(b.tolerance) }
+                        AmountRow(t("רגישות"), ltr("${(tol * 100).roundToInt()}%"), tol, 0f..1f, { tol = it; ctrl.changeBackground(ctrl.background.copy(tolerance = it)) })
+                    } else if (ctrl.segmentProgress == null && !ctrl.masksReady) {
+                        Text(
+                            t("קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                Caption(t("מה מאחור"))
-                Segments(
-                    listOf(BgFill.NONE to t("ללא"), BgFill.BLUR to t("טשטוש"), BgFill.COLOR to t("צבע"), BgFill.IMAGE to t("תמונה")),
-                    b.fill,
-                ) { f ->
-                    if (f == BgFill.IMAGE && b.image == null) pickImage() else ctrl.changeBackground(b.copy(fill = f))
+                // Finding the people needs the people model: its "download to use" card first.
+                val ctx = LocalContext.current
+                val peopleStore = remember { com.elad.faceblur.models.ModelStore.get(ctx) }
+                val peopleReady = peopleStore.statuses[com.elad.faceblur.models.PackId.PEOPLE]?.usable == true
+                val p = ctrl.segmentProgress
+                if (b.key == BgKey.PERSON) {
+                    if (p == null) ModelCard(com.elad.faceblur.models.PackId.PEOPLE)
+                    when {
+                        p != null -> TaskPointer()
+                        !ctrl.masksReady -> PanelPrimary(t("זהה אנשים"), ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady, icon = AppIcons.Person)
+                    }
                 }
-                when (b.fill) {
-                    BgFill.COLOR -> Swatches(listOf(0xFF00B140.toInt(), 0xFF0F1115.toInt()) + SubPresets.colors, b.color) {
+                MenuCard {
+                    Caption(t("מה מאחור"))
+                    Segments(
+                        listOf(BgFill.NONE to t("בלי"), BgFill.BLUR to t("טשטוש"), BgFill.COLOR to t("צבע"), BgFill.IMAGE to t("תמונה")),
+                        b.fill,
+                    ) { f ->
+                        if (f == BgFill.IMAGE && b.image == null) pickImage() else ctrl.changeBackground(b.copy(fill = f))
+                    }
+                    if (b.fill == BgFill.COLOR) Swatches(listOf(0xFF00B140.toInt(), 0xFF0F1115.toInt()) + SubPresets.colors, b.color) {
                         ctrl.changeBackground(b.copy(color = it))
                     }
-                    BgFill.IMAGE -> {
-                        val img by produceState<ImageBitmap?>(null, b.image) {
-                            value = withContext(Dispatchers.IO) {
-                                b.image?.let { path -> runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
-                            }
-                        }
-                        PanelActions {
-                            ActionItem(null, t("החלף תמונה"), ::pickImage, thumb = {
-                                Box(Modifier.size(54.dp, 36.dp).clip(RoundedCornerShape(Radius.Control)).background(Color(0xFF3A3F4B))) {
-                                    img?.let { Image(it, null, Modifier.size(54.dp, 36.dp), contentScale = ContentScale.Crop) }
-                                }
-                            })
+                }
+                if (b.fill == BgFill.IMAGE) {
+                    val img by produceState<ImageBitmap?>(null, b.image) {
+                        value = withContext(Dispatchers.IO) {
+                            b.image?.let { path -> runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
                         }
                     }
-                    else -> {}
+                    PanelActions {
+                        ActionItem(null, t("החלף תמונה"), ::pickImage, thumb = {
+                            Box(Modifier.size(54.dp, 36.dp).clip(RoundedCornerShape(Radius.Control)).background(Color(0xFF3A3F4B))) {
+                                img?.let { Image(it, null, Modifier.size(54.dp, 36.dp), contentScale = ContentScale.Crop) }
+                            }
+                        })
+                    }
                 }
                 if (b.key == BgKey.PERSON && b.fill != BgFill.NONE && !ctrl.masksReady && ctrl.segmentProgress == null) {
                     Text(
@@ -157,6 +142,14 @@ fun BackgroundPanel(ctrl: EditorController) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
+                }
+                if (b.key == BgKey.PERSON && ctrl.masksReady && p == null) {
+                    PanelActions {
+                        ActionItem(
+                            Icons.Filled.Refresh, t("זהה שוב"), ctrl::findPeople, enabled = ctrl.findFacesProgress == null && peopleReady,
+                            note = t("האנשים זוהו בכל הסרטון"), noteColor = MaterialTheme.colorScheme.primary, tint = Feature.BACKGROUND.tint,
+                        )
+                    }
                 }
             }
         }

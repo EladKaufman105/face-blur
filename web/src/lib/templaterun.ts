@@ -453,14 +453,14 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
       if (e instanceof Aborted) throw e
       notes.push((e as StepError).code === 'no-audio' ? t('לסרטון אין פס קול.') : t('הכתוביות לא נוצרו: %s', message(e)))
     }
-    // The translation, as the app's template (automatic: to English, English speech to Hebrew). The subtitles stay if it fails.
+    // The translation, as the app's template (into its language; an old one without: English, and English speech to Hebrew). The subtitles stay if it fails.
     if (s.translate && cues.length > 0) {
       try {
         within('translate', 1)
-        cues = await translateCues(cues, s.language, (stage, p) => within('translate', 1, stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : `${Math.round(p * 100)}%`), signal)
+        cues = await translateCues(cues, s.language, (stage, p) => within('translate', 1, stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : `${Math.round(p * 100)}%`), signal, s.translateTo)
       } catch (e) {
         if (signal?.aborted) throw new Aborted()
-        notes.push(translateNote(e))
+        notes.push(translateNote(e, cues.length))
       }
     }
     stepNo++

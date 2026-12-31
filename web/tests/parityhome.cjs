@@ -51,6 +51,7 @@ const [, , url, video, out] = process.argv
     await p.goto(url)
     await p.waitForSelector('.settings-btn')
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
     await p.waitForSelector('.tpl-sheet .tpl-strength')
     await p.fill('.tpl-strength', '0.2')
@@ -60,8 +61,8 @@ const [, , url, video, out] = process.argv
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
     await p.waitForSelector('.tpl-restore')
     await p.click('.tpl-restore')
-    await p.waitForSelector('.tpl-sheet .tpl-restore-ask')
-    await p.click('.tpl-sheet .tpl-restore-no')
+    await p.waitForSelector('.tpl-restore-ask')
+    await p.click('.tpl-restore-no')
     if (!(await p.$('.tpl-sheet')) || (await p.$('.tpl-restore-ask'))) fail('Cancel did not keep the edit open')
 
     // The export category: the app's lists, and the watermark as a switch (off by default).
@@ -82,11 +83,12 @@ const [, , url, video, out] = process.argv
     await p.screenshot({ path: `${out}/2_template_export.png` })
     // Back to the restore: Restore throws the edit away.
     await p.click('.tpl-sheet .tpl-restore')
-    await p.click('.tpl-sheet .tpl-restore-yes')
+    await p.click('.tpl-restore-yes')
     await p.waitForSelector('.tpl-sheet', { state: 'detached' })
     if (await p.$('.tpl-item[data-tpl="look.clean"] .tpl-restore-row')) fail('Restore left the look edited')
 
     // English by choice, kept, and the new strings are in it.
+    await p.click('.templates-close')
     await p.click('.lang-seg button >> text=English')
     await p.click('.licences-row')
     await p.waitForSelector('text=Open-source licences', { timeout: 15000 })

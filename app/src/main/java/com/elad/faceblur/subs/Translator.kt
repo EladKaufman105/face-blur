@@ -259,7 +259,9 @@ class TranslationRun(
                         currentCoroutineContext().ensureActive()
                         // One line per call: a cancel takes effect between lines.
                         val text = try {
-                            onEngine(lineTimeoutMs) { TranslationText.translate(items[i].text) { line -> session!!.translate(line) } }
+                            val source = items[i].text
+                            onEngine(lineTimeoutMs) { TranslationText.translate(MaskGuard.protect(source)) { line -> session!!.translate(line) } }
+                                ?.let { MaskGuard.restore(source, it) }
                         } catch (e: Translator.Failed) {
                             // The engine gave nothing for this line, or refused it: it stays untranslated and the
                             // others go on. A timeout or a lack of memory ends the run.

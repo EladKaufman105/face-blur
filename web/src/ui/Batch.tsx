@@ -1,3 +1,4 @@
+import { AskSheet } from './AskSheet'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { duration, lang, t } from '../i18n'
 import {
@@ -13,9 +14,9 @@ import { TemplatePicker, templateLabel } from './TemplatePicker'
 import { useFrame } from './TemplatePreview'
 import { DetectionNotice } from './DetectionNotice'
 import { loadWatermark } from './EditorTabs'
-import { SwitchRow } from './EditorTabs'
+import { SwitchRow } from './controls'
 import { QualityChoice, useSpeechPlan } from './SpeechUi'
-import { grantSpeech, mbOf } from '../lib/speech'
+import { grantSpeech, mbLabel } from '../lib/speech'
 import './templates-en'
 
 const thumbs = new WeakMap<File, Promise<string | null>>()
@@ -161,7 +162,7 @@ export function BatchSetup({ onBack, onStarted, initial }: { onBack: () => void;
         {files.length > 0 && <p class="small muted" style="margin:0">{t('ההערכה משתפרת אחרי שהמכשיר הזה מעבד כמה סרטונים.')}</p>}
         {settings.createSubs && cached === false && (
           <>
-            <p class="small batch-model" style="margin:0;color:var(--primary)">{t('כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%d MB).', mbOf(speechPlan))}</p>
+            <p class="small batch-model" style="margin:0;color:var(--primary)">{t('כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%s).', mbLabel(speechPlan))}</p>
             <QualityChoice language={settings.language} />
           </>
         )}
@@ -228,21 +229,21 @@ export function BatchQueue({ onHome, onCheck }: { onHome: () => void; onCheck: (
         {!b.finished && (
           <p class="small batch-stay" style="margin:8px 0 0">{canKeepAwake() ? t('השאר את הלשונית פתוחה עד הסוף: העיבוד נעצר אם היא נסגרת. המסך יישאר דלוק.') : t('השאר את הלשונית ואת המסך פתוחים עד הסוף: העיבוד נעצר אם הם נסגרים.')}</p>
         )}
-        {!b.finished && !confirm && (
+        {!b.finished && (
           <div class="actions" style="margin-top:10px">
             <button class="btn tonal batch-cancel" onClick={() => setConfirm(true)}>{t('בטל הכל')}</button>
             <button class="btn ghost" onClick={onHome}>{t('חזרה')}</button>
           </div>
         )}
         {!b.finished && confirm && (
-          <div class="confirm" style="margin-top:10px">
-            <strong class="small">{t('לבטל את העיבוד?')}</strong>
-            <span class="small">{t('הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים.')}</span>
-            <div class="row">
-              <button class="btn small-btn danger-btn batch-cancel-yes" onClick={() => { cancelAll(b); setConfirm(false) }}>{t('בטל הכל')}</button>
-              <button class="btn ghost small-btn" onClick={() => setConfirm(false)}>{t('המשך')}</button>
-            </div>
-          </div>
+          <AskSheet
+            cls="batch-cancel-ask"
+            title={t('לבטל את העיבוד?')}
+            text={t('הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים.')}
+            leave={{ text: t('המשך'), cls: 'batch-cancel-no', onClick: () => setConfirm(false) }}
+            go={{ text: t('בטל הכל'), cls: 'batch-cancel-yes', onClick: () => { cancelAll(b); setConfirm(false) } }}
+            danger
+          />
         )}
         {b.finished && (
           <>

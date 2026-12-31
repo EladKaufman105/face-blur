@@ -25,11 +25,14 @@ object BatchTranslation {
     /**
      * The packs the template's translation is expected to need, from its spoken language ("auto": Hebrew's; a video
      * that turns out to need another one gets it if the mobile-data rule allows without asking).
-     * @param target what the editor was told to translate into (null: automatic, see [SubLanguages.target]).
+     * @param target what it translates into (null: a template from before the target was chosen, see [SubLanguages.target];
+     * [SubLanguages.NONE]: none was picked). Nothing is needed where nothing will be translated: no pick, or the speech's own language.
      */
-    fun packs(s: TemplateSettings, target: String? = null): List<PackId> {
-        if (!s.createSubs || !s.translate) return emptyList()
-        val from = s.language.takeIf { SubLanguages.translatable(it) } ?: SubLanguages.HEBREW
+    fun packs(s: TemplateSettings, target: String? = s.translateTo): List<PackId> {
+        if (!s.createSubs || !s.translate || target == SubLanguages.NONE) return emptyList()
+        val spoken = s.language.takeIf { SubLanguages.translatable(it) }
+        if (spoken != null && target == spoken) return emptyList()
+        val from = spoken ?: SubLanguages.HEBREW
         val to = SubLanguages.target(from, target)
         return TranslationRoute.legs(from, to).map { it.pack }.distinct()
     }
