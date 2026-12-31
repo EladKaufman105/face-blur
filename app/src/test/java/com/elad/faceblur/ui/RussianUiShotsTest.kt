@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -203,7 +202,7 @@ class RussianUiShotsTest {
         rule.onNodeWithTag(Tags.TEMPLATE_EDITOR_NAME).performTextInput("2")
         rule.onNodeWithTag(Tags.TEMPLATE_EDITOR_CLOSE).performClick()
         rule.waitForIdle()
-        rule.onNode(isDialog()).captureRoboImage("build/shots/00-ru-13-leave-template-360.png")
+        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-ru-13-leave-template-360.png")
     }
 
     /** Settings > Models: what each model gives. */

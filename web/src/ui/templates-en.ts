@@ -3,6 +3,8 @@
 import { addEnglish } from '../i18n'
 
 addEnglish({
+  'למחוק את התבנית?': 'Delete the template?',
+  'עיצוב, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה': 'Look, destination and processing for videos: rename, duplicate, edit and delete',
   'לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.': "Couldn't save in the browser (no room left?). The change lasts until the page closes.",
   'זיהוי האנשים נכשל, אז הרקע לא הוחלף': 'Finding the people failed, so the background wasn’t replaced',
   // Templates

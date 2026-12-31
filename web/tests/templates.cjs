@@ -75,6 +75,7 @@ const [, , url, video1, video2, out] = process.argv
     await p.goto(url)
     await p.waitForTimeout(600)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
     if ((await p.$$('.tpl-item')).length !== 4) fail('the template list')
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
@@ -114,9 +115,10 @@ const [, , url, video1, video2, out] = process.argv
     await p.goto(url)
     await p.waitForTimeout(600)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     // It asks first (as the app does): Cancel keeps the edit, Restore throws it away.
     await p.click('.tpl-item[data-tpl="look.clean"] .tpl-restore-row')
-    await p.waitForSelector('.tpl-item[data-tpl="look.clean"] .tpl-restore-ask')
+    await p.waitForSelector('.tpl-restore-ask')
     if (!(await p.textContent('.tpl-restore-ask')).includes('לשחזר את התבנית המקורית?')) fail('the restore question')
     await p.click('.tpl-restore-no')
     if (!(await p.$('.tpl-item[data-tpl="look.clean"] .tpl-restore-row')) || (await p.$('.tpl-restore-ask'))) fail('Cancel did not keep the edit')
@@ -142,6 +144,7 @@ const [, , url, video1, video2, out] = process.argv
     await p.reload()
     await p.waitForTimeout(500)
     await p.click('.settings-btn')
+    await p.click('.templates-row')
     await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
     if (await p.$('.tpl-item:not([data-tpl^="look."])')) fail('the deleted template came back')
     const restored = await p.evaluate(() => new Promise((resolve) => indexedDB.databases().then((dbs) => { const r = indexedDB.open(dbs.find((x) => x.name.endsWith('-templates')).name); r.onsuccess = () => { const g = r.result.transaction('builtin').objectStore('builtin').getAllKeys(); g.onsuccess = () => resolve(g.result) } })))
@@ -173,8 +176,8 @@ const [, , url, video1, video2, out] = process.argv
     if (!(await p.$('.batch-stay'))) fail('no notice to keep the tab open')
     // Cancelling asks first; "continue" keeps going.
     await p.click('.batch-cancel')
-    await p.waitForSelector('.confirm .batch-cancel-yes')
-    await p.click('.confirm .btn.ghost')
+    await p.waitForSelector('.batch-cancel-yes')
+    await p.click('.batch-cancel-no')
     await p.waitForTimeout(300)
     await p.screenshot({ path: `${out}/5_batch_running.png` })
     // Home while it runs: the banner shows and the entry to another batch is hidden (as in the app); the banner brings the queue back.
@@ -232,7 +235,7 @@ const [, , url, video1, video2, out] = process.argv
     // Deleting asks first, then removes the folder's projects.
     await p.click('.folder-delete')
     await p.waitForSelector('.folder-confirm')
-    await p.click('.folder-confirm .btn.ghost')
+    await p.click('.folder-delete-no')
     if (!(await p.$('.batch-folder'))) fail('cancel deleted the folder')
     await p.click('.folder-delete')
     await p.click('.folder-delete-yes')

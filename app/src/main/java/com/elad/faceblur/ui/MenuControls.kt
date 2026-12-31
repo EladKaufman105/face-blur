@@ -312,6 +312,7 @@ internal fun SwitchRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     onChange: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -321,7 +322,7 @@ internal fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = colors.primary, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(Space.M))
         }
         Column(Modifier.weight(1f)) {
@@ -356,14 +357,14 @@ internal fun OptionDivider() = HorizontalDivider(color = MaterialTheme.colorSche
 
 /** A button beside something (a value, a title): 40 dp drawn, 48 to touch, with a thin outline. */
 @Composable
-internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, danger: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = PanelCorners,
         border = BorderStroke(1.dp, colors.outline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surfaceContainerHigh, contentColor = if (danger) colors.error else colors.onSurface),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.XS),
         modifier = modifier.heightIn(min = 40.dp),
     ) {

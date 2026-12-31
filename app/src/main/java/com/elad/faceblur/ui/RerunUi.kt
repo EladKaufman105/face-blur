@@ -16,8 +16,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.RadioButtonDefaults
@@ -128,46 +126,43 @@ private fun RerunSheet(ctrl: EditorController, onDismiss: () -> Unit, onRun: (De
 private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, onDismiss: () -> Unit) {
     var mode by remember { mutableStateOf(RerunMode.ADD) }
     var keep by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(t("מה לעשות בטשטושים הקיימים?")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                Text(t("יש %d טשטושים בסרטון.").format(count), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OptionCard(Modifier.selectableGroup()) {
-                    AskOption(
-                        selected = mode == RerunMode.ADD,
-                        title = t("הוסף לטשטושים הקיימים"),
-                        recommended = t("מומלץ"),
-                        detail = t("אף פעם לא פחות טשטושים. עריכות ידניות נשמרות."),
-                        warning = null,
-                        onSelect = { mode = RerunMode.ADD },
-                        tag = Tags.RERUN_ADD,
-                    )
-                    OptionDivider()
-                    AskOption(
-                        selected = mode == RerunMode.REPLACE,
-                        title = t("החלף את הטשטושים הקיימים"),
-                        recommended = null,
-                        detail = t("עריכות ידניות נשמרות."),
-                        warning = t("שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו."),
-                        onSelect = { mode = RerunMode.REPLACE },
-                        tag = Tags.RERUN_REPLACE,
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().selectable(selected = keep, role = Role.Checkbox, onClick = { keep = !keep }).testTag(Tags.RERUN_REMEMBER),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = keep, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.onSurface, checkmarkColor = MaterialTheme.colorScheme.surface))
-                    Spacer(Modifier.width(Space.M))
-                    Text(t("זכור את הבחירה שלי"), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onChoose(mode, keep) }, shape = PanelCorners, modifier = Modifier.testTag(Tags.RERUN_ASK_GO)) { Text(t("המשך")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("ביטול")) } },
-    )
+    AskSheet(
+        t("מה לעשות בטשטושים הקיימים?"),
+        onDismiss = onDismiss,
+        leave = Answer(t("ביטול"), onClick = onDismiss),
+        go = Answer(t("המשך"), Tags.RERUN_ASK_GO) { onChoose(mode, keep) },
+    ) {
+        Text(t("יש %d טשטושים בסרטון.").format(count), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OptionCard(Modifier.selectableGroup()) {
+            AskOption(
+                selected = mode == RerunMode.ADD,
+                title = t("הוסף לטשטושים הקיימים"),
+                recommended = t("מומלץ"),
+                detail = t("אף פעם לא פחות טשטושים. עריכות ידניות נשמרות."),
+                warning = null,
+                onSelect = { mode = RerunMode.ADD },
+                tag = Tags.RERUN_ADD,
+            )
+            OptionDivider()
+            AskOption(
+                selected = mode == RerunMode.REPLACE,
+                title = t("החלף את הטשטושים הקיימים"),
+                recommended = null,
+                detail = t("עריכות ידניות נשמרות."),
+                warning = t("שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו."),
+                onSelect = { mode = RerunMode.REPLACE },
+                tag = Tags.RERUN_REPLACE,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().selectable(selected = keep, role = Role.Checkbox, onClick = { keep = !keep }).testTag(Tags.RERUN_REMEMBER),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = keep, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.onSurface, checkmarkColor = MaterialTheme.colorScheme.surface))
+            Spacer(Modifier.width(Space.M))
+            Text(t("זכור את הבחירה שלי"), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 @Composable

@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -268,27 +267,22 @@ internal fun TemplatePickerCard(
 internal fun SaveTemplateDialog(inUse: Set<TemplateCategory>, onSave: (String, Set<TemplateCategory>) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var keep by remember { mutableStateOf(inUse) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(t("שמירה כתבנית")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(t("שם התבנית")) })
-                Text(
-                    t("מה ייכנס לתבנית: הבחירות של הסרטון הזה, לפי הקטגוריות שנבחרו. מה שלא נכנס לא ישתנה כשמחילים אותה."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                for (c in TemplateCategory.entries) {
-                    SwitchRow(categoryLabel(c), c in keep) { on -> keep = if (on) keep + c else keep - c }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(name, keep) }, enabled = name.isNotBlank() && keep.isNotEmpty()) { Text(t("שמור")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("ביטול")) } },
-    )
+    AskSheet(
+        t("שמירה כתבנית"),
+        onDismiss = onDismiss,
+        leave = Answer(t("ביטול"), onClick = onDismiss),
+        go = Answer(t("שמור"), enabled = name.isNotBlank() && keep.isNotEmpty()) { onSave(name, keep) },
+    ) {
+        OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(t("שם התבנית")) }, modifier = Modifier.fillMaxWidth())
+        Text(
+            t("מה ייכנס לתבנית: הבחירות של הסרטון הזה, לפי הקטגוריות שנבחרו. מה שלא נכנס לא ישתנה כשמחילים אותה."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (c in TemplateCategory.entries) {
+            SwitchRow(categoryLabel(c), c in keep) { on -> keep = if (on) keep + c else keep - c }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------- the manager (Settings)
@@ -297,80 +291,75 @@ internal fun SaveTemplateDialog(inUse: Set<TemplateCategory>, onSave: (String, S
  * All templates: the user's own (rename, duplicate, edit, delete) and the built-in ones (duplicate),
  * and "New template" ([onNew]: the editor on a template from scratch).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TemplateManagerSheet(store: TemplateStore, onEdit: (Template) -> Unit, onNew: () -> Unit, onRestored: (Template) -> Unit, onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf<Template?>(null) }
     var deleting by remember { mutableStateOf<Template?>(null) }
     var restoring by remember { mutableStateOf<Template?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.L)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Space.S),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(t("תבניות"), style = AppType.Title, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = onNew, modifier = Modifier.testTag(Tags.TEMPLATE_NEW)) { Text(t("תבנית חדשה")) }
-            }
-            Text(
-                t("תבנית היא עיצוב ועיבוד לסרטון: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור אותה במסך הסרטון ובעיבוד כמה סרטונים. אפשר ליצור תבנית חדשה כאן או לשמור אותה מהעורך, ולערוך כל תבנית, גם מובנית."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Caption(t("התבניות שלי"))
-            if (store.user.isEmpty()) {
-                Text(t("עדיין אין תבניות. בעורך: ייצוא, ואז \"שמור כתבנית\"."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            for (tpl in store.user) key(tpl.id) {
-                TemplateRow(
-                    tpl,
-                    actions = listOf(
-                        t("ערוך") to { onEdit(tpl) },
-                        t("שנה שם") to { renaming = tpl },
-                        t("שכפל") to { store.duplicate(tpl.id, t("%s (עותק)").format(tpl.name)) },
-                        t("מחק") to { deleting = tpl },
-                    ),
-                    onClick = { onEdit(tpl) },
-                )
-            }
-            Caption(t("מובנות"))
-            for (tpl in store.builtIns) key(tpl.id) {
-                val edited = store.isOverridden(tpl.id)
-                TemplateRow(
-                    tpl,
-                    actions = listOfNotNull(
-                        t("ערוך") to { onEdit(tpl) },
-                        t("שכפל") to { store.duplicate(tpl.id, t("%s (עותק)").format(templateName(tpl))) },
-                        if (edited) t("שחזר את המקור") to { restoring = tpl } else null,
-                    ),
-                    edited = edited,
-                    onClick = { onEdit(tpl) },
-                )
+    MenuSheet(t("תבניות"), onDismiss) {
+        Text(
+            t("תבנית היא עיצוב ועיבוד לסרטון: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור אותה במסך הסרטון ובעיבוד כמה סרטונים. אפשר ליצור תבנית חדשה כאן או לשמור אותה מהעורך, ולערוך כל תבנית, גם מובנית."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (store.user.isEmpty()) {
+            Text(t("עדיין אין תבניות. בעורך: ייצוא, ואז \"שמור כתבנית\"."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            CardSection(t("התבניות שלי")) {
+                store.user.forEachIndexed { i, tpl ->
+                    key(tpl.id) {
+                        if (i > 0) OptionDivider()
+                        TemplateRow(
+                            tpl,
+                            actions = listOf(
+                                t("ערוך") to { onEdit(tpl) },
+                                t("שנה שם") to { renaming = tpl },
+                                t("שכפל") to { store.duplicate(tpl.id, t("%s (עותק)").format(tpl.name)) },
+                                t("מחק") to { deleting = tpl },
+                            ),
+                            onClick = { onEdit(tpl) },
+                        )
+                    }
+                }
             }
         }
+        CardSection(t("מובנות")) {
+            store.builtIns.forEachIndexed { i, tpl ->
+                key(tpl.id) {
+                    if (i > 0) OptionDivider()
+                    val edited = store.isOverridden(tpl.id)
+                    TemplateRow(
+                        tpl,
+                        actions = listOfNotNull(
+                            t("ערוך") to { onEdit(tpl) },
+                            t("שכפל") to { store.duplicate(tpl.id, t("%s (עותק)").format(templateName(tpl))) },
+                            if (edited) t("שחזר את המקור") to { restoring = tpl } else null,
+                        ),
+                        edited = edited,
+                        onClick = { onEdit(tpl) },
+                    )
+                }
+            }
+        }
+        PanelButton(t("תבנית חדשה"), onNew, Modifier.fillMaxWidth().testTag(Tags.TEMPLATE_NEW), onCard = true)
     }
     renaming?.let { tpl ->
         var name by remember(tpl.id) { mutableStateOf(tpl.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(t("שם התבנית")) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { store.rename(tpl.id, name); renaming = null }, enabled = name.isNotBlank()) { Text(t("שמור")) } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(t("ביטול")) } },
-        )
+        AskSheet(
+            t("שם התבנית"),
+            onDismiss = { renaming = null },
+            leave = Answer(t("ביטול")) { renaming = null },
+            go = Answer(t("שמור"), enabled = name.isNotBlank()) { store.rename(tpl.id, name); renaming = null },
+        ) { OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
     }
     deleting?.let { tpl ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(t("למחוק את התבנית?")) },
-            text = { Text(t("התבנית \"%s\" תימחק. סרטונים שכבר עובדו לא ישתנו.").format(tpl.name)) },
-            confirmButton = { TextButton(onClick = { store.delete(tpl.id); deleting = null }) { Text(t("מחק"), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(t("ביטול")) } },
+        AskSheet(
+            t("למחוק את התבנית?"),
+            onDismiss = { deleting = null },
+            leave = Answer(t("ביטול")) { deleting = null },
+            go = Answer(t("מחק")) { store.delete(tpl.id); deleting = null },
+            danger = true,
+            text = t("התבנית \"%s\" תימחק. סרטונים שכבר עובדו לא ישתנו.").format(tpl.name),
         )
     }
     restoring?.let { tpl ->
@@ -386,24 +375,23 @@ internal fun TemplateManagerSheet(store: TemplateStore, onEdit: (Template) -> Un
 /** Asks before the user's changes to a built-in look are thrown away. */
 @Composable
 internal fun RestoreOriginalDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(t("לשחזר את התבנית המקורית?")) },
-        text = { Text(t("השינויים שעשית ב\"%s\" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.").format(name)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(t("שחזר"), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("ביטול")) } },
+    AskSheet(
+        t("לשחזר את התבנית המקורית?"),
+        onDismiss = onDismiss,
+        leave = Answer(t("ביטול"), onClick = onDismiss),
+        go = Answer(t("שחזר"), onClick = onConfirm),
+        danger = true,
+        text = t("השינויים שעשית ב\"%s\" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.").format(name),
     )
 }
 
 @Composable
 private fun TemplateRow(tpl: Template, actions: List<Pair<String, () -> Unit>>, edited: Boolean = false, onClick: () -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
-    val shape = MaterialTheme.shapes.medium
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(Modifier.padding(Space.S), verticalAlignment = Alignment.CenterVertically) {
             val settings = remember(tpl) { applyAll(TemplateSettings(), listOf(tpl)) }

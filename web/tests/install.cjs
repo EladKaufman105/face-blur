@@ -66,7 +66,7 @@ const standalone = () => {
         btns: [...s.querySelectorAll('button')].map((x) => x.textContent), focus: document.activeElement.classList.contains('install-sheet'), steps: s.querySelectorAll('.inst-steps').length }
     })
     console.log('android:', JSON.stringify(d))
-    if (d.role !== 'dialog' || d.modal !== 'true' || d.title !== 'הוסיפו את ONIT למסך הבית' || !d.img.endsWith('icons/icon-192.png') || d.btns.join() !== 'לא עכשיו,הוספה' || !d.focus || d.steps) fail('android sheet')
+    if (d.role !== 'dialog' || d.modal !== 'true' || d.title !== 'הוסף את ONIT למסך הבית' || !d.img.endsWith('icons/icon-192.png') || d.btns.join() !== 'לא עכשיו,הוספה' || !d.focus || d.steps) fail('android sheet')
     if ((await p.evaluate(() => window.__prompted)) !== 0) fail('prompt() before the tap')
     await p.click('.install-sheet .btn.primary')
     await p.waitForSelector('.install-sheet', { state: 'detached' })

@@ -1,0 +1,105 @@
+// The app's questions and messages (the app's ui/AskSheet.kt): a sheet from the bottom (centred on a wide screen) with a title,
+// text and real buttons. The answer that leaves is at the start and gets the focus; Escape and a tap outside are that answer too.
+import type { ComponentChildren } from 'preact'
+import { createPortal } from 'preact/compat'
+import { useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks'
+
+export type Answer = {
+  text: string
+  /** A class of its own (the tests', and the caller's styles). */
+  cls?: string
+  onClick: () => void
+  disabled?: boolean
+  /** A file to download: the answer is a link. */
+  href?: string
+  download?: string
+}
+
+export function AskSheet(p: {
+  title?: string
+  /** The dialog's name where there is no [title]. */
+  label?: string
+  text?: ComponentChildren
+  children?: ComponentChildren
+  cls?: string
+  backCls?: string
+  /** Changes nothing and closes. Alone, it is a message's one button. */
+  leave: Answer
+  /** Goes on; [danger]: it takes something away, and is filled red. */
+  go?: Answer
+  danger?: boolean
+  /** A third answer that throws changes away. */
+  discard?: Answer
+  /** Escape and a tap outside; [leave]'s when not given. */
+  onDismiss?: () => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const busy = useRef(false)
+  // One answer to one tap: a second one before the sheet is gone does nothing.
+  const once = (f: () => void) => (e?: Event) => {
+    if (busy.current) { e?.preventDefault(); return }
+    busy.current = true
+    setTimeout(() => { busy.current = false }, 300)
+    f()
+  }
+  const dismiss = useRef(p.onDismiss ?? p.leave.onClick)
+  dismiss.current = p.onDismiss ?? p.leave.onClick
+  useLayoutEffect(() => {
+    const from = document.activeElement
+    const sheet = box.current!
+    if (!sheet.contains(document.activeElement)) (sheet.querySelector<HTMLElement>('input') ?? sheet.querySelector<HTMLElement>('.ask-leave'))?.focus({ preventScroll: true })
+    const key = (e: KeyboardEvent) => {
+      // The top question alone answers the keys.
+      const all = document.querySelectorAll('.ask-back')
+      if (all[all.length - 1] !== back.current) return
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); once(() => dismiss.current())() }
+      else if (e.key === 'Tab') {
+        const list = [...sheet.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input, summary')]
+        if (!list.length) return
+        const i = list.indexOf(document.activeElement as HTMLElement)
+        if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus() }
+        else if (!e.shiftKey && (i < 0 || i === list.length - 1)) { e.preventDefault(); list[0].focus() }
+      }
+    }
+    addEventListener('keydown', key, true)
+    return () => {
+      removeEventListener('keydown', key, true)
+      if (from instanceof HTMLElement && from.isConnected) { try { from.focus({ preventScroll: true }) } catch {} }
+    }
+  }, [])
+  // Over the keyboard, where the page itself does not shrink for it (Safari).
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const place = () => { if (back.current) back.current.style.bottom = Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px' }
+    place()
+    vv.addEventListener('resize', place)
+    vv.addEventListener('scroll', place)
+    return () => { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place) }
+  }, [])
+  const button = (a: Answer, cls: string) =>
+    a.href !== undefined ? (
+      <a class={`btn ${cls} ${a.cls ?? ''}`} href={a.href} download={a.download} onClick={once(a.onClick)}>{a.text}</a>
+    ) : (
+      <button type="button" class={`btn ${cls} ${a.cls ?? ''}`} disabled={a.disabled} onClick={once(a.onClick)}>{a.text}</button>
+    )
+  return createPortal(
+    <div class={'sheet-back ask-back ' + (p.backCls ?? '')} ref={back} onClick={(e) => { if (e.target === e.currentTarget) once(() => dismiss.current())() }}>
+      <div class={'sheet ask ' + (p.cls ?? '')} ref={box} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
+        {p.title && <h2 class="sheet-title" id={id + 't'}>{p.title}</h2>}
+        <div class="sheet-body">
+          {p.text && <p class="ask-text" id={id + 'x'}>{p.text}</p>}
+          {p.children}
+        </div>
+        <div class="answers">
+          {button(p.leave, 'tonal ask-leave')}
+          {p.discard && button(p.discard, 'tonal danger ask-discard')}
+          {p.go && button(p.go, (p.danger ? 'danger-btn' : 'primary') + ' ask-go')}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

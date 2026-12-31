@@ -173,6 +173,8 @@ internal fun ActionItem(
     noteColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     /** The picture the row is about (a chosen image), in the icon's place. */
     thumb: (@Composable () -> Unit)? = null,
+    /** A value at the end of the row. */
+    end: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val alpha = if (enabled) 1f else 0.4f
@@ -195,6 +197,7 @@ internal fun ActionItem(
             Text(label, style = MaterialTheme.typography.titleSmall, color = (if (danger) colors.error else colors.onSurface).copy(alpha = alpha))
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = noteColor.copy(alpha = alpha))
         }
+        end?.invoke()
         if (opens) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant.copy(alpha = alpha))
     }
 }

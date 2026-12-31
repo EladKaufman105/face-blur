@@ -1,13 +1,14 @@
 package com.elad.faceblur.ui
 
 import android.content.Context
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.Check
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +48,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
@@ -155,7 +153,7 @@ internal fun SettingsFrame(title: String, wide: Boolean, onBack: () -> Unit, con
                 androidx.compose.runtime.key(title) {
                     Column(
                         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Space.L, end = Space.L, top = Space.S, bottom = Space.XL),
-                        verticalArrangement = Arrangement.spacedBy(Space.XL),
+                        verticalArrangement = Arrangement.spacedBy(Space.S),
                         content = content,
                     )
                 }
@@ -164,67 +162,52 @@ internal fun SettingsFrame(title: String, wide: Boolean, onBack: () -> Unit, con
     }
 }
 
-/** General, Editor, Data and privacy, Templates, About ONIT. */
+/** General, Data and privacy, Templates, About ONIT: each a card. */
 @Composable
 internal fun SettingsBody(state: SettingsState, actions: SettingsActions) {
-    Section(t("כללי")) {
-        Caption(t("שפה"))
-        Segments(Lang.entries.map { it to it.ownName }, state.lang) { actions.onLang(it) }
-        Caption(t("מצב תצוגה"))
-        Segments(
-            listOf(ThemeMode.DARK to t("כהה"), ThemeMode.LIGHT to t("בהיר"), ThemeMode.SYSTEM to t("לפי המכשיר")),
-            state.theme,
-        ) { actions.onTheme(it) }
-    }
-    Section(t("נתונים ופרטיות")) {
-        Column {
-            SettingsRow(t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), Tags.MODELS_SETTINGS, actions.onModels)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsRow(t("בחירות שנשמרו"), state.remembered, Tags.REMEMBERED_ROW, actions.onRemembered)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsRow(t("מדיניות פרטיות"), t("מה נשמר במכשיר ומה נשלח ברשת. נפתח בדפדפן"), Tags.PRIVACY_ROW, actions.onPrivacy)
+    CardSection(t("כללי")) {
+        Block(t("שפה")) { Segments(Lang.entries.map { it to it.ownName }, state.lang) { actions.onLang(it) } }
+        OptionDivider()
+        Block(t("מצב תצוגה")) {
+            Segments(
+                listOf(ThemeMode.DARK to t("כהה"), ThemeMode.LIGHT to t("בהיר"), ThemeMode.SYSTEM to t("לפי המכשיר")),
+                state.theme,
+            ) { actions.onTheme(it) }
         }
     }
-    Section(t("תבניות")) {
-        SettingsRow(null, t("עיצוב, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), Tags.SETTINGS_TEMPLATES, actions.onTemplates)
+    CardSection(t("נתונים ופרטיות")) {
+        SettingsRow(AppIcons.CloudDownload, t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), Tags.MODELS_SETTINGS, actions.onModels)
+        OptionDivider()
+        SettingsRow(Icons.Filled.Check, t("בחירות שנשמרו"), state.remembered, Tags.REMEMBERED_ROW, actions.onRemembered)
+        OptionDivider()
+        SettingsRow(AppIcons.ShieldLine, t("מדיניות פרטיות"), t("מה נשמר במכשיר ומה נשלח ברשת. נפתח בדפדפן"), Tags.PRIVACY_ROW, actions.onPrivacy)
     }
-    Section(t("אודות ONIT")) {
-        Column {
-            SettingsRow(t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), Tags.LICENCES_SETTINGS, actions.onLicences)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.fillMaxWidth().heightIn(min = MinTouch).clickable(onClick = actions.onVersionTap), Alignment.CenterStart) {
-                Note(ltr("ONIT " + state.version))
-            }
-        }
+    CardSection(null) {
+        SettingsRow(AppIcons.Template, t("תבניות"), t("עיצוב, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), Tags.SETTINGS_TEMPLATES, actions.onTemplates)
+    }
+    CardSection(t("אודות ONIT")) {
+        SettingsRow(AppIcons.Article, t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), Tags.LICENCES_SETTINGS, actions.onLicences)
+        OptionDivider()
+        ActionItem(
+            AppIcons.Info, t("גרסה"), actions.onVersionTap, Modifier.testTag(Tags.SETTINGS_VERSION),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            end = { Text(ltr(state.version), style = MaterialTheme.typography.labelLarge.tnum()) },
+        )
     }
     PrivacyNote()
 }
 
+/** A control's name over it, inside a card. */
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Text(title, style = AppType.Heading, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+private fun Block(name: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.M, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
         content()
     }
 }
 
+/** A row that opens something: a grey icon, its name, a line about it, and a chevron. */
 @Composable
-private fun Note(text: String) {
-    Text(text, style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-/** A row that opens something: its title (or none), a line about it, and a chevron. */
-@Composable
-private fun SettingsRow(title: String?, note: String, tag: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick).padding(vertical = Space.S).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.M),
-    ) {
-        Column(Modifier.weight(1f)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.bodyLarge)
-            Note(note)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun SettingsRow(icon: ImageVector, title: String, note: String, tag: String, onClick: () -> Unit) {
+    ActionItem(icon, title, onClick, Modifier.testTag(tag), note = note, opens = true, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

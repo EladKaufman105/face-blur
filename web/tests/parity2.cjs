@@ -221,6 +221,7 @@ function png(w, h, [r, g, b, a]) {
       await p.goto(url)
       await p.waitForTimeout(800)
       await p.click('.settings-btn')
+      await p.click('.templates-row')
       await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
       await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
       await p.waitForSelector('.tpl-sheet .tpl-strength')

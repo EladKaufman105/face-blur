@@ -1,10 +1,8 @@
 package com.elad.faceblur.ui
 
 import android.content.Context
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,24 +45,19 @@ private fun startSrtSave(ctrl: EditorController, context: Context) =
 internal fun SrtSaveDialogs(ctrl: EditorController) {
     val context = LocalContext.current.applicationContext
     ctrl.srtAsk?.let { askMask ->
-        AlertDialog(
-            onDismissRequest = { ctrl.srtAsk = null },
-            title = { Text(if (askMask > 0) t("לשמור SRT שאולי חושף מילה מצופצפת?") else t("לשמור SRT בלי הסתרה?")) },
-            text = { Text(if (askMask > 0) maskSrtText(askMask) else t("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.")) },
-            confirmButton = {
-                TextButton(onClick = { startSrtSave(ctrl, context) }, modifier = Modifier.testTag(Tags.SRT_SAVE_YES)) {
-                    Text(t("שמור"), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { ctrl.srtAsk = null }) { Text(t("ביטול")) } },
+        AskSheet(
+            if (askMask > 0) t("לשמור SRT שאולי חושף מילה מצופצפת?") else t("לשמור SRT בלי הסתרה?"),
+            onDismiss = { ctrl.srtAsk = null },
+            leave = Answer(t("ביטול")) { ctrl.srtAsk = null },
+            go = Answer(t("שמור"), Tags.SRT_SAVE_YES) { startSrtSave(ctrl, context) },
+            danger = true,
+            text = if (askMask > 0) maskSrtText(askMask) else t("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."),
         )
     }
     if (ctrl.srtWaiting) {
-        AlertDialog(
-            onDismissRequest = { ctrl.cancelSrt() },
-            text = { Text(t("מחכה לתרגום…"), modifier = Modifier.testTag(Tags.SRT_WAITING)) },
-            confirmButton = { TextButton(onClick = { ctrl.cancelSrt() }) { Text(t("ביטול")) } },
-        )
+        AskSheet(null, onDismiss = { ctrl.cancelSrt() }, leave = Answer(t("ביטול")) { ctrl.cancelSrt() }) {
+            Text(t("מחכה לתרגום…"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(Tags.SRT_WAITING))
+        }
     }
     ctrl.srtResult?.let { SrtResultDialog(it) { ctrl.srtResult = null } }
 }
@@ -81,30 +74,26 @@ internal fun rememberSrtEditCopy(ctrl: EditorController): () -> Unit {
     var saving by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     if (ask) {
-        AlertDialog(
-            onDismissRequest = { ask = false },
-            title = { Text(t("לשמור SRT בלי הסתרה?")) },
-            text = { Text(t("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.")) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        ask = false
-                        val files = ctrl.srtEditFiles()
-                        if (files.isEmpty()) {
-                            result = false to t("אין טקסט בכתוביות לשמירה.")
-                        } else {
-                            val base = ctrl.srtBaseName + "-unmasked"
-                            saving = true
-                            scope.launch {
-                                result = writeSrt(context, base, files)
-                                saving = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag(Tags.SRT_SAVE_YES),
-                ) { Text(t("שמור"), color = MaterialTheme.colorScheme.error) }
+        AskSheet(
+            t("לשמור SRT בלי הסתרה?"),
+            onDismiss = { ask = false },
+            leave = Answer(t("ביטול")) { ask = false },
+            go = Answer(t("שמור"), Tags.SRT_SAVE_YES) {
+                ask = false
+                val files = ctrl.srtEditFiles()
+                if (files.isEmpty()) {
+                    result = false to t("אין טקסט בכתוביות לשמירה.")
+                } else {
+                    val base = ctrl.srtBaseName + "-unmasked"
+                    saving = true
+                    scope.launch {
+                        result = writeSrt(context, base, files)
+                        saving = false
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { ask = false }) { Text(t("ביטול")) } },
+            danger = true,
+            text = t("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."),
         )
     }
     result?.let { SrtResultDialog(it) { result = null } }
@@ -127,12 +116,9 @@ private suspend fun writeSrt(context: Context, base: String, files: List<Srt.Srt
 
 @Composable
 private fun SrtResultDialog(result: Pair<Boolean, String>, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(if (result.first) t("קובצי ה-SRT נשמרו") else t("ה-SRT לא נשמר")) },
-        text = { Text(result.second, modifier = Modifier.testTag(Tags.SRT_SAVE_RESULT)) },
-        confirmButton = { TextButton(onClick = onClose) { Text(t("סגור")) } },
-    )
+    AskSheet(if (result.first) t("קובצי ה-SRT נשמרו") else t("ה-SRT לא נשמר"), onClose, Answer(t("סגור"), onClick = onClose)) {
+        Text(result.second, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(Tags.SRT_SAVE_RESULT))
+    }
 }
 
 /** What the question before saving the SRT says when subtitles may show a bleeped word. */

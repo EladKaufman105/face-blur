@@ -71,11 +71,11 @@ const IVRIT_REPO = 'instush/ivrit-whisper-large-v3-turbo-timestamped-onnx'
       await p.click('.models-row')
       await p.waitForSelector('.models-sheet .model-item')
       // Every pack the web can use, in the app's groups, each Not downloaded with its size.
-      const rows = await p.$$eval('.model-item', (els) => els.map((e) => ({ repo: e.dataset.repo, state: e.dataset.state, size: e.querySelector('.model-size').textContent, chip: e.querySelector('.model-state').textContent, name: e.querySelector('.model-name').textContent })))
+      const rows = await p.$$eval('.model-item', (els) => els.map((e) => ({ repo: e.dataset.repo, state: e.dataset.state, size: e.querySelector('.model-size').textContent, chip: e.querySelector('.model-state')?.textContent ?? '', dl: !!e.querySelector('.model-download'), name: e.querySelector('.model-name').textContent })))
       console.log('rows:', JSON.stringify(rows))
       const repos = rows.map((r) => r.repo)
       for (const r of [IVRIT_REPO, BASE_REPO, 'onnx-community/whisper-small_timestamped', 'onnx-community/whisper-large-v3-turbo_timestamped']) if (!repos.includes(r)) fail('no row for ' + r)
-      if (rows.some((r) => r.state !== 'missing' || r.chip !== 'לא הורד' || !/\d+(\.\d)? (MB|GB)/.test(r.size))) fail('not "not downloaded" with a size: ' + JSON.stringify(rows))
+      if (rows.some((r) => r.state !== 'missing' || r.chip !== '' || !r.dl || !/\d+(\.\d)? (MB|GB)/.test(r.size))) fail('not "not downloaded" with a size: ' + JSON.stringify(rows))
       const groups = await p.$$eval('.model-group', (els) => els.map((e) => [e.dataset.group, e.querySelector('.model-group-head strong').textContent, e.querySelectorAll('.model-item').length]))
       if (JSON.stringify(groups) !== JSON.stringify([['he', 'כתוביות בעברית', 1], ['any', 'כתוביות בכל שפה', 3]])) fail('groups: ' + JSON.stringify(groups))
       if (!(await p.textContent('.models-total')).includes('0')) fail('used line')
@@ -163,8 +163,8 @@ const IVRIT_REPO = 'instush/ivrit-whisper-large-v3-turbo-timestamped-onnx'
       // Download all for offline: Hebrew's pack is a choice of its own, with its size.
       const ivritChoice = await p.textContent('.offline-ivrit + span')
       if (!/ivrit\.ai/.test(ivritChoice) || !/\d+ MB/.test(ivritChoice)) fail('the Hebrew choice: ' + ivritChoice)
-      const chip = await p.textContent(`${row(IVRIT_REPO)} .model-state`)
-      if (chip !== 'Not downloaded') fail('English chip: ' + chip)
+      // Not downloaded: no state words, the button says it.
+      if (await p.$(`${row(IVRIT_REPO)} .model-state`) || (await p.textContent(`${row(IVRIT_REPO)} .model-download`)) !== 'Download') fail('English: a pack that is not downloaded')
       // A big download on mobile data asks first; "Wait for Wi-Fi" holds it, "Download now" on the row starts it.
       await p.click(`${row(IVRIT_REPO)} .model-download`)
       await p.waitForSelector('.model-question')

@@ -228,6 +228,9 @@ object Tags {
     const val RENAME_FIELD = "home.rename"
     const val SETTINGS_PAGE = "settings.page"
     const val SETTINGS_BACK = "settings.back"
+    const val SETTINGS_VERSION = "settings.version"
+    const val ASK_SHEET = "ask.sheet"
+    const val SHEET_CLOSE = "sheet.close"
     const val SETTINGS_TEMPLATES = "settings.templates"
     // Subtitles > Text: the lines, the open line and its words.
     const val LINE_LIST = "subs.list"
