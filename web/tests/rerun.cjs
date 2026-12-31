@@ -86,8 +86,23 @@ const [, , url, video, out] = process.argv
     console.log('before a re-run:', JSON.stringify(base))
 
     // ---- Run -> the question (Add is first and recommended; Replace warns) -> Add, not remembered
+    // A press in the question's first moments does not tick its box, by the label or on the box itself; a later one does.
+    await p.evaluate(() => {
+      const o = new MutationObserver(() => {
+        const box = document.querySelector('.rerun-remember input')
+        if (!box) return
+        o.disconnect()
+        window.__early = [document.querySelector('.rerun-remember span'), box].map((e) => { e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); return box.checked })
+      })
+      o.observe(document.body, { childList: true, subtree: true })
+    })
     await run('normal')
     await p.waitForSelector('.rerun-ask')
+    await p.waitForTimeout(600)
+    const early = await p.evaluate(() => window.__early)
+    if (!early || early.some(Boolean)) fail('an early press ticked the box of a question: ' + JSON.stringify(early))
+    const late = () => p.evaluate(() => { document.querySelector('.rerun-remember span').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); return document.querySelector('.rerun-remember input').checked })
+    if (!(await late()) || (await late())) fail('a later press did not tick and untick the box')
     const ask = await p.evaluate(() => ({
       title: document.querySelector('.rerun-ask .sheet-title')?.textContent,
       sub: document.querySelector('.rerun-ask .muted')?.textContent,

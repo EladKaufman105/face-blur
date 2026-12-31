@@ -53,7 +53,7 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       await p.goto(url)
       await seed(p)
       const open = async () => { await p.click('.models-row'); await p.waitForSelector('.models-sheet') }
-      const rows = () => p.$$eval('.model-item', (els) => els.map((e) => ({ repo: e.dataset.repo, name: e.querySelector('.model-name').textContent, size: e.querySelector('.model-size').textContent, state: e.querySelector('.model-state').textContent, del: !!e.querySelector('.model-delete') })))
+      const rows = () => p.$$eval('.model-item', (els) => els.map((e) => ({ repo: e.dataset.repo, name: e.querySelector('.model-name').textContent, size: e.querySelector('.model-size').textContent, state: e.querySelector('.model-state')?.textContent ?? '', dl: !!e.querySelector('.model-download'), del: !!e.querySelector('.model-delete') })))
 
       await p.click('.settings-btn')
       await p.waitForSelector('.settings-sheet')
@@ -65,8 +65,8 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       const ivrit = r.find((x) => x.repo === IVRIT_REPO)
       if (ivrit.size !== '151 MB' || !ivrit.name.startsWith('ivrit.ai large-v3-turbo') || ivrit.state !== 'במכשיר' || !ivrit.del) throw new Error(`${name}: the Hebrew model's row: ${JSON.stringify(ivrit)}`)
       const base = r.find((x) => x.repo === BASE_REPO)
-      if (base.size !== '7.4 MB' || base.name !== 'Whisper base' || base.state !== 'לא הורד' || !base.del) throw new Error(`${name}: the multilingual model's row (some files only): ${JSON.stringify(base)}`)
-      if (r.filter((x) => x.state === 'לא הורד' && !x.del).length !== 2) throw new Error(`${name}: the other two packs are not "not downloaded": ${JSON.stringify(r)}`)
+      if (base.size !== '7.4 MB' || base.name !== 'Whisper base' || base.state !== '' || !base.dl || !base.del) throw new Error(`${name}: the multilingual model's row (some files only): ${JSON.stringify(base)}`)
+      if (r.filter((x) => x.state === '' && x.dl && !x.del).length !== 2) throw new Error(`${name}: the other two packs are not "not downloaded": ${JSON.stringify(r)}`)
       const total = await p.textContent('.models-total')
       if (!total.includes('158 MB')) throw new Error(`${name}: total: ${total}`)
       console.log(name, 'total:', total, '· storage line:', await p.textContent('.models-site').catch(() => '(none)'))
@@ -79,7 +79,7 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       await p.waitForSelector('.model-confirm')
       await p.waitForTimeout(500)
       await p.screenshot({ path: `${out}/${name}_he_confirm.png` })
-      await p.click('.model-confirm .btn.ghost')
+      await p.click('.model-confirm .model-confirm-no')
       if ((await keys(p)).length !== FILES.length) throw new Error(`${name}: Cancel deleted something`)
       // In use (a job in any tab holds a shared Web Lock on the model): Delete is refused, nothing is removed.
       if (await p.evaluate(() => 'locks' in navigator)) {
@@ -125,7 +125,7 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       left = await keys(p)
       if (left.length !== 1 || left[0] !== OTHER) throw new Error(`${name}: after Delete all: ${JSON.stringify(left)}`)
       r = await rows()
-      if (r.length !== 4 || r.some((x) => x.state !== 'לא הורד')) throw new Error(`${name}: after Delete all: ${JSON.stringify(r)}`)
+      if (r.length !== 4 || r.some((x) => x.state !== '' || !x.dl)) throw new Error(`${name}: after Delete all: ${JSON.stringify(r)}`)
       await p.waitForTimeout(500)
       await p.screenshot({ path: `${out}/${name}_he_empty.png` })
 
@@ -136,7 +136,7 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       await open()
       await p.waitForSelector(`${R(IVRIT_REPO)}[data-state=ready]`)
       r = await rows()
-      if (r.find((x) => x.repo === IVRIT_REPO).state !== 'On device' || r.find((x) => x.repo === BASE_REPO).size !== '7.4 MB' || r.find((x) => x.repo === BASE_REPO).state !== 'Not downloaded') throw new Error(`${name}: English rows: ${JSON.stringify(r)}`)
+      if (r.find((x) => x.repo === IVRIT_REPO).state !== 'On device' || r.find((x) => x.repo === BASE_REPO).size !== '7.4 MB' || r.find((x) => x.repo === BASE_REPO).state !== '') throw new Error(`${name}: English rows: ${JSON.stringify(r)}`)
       if ((await p.textContent('.models-sheet .sheet-title')) !== 'Models') throw new Error(`${name}: English title`)
       await p.waitForTimeout(500)
       await p.screenshot({ path: `${out}/${name}_en_list.png` })
@@ -145,7 +145,7 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       if (!(await p.textContent('.model-confirm')).includes('ivrit.ai large-v3-turbo')) throw new Error(`${name}: English confirm`)
       await p.waitForTimeout(500)
       await p.screenshot({ path: `${out}/${name}_en_confirm.png` })
-      await p.click('.model-confirm .btn.ghost')
+      await p.click('.model-confirm .model-confirm-no')
       await p.click('.models-delete-all')
       await p.click('.model-confirm-all .model-confirm-yes')
       await p.waitForFunction(() => !document.querySelector('.model-delete'))

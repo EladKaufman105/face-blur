@@ -998,3 +998,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "Complete translation" on a video spoken in two languages still sends a line already in the chosen language to the other default (English, or Hebrew for English). [app] (`SubtitleEngine.translateLines` with a target) — leave such a line out.
 - The template editor's subtitle style is opened by a hand-made row, not a `Fold`. [app] (`ui/TemplateEditor.kt`, `SubsEdit`, from #213) — use `Fold`.
 - On a tablet the side panel closes with an X where the phone's sheet says "סיום". [web] — one word for both.
+- The browser's Back button in Settings > Models or Templates, and in most questions, leaves the site: only the project-delete question is closed by it. [web] (from #214) — give the pages and `AskSheet` their own history entry.
+- After a failed release (`build.yml` on `main`) the site, deployed beside it, shows the version that was about to be released until the next deploy. [web] (from #214, `web/scripts/site-version.sh`) — deploy it after the tag exists, or take only released tags.
+- If a question is replaced while a finger is dragging the sheet, the sheet may stay half-dragged until the next touch. [app]

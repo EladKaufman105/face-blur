@@ -86,6 +86,7 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       await p.reload()
       await p.waitForTimeout(800)
       await p.click('.settings-btn')
+      await p.click('.templates-row')
       await p.waitForSelector('.tpl-item[data-tpl="tptr"]')
       await p.click('.tpl-item[data-tpl="tptr"] .tpl-edit')
       await p.waitForSelector('.tpl-sheet .tpl-translate')

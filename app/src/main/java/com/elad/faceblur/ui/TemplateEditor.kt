@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -301,27 +300,21 @@ internal fun TemplateEditorScreen(
     }
 
     if (saveFailed) {
-        AlertDialog(
-            onDismissRequest = { saveFailed = false },
-            title = { Text(t("התבנית לא נשמרה")) },
-            text = { Text(t("לא הצלחנו לשמור את התבנית. נסה שוב.")) },
-            confirmButton = { TextButton(onClick = { saveFailed = false }) { Text(t("סגור")) } },
+        AskSheet(
+            t("התבנית לא נשמרה"),
+            onDismiss = { saveFailed = false },
+            leave = Answer(t("סגור")) { saveFailed = false },
+            text = t("לא הצלחנו לשמור את התבנית. נסה שוב."),
         )
     }
     if (askLeave) {
-        AlertDialog(
-            onDismissRequest = { askLeave = false },
-            title = { Text(t("לשמור את השינויים?")) },
-            text = { Text(listOfNotNull(t("עשית שינויים בתבנית שלא נשמרו."), saveWhy).joinToString("\n")) },
-            confirmButton = {
-                TextButton(onClick = { askLeave = false; save() }, enabled = nameText.isNotBlank() && !untargeted) { Text(t("שמור")) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { askLeave = false }) { Text(t("המשך לערוך")) }
-                    TextButton(onClick = { askLeave = false; onClose() }, enabled = !saving) { Text(t("בטל שינויים"), color = MaterialTheme.colorScheme.error) }
-                }
-            },
+        AskSheet(
+            t("לשמור את השינויים?"),
+            onDismiss = { askLeave = false },
+            leave = Answer(t("המשך לערוך")) { askLeave = false },
+            go = Answer(t("שמור"), enabled = nameText.isNotBlank() && !untargeted) { askLeave = false; save() },
+            discard = Answer(t("בטל שינויים"), enabled = !saving) { askLeave = false; onClose() },
+            text = listOfNotNull(t("עשית שינויים בתבנית שלא נשמרו."), saveWhy).joinToString("\n"),
         )
     }
     if (askRestore && shipped != null) {

@@ -381,34 +381,27 @@ private fun MessageCard(
 @Composable
 private fun CrashDialog(report: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(t("משהו השתבש")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                Text(t("האפליקציה נתקלה בשגיאה. שלח את הפרטים כדי שאפשר יהיה לתקן אותה."), style = MaterialTheme.typography.bodyMedium)
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(
-                        report,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .verticalScroll(rememberScrollState())
-                            .padding(Space.M),
-                    )
-                }
-            }
+    AskSheet(
+        t("משהו השתבש"),
+        onDismiss = onClose,
+        leave = Answer(t("סגור"), onClick = onClose),
+        go = Answer(t("שלח")) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+            runCatching { context.startActivity(Intent.createChooser(send, null)) }
+            onClose()
         },
-        confirmButton = {
-            TextButton(onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
-                runCatching { context.startActivity(Intent.createChooser(send, null)) }
-                onClose()
-            }) { Text(t("שלח")) }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text(t("סגור")) } },
-    )
+    ) {
+        Text(t("האפליקציה נתקלה בשגיאה. שלח את הפרטים כדי שאפשר יהיה לתקן אותה."), style = MaterialTheme.typography.bodyMedium)
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(
+                report,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(Space.M),
+            )
+        }
+    }
 }

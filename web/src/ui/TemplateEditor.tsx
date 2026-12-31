@@ -1,3 +1,4 @@
+import { AskSheet } from './AskSheet'
 import { DetectControls } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -42,14 +43,14 @@ const withValue = (list: number[], v: number | undefined, ascending = false) => 
 /** Asks before the user's changes to a built-in look are thrown away (the app's "Restore the original template?"). */
 function RestoreAsk({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
   return (
-    <div class="confirm tpl-restore-ask" role="alertdialog" aria-label={t('לשחזר את התבנית המקורית?')}>
-      <strong class="small">{t('לשחזר את התבנית המקורית?')}</strong>
-      <span class="small">{t('השינויים שעשית ב"%s" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.', name)}</span>
-      <div class="row" style="flex-wrap:wrap">
-        <button class="btn small-btn danger-btn tpl-restore-yes" onClick={onYes}>{t('שחזר')}</button>
-        <button class="btn ghost small-btn tpl-restore-no" onClick={onNo}>{t('ביטול')}</button>
-      </div>
-    </div>
+    <AskSheet
+      cls="tpl-restore-ask"
+      title={t('לשחזר את התבנית המקורית?')}
+      text={t('השינויים שעשית ב"%s" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.', name)}
+      leave={{ text: t('ביטול'), cls: 'tpl-restore-no', onClick: onNo }}
+      go={{ text: t('שחזר'), cls: 'tpl-restore-yes', onClick: onYes }}
+      danger
+    />
   )
 }
 
@@ -300,29 +301,29 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
         <div class="tpl-foot">
           {edited && <button class="btn tonal tpl-restore" onClick={() => setAskRestore(true)}>{t('שחזר מקור')}</button>}
           <span class="grow" />
-          <button class="btn ghost" onClick={() => leave.current()}>{t('ביטול')}</button>
+          <button class="btn tonal tpl-cancel" onClick={() => leave.current()}>{t('ביטול')}</button>
           <button class="btn primary tpl-save" disabled={busy || untargeted || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
         </div>
         {askRestore && <RestoreAsk name={templateLabel(template)} onNo={() => setAskRestore(false)} onYes={async () => { await restoreTemplate(template.id); onSaved?.(template.id); onClose() }} />}
         {askLeave && (
-          <div class="confirm tpl-leave" role="alertdialog" aria-label={t('לשמור את השינויים?')}>
-            <strong class="small">{t('לשמור את השינויים?')}</strong>
-            <span class="small">{t('עשית שינויים בתבנית שלא נשמרו.')}</span>
+          <AskSheet
+            cls="tpl-leave"
+            title={t('לשמור את השינויים?')}
+            text={t('עשית שינויים בתבנית שלא נשמרו.')}
+            leave={{ text: t('המשך לערוך'), cls: 'tpl-leave-keep', onClick: () => setAskLeave(false) }}
+            discard={{ text: t('בטל שינויים'), cls: 'tpl-leave-discard', onClick: onClose }}
+            go={{ text: t('שמור'), cls: 'tpl-leave-save', disabled: busy || untargeted || (!template.builtIn && !name.trim()), onClick: save }}
+          >
             {saveWhy}
-            <div class="row" style="flex-wrap:wrap">
-              <button class="btn small-btn primary tpl-leave-save" disabled={busy || untargeted || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
-              <button class="btn ghost small-btn tpl-leave-keep" onClick={() => setAskLeave(false)}>{t('המשך לערוך')}</button>
-              <button class="btn small-btn danger-btn tpl-leave-discard" onClick={onClose}>{t('בטל שינויים')}</button>
-            </div>
-          </div>
+          </AskSheet>
         )}
       </div>
     </div>
   )
 }
 
-/** The templates, as a list in the settings: edit, duplicate, rename and delete (a built-in look: edit, duplicate, restore). */
-export function TemplatesManager({ headingId }: { headingId?: string } = {}) {
+/** The templates, on their own page from the settings: edit, duplicate, rename and delete (a built-in look: edit, duplicate, restore). */
+export function TemplatesManager() {
   const [editing, setEditing] = useState<Template | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -350,37 +351,35 @@ export function TemplatesManager({ headingId }: { headingId?: string } = {}) {
           </div>
           <div class="tpl-acts">
             <button class="icon-btn tpl-edit" aria-label={`${t('עריכה')}: ${templateLabel(tp)}`} title={t('עריכה')} onClick={() => setEditing(tp)}><EditIcon size={20} /></button>
-            <button class="btn ghost small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
-            {!tp.builtIn && <button class="btn ghost small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
-            {edited && <button class="btn ghost small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
+            <button class="btn tonal small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
+            {!tp.builtIn && <button class="btn tonal small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
+            {edited && <button class="btn tonal small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
             {!tp.builtIn && <button class="icon-btn danger tpl-del" aria-label={`${t('מחק')}: ${tp.name}`} title={t('מחק')} onClick={() => setDeleting(deleting === tp.id ? null : tp.id)}><DeleteIcon size={20} /></button>}
           </div>
         </div>
         {restoring === tp.id && <RestoreAsk name={templateLabel(tp)} onNo={() => setRestoring(null)} onYes={async () => { await restoreTemplate(tp.id); setRestoring(null) }} />}
         {deleting === tp.id && (
-          <div class="confirm">
-            <span class="small">{t('התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.', tp.name)}</span>
-            <div class="row">
-              <button class="btn small-btn danger-btn tpl-del-yes" onClick={async () => { await deleteTemplate(tp.id); setDeleting(null) }}>{t('מחק')}</button>
-              <button class="btn ghost small-btn" onClick={() => setDeleting(null)}>{t('ביטול')}</button>
-            </div>
-          </div>
+          <AskSheet
+            cls="tpl-del-ask"
+            title={t('למחוק את התבנית?')}
+            text={t('התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.', tp.name)}
+            leave={{ text: t('ביטול'), cls: 'tpl-del-no', onClick: () => setDeleting(null) }}
+            go={{ text: t('מחק'), cls: 'tpl-del-yes', onClick: () => { void deleteTemplate(tp.id).then(() => setDeleting(null)) } }}
+            danger
+          />
         )}
       </div>
     )
   }
   return (
     <>
-      <div class="row set-sec-head">
-        <h3 class="set-h grow" id={headingId}>{t('תבניות')}</h3>
-        <button class="btn tonal small-btn tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>
-      </div>
       <p class="small muted" style="margin:0">{t('עיצוב ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>
       {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
       <h4 class="caption">{t('התבניות שלי')}</h4>
       {users.length === 0 ? <p class="small muted" style="margin:0">{t('עדיין אין תבניות. בעורך: ייצוא, ואז "שמור כתבנית".')}</p> : <div class="tpl-list">{users.map(row)}</div>}
       <h4 class="caption">{t('מובנות')}</h4>
       <div class="tpl-list">{looks.map(row)}</div>
+      <button class="btn tonal p-wide tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>
       {editing && <TemplateEditor key={editing.id} template={editing} onClose={() => setEditing(null)} />}
     </>
   )

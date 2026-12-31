@@ -38,11 +38,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /*
@@ -72,7 +76,7 @@ internal fun PanelPrimary(text: String, onClick: () -> Unit, modifier: Modifier 
             Icon(icon, null, Modifier.size(20.dp))
             Spacer(Modifier.width(Space.S))
         }
-        Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        Text(text, style = dirStyle(MaterialTheme.typography.titleSmall), textAlign = TextAlign.Center)
     }
 }
 
@@ -113,9 +117,17 @@ internal fun PanelButton(
             Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) iconTint else LocalContentColor.current)
             Spacer(Modifier.width(Space.S))
         }
-        Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        Text(text, style = dirStyle(MaterialTheme.typography.titleSmall), textAlign = TextAlign.Center)
     }
 }
+
+/**
+ * Text that runs the way the app does, not the phone: also when it starts with a file name or a number, and in a button measured
+ * by its own size before it is laid out (in a sheet of its own window such a label ran left to right: "Wi-Fi" ahead of the Hebrew).
+ */
+@Composable
+internal fun dirStyle(style: TextStyle): TextStyle =
+    style.copy(textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr)
 
 /** The quiet button that leaves a mode: outlined, the whole width. */
 @Composable
@@ -125,7 +137,7 @@ internal fun PanelQuiet(text: String, onClick: () -> Unit, modifier: Modifier = 
         shape = PanelCorners,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         modifier = modifier.fillMaxWidth().heightIn(min = MinTouch),
-    ) { Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
+    ) { Text(text, style = dirStyle(MaterialTheme.typography.titleSmall), textAlign = TextAlign.Center) }
 }
 
 /**
@@ -213,6 +225,8 @@ internal fun ActionItem(
     noteColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     /** The picture the row is about (a chosen image), in the icon's place. */
     thumb: (@Composable () -> Unit)? = null,
+    /** A value at the end of the row. */
+    end: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val alpha = if (enabled) 1f else 0.4f
@@ -232,9 +246,10 @@ internal fun ActionItem(
         }
         Spacer(Modifier.width(Space.M))
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall, color = (if (danger) colors.error else colors.onSurface).copy(alpha = alpha))
-            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = noteColor.copy(alpha = alpha))
+            Text(label, style = dirStyle(MaterialTheme.typography.titleSmall), color = (if (danger) colors.error else colors.onSurface).copy(alpha = alpha))
+            if (note != null) Text(note, style = dirStyle(MaterialTheme.typography.bodySmall), color = noteColor.copy(alpha = alpha))
         }
+        end?.invoke()
         if (opens) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant.copy(alpha = alpha))
     }
 }

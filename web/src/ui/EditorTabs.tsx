@@ -1,3 +1,4 @@
+import { AskSheet } from './AskSheet'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SubTiming } from '../lib/cueshow'
 import { ShiftControls } from './SubTimingControls'
@@ -439,7 +440,7 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   /** Counts up when the editor wants the bleep fold open (the export sheet's link). */
   openFold?: number
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'; the bleep settings are a section of the list); on a wide screen all of them. */
-  part?: 'make' | 'list' | 'style'; onPart?: (p: 'make' | 'list') => void
+  part?: 'make' | 'list' | 'style'; onPart?: (p: 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
   file: File; cues: Cue[]; onCues: (c: Cue[], step?: boolean) => void; words: Word[]
   /** The subtitles, their words and the bleeped words replaced together, as one undo step. */
@@ -612,9 +613,6 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
     // It may show more than was asked about: asked again, nothing is saved.
     if (worseThan(now, asked)) {
       setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
-      // Also for a person who went on to the text meanwhile: the question is brought into view.
-      onPart?.('make')
-      setTimeout(() => document.querySelector('.srt-ask')?.scrollIntoView({ block: 'nearest' }), 50)
       return
     }
     saveSrt(latestSrt.current.cues())
@@ -701,28 +699,27 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
         }} />}
       </PanelActions>
       {srtAsk && (
-        <div class="confirm srt-ask" role="alertdialog" aria-label={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}>
-          <span class="small">{srtAsk === 'mask' ? (maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)) : t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}</span>
-          <PanelPair>
-            <button class="btn danger-btn srt-ask-yes" onClick={srtAsk === 'shown' || srtAsk === 'mask' ? () => void saveExported() : srt}>{t('שמור')}</button>
-            <button class="btn tonal srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
-          </PanelPair>
-        </div>
+        <AskSheet
+          cls="srt-ask"
+          title={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}
+          text={srtAsk === 'mask' ? (maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)) : t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}
+          leave={{ text: t('ביטול'), cls: 'srt-ask-no', onClick: () => setSrtAsk(false) }}
+          go={{ text: t('שמור'), cls: 'srt-ask-yes', onClick: srtAsk === 'shown' || srtAsk === 'mask' ? () => void saveExported() : srt }}
+          danger
+        />
       )}
       {!busy && importErr && <p class="small srt-error" role="alert" style="margin:0;color:var(--primary)">{importErr}</p>}
       {!busy && pendingImport && (
-        <div class="confirm srt-confirm" role="alertdialog" aria-label={t('להחליף את הכתוביות?')}>
-          <strong class="small">{t('להחליף את הכתוביות?')}</strong>
-          <span class="small">
-            {bleeped.size > 0
-              ? t('הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.', bleeped.size)
-              : t('הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה.')}
-          </span>
-          <PanelPair>
-            <button class="btn danger-btn srt-confirm-yes" onClick={() => applyImport(pendingImport)}>{t('החלף')}</button>
-            <button class="btn tonal srt-confirm-no" onClick={() => setPendingImport(null)}>{t('השאר את הקיימות')}</button>
-          </PanelPair>
-        </div>
+        <AskSheet
+          cls="srt-confirm"
+          title={t('להחליף את הכתוביות?')}
+          text={bleeped.size > 0
+            ? t('הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.', bleeped.size)
+            : t('הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה.')}
+          leave={{ text: t('השאר את הקיימות'), cls: 'srt-confirm-no', onClick: () => setPendingImport(null) }}
+          go={{ text: t('החלף'), cls: 'srt-confirm-yes', onClick: () => applyImport(pendingImport) }}
+          danger
+        />
       )}
     </div>
   )

@@ -186,6 +186,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     if ((await p.$('.target-ask button:has-text("עברית")')) || (await p.$('.target-ask button[aria-checked=true]'))) fail('the question offers the spoken language, or chooses for the person')
     await p.click('.target-ask-cancel')
     await p.click(open + ' .tr-line')
+    await p.waitForTimeout(600)   // (a question answers from half a second on)
     await p.click('.target-ask button:has-text("רוסית")')
     await p.waitForTimeout(400)
     if ((await p.$('.target-ask')) || (await p.evaluate(() => window.__tr.length)) !== sentBefore || (await value('.cue-tr')) !== '') fail('choosing a language translated by itself')

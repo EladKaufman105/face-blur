@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,12 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -337,37 +332,29 @@ internal fun ProjectsSection(
     }
 
     renaming?.let { p ->
-        ProjectSheet({ renaming = null }) {
-            RenameSheetBody(t("שם הפרויקט"), p.name, onSave = { actions.onRename(p.id, it); renaming = null }, onCancel = { renaming = null })
-        }
+        RenameSheet(t("שם הפרויקט"), p.name, onSave = { actions.onRename(p.id, it); renaming = null }, onCancel = { renaming = null })
     }
     deleting?.let { p ->
-        ProjectSheet({ deleting = null }) {
-            DeleteSheetBody(
-                t("למחוק את הפרויקט?"), p.name, t("יפונו %s. הסרטון המקורי לא יימחק.").format(projectSize(p.bytes)), t("אפשר לבטל כמה שניות אחרי המחיקה."),
-                onConfirm = { leaving = p.id; deleting = null }, onCancel = { deleting = null },
-            )
-        }
+        DeleteSheet(
+            t("למחוק את הפרויקט?"), p.name, t("יפונו %s. הסרטון המקורי לא יימחק.").format(projectSize(p.bytes)), t("אפשר לבטל כמה שניות אחרי המחיקה."),
+            onConfirm = { leaving = p.id; deleting = null }, onCancel = { deleting = null },
+        )
     }
     renamingFolder?.let { f ->
-        ProjectSheet({ renamingFolder = null }) {
-            RenameSheetBody(t("שם התיקייה"), folderName(f), onSave = { actions.onRenameFolder(f.batchId, it); renamingFolder = null }, onCancel = { renamingFolder = null })
-        }
+        RenameSheet(t("שם התיקייה"), folderName(f), onSave = { actions.onRenameFolder(f.batchId, it); renamingFolder = null }, onCancel = { renamingFolder = null })
     }
     deletingFolder?.let { f ->
-        ProjectSheet({ deletingFolder = null }) {
-            DeleteSheetBody(
-                t("למחוק את התיקייה?"), folderName(f),
-                tn(
-                    f.items.size,
-                    "פרויקט אחד יימחק (יפונו %s). הסרטונים ששמורים בגלריה, והסרטונים המקוריים, לא יימחקו.",
-                    "%d פרויקטים יימחקו (יפונו %s). הסרטונים ששמורים בגלריה, והסרטונים המקוריים, לא יימחקו.",
-                    projectSize(f.items.sumOf { it.bytes }),
-                ),
-                null,
-                onConfirm = { actions.onDeleteFolder(f.batchId); deletingFolder = null }, onCancel = { deletingFolder = null },
-            )
-        }
+        DeleteSheet(
+            t("למחוק את התיקייה?"), folderName(f),
+            tn(
+                f.items.size,
+                "פרויקט אחד יימחק (יפונו %s). הסרטונים ששמורים בגלריה, והסרטונים המקוריים, לא יימחקו.",
+                "%d פרויקטים יימחקו (יפונו %s). הסרטונים ששמורים בגלריה, והסרטונים המקוריים, לא יימחקו.",
+                projectSize(f.items.sumOf { it.bytes }),
+            ),
+            null,
+            onConfirm = { actions.onDeleteFolder(f.batchId); deletingFolder = null }, onCancel = { deletingFolder = null },
+        )
     }
 }
 
@@ -706,51 +693,25 @@ private fun FolderCard(
     }
 }
 
-/** The web's bottom sheet around a rename or a delete question. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProjectSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.L)
-                .navigationBarsPadding(),
-        ) { content() }
-    }
-}
-
-@Composable
-internal fun RenameSheetBody(title: String, initial: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
+private fun RenameSheet(title: String, initial: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
     var name by remember(initial) { mutableStateOf(initial) }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        Text(title, style = AppType.Title, modifier = Modifier.semantics { heading() })
+    AskSheet(title, onDismiss = onCancel, leave = Answer(t("ביטול"), onClick = onCancel), go = Answer(t("שמור"), enabled = name.isNotBlank()) { onSave(name) }) {
         OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag(Tags.RENAME_FIELD))
-        Button(onClick = { onSave(name) }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text(t("שמור"), style = MaterialTheme.typography.titleSmall)
-        }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) {
-            Text(t("ביטול"), color = MaterialTheme.colorScheme.onSurface)
-        }
     }
 }
 
 @Composable
-internal fun DeleteSheetBody(title: String, name: String, body: String, hint: String?, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Text(title, style = AppType.Title, modifier = Modifier.semantics { heading() })
-        Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(body, style = AppType.Body)
-        if (hint != null) Text(hint, style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(
-            onClick = onConfirm,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            modifier = Modifier.fillMaxWidth().padding(top = Space.S).heightIn(min = 52.dp).testTag(Tags.DELETE_CONFIRM),
-        ) { Text(t("מחק"), style = MaterialTheme.typography.titleSmall) }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) {
-            Text(t("ביטול"), color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-        }
+private fun DeleteSheet(title: String, name: String, body: String, hint: String?, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AskSheet(title, onDismiss = onCancel, leave = Answer(t("ביטול"), onClick = onCancel), go = Answer(t("מחק"), Tags.DELETE_CONFIRM, onClick = onConfirm), danger = true) {
+        DeleteWhat(name, body, hint)
     }
+}
+
+/** What is about to be deleted: its name, what goes and what stays. */
+@Composable
+internal fun DeleteWhat(name: String, body: String, hint: String?) {
+    Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(body, style = AppType.Body)
+    if (hint != null) Text(hint, style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -76,17 +75,12 @@ internal fun TranslateToRow(from: String?, chosen: String?, onPick: (String) -> 
 @Composable
 internal fun TargetAskDialog(ctrl: EditorController) {
     val from = ctrl.askTargetFrom ?: return
-    AlertDialog(
-        onDismissRequest = ctrl::closeTargetAsk,
-        title = { Text(t("בחר לאיזו שפה לתרגם.")) },
-        text = {
-            TranslateToRow(from, null) {
-                ctrl.changeTranslateTo(it)
-                ctrl.closeTargetAsk()
-            }
-        },
-        confirmButton = { TextButton(ctrl::closeTargetAsk) { Text(t("ביטול")) } },
-    )
+    AskSheet(t("בחר לאיזו שפה לתרגם."), onDismiss = ctrl::closeTargetAsk, leave = Answer(t("ביטול")) { ctrl.closeTargetAsk() }) {
+        TranslateToRow(from, null) {
+            ctrl.changeTranslateTo(it)
+            ctrl.closeTargetAsk()
+        }
+    }
 }
 
 /** The folder's path in one piece: no line break after its slash. */

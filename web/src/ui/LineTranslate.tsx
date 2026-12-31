@@ -8,7 +8,7 @@ import { canApprove, onItsWay, lineOffered, lineResult, lineSource, lineTarget, 
 import type { Cue } from '../lib/subtitles'
 import { TranslateIcon } from './icons'
 import { WarnBox } from './controls'
-import { useEscape } from './RerunSheet'
+import { AskSheet } from './AskSheet'
 
 export type LineState = 'hidden' | 'ready' | 'running' | 'blocked'
 /** [ask]: the speech language of a line whose "Translate" found no language chosen; the question is open. */
@@ -59,23 +59,14 @@ export function useLineTranslate(ctx: LineCtx, busy: boolean, apply: (cues: Cue[
 
 /** "Translate" on one line with no language chosen: it asks which, and translates nothing by itself. */
 export function TargetAsk({ from, onClose }: { from: string; onClose: () => void }) {
-  useEscape(onClose)
   return (
-    <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div class="sheet target-ask" role="dialog" aria-modal="true" aria-label={t('בחר לאיזו שפה לתרגם.')}>
-        <h2 class="sheet-title">{t('בחר לאיזו שפה לתרגם.')}</h2>
-        <div class="sheet-body">
-          <div class="seg translate-to" role="radiogroup" aria-label={t('תרגום ל…')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
-            {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
-              <button type="button" role="radio" aria-checked={false} onClick={() => { saveTarget(code); onClose() }}>{t(label)}</button>
-            ))}
-          </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn ghost target-ask-cancel" onClick={onClose}>{t('ביטול')}</button>
-        </div>
+    <AskSheet cls="target-ask" title={t('בחר לאיזו שפה לתרגם.')} leave={{ text: t('ביטול'), cls: 'target-ask-cancel', onClick: onClose }}>
+      <div class="seg translate-to" role="radiogroup" aria-label={t('תרגום ל…')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
+        {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
+          <button type="button" role="radio" aria-checked={false} onClick={() => { saveTarget(code); onClose() }}>{t(label)}</button>
+        ))}
       </div>
-    </div>
+    </AskSheet>
   )
 }
 

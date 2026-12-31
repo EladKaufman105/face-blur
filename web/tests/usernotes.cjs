@@ -141,6 +141,7 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
       p = (cur = await newPage({ reducedMotion: reduced ? 'reduce' : 'no-preference' }))
       await home(p)
       await p.click('.settings-btn')
+      await p.click('.templates-row')
       await p.click('.tpl-item[data-tpl="unotes"] .tpl-edit')
       await p.waitForSelector('.tpl-subs-preview')
       await p.waitForTimeout(300)

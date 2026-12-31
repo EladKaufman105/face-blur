@@ -240,6 +240,8 @@ object Tags {
     const val EGG_CLOSE = "egg.close"
     const val EGG_SCORE = "egg.score"
     const val SETTINGS_BACK = "settings.back"
+    const val ASK_SHEET = "ask.sheet"
+    const val SHEET_CLOSE = "sheet.close"
     const val SETTINGS_TEMPLATES = "settings.templates"
     // Subtitles > Text: the lines, the open line and its words.
     const val LINE_LIST = "subs.list"

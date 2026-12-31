@@ -1,7 +1,6 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.filled.Edit
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -27,7 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -288,12 +287,13 @@ internal fun BatchRunContent(vm: MainViewModel, batch: Batch) {
         }
     }
     if (confirmCancel) {
-        AlertDialog(
-            onDismissRequest = { confirmCancel = false },
-            title = { Text(t("לבטל את העיבוד?")) },
-            text = { Text(t("הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים.")) },
-            confirmButton = { TextButton(onClick = { confirmCancel = false; batch.cancelAll() }) { Text(t("בטל הכל"), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(t("המשך")) } },
+        AskSheet(
+            t("לבטל את העיבוד?"),
+            onDismiss = { confirmCancel = false },
+            leave = Answer(t("המשך")) { confirmCancel = false },
+            go = Answer(t("בטל הכל")) { confirmCancel = false; batch.cancelAll() },
+            danger = true,
+            text = t("הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים."),
         )
     }
 }

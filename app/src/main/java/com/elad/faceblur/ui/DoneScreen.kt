@@ -401,11 +401,6 @@ private fun Modifier.pullUp(by: Dp): Modifier = layout { measurable, constraints
     layout(placed.width, (placed.height - up).coerceAtLeast(0)) { placed.place(0, -up) }
 }
 
-/** Text that runs the way the app does, also when it starts with a file name or a number. */
-@Composable
-private fun dirStyle(style: TextStyle): TextStyle =
-    style.copy(textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr)
-
 @Composable
 private fun BackRow(label: String, onBack: () -> Unit) {
     Row(
