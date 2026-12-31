@@ -27,6 +27,7 @@ import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
@@ -57,7 +58,7 @@ class SubsMenuShotsTest {
 
     @After fun reset() { I18n.lang = Lang.HE }
 
-    private enum class Scene { CREATE, TEXT, LINE, WORD, HIDDEN }
+    private enum class Scene { CREATE, MAKE, TEXT, LINE, WORD, HIDDEN }
 
     private fun controller(cues: Boolean): EditorController {
         val analysis = AnalysisResult(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(600), emptyMap(), emptyList(), 1080, 1920, 0, 30f, null)
@@ -75,14 +76,16 @@ class SubsMenuShotsTest {
                 ),
             )
         }
-        return EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), ApplicationProvider.getApplicationContext())
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        return EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), context, ModelManager(context), null)
     }
 
     private fun shoot(scene: Scene, lang: Lang, font: Float = 1f, variant: String) {
         I18n.lang = lang
         val ctrl = controller(cues = scene != Scene.CREATE)
-        if (scene == Scene.CREATE) ctrl.setTranslateTransient(true)
-        val tab = if (scene == Scene.CREATE) 0 else 1
+        val making = scene == Scene.CREATE || scene == Scene.MAKE
+        if (making) ctrl.setTranslateTransient(true)
+        val tab = if (making) 0 else 1
         val tabs = tabsOf(ToolGroup.SUBTITLES, hasCues = scene != Scene.CREATE)
         rule.setContent {
             CompositionLocalProvider(
@@ -94,13 +97,13 @@ class SubsMenuShotsTest {
             ) {
                 EditorTheme {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) {
-                        Column { if (scene == Scene.CREATE) SubtitlesPanel(ctrl, ExportOptions(), {}) else AllSubtitlesPanel(ctrl) }
+                        Column { if (making) SubtitlesPanel(ctrl, ExportOptions(), {}) else AllSubtitlesPanel(ctrl) }
                     }
                 }
             }
         }
         rule.waitForIdle()
-        if (scene != Scene.CREATE) rule.runOnIdle { ctrl.listEditor = true }
+        if (!making) rule.runOnIdle { ctrl.listEditor = true }
         rule.waitForIdle()
         if (scene == Scene.LINE || scene == Scene.WORD || scene == Scene.HIDDEN) {
             tap(Tags.line(ctrl.model.cues.minBy { it.startMs }.id))
@@ -122,6 +125,9 @@ class SubsMenuShotsTest {
     @Test fun createHe() = shoot(Scene.CREATE, Lang.HE, variant = "he")
     @Test fun createRu() = shoot(Scene.CREATE, Lang.RU, variant = "ru")
     @Test fun createLarge() = shoot(Scene.CREATE, Lang.HE, 2f, "he-2x")
+    @Test fun makeHe() = shoot(Scene.MAKE, Lang.HE, variant = "he")
+    @Test fun makeRu() = shoot(Scene.MAKE, Lang.RU, variant = "ru")
+    @Test fun makeLarge() = shoot(Scene.MAKE, Lang.HE, 2f, "he-2x")
     @Test fun textHe() = shoot(Scene.TEXT, Lang.HE, variant = "he")
     @Test fun textRu() = shoot(Scene.TEXT, Lang.RU, variant = "ru")
     @Test fun textLarge() = shoot(Scene.TEXT, Lang.HE, 2f, "he-2x")

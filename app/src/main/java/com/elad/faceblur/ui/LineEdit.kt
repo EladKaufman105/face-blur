@@ -395,16 +395,25 @@ private fun ActionBar(modifier: Modifier = Modifier, content: @Composable () -> 
         val wants = cells.map { it.maxIntrinsicWidth(Constraints.Infinity) }
         // As equal as they can be: the widest name decides whether they share one row.
         val fits = wants.sum() + gap * (cells.size - 1) <= width
-        val rows = if (fits) listOf(cells.indices.toList()) else cells.indices.chunked(2)
+        // Too long for one row: two by two, and one under another where a word of a name would not fit half the row.
+        val mins = cells.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        val rows = if (fits) listOf(cells.indices.toList()) else cells.indices.chunked(2).flatMap { pair ->
+            if (pair.sumOf { mins[it] } + gap * (pair.size - 1) <= width) listOf(pair) else pair.map { listOf(it) }
+        }
         var y = 0
         val placed = ArrayList<Triple<Placeable, Int, Int>>()
         for (row in rows) {
             val room = width - gap * (row.size - 1)
             val share = room / row.size
             val own = row.map { wants[it] }
-            // Equal where every name fits its share; else each what it needs and the rest shared.
-            val widths = if (own.all { it <= share } || own.sum() > room) List(row.size) { share }
-            else own.map { it + (room - own.sum()) / row.size }
+            // Equal where every name fits its share; else each what it needs (in full, or its longest word) and the rest shared.
+            val low = row.map { mins[it] }
+            val widths = when {
+                own.all { it <= share } -> List(row.size) { share }
+                own.sum() <= room -> own.map { it + (room - own.sum()) / row.size }
+                low.all { it <= share } -> List(row.size) { share }
+                else -> low.map { it + (room - low.sum()) / row.size }
+            }
             val last = room - widths.dropLast(1).sum()
             val all = widths.dropLast(1) + last
             val height = row.indices.maxOf { cells[row[it]].maxIntrinsicHeight(all[it]) }

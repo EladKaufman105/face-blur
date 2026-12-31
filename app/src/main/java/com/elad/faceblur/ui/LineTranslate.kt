@@ -138,12 +138,13 @@ internal fun TranslateIconButton(state: LineTranslate, onTranslate: () -> Unit, 
 @Composable
 internal fun HiddenTranslation(kind: HiddenKind, onApprove: () -> Unit, modifier: Modifier = Modifier, boxed: Boolean = false) {
     if (boxed) {
-        // With large text or a narrow screen the button goes under the words.
-        val roomy = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 340f
+        // With large text, a narrow screen or a long label (Russian) the button goes under the words.
+        val approve = t("בדקתי, להציג")
+        val roomy = approve.length <= 18 && LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 340f
         WarnBox(
             hiddenText(kind), modifier, beside = roomy,
             action = if (!kind.canApprove) null else {
-                { SmallButton(t("בדקתי, להציג"), onApprove, Modifier.testTag(Tags.LINE_APPROVE)) }
+                { SmallButton(approve, onApprove, Modifier.testTag(Tags.LINE_APPROVE)) }
             },
         )
         return
