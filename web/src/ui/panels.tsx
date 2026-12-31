@@ -26,6 +26,10 @@ function useMedia(query: string): boolean {
   return on
 }
 
+/** A computer (and a large tablet held sideways): the tablet's layout with more room, never scrolling the page. */
+export const DESK_QUERY = '(min-width: 1101px) and (min-height: 540px)'
+export const useDesk = () => useMedia(DESK_QUERY)
+
 /** The phone layout (see above). */
 export const useNarrow = () => useMedia(PHONE_QUERY)
 /** The tablet layout: a rail of groups, the panel beside the video. */

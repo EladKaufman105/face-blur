@@ -1008,7 +1008,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .subtabs { display: flex; gap: 6px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
 .subtabs::-webkit-scrollbar { display: none; }
 .subtabs .chip { flex: none; }
-@media (max-width: 600px), (min-width: 601px) and (max-width: 839px) and (orientation: portrait), (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape) {
+@media (max-width: 600px), (min-width: 601px) and (max-width: 839px) and (orientation: portrait), (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape), (min-width: 1101px) and (min-height: 540px) {
   /* (A phone, a tablet held upright under 840 px, and a tablet: the one-panel-at-a-time editor, see panels.tsx.) The editor fits the screen, as the app's: one top bar, the video, the transport, then the
      timeline or (in its place) the open group's panel, and the bar of groups at the foot. The site
      header is gone here (the bar has the settings button and the BETA mark). */
@@ -1141,7 +1141,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 /* A tablet, as the app's wide layout: a rail of groups at the start, the video with its transport and
    timeline in the middle, the open group's panel at the end (always open until its X; any group opens it
    again). The panel's own look is the phone's (one tool at a time, its tools as chips). */
-@media (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape) {
+@media (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape), (min-width: 1101px) and (min-height: 540px) {
   .app:has(.editor.tablet) { padding-inline: 8px; }
   .editor.tablet { --slot-h: clamp(180px, 34dvh, 340px); display: grid; grid-template-columns: 84px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; align-items: stretch; }
   .editor.tablet.panel-shown, .editor.tablet:has(> .side > .card) { grid-template-columns: 84px minmax(0, 1fr) clamp(320px, 34vw, 400px); }
@@ -2379,4 +2379,64 @@ button.model-main { cursor: pointer; }
 @media (max-width: 340px) {
   .panel-body .subs-start .speech-lang .mblock { padding-inline: 8px; }
   .panel-body .subs-start .speech-lang .chip { padding-inline: 10px; }
+}
+
+/* A computer (ui/panels.tsx DESK_QUERY): the tablet's layout, as one grid that fits the window. The rail of groups at the start, one
+   top bar over everything else (Export always in its far corner), the panel full height at the end, the video in what is left and the
+   timeline under it. A tall video takes its own column at full height, and the panel and the timeline share the rest (as the app's). */
+@media (min-width: 1101px) and (min-height: 540px) {
+  .app:has(.editor.desk) { max-width: none; padding: 8px 12px 8px; }
+  .editor.desk.tablet, .editor.desk.tablet.panel-shown, .editor.desk.tablet:has(> .side > .card) { --panel-w: clamp(360px, 27vw, 460px); grid-template-columns: 84px minmax(0, 1fr) var(--panel-w); grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; column-gap: 12px; row-gap: 0; }
+  .editor.desk:not(.panel-shown):not(:has(> .side > .card)) { --panel-w: 0px !important; }
+  .editor.desk.tablet > .tabs { grid-column: 1; grid-row: 1 / span 30; }
+  .editor.desk.tablet > .player { display: contents; }
+  .editor.desk.tablet .player > * { grid-column: 2; min-width: 0; margin-top: 8px; }
+  .editor.desk.tablet .player > .top-row { grid-column: 2 / 4; grid-row: 1; margin: 0; height: 52px; min-height: 52px; gap: 8px; }
+  .editor.desk.tablet .player > .screen { grid-row: 2; min-height: 120px; }
+  .editor.desk.tablet > .side { grid-column: 3; grid-row: 2 / span 30; margin-top: 8px; min-height: 0; padding: 0; }
+  .editor.desk.tablet.panel-shown .side > .panel { min-height: 0; }
+  .editor.desk.tablet .player > .tl { height: auto; min-height: 0; max-height: clamp(150px, 30dvh, 340px); overflow: hidden; }
+  .editor.desk .top-row .top-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; margin-inline-end: auto; }
+  .editor.desk .top-row .detect-info { display: none; }
+  .editor.desk .player > .top-row .export-bar { gap: 8px; }
+  .editor.desk .player > .top-row .export-bar .btn.primary { min-width: 160px; padding-inline: 24px; margin: 0; }
+  .editor.desk .player > .top-row .export-bar .template-btn { width: auto; min-height: 44px; padding-inline: 14px; }
+  .editor.desk .side > .keys { display: block; order: 4; flex: none; max-height: 45%; overflow: auto; padding-inline: 12px; }
+  /* A mouse has no swipe: the faces wrap into a grid (not the phone's one scrolling row). */
+  .editor.desk .panel .faces { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); overflow: visible; }
+  .editor.desk .panel .faces .face { width: auto; }
+  .editor.desk .side > .panel .panel-body { overscroll-behavior: contain; }
+
+  /* The transport and the face strip share a row: the video gets its height, the strip stays where it was, under the video. */
+  .editor.desk.tablet:not(.vtall) { grid-template-columns: 84px max-content minmax(0, 1fr) var(--panel-w); }
+  .editor.desk.tablet:not(.vtall) .player > * { grid-column: 2 / 4; }
+  .editor.desk.tablet:not(.vtall) > .side { grid-column: 4; }
+  .editor.desk.tablet:not(.vtall) .player > .top-row { grid-column: 2 / 5; }
+  .editor.desk.tablet:not(.vtall) .player > .transport { grid-column: 2; }
+  .editor.desk.tablet:not(.vtall) .player > .status-strip { grid-column: 3; align-self: center; }
+  .editor.desk.tablet:not(.vtall) .player:not(:has(> .status-strip)) > .transport { grid-column: 2 / 4; }
+  /* Rows of choices wrap: nothing to swipe with a mouse. */
+  .editor.desk .panel-body :is(.chips, .swatches) { flex-wrap: wrap; overflow: visible; }
+
+  /* A tall (9:16) video: its own column at full height; the panel over the transport and the timeline in the rest. */
+  .editor.desk.vtall.tablet { --video-w: clamp(280px, calc((100dvh - 84px) * 0.5625), 34vw); grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr); }
+  .editor.desk.vtall.tablet::before { content: ''; grid-column: 3 / 5; grid-row: 2; }
+  .editor.desk.vtall.tablet .player > * { grid-column: 3 / 5; }
+  .editor.desk.vtall.tablet .player > .top-row { grid-column: 2 / 5; }
+  .editor.desk.vtall.tablet .player > .screen { grid-column: 2; grid-row: 2 / span 30; }
+  .editor.desk.vtall.tablet > .side { grid-column: 3 / 5; grid-row: 2; }
+  .editor.desk.vtall.tablet .player > .transport { grid-column: 3; }
+  .editor.desk.vtall.tablet .player > .status-strip { grid-column: 4; align-self: center; }
+  .editor.desk.vtall.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: 3 / 5; }
+  .editor.desk.vtall.tablet .player > .tl { max-height: clamp(170px, 34dvh, 380px); }
+  .editor.desk.vtall:not(.panel-shown) .side { display: none; }
+  .editor.desk.vtall:not(.panel-shown) .player > .tl { max-height: none; align-self: end; }
+  /* The wide panel: its cards side by side; a list of lines stays one column. */
+  .editor.desk.vtall:is([data-tool=faces], [data-tool=picture], [data-tool=edit], [data-tool=sound]) .side > .panel .panel-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 12px; align-content: start; align-items: start; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body .faces-card { grid-row: span 4; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body > * { max-width: 720px; width: 100%; margin-inline: auto; }
+  /* The selected blur's bar: everything in one row without a swipe (a mouse has none). */
+  .editor.desk .ctx-bar .ctx-act { flex: 0 1 auto; min-width: 56px; }
+  .editor.desk .ctx-bar .ctx-size { flex: 1 1 90px; min-width: 90px; }
+  .editor.desk .ctx-bar .ctx-size input { width: 100%; min-width: 0; }
 }
