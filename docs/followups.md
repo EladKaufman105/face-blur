@@ -973,3 +973,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A sentence with a cleared translation in one of its parts is not translated again when a bleep elsewhere hides it. [app] (`EditModel.kt`, `older`)
 - A translation approved while it still has `****` is hidden without a notice when the last bleep is removed. [app]
 - Empty translation fields ("add by hand") deleted while the video is being translated come back with the answer. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
+
+## Menu cards (PR #213)
+
+- The export footer is a little taller with boxed notes, so `FOOTER_SHARE` switches to scrolling the whole sheet slightly sooner on small screens or with large text. [app]

@@ -61,6 +61,7 @@ internal fun TimingControls(shiftMs: Int, onChange: (Int) -> Unit) {
                     value = shiftMs.toFloat(),
                     onValueChange = { onChange(SubTiming.snapShift(it)) },
                     valueRange = -max.toFloat()..max.toFloat(),
+                    colors = sliderColors(),
                     modifier = Modifier.weight(1f).testTag(Tags.SHIFT_SLIDER).semantics {
                         contentDescription = title
                         stateDescription = value

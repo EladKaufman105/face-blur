@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -199,7 +200,7 @@ private fun PositionGrid(selected: WatermarkPosition, onPick: (WatermarkPosition
             Modifier
                 .size(132.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .background(if (LocalOnCard.current) trackColor else MaterialTheme.colorScheme.surfaceContainerHighest)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
         ) {
             for (row in 0..2) {
@@ -251,7 +252,8 @@ private fun FontRow(selected: SubFont, onPick: (SubFont) -> Unit) {
                     if (f == SubFont.SYSTEM) t("של המכשיר") else f.label,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

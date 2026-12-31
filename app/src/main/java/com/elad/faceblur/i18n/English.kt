@@ -1157,7 +1157,7 @@ internal val English: Map<String, String> = mapOf(
     "זיהוי מהיר: כדאי לבדוק" to "Fast detection: worth checking",
     "מצב סלפי: כדאי לצפות בתוצאה" to "Selfie mode: worth checking the result",
     "כדי למזג פנים של אותו אדם צריך את מודל ההשוואה" to "Grouping the faces of one person needs the comparison model",
-    "%d פנים אוחדו ל-%d אנשים" to "%d faces grouped into %d people",
+    "%d פנים מוזגו ל-%d אנשים" to "%d faces grouped into %d people",
     "לא נמצאו פנים של אותו אדם" to "No faces of the same person were found",
     "מיזוג הפנים נכשל: %s" to "Grouping the faces failed: %s",
     "מוזגו לאדם אחד. אפשר לבטל." to "Merged into one person. You can undo.",

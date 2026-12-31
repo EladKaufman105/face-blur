@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -82,12 +83,17 @@ internal fun Fold(
                     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
                     Spacer(Modifier.width(Space.XS))
                 }
-                // The name is measured first and is never crushed; a long value takes what is left and ends in "…".
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    value.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
-                )
+                // With large text there is no room beside the name: the value goes under it.
+                if (LocalDensity.current.fontScale >= 1.5f) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        if (!value.isNullOrEmpty()) FoldValue(value)
+                    }
+                } else {
+                    // The name is measured first and is never crushed; a long value takes what is left and ends in "…".
+                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    FoldValue(value.orEmpty(), Modifier.weight(1f), TextAlign.End)
+                }
                 Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AnimatedVisibility(open, enter = FoldIn, exit = FoldOut) {
@@ -105,3 +111,9 @@ internal fun Fold(
         }
     }
 }
+
+@Composable
+private fun FoldValue(text: String, modifier: Modifier = Modifier, align: TextAlign? = null) = Text(
+    text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align, modifier = modifier,
+)

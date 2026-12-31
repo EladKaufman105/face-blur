@@ -1,40 +1,23 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportCodec
@@ -94,7 +75,6 @@ import com.elad.faceblur.prefs.Palette
 import com.elad.faceblur.prefs.ThemeMode
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.TextButton
 
 @Composable
 internal fun Caption(text: String) {
@@ -508,6 +488,9 @@ private fun ExportDetectionNote(title: String, text: String, tag: String) {
     WarnBox("$title: $text", textModifier = Modifier.testTag(tag))
 }
 
+/** The blur area's size as shown: a stored value from outside this slider's range reads as its end (and is not changed). */
+internal fun areaPercent(padding: Float): Int = ((padding - 1.2f) / 0.8f * 100).roundToInt().coerceIn(0, 100)
+
 /** The look of every blur: style, strength and the area around the face. */
 @Composable
 internal fun BlurLookControls(
@@ -536,7 +519,7 @@ internal fun BlurLookControls(
             AmountRow(t("עוצמה"), ltr("${(strength * 100).roundToInt()}%"), strength, 0f..1f, onStrength, onDone = onDone)
         }
         // Where the area stands between the tightest and the widest.
-        AmountRow(t("גודל האזור סביב הפנים"), ltr("${((padding - 1.2f) / 0.8f * 100).roundToInt()}%"), padding, 1.2f..2.0f, onPadding, onDone = onDone)
+        AmountRow(t("גודל האזור סביב הפנים"), ltr("${areaPercent(padding)}%"), padding, 1.2f..2.0f, onPadding, onDone = onDone)
     }
 }
 

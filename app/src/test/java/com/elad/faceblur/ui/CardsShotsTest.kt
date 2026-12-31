@@ -35,6 +35,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -134,5 +135,13 @@ class CardsShotsTest {
     @Test fun sound() {
         val ctrl = controller()
         shot("14-sound") { VoicePanel(ctrl) }
+    }
+
+    /** A padding stored from another slider's range never reads as under 0% or over 100%. */
+    @Test
+    fun areaPercentStaysInRange() {
+        assertEquals(0, areaPercent(1.1f))
+        assertEquals(50, areaPercent(1.6f))
+        assertEquals(100, areaPercent(2.4f))
     }
 }
