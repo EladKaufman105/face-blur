@@ -97,22 +97,18 @@ private fun RerunSheet(ctrl: EditorController, onDismiss: () -> Unit, onRun: (De
     val ready = store.statuses[pack]?.usable == true
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.XL)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
+            Modifier.fillMaxWidth().padding(horizontal = Space.L).padding(bottom = Space.L).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Text(t("זהה פנים שוב"), style = AppType.Title)
-            DetectionControls(detect, sensitivity, onDetect = { detect = it }, onSensitivity = { sensitivity = it })
-            // Never without the whole pack of the mode chosen: the "download to use" card first.
-            ModelCard(pack)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(t("ביטול")) }
-                Spacer(Modifier.width(Space.S))
-                PanelPrimary(t("זהה"), { onRun(detect, sensitivity) }, Modifier.weight(1f).testTag(Tags.RERUN_RUN), enabled = ready)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                Text(t("זהה פנים שוב"), style = AppType.Title)
+                MenuCard { DetectionControls(detect, sensitivity, onDetect = { detect = it }, onSensitivity = { sensitivity = it }) }
+                // Never without the whole pack of the mode chosen: the "download to use" card first.
+                ModelCard(pack)
+            }
+            PanelPair {
+                PanelButton(t("ביטול"), onDismiss)
+                PanelPrimary(t("זהה"), { onRun(detect, sensitivity) }, Modifier.testTag(Tags.RERUN_RUN), enabled = ready)
             }
         }
     }

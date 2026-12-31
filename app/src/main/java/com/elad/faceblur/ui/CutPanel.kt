@@ -41,7 +41,7 @@ fun CutPanel(ctrl: EditorController) {
                     .then(panelBody(340.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 val totalMs = (ctrl.timeOf(ctrl.frameCount - 1) + ctrl.frameUs) / 1000
                 Text(
@@ -53,8 +53,10 @@ fun CutPanel(ctrl: EditorController) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
-                Text(t("שתיקה מעל"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Segments(listOf(500L, 800L, 1200L).map { it to ltr("%.1f".format(it / 1000f)) + t(" שנ׳") }, pause) { pause = it }
+                MenuCard {
+                    Text(t("שתיקה מעל"), style = MaterialTheme.typography.titleSmall)
+                    Segments(listOf(500L, 800L, 1200L).map { it to ltr("%.1f".format(it / 1000f)) + t(" שנ׳") }, pause) { pause = it }
+                }
                 PanelPrimary(t("הסר שתיקות"), { ctrl.cutSilences(pause) }, enabled = !ctrl.cutBusy)
                 if (ctrl.cutBusy) TaskPointer()
 

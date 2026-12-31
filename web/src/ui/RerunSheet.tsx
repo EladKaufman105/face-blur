@@ -23,10 +23,10 @@ export function RerunSheet({ initial, onRun, onClose }: { initial: DetectChoice;
       <div class="sheet rerun-sheet" role="dialog" aria-modal="true" aria-label={t('זהה פנים שוב')}>
         <h2 class="sheet-title">{t('זהה פנים שוב')}</h2>
         <div class="sheet-body">
-          <DetectControls value={choice} onChange={setChoice} />
+          <div class="mcard"><div class="mblock"><DetectControls value={choice} onChange={setChoice} /></div></div>
         </div>
-        <div class="actions">
-          <button class="btn ghost rerun-cancel" onClick={onClose}>{t('ביטול')}</button>
+        <div class="p-pair">
+          <button class="btn tonal rerun-cancel" onClick={onClose}>{t('ביטול')}</button>
           <button class="btn primary rerun-run" onClick={() => onRun(choice)}>{t('זהה')}</button>
         </div>
       </div>

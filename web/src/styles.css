@@ -486,8 +486,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 
 /* Blurs by hand: the selected one's bar, its ends on the timeline, adding one on the video. */
 .ctx-bar { display: flex; align-items: center; gap: var(--space-2); background: var(--surface-2); border: 1px solid var(--outline-soft); border-radius: var(--radius-panel); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); min-height: 56px; box-shadow: var(--shadow); }
-.ctx-color { width: 4px; height: 32px; border-radius: 2px; background: var(--coral); flex: none; }
 .ctx-name { white-space: nowrap; }
+.ctx-bar > strong { padding-inline-start: var(--space-1); }
 [dir='rtl'] .ctx-acts { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 var(--fr), #000 calc(100% - var(--fl)), transparent 100%); mask-image: linear-gradient(to left, transparent 0, #000 var(--fr), #000 calc(100% - var(--fl)), transparent 100%); }
 .ctx-acts { flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 0; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; --fl: 0px; --fr: 0px; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); }
 .ctx-acts::-webkit-scrollbar { display: none; }
@@ -727,15 +727,11 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .chevron { color: var(--muted); font-size: 20px; line-height: 1; transition: transform var(--motion-state); }
 .chevron.up { transform: rotate(180deg); }
 .fold-body { border-top: 1px solid var(--outline-soft); padding: var(--space-4); display: grid; gap: var(--space-2); }
-.range-ends { display: flex; justify-content: space-between; }
 .ready-top { grid-column: 1 / -1; margin-bottom: calc(-1 * var(--space-2)); }
 .ready-back { padding-inline: 0; }
 
 /* A variable font's weight and roundness */
 .font-axes { display: grid; gap: var(--space-1); }
-.axis { display: flex; align-items: center; gap: var(--space-2); }
-.axis input { flex: 1; min-width: 0; }
-.axis-value { min-width: 40px; text-align: end; }
 .mark-fonts { margin-top: var(--space-1); }
 .mark-fonts .chip { font-size: 15px; }
 .sound.import-sound { border: 1px dashed var(--outline); color: var(--text); padding: 0 12px; height: 40px; gap: 6px; font-weight: 600; font-size: 14px; background: transparent; cursor: pointer; }

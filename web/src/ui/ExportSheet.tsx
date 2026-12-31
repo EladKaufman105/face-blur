@@ -115,15 +115,17 @@ export function ExportSheet(p: Props) {
           <button class="icon-btn" aria-label={t('סגור')} onClick={p.onClose}><CloseIcon size={20} /></button>
         </div>
         <div class="sheet-body">
+          <div class="mcard"><div class="mblock">
           <h4 class="caption">{t('מה לשמור')}</h4>
           <div ref={fitSeg} class="seg seg2 export-format" role="radiogroup">
             <button class={o.format === 'mp4' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp4'} onClick={() => set({ format: 'mp4' })}>{t('סרטון')}</button>
             <button class={o.format === 'mp3' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp3'} onClick={() => set({ format: 'mp3' })}>{t('סאונד בלבד (MP3)')}</button>
           </div>
-          {o.format === 'mp3' ? (
-            <p class="small muted" style="margin:0">{t('רק הסאונד, עם כל מה שעשית בו: חיתוכים, ניקוי, שינוי קול ואפקטים.')}</p>
-          ) : (
+          {o.format === 'mp3' && <p class="small muted" style="margin:0">{t('רק הסאונד, עם כל מה שעשית בו: חיתוכים, ניקוי, שינוי קול ואפקטים.')}</p>}
+          </div></div>
+          {o.format !== 'mp3' && (
             <>
+              <div class="mcard"><div class="mblock">
               <h4 class="caption">{t('פורמט')}</h4>
               <div ref={fitSeg} class="seg seg4 export-aspect" role="radiogroup">
                 {([['original', t('מקור')], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5']] as [Aspect, string][]).map(([a, label]) => (
@@ -144,6 +146,8 @@ export function ExportSheet(p: Props) {
               ) : (
                 <p class="small muted" style="margin:0">{t('בודק את הסרטון…')}</p>
               )}
+              </div></div>
+              <div class="mcard"><div class="mblock">
               <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
               <div ref={fitSeg} class="seg export-quality" role="radiogroup">
                 {QUALITIES.map(([q, label]) => {
@@ -160,6 +164,8 @@ export function ExportSheet(p: Props) {
               {chosen?.sameAsOriginal && <p class="small muted export-same" style="margin:0">{sameText(t, text!)}</p>}
               <QualityNote quality={o.quality} kind={text ? qualityCase(text) : 'plain'} same={!!chosen?.sameAsOriginal} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
+              </div></div>
+              <div class="mcard"><div class="mblock">
               <h4 class="caption">{t('קידוד')}</h4>
               <div ref={fitSeg} class="seg" role="radiogroup">
                 {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
@@ -169,10 +175,11 @@ export function ExportSheet(p: Props) {
               <p class="small muted codec-note" style="margin:0">
                 {codec && codec !== wanted ? t('%s לא זמין בדפדפן הזה, הסרטון ייוצא ב-%s.', codecName(wanted), codecName(codec)) : o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
               </p>
+              </div></div>
             </>
           )}
           {p.hasCues && o.format !== 'mp3' && (
-            <>
+            <div class="mcard"><div class="mblock">
               <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
               {p.hasTranslation && p.onBurnLang ? (
                 <div ref={fitSeg} class="seg seg4 burn-seg burn-lang" role="radiogroup">
@@ -188,7 +195,7 @@ export function ExportSheet(p: Props) {
                 </div>
               )}
               <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
-            </>
+            </div></div>
           )}
         </div>
         {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}

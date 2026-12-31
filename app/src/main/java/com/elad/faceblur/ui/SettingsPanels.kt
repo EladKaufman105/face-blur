@@ -1,40 +1,23 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportCodec
@@ -94,7 +75,6 @@ import com.elad.faceblur.prefs.Palette
 import com.elad.faceblur.prefs.ThemeMode
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.TextButton
 
 @Composable
 internal fun Caption(text: String) {
@@ -188,15 +168,14 @@ fun ExportOptionsPanel(
     val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
     val short = minOf(fullW, fullH)
     val sizes = ExportOptions.resolutionChoices(info, options.aspect)
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+    // A card for the picture's shape, one for the file's size, one for its coding, and the watermark's.
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
             Caption(t("רזולוציה"))
             ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${short}p"))) + sizes.map { it to ltr("${it}p") },
                 if (options.shortSide in sizes) options.shortSide else 0,
             ) { onChange(options.copy(shortSide = it)) }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("פורמט"))
             Segments(
                 listOf(
@@ -215,15 +194,13 @@ fun ExportOptionsPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קצב פריימים"))
             ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${info.fps.roundToInt()} fps"))) + ExportOptions.fpsChoices(info).map { it to ltr("$it fps") },
                 if (options.fps in ExportOptions.fpsChoices(info)) options.fps else 0,
             ) { onChange(options.copy(fps = it)) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
             Caption(t("איכות וגודל קובץ"))
             val estimates = options.qualityEstimates(info, durationMs)
             Segments(
@@ -249,7 +226,7 @@ fun ExportOptionsPanel(
             }
             QualityNote(options.quality, options.qualityCase(info), chosen.sameAsOriginal)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
             Caption(t("קידוד"))
             Segments(
                 listOf(
@@ -271,7 +248,7 @@ fun ExportOptionsPanel(
         }
         if (onEditWatermark != null) {
             val wm = options.watermark
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            MenuCard { Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Caption(t("סימן מים"))
                     Text(
@@ -286,7 +263,7 @@ fun ExportOptionsPanel(
                     )
                 }
                 SmallButton(t("ערוך"), onEditWatermark)
-            }
+            } }
         } else Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("סימן מים"))
             if (options.watermark.enabled(LocalContext.current)) {
@@ -392,33 +369,35 @@ fun ExportSheetBody(
         val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx > room * FOOTER_SHARE
         val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
-            if (onAudioOnly != null) {
-                Segments(
-                    listOf(false to t("סרטון"), true to t("סאונד בלבד (MP3)")),
-                    audioOnly,
-                    onAudioOnly,
-                )
-            }
-            if (audioOnly) {
-                Text(
-                    t("הסאונד נשמר כקובץ MP3, עם אותן עריכות כמו בסרטון: שינוי קול, חיתוכים, ביפים, אפקטים וניקוי."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
-                if (hasSubs) {
-                    HorizontalDivider()
-                    SubtitleExportOptions(options, onChange, hasTranslation)
+            if (onAudioOnly != null || audioOnly) MenuCard {
+                if (onAudioOnly != null) {
+                    Segments(
+                        listOf(false to t("סרטון"), true to t("סאונד בלבד (MP3)")),
+                        audioOnly,
+                        onAudioOnly,
+                    )
+                }
+                if (audioOnly) {
+                    Text(
+                        t("הסאונד נשמר כקובץ MP3, עם אותן עריכות כמו בסרטון: שינוי קול, חיתוכים, ביפים, אפקטים וניקוי."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
+            if (!audioOnly) {
+                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
+                if (hasSubs) MenuCard { SubtitleExportOptions(options, onChange, hasTranslation) }
+            }
+            // Not the sheet's action: in the scroll, so the export button stays the last thing pinned.
+            if (onSaveTemplate != null) PanelActions { ActionItem(AppIcons.Template, t("שמור כתבנית"), onSaveTemplate) }
         }
         val footer: @Composable () -> Unit = {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .onSizeChanged { footerPx = it.height }
-                    .padding(horizontal = Space.XL)
+                    .padding(horizontal = Space.L)
                     .padding(top = Space.M, bottom = Space.S)
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(Space.S),
@@ -463,16 +442,13 @@ fun ExportSheetBody(
                 if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.
-                GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
-                if (onSaveTemplate != null) {
-                    SmallButton(t("שמור כתבנית"), onSaveTemplate, Modifier.fillMaxWidth())
-                }
+                PanelPrimary(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
             }
         }
         if (scrollsAll) {
             // A footer too tall to pin: the sheet scrolls as a whole, so the options are never squeezed out of view.
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = Space.XL).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L), content = optionsBody)
+                Column(Modifier.fillMaxWidth().padding(horizontal = Space.L).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S), content = optionsBody)
                 HorizontalDivider()
                 footer()
             }
@@ -483,9 +459,9 @@ fun ExportSheetBody(
                         .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Space.XL)
+                        .padding(horizontal = Space.L)
                         .padding(bottom = Space.M),
-                    verticalArrangement = Arrangement.spacedBy(Space.L),
+                    verticalArrangement = Arrangement.spacedBy(Space.S),
                     content = optionsBody,
                 )
                 HorizontalDivider()
@@ -497,7 +473,7 @@ fun ExportSheetBody(
 }
 
 /** The share of the export sheet's height the pinned footer may take; with more, the whole sheet scrolls. */
-private const val FOOTER_SHARE = 0.6f
+internal const val FOOTER_SHARE = 0.6f
 
 /** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
 internal fun maskWarnText(n: Int, export: Boolean): String = when {
@@ -511,6 +487,9 @@ internal fun maskWarnText(n: Int, export: Boolean): String = when {
 private fun ExportDetectionNote(title: String, text: String, tag: String) {
     WarnBox("$title: $text", textModifier = Modifier.testTag(tag))
 }
+
+/** The blur area's size as shown: a stored value from outside this slider's range reads as its end (and is not changed). */
+internal fun areaPercent(padding: Float): Int = ((padding - 1.2f) / 0.8f * 100).roundToInt().coerceIn(0, 100)
 
 /** The look of every blur: style, strength and the area around the face. */
 @Composable
@@ -540,7 +519,7 @@ internal fun BlurLookControls(
             AmountRow(t("עוצמה"), ltr("${(strength * 100).roundToInt()}%"), strength, 0f..1f, onStrength, onDone = onDone)
         }
         // Where the area stands between the tightest and the widest.
-        AmountRow(t("גודל האזור סביב הפנים"), ltr("${((padding - 1.2f) / 0.8f * 100).roundToInt()}%"), padding, 1.2f..2.0f, onPadding, onDone = onDone)
+        AmountRow(t("גודל האזור סביב הפנים"), ltr("${areaPercent(padding)}%"), padding, 1.2f..2.0f, onPadding, onDone = onDone)
     }
 }
 
@@ -554,6 +533,8 @@ internal fun DetectionControls(
     sensitivity: Float,
     onDetect: (com.elad.faceblur.analysis.DetectMode) -> Unit,
     onSensitivity: (Float) -> Unit,
+    /** Right under the types: what the chosen one still needs, where the caller has it here. */
+    underTypes: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -570,6 +551,7 @@ internal fun DetectionControls(
                     onDetect,
                 )
             }
+            underTypes()
             when (detect) {
                 com.elad.faceblur.analysis.DetectMode.FAST -> FastDetectionWarning()
                 com.elad.faceblur.analysis.DetectMode.SELFIE -> SelfieDetectionWarning()

@@ -2,6 +2,10 @@ package com.elad.faceblur.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.dp
  * The buttons inside a tool's menu (a panel or a sheet), as the web's PanelButtons.tsx. A menu has:
  * - at most one primary ([PanelPrimary]): its main job;
  * - equal alternatives side by side ([PanelPair] of [PanelButton]s);
+ * - nothing else bare on the background: controls stand in cards ([MenuCard] of [CardBlock]s, or [PanelActions]' rows);
  * - every other action as a row of one grouped card ([PanelActions] of [ActionItem]s);
  * - choices of one of several in [Segments] (chips when there are more than four).
  * All with the same corners ([Radius.Card]; a chosen segment inside its track a step tighter, chips [Radius.Control]). Text buttons stay for a quiet cancel beside something.
@@ -87,8 +92,8 @@ internal fun PanelButton(
     on: Boolean = false,
     tint: Color = MaterialTheme.colorScheme.primary,
     danger: Boolean = false,
-    /** A card of the same tone under it: the next one, so the button still shows. */
-    onCard: Boolean = false,
+    /** A card of the same tone under it: the raised one, so the button still shows. */
+    onCard: Boolean = LocalOnCard.current,
 ) {
     val colors = MaterialTheme.colorScheme
     FilledTonalButton(
@@ -98,7 +103,7 @@ internal fun PanelButton(
         // An outline too: on a card of its own tone (the themes have few) only the words would be left, and nothing would look pressable.
         border = BorderStroke(1.dp, if (on && enabled) tint else if (onCard) colors.outline else colors.outlineVariant),
         colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = if (onCard) colors.outlineVariant else colors.surfaceContainerHigh,
+            containerColor = if (onCard) raisedColor else colors.surfaceContainerHigh,
             contentColor = if (danger) colors.error else if (on) tint else colors.onSurface,
         ),
         contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.S),
@@ -156,15 +161,40 @@ internal fun PanelPair(modifier: Modifier = Modifier, wrap: Boolean = false, con
     }
 }
 
-/** The one grouped card of a menu's actions; hairlines between them (the card's color shows through the gaps). */
+/** True inside a card: a button there is drawn in the raised tone. */
+internal val LocalOnCard = staticCompositionLocalOf { false }
+
+/**
+ * The one card of a menu's controls and actions: its rows ([ActionItem]s and [CardBlock]s) with hairlines between them (the card's
+ * color shows through the gaps). In the light theme the card and what is under it are both near white, so it has an outline.
+ */
 @Composable
 internal fun PanelActions(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Column(
-        modifier.fillMaxWidth().clip(PanelCorners).background(MaterialTheme.colorScheme.outlineVariant),
+        modifier
+            .fillMaxWidth()
+            .testTag(Tags.MENU_CARD)
+            .clip(PanelCorners)
+            .background(colors.outlineVariant)
+            .then(if (colors.isLight) Modifier.border(1.dp, colors.outlineVariant, PanelCorners) else Modifier),
         verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) { CompositionLocalProvider(LocalOnCard provides true) { content() } }
+}
+
+/** A row of a card that is not an action: a control with its name, a note, a grid. */
+@Composable
+internal fun CardBlock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = Space.M, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.S),
         content = content,
     )
 }
+
+/** A card with one [CardBlock]. */
+@Composable
+internal fun MenuCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = PanelActions(modifier) { CardBlock(content = content) }
 
 /**
  * A row of [PanelActions]: the icon in the group's color, the name at the start, a line under it. [opens]: it opens another page, sheet

@@ -3283,7 +3283,7 @@ class EditorController(
                 if (auto) {
                     if (joined && after < before) notice = t("פנים מוזגו לאנשים. אפשר לבטל.")
                 } else {
-                    notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+                    notice = if (joined && after < before) t("%d פנים מוזגו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
