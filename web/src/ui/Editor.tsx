@@ -89,7 +89,7 @@ import { killedCount, lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
-import { AmountRow, fitSeg } from './controls'
+import { AmountRow, fitSeg, WarnBox } from './controls'
 
 type Props = {
   file: File
@@ -152,6 +152,20 @@ const hook = (name: string): number | null => (location.hostname === 'localhost'
 /** A test counter on the page (renders of the editor, frames drawn): only on localhost. */
 const count = (name: string) => { if (location.hostname === 'localhost') { const w = window as any; w[name] = (w[name] | 0) + 1 } }
 const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], detectDrawMs: (): number => hook('__onitDetectDrawMs') ?? DETECT_DRAW_MS, failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true }
+
+/** What a tap does while a blur is added by hand. The licence-plate line goes when the hint would take over about a quarter of the video. */
+function AddHint() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!, view = el.closest('.screen')!.querySelector<HTMLElement>('.view')!
+    const fit = () => { el.classList.remove('short'); el.classList.toggle('short', el.scrollHeight > view.clientHeight * 0.27) }
+    const watch = new ResizeObserver(fit)
+    watch.observe(view)
+    fit()
+    return () => watch.disconnect()
+  }, [])
+  return <div class="screen-hint" ref={ref}>{t('הקש על הסרטון במקום שצריך לטשטש')}<small>{t('גם ללוחית רישוי')}</small></div>
+}
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   count('__onitRenderCount')
@@ -2539,7 +2553,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               </>
             ) : (
               <>
-                <div class="mcard"><div class="mblock"><p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p></div></div>
+                {/* Fast's and selfie's warnings stay in view with the settings folded (open, they show their own): then it is the warning, the button, the words. */}
+                {(detectChoice.mode === 'fast' || detectChoice.mode === 'selfie') && <WarnBox cls="small detect-warn">{detectChoice.mode === 'selfie' ? t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.') : t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.')}</WarnBox>}
+                <div class="mcard detect-words"><div class="mblock"><p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p></div></div>
                 {/* The main button right under the words: in view on a half-open sheet. Adding by hand and the settings come after it. */}
                 <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
                 {!analyzed && tracks.length === 0 && addBlurBtn}
@@ -2996,7 +3012,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [notYetNow, notYetThen] = t('הפנים עוד לא טושטשו · הטשטוש יופיע בסיום').split(' · ')
   const notYetLabel = <div class="not-yet" role="status">{notYetNow}<span class="more"> · {notYetThen}</span>{playLocked && !playing && <small id="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</small>}</div>
   const safeBar = safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />
-  const addHint = adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}<small>{t('לכל מה שלא נמצא, גם לוחית רישוי')}</small></div>
+  const addHint = adding && <AddHint />
   // (The app's toast, a model ready or failed, over the full-screen preview too: the page's own is outside the full-screen element.)
   const messages = <>{notice && <div class="toast" role="status">{notice}</div>}{fullOpen.value && <ModelToast />}</>
   const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>

@@ -1,7 +1,10 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,16 +75,14 @@ internal fun TemplateSheetContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // The list scrolls; what the chosen one does and its button are last and stay in view under it.
-    Column(
-        modifier.fillMaxWidth().testTag(Tags.TEMPLATE_SHEET).padding(horizontal = Space.L).padding(bottom = Space.L),
-        verticalArrangement = Arrangement.spacedBy(Space.S),
-    ) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t("תבנית"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, t("סגור")) }
-            }
+    // The list scrolls; what the chosen one does, the model it lacks and its button are last and stay in view under it. When those would
+    // take more than [FOOTER_SHARE] of the height (a large font), nothing under the title is pinned: it all scrolls, as the export sheet.
+    BoxWithConstraints(modifier.fillMaxWidth().testTag(Tags.TEMPLATE_SHEET).padding(horizontal = Space.L).padding(bottom = Space.L)) {
+        val room = constraints.maxHeight
+        // Measured where it is: the same pinned and in the scroll (the same width), so this does not flip back and forth.
+        var footerPx by remember { mutableIntStateOf(0) }
+        val scrollsAll = room != Constraints.Infinity && footerPx > room * FOOTER_SHARE
+        val list: @Composable () -> Unit = {
             Text(t("תבנית מפעילה כמה הגדרות בבת אחת. אפשר לשנות כל דבר אחר כך."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OptionCard(Modifier.selectableGroup()) {
                 TemplateChoiceRow(t("בלי תבנית"), t("בלי שינוי: ההגדרות נשארות כמו שהן"), selected == null, Tags.TEMPLATE_ROW_NONE) { onSelect(null) }
@@ -94,19 +95,29 @@ internal fun TemplateSheetContent(
                 ActionItem(Icons.Filled.Add, t("שמור את ההגדרות כתבנית"), onSave, Modifier.testTag(Tags.TEMPLATE_SAVE), opens = true)
             }
         }
-        // A model the chosen one needs is why the button is off: its card is here, in view above it (scrolling by itself if tall).
-        if (missing.isNotEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Space.S),
-            ) { for (id in missing) ModelCard(id) }
+        val footer: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth().onSizeChanged { footerPx = it.height }, verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                // A model the chosen one needs is why the button is off: its card is here, above it.
+                for (id in missing) ModelCard(id)
+                if (rows.any { it.id == selected && it.blurs }) {
+                    Text(t("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."), style = MaterialTheme.typography.bodyMedium)
+                }
+                PanelPrimary(
+                    t("החל תבנית"), { if (selected == null) onClose() else onApply() }, Modifier.testTag(Tags.TEMPLATE_APPLY), enabled = missing.isEmpty(),
+                )
+            }
         }
-        if (rows.any { it.id == selected && it.blurs }) {
-            Text(t("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."), style = MaterialTheme.typography.bodyMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("תבנית"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, t("סגור")) }
+            }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                list()
+                if (scrollsAll) footer()
+            }
+            if (!scrollsAll) footer()
         }
-        PanelPrimary(
-            t("החל תבנית"), { if (selected == null) onClose() else onApply() }, Modifier.testTag(Tags.TEMPLATE_APPLY), enabled = missing.isEmpty(),
-        )
     }
 }
 

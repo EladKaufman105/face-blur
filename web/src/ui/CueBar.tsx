@@ -175,9 +175,8 @@ export function CueBar(p: Props) {
   return (
     <>
       <div class="ctx-bar cue-bar" role="toolbar" aria-label={t('כתובית')}>
-        <span class="ctx-color" style="background:var(--amber)" />
         <div class="ctx-name cue-name">
-          <strong class="small">{t('כתובית')}</strong>
+          <strong style="color:var(--c-subs)" class="small">{t('כתובית')}</strong>
           <span class="small muted num cue-bar-times" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</span>
         </div>
         <CtxActs>

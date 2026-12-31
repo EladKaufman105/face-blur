@@ -92,6 +92,29 @@ const fail = (m) => { throw new Error('FAIL ' + m) }
       if (h === 844 && g.find.bottom > Math.min(g.panel.bottom, g.vh)) fail('"find faces" is out of view on a half-open sheet ' + tag)
       await q.screenshot({ path: `${out}/3_faces_${w}.png` })
     }
+    // Fast and selfie chosen and the settings folded: their warning is over "find faces", which is still in view. The add hint keeps
+    // its licence-plate line only where the video has room for it.
+    await q.setViewportSize({ width: 390, height: 844 })
+    await q.waitForTimeout(700)
+    for (const mode of ['fast', 'selfie']) {
+      await q.$eval('.detect-opts', (e) => (e.open = true))
+      await q.click('.mode-' + mode)
+      await q.$eval('.detect-opts', (e) => (e.open = false))
+      await q.$eval('.panel-body', (e) => (e.scrollTop = 0))
+      await q.waitForTimeout(400)
+      const g = await q.evaluate(() => {
+        const r = (s) => document.querySelector(s).getBoundingClientRect()
+        return { warn: r('.detect-warn'), find: r('.detect-faces'), vh: innerHeight }
+      })
+      if (!g.warn.height || g.warn.bottom > g.find.top || g.find.bottom > g.vh) fail(`the ${mode} warning over "find faces", both in view: ` + JSON.stringify(g))
+    }
+    await q.click('.add-blur')
+    for (const [w, h, line] of [[390, 844, true], [360, 640, false]]) {
+      await q.setViewportSize({ width: w, height: h })
+      await q.waitForTimeout(700)
+      const g = await q.evaluate(() => ({ line: document.querySelector('.screen-hint small').offsetHeight > 0, hint: document.querySelector('.screen-hint').offsetHeight, video: document.querySelector('.screen .view').clientHeight }))
+      if (g.line !== line || g.hint > g.video * 0.3) fail(`the add hint at ${w}x${h}: ` + JSON.stringify(g))
+    }
     console.log('ok: segments fall back to chips, a switch row is one switch, the watermark number is transparency, "find faces" is in view')
   } finally {
     await b.close()

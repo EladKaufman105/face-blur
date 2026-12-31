@@ -473,7 +473,7 @@ fun ExportSheetBody(
 }
 
 /** The share of the export sheet's height the pinned footer may take; with more, the whole sheet scrolls. */
-private const val FOOTER_SHARE = 0.6f
+internal const val FOOTER_SHARE = 0.6f
 
 /** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
 internal fun maskWarnText(n: Int, export: Boolean): String = when {
@@ -533,6 +533,8 @@ internal fun DetectionControls(
     sensitivity: Float,
     onDetect: (com.elad.faceblur.analysis.DetectMode) -> Unit,
     onSensitivity: (Float) -> Unit,
+    /** Right under the types: what the chosen one still needs, where the caller has it here. */
+    underTypes: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -549,6 +551,7 @@ internal fun DetectionControls(
                     onDetect,
                 )
             }
+            underTypes()
             when (detect) {
                 com.elad.faceblur.analysis.DetectMode.FAST -> FastDetectionWarning()
                 com.elad.faceblur.analysis.DetectMode.SELFIE -> SelfieDetectionWarning()

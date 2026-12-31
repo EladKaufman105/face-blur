@@ -68,7 +68,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** What to do in the "add a blur" mode, and what it is for (also something that is not a face). */
-internal fun addBlurHint() = t("הקש על הפנים שצריך לטשטש") + "\n" + t("לכל מה שלא נמצא, גם לוחית רישוי")
+internal fun addBlurHint() = t("הקש על הפנים שצריך לטשטש") + "\n" + t("גם ללוחית רישוי")
 
 /**
  * Messages, and the progress of work that runs in the background (following a face, making

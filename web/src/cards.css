@@ -61,3 +61,11 @@
 /* In the template editor a category is the card: what comes from the tools' panels lies straight on it, in line with the other rows. */
 .tpl-cat-body .mcard { background: none; box-shadow: none !important; border-radius: 0; }
 .tpl-cat-body .mblock { padding-inline: 0; }
+.screen-hint.short small { display: none; }
+/* Folded, fast's and selfie's warning is over the button and the words go under it; open, the settings show their own. */
+.detect-card > .detect-warn { margin: 0; order: -2; }
+.detect-card > .detect-warn ~ .detect-faces { order: -1; }
+.detect-card:has(.detect-opts[open]) > .detect-warn { display: none; }
+/* (On a phone's sheet the panel's header already says it, and the room is the button's.) */
+.detect-card:has(> .detect-warn) > .section-title { order: -3; }
+.editor.tsheet .detect-card:has(> .detect-warn):not(:has(.detect-opts[open])) > .section-title { display: none !important; }

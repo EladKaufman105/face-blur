@@ -1,6 +1,13 @@
 package com.elad.faceblur.ui
 
 import android.net.Uri
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -222,6 +229,56 @@ class CardsShotsTest {
         val rows = BuiltInTemplates.all.map(::templateRow)
         shot("17-template-missing") { TemplateSheetContent(rows, rows.first().id, {}, listOf(PackId.FACES), {}, {}, {}) }
         assertWhole(Tags.modelCard(PackId.FACES))
+    }
+
+    /**
+     * With a missing model at any text size, a short or usual phone, Hebrew and Russian: the choices, "save as template", X and the
+     * whole of Apply can still be reached (pinned or scrolled to).
+     */
+    @Test fun templateMissingModelLeavesEverythingReachable() {
+        val rows = BuiltInTemplates.all.map(::templateRow)
+        var case by mutableStateOf(Triple(Lang.HE, 1f, 640))
+        rule.setContent {
+            val (lang, scale, height) = case
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                LocalDensity provides Density(LocalDensity.current.density, scale),
+            ) {
+                key(case) {
+                    EditorTheme {
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.size(360.dp, height.dp)) {
+                            TemplateSheetContent(rows, rows.first().id, {}, listOf(PackId.FACES), {}, {}, {})
+                        }
+                    }
+                }
+            }
+        }
+        for (lang in listOf(Lang.HE, Lang.RU)) for (scale in listOf(1f, 1.5f, 2f)) for (height in listOf(640, 780)) {
+            rule.runOnUiThread {
+                I18n.lang = lang
+                case = Triple(lang, scale, height)
+            }
+            rule.waitForIdle()
+            val at = "$lang ${scale}x 360x$height"
+            rule.onNodeWithContentDescription(t("סגור")).assertIsDisplayed()
+            for (tag in listOf(Tags.TEMPLATE_ROW_NONE, Tags.templateRow(rows.last().id), Tags.TEMPLATE_SAVE, Tags.TEMPLATE_APPLY)) {
+                val node = rule.onNodeWithTag(tag)
+                // A pinned one has no scroll to be brought into view by.
+                runCatching { node.performScrollTo() }
+                rule.waitForIdle()
+                val found = node.fetchSemanticsNode()
+                assertTrue("$at: $tag is cut (${found.boundsInRoot} of ${found.size})", found.boundsInRoot.height >= found.size.height - 1)
+                node.assertIsDisplayed()
+            }
+            rule.onNodeWithContentDescription(t("סגור")).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun templateMissingModelLargeText() {
+        val rows = BuiltInTemplates.all.map(::templateRow)
+        shot("19-template-missing-2x", scale = 2f) { TemplateSheetContent(rows, rows.first().id, {}, listOf(PackId.FACES), {}, {}, {}) }
     }
 
     /** A finished batch: the video that needs a look has its red "check" button. */

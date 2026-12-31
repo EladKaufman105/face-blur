@@ -542,7 +542,7 @@ internal val English: Map<String, String> = mapOf(
     "עברו %s" to "%s elapsed",
     "עריכה בלי טשטוש" to "Edit without blurring",
     "קול ואפקטים" to "Voice & effects",
-    "לכל מה שלא נמצא, גם לוחית רישוי" to "For anything missed, like a license plate",
+    "גם ללוחית רישוי" to "License plates too",
     "ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו." to "The comparison runs on the device, and no picture leaves it.",
     "שקיפות" to "Transparency",
     "עובי" to "Weight",

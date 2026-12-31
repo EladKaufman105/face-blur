@@ -221,7 +221,7 @@ internal fun BatchRunContent(vm: MainViewModel, batch: Batch) {
     val running = !batch.finished
     Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
         EnterUp(0) {
-            ClipCard(accent = if (running) Feature.FACES.color else MaterialTheme.colorScheme.ok) {
+            ClipCard {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
                     if (running) {
                         val cur = batch.current
@@ -303,7 +303,7 @@ internal fun BatchRunContent(vm: MainViewModel, batch: Batch) {
 private fun BatchRow(vm: MainViewModel, batch: Batch, item: BatchItem) {
     val status = item.status
     val active = !status.done && status != ItemStatus.WAITING
-    ClipCard(contentPadding = Space.M, accent = if (batch.finished && item.needsCheck) MaterialTheme.colorScheme.error else null) {
+    ClipCard(contentPadding = Space.M) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BatchThumb(item.thumbnail, 64.dp)

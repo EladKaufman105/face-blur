@@ -356,7 +356,7 @@ private fun MessageCard(
     /** Technical details, folded away (to send if it keeps happening). */
     details: String? = null,
 ) {
-    ClipCard(accent = color) {
+    ClipCard {
         Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FeatureTile(icon, color, 44.dp)

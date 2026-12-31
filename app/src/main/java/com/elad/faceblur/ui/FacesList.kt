@@ -305,8 +305,9 @@ private fun DetectionCard(ctrl: EditorController, addBlur: (@Composable () -> Un
         }
         // Never without the whole pack of the detection chosen (selfie mode: its own): the "download to use" card first.
         val pack = if (ctrl.session.settings.detect == com.elad.faceblur.analysis.DetectMode.SELFIE) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
-        ModelCard(pack)
         var how by rememberSaveable { mutableStateOf(false) }
+        // With the settings open the card is under the types: choosing one there never moves what is above the finger.
+        if (!how) ModelCard(pack)
         val s = ctrl.session.settings
         // The choice's own warning stays in view with the settings folded.
         if (!how && s.fast) FastDetectionWarning()
@@ -322,6 +323,7 @@ private fun DetectionCard(ctrl: EditorController, addBlur: (@Composable () -> Un
                 s.detect, s.sensitivity,
                 onDetect = { ctrl.chooseDetection(it, ctrl.session.settings.sensitivity) },
                 onSensitivity = { ctrl.chooseDetection(ctrl.session.settings.detect, it) },
+                underTypes = { ModelCard(pack) },
             )
         }
     }
