@@ -55,7 +55,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     // The export sheet has no SRT switch.
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
-    if (await p.$('.export-sheet .switch, .export-srt')) fail('the export sheet still has an SRT switch')
+    if (await p.$('.export-sheet .switch-row:not(.export-mp3), .export-srt')) fail('the export sheet still has an SRT switch')
     await p.press('body', 'Escape')
     await p.waitForSelector('.export-go', { state: 'detached' })
 
