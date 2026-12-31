@@ -81,7 +81,7 @@ class SubsMenuShotsTest {
     private fun shoot(scene: Scene, lang: Lang, font: Float = 1f, variant: String) {
         I18n.lang = lang
         val ctrl = controller(cues = scene != Scene.CREATE)
-        if (scene == Scene.CREATE) ctrl.translateOnCreate = true
+        if (scene == Scene.CREATE) ctrl.setTranslateTransient(true)
         val tab = if (scene == Scene.CREATE) 0 else 1
         val tabs = tabsOf(ToolGroup.SUBTITLES, hasCues = scene != Scene.CREATE)
         rule.setContent {

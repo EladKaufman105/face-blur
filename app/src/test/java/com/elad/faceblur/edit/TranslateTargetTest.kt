@@ -12,6 +12,7 @@ import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.template.SubsPart
 import com.elad.faceblur.template.Template
 import com.elad.faceblur.template.TemplateSettings
+import com.elad.faceblur.template.applyTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
