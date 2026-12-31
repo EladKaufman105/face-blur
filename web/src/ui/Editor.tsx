@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { releaseMedia } from '../lib/mediarelease'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { BETA, storageKey } from '../lib/channel'
@@ -446,6 +447,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const [subTab, setSubTab] = useState<Record<string, string>>({})
   const bodyRef = useRef<HTMLDivElement>(null)
+  // A computer with a tall video has a wide, low panel: the group's tools sit side by side as columns (2 or 3) in place of tabs.
+  const [columns, setColumns] = useState(1)
+  // A link into one tool ("words to check", Edit > By text...): with columns, that column is brought into view and marked.
+  const [jump, setJump] = useState<{ id: string } | null>(null)
+  const jumpTo = (id: string) => setJump({ id })
   const [cues, setCues] = useState<Cue[]>(() => migrateCues(saved?.cues ?? [], saved?.words ?? []))
   const [words, setWords] = useState<Word[]>(saved?.words ?? [])
   const [bleeped, setBleeped] = useState<Set<number>>(() => new Set(saved?.bleeped ?? []))
@@ -2419,6 +2425,31 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     onClose: () => setSelectedCue(null),
   } : null
   const sideCue = !!cueProps && tablet && panelOpen
+  useLayoutEffect(() => {
+    const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+    if (!desk || hidden || !side || W / H >= 0.9) { setColumns(1); return }
+    // 380 px is the narrowest a column reads well (a panel's natural width).
+    const fit = () => { const w = side.clientWidth; setColumns(w >= 1200 ? 3 : w >= 820 ? 2 : 1) }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(side)
+    return () => ro.disconnect()
+  }, [desk, hidden, W, H])
+  const cols = columns > 1
+  useEffect(() => {
+    if (!jump || !cols) return
+    const sec = bodyRef.current?.querySelector(`.sec[data-sec="${jump.id}"]`) as HTMLElement | null
+    if (!sec) return
+    // (A column that scrolls as one with another: the box scrolls to it. Never scrollIntoView: it would move the page's hidden overflow.)
+    sec.scrollTop = 0
+    const box = sec.closest('.subs-keep') as HTMLElement | null
+    if (box && box.scrollHeight > box.clientHeight + 2) box.scrollTop = jump.id === 'make' ? box.scrollTop + sec.getBoundingClientRect().top - box.getBoundingClientRect().top : 0
+    sec.classList.add('flash')
+    const done = setTimeout(() => sec.classList.remove('flash'), 1800)
+    return () => { clearTimeout(done); sec.classList.remove('flash') }
+  }, [jump, cols])
+  /** One tool of a group as a titled column; with tabs, just the tool. */
+  const sec = (id: string, title: string, body: ComponentChildren) => (desk ? <div key={'sec-' + id} class="sec" data-sec={id}><h3 class="sec-title">{t(title)}</h3>{body}</div> : body)
 
   const subList = subsOf(tab, { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: analyzed || tracks.length > 0 })
   const part = (subTab[tab] && subList.some(([id]) => id === subTab[tab]) ? subTab[tab] : subList[0]?.[0]) ?? ''
@@ -2431,7 +2462,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // One panel body serves every group and tool: each opens at its top.
   useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0) }, [tab, part])
   /** Whether a sub-tool's controls show: all of them on a wide screen, the open one on a phone. */
-  const S = (k: string) => !narrow || subList.length === 0 || part === k
+  const S = (k: string) => !narrow || subList.length === 0 || part === k || (desk && W / H < 0.9 && columns > 1)
   /** The group is changing the video now: a dot on its button (as in the app). */
   const groupOn = (g: EditorTab) => g === 'edit' ? cuts.length > 0 || steadyLevel > 0
     : g === 'picture' ? background.fill !== 'none' || exportOpts.aspect !== 'original' || watermarkOn(mark)
@@ -2563,6 +2594,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   )
   const panelBody = (
     <>
+        {tab === 'faces' && (S('list') || S('look')) && (() => {
+          const has = analyzed || tracks.length > 0
+          const people_ = <>
         {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
           <section class={'card detect-card' + (rerunProgress !== null ? ' rerun-progress' : '')}>
             <h3 class="section-title keep">{t('פנים')}</h3>
@@ -2596,8 +2630,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             )}
           </section>
         )}
-        {tab === 'faces' && (analyzed || tracks.length > 0) && (
-          <>
+        {has && <>
         {S('list') && <section class="card faces-card">
           <div class="mcard"><div class="mblock">
           <div class="faces-head">
@@ -2651,7 +2684,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </div></div>
         </section>}
 
-        {S('look') && <details class="card more look-fold">
+        </>}
+          </>
+          const look_ = has ? <>
+        {S('look') && <details class="card more look-fold" open={cols || undefined}>
           <summary><TuneIcon size={20} /><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
@@ -2679,9 +2715,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
             </PanelActions>
           )}
-          </>
-        )}
-        {tab === 'sound' && S('clean') && (
+          </> : null
+          return <>{(!has || S('list')) && sec('list', 'פנים', people_)}{has && sec('look', 'עיצוב הטשטוש', look_)}</>
+        })()}
+        {tab === 'sound' && S('clean') && sec('clean', 'ניקוי', (
           <CleanupCard
             clean={clean}
             onClean={(c) => { setDenoise(c.denoise); setEnhance(c.enhance) }}
@@ -2689,10 +2726,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             loudBusy={loudOn && voiceBusy}
             onLoud={(on) => { setLoudOn(on); if (!on) setLoudGain(null) }}
           />
-        )}
-        {tab === 'sound' && !(narrow && part === 'clean') && (
+        ))}
+        {tab === 'sound' && !(narrow && !cols && part === 'clean') && (
           <SoundTab
-            part={narrow ? (part as 'voice' | 'sfx') : undefined}
+            sections={desk}
+            part={narrow && !cols ? (part as 'voice' | 'sfx') : undefined}
             voice={voice}
             onVoice={setVoice}
             voiceBusy={voiceBusy}
@@ -2702,7 +2740,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />
         )}
-        {tab === 'edit' && S('cut') && (
+        {tab === 'edit' && S('cut') && sec('cut', 'חיתוך', (
           <CutTab
             cuts={cuts}
             onCuts={setCutsH}
@@ -2711,22 +2749,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
-            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setListFocus((n) => n + 1) }}
+            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setListFocus((n) => n + 1); jumpTo('list') }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}
             onSilences={cutSilences}
             onFillers={cutFillers}
-            onMakeSubtitles={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'make' }) }}
+            onMakeSubtitles={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'make' }); jumpTo('make') }}
             onPause={() => video.current?.pause()}
           />
-        )}
-        {tab === 'edit' && S('steady') && <StabilizeCard level={steadyLevel} onLevel={chooseSteady} busy={picBusy} zoom={steadied ? Math.round((steadied.zoom - 1) * 100) : null} onCancel={() => { cancelPicture(); if (!picture) setSteadyLevel(0) }} />}
+        ))}
+        {tab === 'edit' && S('steady') && sec('steady', 'ייצוב', <StabilizeCard level={steadyLevel} onLevel={chooseSteady} busy={picBusy} zoom={steadied ? Math.round((steadied.zoom - 1) * 100) : null} onCancel={() => { cancelPicture(); if (!picture) setSteadyLevel(0) }} />)}
         {tab === 'picture' && (
           <>
-            {S('bg') && <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />}
-            {S('frame') && <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />}
-            {S('mark') && <WatermarkTab mark={mark} onChange={setMark} />}
+            {S('bg') && sec('bg', 'רקע\u200E', <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />)}
+            {S('frame') && sec('frame', 'פורמט', <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />)}
+            {S('mark') && sec('mark', 'סימן מים', <WatermarkTab mark={mark} onChange={setMark} />)}
           </>
         )}
 
@@ -2746,10 +2784,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               setWaitingExport(false)
               if (left > 0) setNotice(left === 1 ? t('התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.') : t('התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.', left))
             }}
-            onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
+            onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })); jumpTo('make') }}
             hidden={tab !== 'subs'}
             part={narrow ? subsPart : undefined}
-            onPart={(p) => setSubTab((s) => ({ ...s, subs: p }))}
+            columns={cols}
+            sections={desk}
+            onPart={(p) => { setSubTab((s) => ({ ...s, subs: p })); jumpTo(p) }}
             file={file}
             cues={cues}
             onCues={setCuesH}
@@ -3055,7 +3095,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-blur={blurStatus.kind} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (desk && !hidden ? ' desk' + (W / H < 0.9 ? ' vtall' : '') : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+    <main ref={edRef} data-blur={blurStatus.kind} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (desk && !hidden ? ' desk' + (W / H < 0.9 ? ' vtall' : '') + (cols ? ' cols cols' + columns : '') : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -3262,7 +3302,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               />
             )}
             <div class="panel-head" hidden={!narrow}>
-              {!narrow ? null : subList.length > 0
+              {!narrow || cols ? null : subList.length > 0
                 ? <ChipTabs items={subList} value={part} onPick={(id) => setSubTab({ ...subTab, [tab]: id })} label={t(groupName)} />
                 : <h2 class="panel-title">{t(groupName)}</h2>}
               {narrow && (sheet
@@ -3340,6 +3380,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           setExportOpen(false)
           setSubTab({ ...subTab, faces: 'list' })
           pickGroup('faces', true)
+          jumpTo('list')
         }}
         reducedBy={an.reducedBy}
         lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
@@ -3350,7 +3391,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         lostBleeps={lostBleeps}
         bleepN={bleeped.size}
         bleepShown={subStyle.maskBleeped === false}
-        onOpenBleeps={() => { setExportOpen(false); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1) }}
+        onOpenBleeps={() => { setExportOpen(false); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1); jumpTo(cues.length > 0 ? 'list' : 'make') }}
         maskWarn={maskWarned.length}
         options={exportOpts}
         onChange={setExportOpts}
