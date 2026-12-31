@@ -577,7 +577,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The settings as they stand now, for a batch's template to lay over. */
     private fun currentSettings() = TemplateSettings(
         mode = mode, strength = strength, padding = padding, sensitive = sensitive, fast = fast, selfie = selfie, sensitivity = sensitivity,
-        translate = prefs.subsTranslate, subStyle = prefs.subStyle, export = prefs.export,
+        translate = prefs.subsTranslate, translateTo = prefs.translateTarget, subStyle = prefs.subStyle, export = prefs.export,
     )
 
     /** The packs applying template [id] to [ctrl] needs, beside the faces (subtitles, people), and doesn't have. */
@@ -609,7 +609,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = templates.find(id)?.let { templateSteps(ctrl, templates.usable(it, ArrayList())) }
         // (Without a ready speech model no subtitles are made, so nothing to translate.)
         val speaks = s != null && ctrl.models?.let { it.isReady(it.runVariant(s.speechModel)) } == true
-        val packs = if (speaks) BatchTranslation.packs(s!!, ctrl.translateTo).filter { !modelStore.isUsable(it) } else emptyList()
+        val packs = if (speaks) BatchTranslation.packs(s!!).filter { !modelStore.isUsable(it) } else emptyList()
         if (packs.isEmpty()) return startTemplate(ctrl, id)
         templateAsking = editorScope.launch {
             val downloads = com.elad.faceblur.models.ModelDownloads.get(getApplication())
@@ -685,6 +685,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             createSubs = ctrl.model.cues.isNotEmpty(),
             speechModel = model, language = model.language,
             translate = ctrl.translateOnCreate,
+            translateTo = ctrl.translateTo ?: com.elad.faceblur.subs.SubLanguages.NONE.takeUnless { ctrl.translateAuto },
             subStyle = subtitleStyle,
             split = ctrl.split,
             noGaps = ctrl.subTiming.noGaps,
@@ -711,7 +712,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Saves the editor's choices as the user's template [name], with the [keep] categories (the files are copied off the main thread). */
     fun saveEditorAsTemplate(ctrl: EditorController, name: String, keep: Set<TemplateCategory>) {
         val id = templates.newId()
-        val tpl0 = settingsOf(ctrl).toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
+        var s = settingsOf(ctrl)
+        // A template made now never carries the old automatic: with no language picked it is saved without the translation, and that is said.
+        // What the menu shows as chosen is what is saved (the old automatic's language, or the one the translations are in, too).
+        val shown = ctrl.chosenTarget(ctrl.spokenLanguage)
+        val noTarget = s.translate && shown == null
+        if (s.translate) s = s.copy(translate = shown != null, translateTo = shown)
+        val tpl0 = s.toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -722,7 +729,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     tpl
                 }.getOrNull()
             }
-            ctrl.notice = if (saved != null) t("התבנית נשמרה") else t("התבנית לא נשמרה")
+            ctrl.notice = when {
+                saved == null -> t("התבנית לא נשמרה")
+                noTarget && TemplateCategory.SUBTITLES in keep -> t("התבנית נשמרה בלי תרגום: לא נבחרה שפת תרגום")
+                else -> t("התבנית נשמרה")
+            }
         }
     }
 
@@ -929,7 +940,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 when (val st = j.opt("stabilize")) { is Boolean -> if (st) 2 else 0; is Number -> st.toInt(); else -> 0 },
                 com.elad.faceblur.project.subTimingOf(j),
             )
-            ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
+            ctrl.restoreTranslateTo(j.optString("translateTo"))
             ctrl.subsShow = com.elad.faceblur.project.subsShowOf(j)
             ctrl.subsPicked = j.optBoolean("subsPicked")
             j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }

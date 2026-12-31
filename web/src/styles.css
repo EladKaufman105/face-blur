@@ -550,21 +550,44 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .clip.closed .cue-mask-warn, .clip.closed .cue-tr-hidden { padding-inline: 4px; }
 .clip.closed .cue-tr-hidden { margin-top: 4px; }
 .word-pick { display: grid; gap: var(--space-2); }
-.word-pick-head { display: flex; align-items: center; gap: var(--space-2); }
-.word-pick-head .grow { flex: 1; min-width: 0; }
-.word-pick-head .quick-beep { flex: none; }
 .line-ed-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.line-ed-head .line-cut-all { margin-inline-start: auto; }
+.line-ed-head .line-back { margin-inline-start: auto; }
 .clip.open .line-input { width: 100%; min-height: 56px; font-size: 16px; }
 .clip.open .word-chips { flex: none; gap: 6px; }
 .clip.open .word { min-height: 44px; padding-inline: 12px; font-size: 16px; }
-.word.beep { border-color: var(--amber); box-shadow: inset 0 -3px 0 var(--amber); }
+/* Bleeped: the subtitles' color in the word and around it. */
+.word.beep { color: var(--amber-tint); font-weight: 700; border-color: var(--amber-tint); box-shadow: inset 0 0 0 1px var(--amber-tint); }
+.word.on.beep { color: #fff; }
 .word.sel { outline: 2px solid var(--text); outline-offset: 1px; }
-.word-acts .btn, .line-ed-head .btn { min-height: 44px; }
+.line-ed-head .btn { min-height: 44px; }
 /* A card has the tone of a tonal button: without a fill and an outline of its own only its words would show, and nothing would look pressable (the app's buttons on a card). */
 :is(.clip, .cue-props, .hebrew-offer) :is(.btn.tonal, .line-back, .time-btn) { background: var(--outline-soft); box-shadow: inset 0 0 0 1px var(--outline); }
 .line-ed-head .line-back { text-decoration: none; }
-.line-ed-head .time-btn { min-height: 44px; min-width: 44px; }
+.line-ed-head .time-btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; min-width: 44px; padding-inline: var(--space-2); }
+/* The open line: its two texts in one box, then the words, then one bar of actions. */
+.line-box { border: 1px solid var(--outline-soft); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+.line-box:focus-within { border-color: var(--text); }
+.line-box .cue-text { display: block; border: 0; border-radius: 0; background: transparent; padding: var(--space-2) var(--space-3); resize: none; }
+.line-box .cue-text:focus { outline: none; }
+.line-box textarea:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.line-tr-row { display: flex; align-items: center; gap: var(--space-2); border-top: 1px solid var(--outline-soft); }
+.line-tr-row .cue-tr { flex: 1; min-width: 0; }
+.tr-icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; margin-inline-end: var(--space-2); border: 1px solid var(--outline); border-radius: var(--radius-card); background: var(--outline-soft); color: var(--amber-tint); }
+.tr-icon:disabled { opacity: 0.6; }
+.tr-box > span:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 1; }
+.tr-box > span:last-child > span { flex: 1 1 170px; }
+.tr-box .tr-approve { min-height: 44px; margin: 0; }
+.word-hint { text-align: start; }
+/* One bar: equal cells with a line between them; two rows of two where the names don't fit. */
+.line-bar { display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 1px; padding: 1px; background: var(--outline); border-radius: var(--radius-card); overflow: hidden; }
+.line-bar > button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: var(--space-1); border: 0; background: var(--outline-soft); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.line-bar > button.danger { color: var(--danger-text); }
+.line-bar > button[aria-pressed='true'] { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--text); }
+.line-bar > button:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+.line-bar .bar-ic { display: grid; place-items: center; height: 20px; font-size: 18px; }
+.line-bar[data-measure] { grid-auto-columns: max-content; justify-content: start; }
+.line-bar[data-wrap] { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.line-bar[data-wrap] > button { white-space: normal; }
 .icon-btn.danger { color: #e5484d; }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--surface-3); border-top-color: var(--primary); animation: spin 0.8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -636,13 +659,32 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .bleep-shown-badge { font-size: 0.8em; font-weight: 700; color: var(--danger-text, var(--primary)); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .bleep-body { display: grid; gap: var(--space-2); padding: 0 12px 12px; }
 .bleep-set .switch-row { min-height: 44px; }
+.list-folds { border-radius: var(--radius-card); background: var(--surface-2); overflow: hidden; }
+.list-folds > * + * { border-top: 1px solid var(--outline-soft); }
+.list-folds > .bleep-set { border-width: 0; border-radius: 0; background: none; }
+.list-folds > .bleep-set.has { border: 1px solid var(--primary); border-radius: var(--radius-card) var(--radius-card) 0 0; }
+/* One height whatever the value's length, so choosing a length never moves the chips under the finger. */
+.split-set > summary { cursor: pointer; min-height: 56px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-weight: 700; list-style: none; color: var(--text); }
+.split-set > summary::-webkit-details-marker { display: none; }
+.split-set > summary svg { flex: none; }
+/* With no room beside the name (large text, a longer language) the value goes under it; the two never overlap. */
+.split-head { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 8px; }
+.split-title { min-width: 0; }
+.split-value { min-width: 0; margin-inline-start: auto; font-weight: 500; font-size: 0.85em; color: var(--muted); text-align: end; }
+.split-set > summary::after { content: ''; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; flex: none; }
+.split-set[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+@media (prefers-reduced-motion: reduce) { .split-set > summary::after { transition: none; } }
+.split-body { display: grid; gap: var(--space-3); padding: 0 12px 12px; }
+/* Inside the fold there is less width: the row of lengths stays beside its unit, also with a wider font (it scrolls). */
+.split-set .split-row { flex-basis: 9em; }
+.list-tools .btn { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* The pair over the lines as in the app: outlined, its icons in the group's color; so are the folds' icons. */
+.list-tools .btn { background: var(--outline-soft); box-shadow: inset 0 0 0 1px var(--outline); }
+.list-tools .btn > svg, .list-folds > .split-set > summary > svg, .list-folds > .bleep-set:not(.has) > summary > svg { color: var(--c-subs); }
+.list-tools .btn.on { box-shadow: inset 0 0 0 2px var(--text); }
+.translate .translate-go { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .orphan-words { display: flex; flex-wrap: wrap; gap: 6px; }
-.cue-fields { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.cue-fields .cue-text { width: 100%; box-sizing: border-box; }
 .cue-tr { border-style: dashed; }
-.cue-acts { display: grid; gap: 0; }
-.cue-acts .icon-btn { width: 32px; height: 30px; }
-.cue-delete { color: #e5484d !important; }
 .find-row { display: grid; gap: var(--space-2); }
 .find-row .text-in { margin: 0; padding: 9px 12px; }
 .translate { display: grid; gap: var(--space-2); }
@@ -765,7 +807,6 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .split-row .chip.on::before { content: none; }
 /* In the tool sheet the row runs on over the body's end padding, to the panel's edge. */
 .editor.tsheet .sub-timing .split-row { margin-inline-end: calc(-1 * var(--space-3)); padding-inline-end: var(--space-3); }
-.sub-timing { display: grid; gap: var(--space-3); }
 .sub-shift { display: grid; gap: var(--space-1); }
 .sub-shift > .row { min-height: 44px; }
 /* Reset's words end where the controls end. */
@@ -869,8 +910,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .subs-more { padding-block: 0; }
 .subs-more-body { display: grid; gap: var(--space-3); }
 .subs-more-body .card { box-shadow: none; border: 1px solid var(--outline-soft); }
-.clip .cue-acts { margin-top: 8px; }
-.clip.open { outline: 2px solid var(--primary); }
+.clip.open { outline: 2px solid var(--amber-tint); }
 .cue-text { resize: none; field-sizing: content; }
 .srt-import { cursor: pointer; }
 .subs-start .subs-create { min-height: 52px; font-size: 17px; }
@@ -2224,9 +2264,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .p-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.5em, 100%), 1fr)); gap: var(--space-2); }
 .p-pair > .btn { width: 100%; min-width: 0; min-height: 48px; padding-inline: 8px; white-space: normal; display: flex; align-items: center; justify-content: center; }
 .p-pair > .btn.on { box-shadow: inset 0 0 0 1px var(--g, var(--line-strong)); color: var(--g, var(--text)); }
-.p-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
-.p-trio > .btn { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; min-height: 56px; padding: 6px 4px; font-size: 13px; line-height: 16px; white-space: normal; text-align: center; }
-@media (max-width: 340px) { .p-trio > .btn { font-size: 12px; padding-inline: 2px; } }
 .p-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .btn.p-quiet { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); color: var(--text); }
 .p-actions { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface-2); border-radius: var(--radius-card); overflow: hidden; }
@@ -2243,14 +2280,12 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .p-note.people-ready { color: var(--primary); }
 .p-chev { flex: none; color: var(--muted); }
 .p-row.danger, .p-row.danger .p-ic { color: var(--danger-text); }
-.subs-make-more, .subs-list-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.subs-make-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .subs-make-more[hidden] { display: none; }
 .faces-acts { margin-top: var(--space-2); }
 .subs-start .subs-create { margin-top: var(--space-3); }
 /* On a row's card (a subtitle, a sound) a quiet button keeps its shape. */
 .clip .btn.tonal { background: var(--surface); }
-.translate-lang { display: flex; align-items: center; gap: var(--space-2); }
-.translate-lang .seg { flex: 1; min-width: 0; }
 
 /* ---- The tool menus' shared controls (ui/controls.tsx; the app's ui/MenuControls.kt). "Chosen" is a ring in the text's color. */
 .seg button { min-height: var(--touch); white-space: nowrap; overflow: hidden; }
@@ -2293,7 +2328,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .mc, .set-list, .templates-body .tpl-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; flex: none; background: var(--surface-2); border-radius: var(--radius-card); overflow: clip; }
 :root[data-theme='light'] :is(.mc, .set-list, .templates-body .tpl-list) { box-shadow: inset 0 0 0 1px var(--outline-soft); }
 @media (prefers-color-scheme: light) { :root[data-theme='system'] :is(.mc, .set-list, .templates-body .tpl-list) { box-shadow: inset 0 0 0 1px var(--outline-soft); } }
-.mc > * + *, .set-list > * + *, .templates-body .tpl-list > * + * { border-top: 1px solid var(--outline-soft); }
 .templates-body .tpl-item { background: transparent; border-radius: 0; }
 .templates-body { gap: var(--space-2); }
 .templates-body .tpl-item > .row { flex-wrap: wrap; }
@@ -2317,6 +2351,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .remembered-item .grow { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .remembered-value { color: var(--muted); }
 .licence-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 8px 12px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+/* The lines between a card's rows: after the rows' own `border: 0`, which would take them away. */
+.mc > * + *, .set-list > * + *, .templates-body .tpl-list > * + * { border-top: 1px solid var(--outline-soft); }
 .licence-names { flex: 1; min-width: 0; display: grid; justify-items: start; overflow-wrap: anywhere; }
 .models-top { padding: 0; }
 .models-top > * { padding: 12px; }
@@ -2336,3 +2372,11 @@ button.model-main { cursor: pointer; }
 .model-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-inline-start: auto; }
 .model-actions .small-btn { min-height: 48px; min-width: 72px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .btn.tonal.danger { color: var(--danger-text); }
+
+.editor.tsheet .panel-body .subs-start .speech-lang { margin-bottom: 8px; }
+.editor.tsheet .subs-start .speech-lang p.small { margin: 0; }
+/* On the narrowest phones the card's sides and the chips' give up a little, so the language chips take no more rows than they did without the card. */
+@media (max-width: 340px) {
+  .panel-body .subs-start .speech-lang .mblock { padding-inline: 8px; }
+  .panel-body .subs-start .speech-lang .chip { padding-inline: 10px; }
+}

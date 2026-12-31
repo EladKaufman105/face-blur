@@ -14,7 +14,6 @@ const FRESH_MS = 500
 const fingers = new Set<number>()
 addEventListener('pointerdown', (e: PointerEvent) => { if (e.isPrimary) fingers.clear(); fingers.add(e.pointerId) }, true)
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => fingers.delete((e as PointerEvent).pointerId), true)
-addEventListener('blur', () => fingers.clear())
 
 export type Answer = {
   text: string
@@ -79,6 +78,12 @@ export function AskSheet(p: {
     setTimeout(() => { busy.current.delete(key) }, 300)
     f()
   }
+  // An early press does not tick a checkbox either (by its label too): the same limit as the answers.
+  const early = (e: MouseEvent) => {
+    const t = e.target as Element
+    const tick = t.closest('label')?.querySelector('input[type=checkbox]') ?? t.closest('input[type=checkbox]')
+    if (tick && tooSoon(e)) e.preventDefault()
+  }
   const dismiss = useRef(p.onDismiss ?? p.leave.onClick)
   dismiss.current = p.onDismiss ?? p.leave.onClick
   useLayoutEffect(() => {
@@ -138,7 +143,7 @@ export function AskSheet(p: {
     )
   return createPortal(
     <div class={'sheet-back ask-back ' + (fresh ? 'ask-fresh ' : '') + (p.backCls ?? '')} ref={back} onPointerDownCapture={(e) => { if (e.isPrimary) down.current = e.timeStamp }} onClick={(e) => { if (e.target === e.currentTarget && outside(e)) once('dismiss', () => dismiss.current())(e) }}>
-      <div class={'sheet ask ' + (p.cls ?? '')} ref={box} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
+      <div class={'sheet ask ' + (p.cls ?? '')} ref={box} onClickCapture={early} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
         {p.title && <h2 class="sheet-title" id={id + 't'}>{p.title}</h2>}
         <div class="sheet-body">
           {p.text && <p class="ask-text" id={id + 'x'}>{p.text}</p>}

@@ -73,6 +73,7 @@ import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
 import com.elad.faceblur.pipeline.Watermark
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubPresets
 import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.template.BlurPart
@@ -91,6 +92,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** The language a template's speech is in, where the template says it (the Hebrew model alone means Hebrew). */
+private fun spokenOf(p: SubsPart): String? = p.language?.takeIf { SubLanguages.translatable(it) }
+    ?: SubLanguages.HEBREW.takeIf { p.language == null && (p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW }
 
 private fun categoryIcon(c: TemplateCategory): ImageVector = when (c) {
     TemplateCategory.BLUR -> AppIcons.Face
@@ -143,7 +148,16 @@ private fun CategoryBlock(c: TemplateCategory, included: Boolean, onIncluded: (B
  * saved as it is, and leaving it without changes keeps nothing.
  */
 @Composable
-internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onClose: () -> Unit, onSaved: (Template) -> Unit, isNew: Boolean = false) {
+internal fun TemplateEditorScreen(
+    store: TemplateStore,
+    template: Template,
+    onClose: () -> Unit,
+    onSaved: (Template) -> Unit,
+    isNew: Boolean = false,
+    /** The translation language last chosen anywhere, and remembering a new choice. */
+    lastTarget: String? = null,
+    onTarget: (String) -> Unit = {},
+) {
     val shipped = BuiltInTemplates.byId(template.id)
     var base by remember(template.id) { mutableStateOf(template) }
     var draft by remember(template.id) { mutableStateOf(template) }
@@ -155,7 +169,16 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
     var askRestore by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val dirty = draft != base || nameText != baseName
-    val canSave = (dirty || isNew) && nameText.isNotBlank()
+    // A translation with no language chosen yet, or into the speech's own language, isn't saved (and Save says why).
+    val saveWhy = draft.subs?.takeIf { it.create == true && it.translate == true }?.let {
+        when {
+            it.translateTo == SubLanguages.NONE -> t("בחר לאיזו שפה לתרגם.")
+            it.translateTo != null && it.translateTo == spokenOf(it) -> t("צריך לבחור שפה אחרת משפת הדיבור.")
+            else -> null
+        }
+    }
+    val untargeted = saveWhy != null
+    val canSave = (dirty || isNew) && nameText.isNotBlank() && !untargeted
 
     // A built-in keeps its Hebrew name (shown translated) unless the user typed another.
     fun nameToSave(): String = if (draft.builtIn && nameText.trim() == templateName(draft)) draft.name else nameText.trim().take(60)
@@ -219,6 +242,12 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
                 }
                 Spacer(Modifier.width(Space.S))
             }
+            saveWhy?.let {
+                Text(
+                    it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.L).testTag(Tags.TEMPLATE_EDITOR_WHY),
+                )
+            }
             EditorPreview(store, draft)
             Column(
                 Modifier
@@ -257,7 +286,7 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
                     ) {
                         when (c) {
                             TemplateCategory.BLUR -> BlurEdit(draft.blur ?: BlurPart()) { draft = draft.copy(blur = it) }
-                            TemplateCategory.SUBTITLES -> SubsEdit(draft.subs ?: SubsPart(), styleOpen, { styleOpen = it }) { draft = draft.copy(subs = it) }
+                            TemplateCategory.SUBTITLES -> SubsEdit(draft.subs ?: SubsPart(), lastTarget, onTarget, styleOpen, { styleOpen = it }) { draft = draft.copy(subs = it) }
                             TemplateCategory.VOICE -> VoiceEdit(draft.voice ?: VoicePart(AudioEdit())) { draft = draft.copy(voice = it) }
                             TemplateCategory.CUTS -> CutsEdit(draft.cuts ?: CutsPart(false, 800L, false)) { draft = draft.copy(cuts = it) }
                             TemplateCategory.BACKGROUND -> BackgroundEdit(draft.background ?: Background()) { draft = draft.copy(background = it) }
@@ -283,9 +312,9 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
             t("לשמור את השינויים?"),
             onDismiss = { askLeave = false },
             leave = Answer(t("המשך לערוך")) { askLeave = false },
-            go = Answer(t("שמור"), enabled = nameText.isNotBlank()) { askLeave = false; save() },
+            go = Answer(t("שמור"), enabled = nameText.isNotBlank() && !untargeted) { askLeave = false; save() },
             discard = Answer(t("בטל שינויים"), enabled = !saving) { askLeave = false; onClose() },
-            text = t("עשית שינויים בתבנית שלא נשמרו."),
+            text = listOfNotNull(t("עשית שינויים בתבנית שלא נשמרו."), saveWhy).joinToString("\n"),
         )
     }
     if (askRestore && shipped != null) {
@@ -351,7 +380,7 @@ private fun BlurEdit(p: BlurPart, onChange: (BlurPart) -> Unit) {
 }
 
 @Composable
-private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> Unit, onChange: (SubsPart) -> Unit) {
+private fun SubsEdit(p: SubsPart, lastTarget: String?, onTarget: (String) -> Unit, styleOpen: Boolean, onStyleOpen: (Boolean) -> Unit, onChange: (SubsPart) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         MenuCard {
             SwitchRow(t("ליצור כתוביות אוטומטית"), p.create ?: false, t("זיהוי הדיבור במכשיר, לכל סרטון")) { onChange(p.copy(create = it)) }
@@ -367,7 +396,22 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
                     (if ((p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW) emptyList<Pair<String?, String>>()
                     else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
                 ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
-                SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) { onChange(p.copy(translate = it)) }
+                SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {
+                    // Switched on here: a language, or "none" until one is picked; never the old automatic.
+                    onChange(p.copy(translate = it, translateTo = p.translateTo?.takeIf { to -> to != SubLanguages.NONE } ?: if (it) lastTarget ?: SubLanguages.NONE else p.translateTo))
+                }
+                if (p.translate == true) {
+                    // The language of the speech, where the template says it.
+                    val from = spokenOf(p)
+                    TranslateToRow(
+                        from,
+                        // (A template saved before the target was chosen: what automatic meant.)
+                        p.translateTo ?: SubLanguages.target(from ?: SubLanguages.HEBREW, null),
+                    ) {
+                        onTarget(it)
+                        onChange(p.copy(translateTo = it))
+                    }
+                }
             }
         }
         // The same style panel as the editor's: styles, fonts (imported too), colors, effect, size and position.

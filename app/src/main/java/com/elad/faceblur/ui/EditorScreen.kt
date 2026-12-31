@@ -723,6 +723,7 @@ fun EditorScreen(
     }
 
     if (ctrl.cueEditor) CueEditorDialog(ctrl, subStyle)
+    TargetAskDialog(ctrl)
 
     SrtSaveDialogs(ctrl)
     LaunchedEffect(ctrl.askExportAgain) {

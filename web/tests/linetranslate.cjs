@@ -15,6 +15,7 @@ const load = (file) => {
   return m.exports
 }
 globalThis.Translator = {} // a browser that translates
+globalThis.__CHANNEL__ = 'release' // (the storage keys of the picked language)
 const S = load(path.join(__dirname, '../src/lib/subtitles.ts'))
 const L = load(path.join(__dirname, '../src/lib/linetranslate.ts'))
 const fail = (m) => { console.error('FAIL', m); process.exit(1) }
@@ -102,7 +103,8 @@ const fa = { ...A, text: 'این خیلی خوب است', wi: [], tr: 'x' }
 eq('not offered: Persian', [L.lineOffered(fa, ctx([fa])), L.hiddenKind(fa, ctx([fa, B]))], [false, 'ask-persian'])
 eq('the language of the other lines', L.lineTarget(typed, [typed, { ...B, tr: 'пока сейчас' }]), 'ru')
 eq('never the line\'s own', L.lineTarget(typed, [typed, { ...B, tr: 'bye' }]), 'he')
-eq('its own translation last', [L.lineTarget({ ...A, tr: 'привет' }, [A]), L.lineTarget(A, [A])], ['ru', 'he'])
+eq('its own translation last', [L.lineTarget({ ...A, tr: 'привет' }, [A]), L.lineTarget(A, [A])], ['ru', null])
+eq('with nothing to go by, the picked language (never the own one), else nothing', [L.lineTarget(A, [A], 'ru'), L.lineTarget(A, [A], 'en'), L.lineTarget(A, [A], null)], ['ru', null, null])
 // ---- the answer
 const now = ctx([typed, B])
 const done = L.lineResult(1, masked, typed.tr, 'שלום **** עולם', now)

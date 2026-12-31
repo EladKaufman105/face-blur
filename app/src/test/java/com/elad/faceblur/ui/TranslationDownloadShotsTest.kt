@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -138,7 +139,7 @@ class TranslationDownloadShotsTest {
         ctrl.subsShow = SubLang.BOTH
         show { SubtitlesPanel(ctrl, ctrl.shownExport(ExportOptions()), {}) }
         rule.waitForIdle()
-        rule.onNodeWithText(t("שתיהן")).assertIsDisplayed()
+        rule.onNodeWithText(t("שתיהן")).performScrollTo().assertIsDisplayed()
         rule.onRoot().captureRoboImage("build/shots/00-0-translate-panel-choice-he-360.png")
     }
 
@@ -151,6 +152,7 @@ class TranslationDownloadShotsTest {
         val ctrl = EditorController(session, scope, ctx, ModelManager(ctx), null)
         show { SubtitlesPanel(ctrl, ExportOptions(), {}) }
         val d = ModelDownloads.get(ctx)
+        ctrl.changeTranslateTo("en")
         ctrl.translateSubtitles()
         until("question") { d.question != null }
         d.answer(downloadNow = false)

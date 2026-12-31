@@ -79,6 +79,15 @@ class AppPrefs(context: Context) {
     var subsTranslate by mutableStateOf(sp.getBoolean("subs_translate", false))
         private set
 
+    /** The language last chosen to translate into (null: never chosen). */
+    var translateTarget: String? by mutableStateOf(sp.getString("translate_target", null))
+        private set
+
+    fun updateTranslateTarget(v: String) {
+        translateTarget = v
+        sp.edit().putString("translate_target", v).apply()
+    }
+
     /** Choices the person asked to remember in a dialog (key -> value; see [RememberedChoices]). */
     private val choiceStore = object : RememberedChoices.Store {
         override fun get(key: String): String? = sp.getString(key, null)

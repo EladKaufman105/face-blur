@@ -151,7 +151,7 @@ class MenuControlsTest {
             SwitchRow(t("הוסף תרגום"), false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {}
             OptionRows(
                 t("דיוק ומהירות"),
-                listOf(OptionRow(0, t("רב-לשוני"), t("במכשיר")), OptionRow(1, t("עברית (ivrit.ai)"), "574 MB", t("מותאם לעברית ומבין גם אנגלית."))),
+                listOf(OptionRow(0, t("רב-לשוני"), t("במכשיר")), OptionRow(1, t("עברית (ivrit.ai)"), ltr("574 MB"), t("מותאם לעברית ומבין גם אנגלית."))),
                 1, { "$it" }, {},
             )
             TimingControls(150) {}

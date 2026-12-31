@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -94,6 +95,8 @@ internal fun PanelButton(
     danger: Boolean = false,
     /** A card of the same tone under it: the raised one, so the button still shows. */
     onCard: Boolean = LocalOnCard.current,
+    icon: ImageVector? = null,
+    iconTint: Color = tint,
 ) {
     val colors = MaterialTheme.colorScheme
     FilledTonalButton(
@@ -108,7 +111,14 @@ internal fun PanelButton(
         ),
         contentPadding = PaddingValues(horizontal = Space.M, vertical = Space.S),
         modifier = modifier.heightIn(min = MinTouch),
-    ) { Text(text, style = dirStyle(MaterialTheme.typography.titleSmall), textAlign = TextAlign.Center) }
+    ) {
+        if (icon != null) {
+            // (Greyed with the words when off.)
+            Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) iconTint else LocalContentColor.current)
+            Spacer(Modifier.width(Space.S))
+        }
+        Text(text, style = dirStyle(MaterialTheme.typography.titleSmall), textAlign = TextAlign.Center)
+    }
 }
 
 /**

@@ -86,7 +86,6 @@ addEnglish({
   'הכתוביות לא נוצרו: %s': 'Subtitles weren’t created: %s',
   // A template's translation
   'הוסף תרגום': 'Add a translation',
-  'אוטומטי: לאנגלית, ודיבור באנגלית לעברית.': 'Automatic: into English, and English speech into Hebrew.',
   'עברית, אנגלית, ערבית ורוסית, במכשיר': 'Hebrew, English, Arabic and Russian, on the device',
   'הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).': 'This browser doesn’t translate on the device (Chrome and Edge on a computer do).',
   'הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן): הכתוביות יישארו בשפת הדיבור.': 'This browser doesn’t translate on the device (Chrome and Edge on a computer do): the subtitles will stay in the spoken language.',
@@ -117,7 +116,7 @@ addEnglish({
   'לפני שמתחילים': 'Before starting',
   'זמן משוער': 'Estimated time',
   'ההערכה משתפרת אחרי שהמכשיר הזה מעבד כמה סרטונים.': 'The estimate gets better after this device has processed a few videos.',
-  'כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%d MB).': 'Subtitles need a speech-recognition model, downloaded once (%d MB).',
+  'כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%s).': 'Subtitles need a speech-recognition model, downloaded once (%s).',
   'אין מספיק מקום בדפדפן לשמירת הפרויקטים (%s פנוי, צריך כ-%s). אפשר להסיר סרטונים או למחוק פרויקטים.': 'Not enough space in the browser to keep the projects (%s free, needs about %s). Remove some videos or delete projects.',
   'השאר את הלשונית פתוחה עד הסוף: העיבוד נעצר אם היא נסגרת. המסך יישאר דלוק.': 'Keep the tab open until the end: processing stops if it’s closed. The screen stays on.',
   'השאר את הלשונית ואת המסך פתוחים עד הסוף: העיבוד נעצר אם הם נסגרים.': 'Keep the tab and the screen open until the end: processing stops if they close.',

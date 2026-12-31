@@ -789,7 +789,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tapping the subtitle on the video opens the line dialog without writing the Properties text field first (`SubsCueStage.tap`): the dialog can load the old text, and a word split can use an offset of the old text (bounds-safe; Undo recovers). [ios] (round 1) — flush before setting `session.editorCueID`.
 - A pending SRT import survives a new, unreadable pick: the panel shows "no subtitles found" with "Replace the subtitles?", and Replace imports the earlier file (the app clears it on every pick, `SrtImport.kt`). [ios] (round 1) — `pendingImport = nil` at the start of `readSrt` and in the failed-read branch of `SubsMakeView.readFile`.
 - The Faces panel keeps its own buttons (All/None, group and merge-by-hand rows, "סיום מיזוג" and its quiet style, the re-run row, find faces, the identity model card). [ios] — move them to `ios/ONIT/UI/PanelButtons.swift`.
-- The line editor's cut/bleep word buttons have no icons and no filled "on" state, the quick bleep chip keeps its old style, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
+- The line editor's cut/bleep word buttons have no icons and no filled "on" state, and the model status stays inline (the app: `ModelCard`). Settings, Models, the Export sheet, Batch and the template editor/manager buttons were not compared with the app one by one. [ios]
 - `ios/DESIGN.md` still lists `SubsActionRow` (deleted) and its "Buttons" row does not name `PanelPrimaryStyle`, `PanelButtonStyle`, `PanelPair`, `PanelActions`. [ios]
 - No test for the list view's "replace subtitles?" question after an SRT import, nor for the split tab following undo; the new menus were not seen in a screenshot or on a device. [ios]
 
@@ -992,6 +992,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The iOS app has no hidden game, and seven taps on its version still open the speed test. [ios] (from #212) — port the game, or move the speed test to a long press there too.
 - The game: the browser's Forward button counts as Back (it closes a paused game), and playing after it can leave one extra Back step. [web] (`ui/egg/game.ts`, `pop`)
 - The game: "Another round" may show the pause card for one frame. [app] (`ui/egg/EggScreen.kt`, `carded`)
+
+## Subtitle menus in cards (PR #215)
+
+- "Complete translation" on a video spoken in two languages still sends a line already in the chosen language to the other default (English, or Hebrew for English). [app] (`SubtitleEngine.translateLines` with a target) — leave such a line out.
+- The template editor's subtitle style is opened by a hand-made row, not a `Fold`. [app] (`ui/TemplateEditor.kt`, `SubsEdit`, from #213) — use `Fold`.
+- On a tablet the side panel closes with an X where the phone's sheet says "סיום". [web] — one word for both.
 - The browser's Back button in Settings > Models or Templates, and in most questions, leaves the site: only the project-delete question is closed by it. [web] (from #214) — give the pages and `AskSheet` their own history entry.
 - After a failed release (`build.yml` on `main`) the site, deployed beside it, shows the version that was about to be released until the next deploy. [web] (from #214, `web/scripts/site-version.sh`) — deploy it after the tag exists, or take only released tags.
 - If a question is replaced while a finger is dragging the sheet, the sheet may stay half-dragged until the next touch. [app]

@@ -63,7 +63,7 @@ export function useRetranslate(cues: Cue[], x: BleepCtx, maskOn: boolean, hidden
       for (const item of work) {
         const c = at.find((q) => q.id === item.id)!
         const from = guessLang(c.text), to = lineTarget(c, at)
-        if (!lineIsPersian(c, at) && translatableFrom(from) && (await can(from, to))) translate.push({ text: item.source, from, to, item })
+        if (to && !lineIsPersian(c, at) && translatableFrom(from) && (await can(from, to))) translate.push({ text: item.source, from, to, item })
         else dead.add(item.id)
       }
       // Anything else that says it waits (a value of another version) stops: it stays hidden.

@@ -52,7 +52,8 @@ class AutoTranslate(
     private fun plan(): List<Translate> {
         val persian = model.persianDocument()
         return model.autoWork(ctrl.audio.maskWords).mapNotNull { w ->
-            val item = SubtitleEngine.items(listOf(w.job.pair), listOf(w.job.src), model.translationTarget(w.job, ctrl.translateTo), persian).single()
+            val to = model.translationTarget(w.job, ctrl.translateTo, ctrl.translateAuto) ?: return@mapNotNull null
+            val item = SubtitleEngine.items(listOf(w.job.pair), listOf(w.job.src), to, persian).single()
             item?.takeIf(::usable)?.let { Translate(w, it) }
         }
     }

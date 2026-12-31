@@ -46,6 +46,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await sub('make')
     // ---- the empty fields asked for ("add by hand") during the first translation are still filled by it
     await p.evaluate(() => { localStorage.slow = '3000' })
+    await p.click('.translate-to button:has-text("אנגלית")')   // (nothing is chosen for the person: the language first)
     await p.click('.translate-go')
     await p.click('.translate-manual')
     await p.waitForFunction(() => window.__tr.length === 2)
@@ -55,10 +56,12 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
 
     let n = 0
     const srt = async () => {
+      await sub('make')   // (the files are in "Create")
       const d = p.waitForEvent('download')
       await p.click('.srt-save')
       const path = `${out}/${++n}.srt`
       await (await d).saveAs(path)
+      await sub('list')
       return fs.readFileSync(path, 'utf8')
     }
     const open = '.clip.open'
@@ -159,12 +162,18 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     let downloads = 0
     await slowBleep(0)
     p.on('download', () => downloads++)
+    await sub('make')
     await p.click('.srt-save')
     await p.waitForTimeout(500)
+    await sub('list')
     await misspell()
-    await p.waitForSelector('.srt-ask', { timeout: 30000 })
+    // (Also seen from another tool: the question is a sheet over whatever is open.)
+    await p.click('.tabs button:not([data-g=subs]) >> nth=0')
+    await p.waitForSelector('.srt-ask', { state: 'visible', timeout: 30000 })
     if (downloads !== 0) fail('a .srt was saved without asking again')
     await p.click('.srt-ask-no')
+    await p.click('.tabs button[data-g=subs]')
+    await sub('list')
     await p.click('.edit-tools .undo-btn')
     // ---- the same while the video waits: the export sheet opens again with the warning, nothing exported
     await slowBleep(1)

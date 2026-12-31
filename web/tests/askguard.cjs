@@ -32,10 +32,15 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
   p.on('download', () => { downloads++ })
   const fail = (m) => { throw new Error(m) }
   const count = (sel) => p.locator(sel).count()
-  // A spot of [sel] with the control at the foot of the screen (where the answers come).
+  // A spot of [sel] where a second tap would act on the question: a control at the foot of the screen (where the answers come), or,
+  // where its panel ends higher than the answers, at the top of the panel, over the backdrop.
   const spot = async (sel) => {
     const loc = p.locator(sel).first()
-    await loc.evaluate((e) => e.scrollIntoView({ block: 'end' }))
+    await loc.evaluate((e) => {
+      e.scrollIntoView({ block: 'end' })
+      const r = e.getBoundingClientRect()
+      if (r.y + r.height / 2 < innerHeight - 66) e.scrollIntoView({ block: 'start' }) // (66px: the answers' top, from the screen's foot)
+    })
     await p.waitForTimeout(300)
     const r = await loc.boundingBox()
     return { x: r.x + r.width * 0.25, y: r.y + r.height / 2 }
@@ -111,7 +116,7 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
     await p.waitForTimeout(1800)
     await p.evaluate(() => document.querySelector('[data-g=subs]').click())
     await p.waitForTimeout(500)
-    await p.evaluate(() => [...document.querySelectorAll('.panel button, .side button')].find((x) => x.textContent.trim() === 'טקסט')?.click())
+    await p.evaluate(() => [...document.querySelectorAll('.panel button, .side button')].find((x) => x.textContent.trim() === 'יצירה')?.click()) // (the SRT files are in "Create")
     await p.waitForSelector('.srt-download')
 
     const asks = async (sel, what) => {
@@ -184,6 +189,8 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
       const before = downloads
       const { x, y } = await spot('.srt-download')
       await finger('touchStart', x, y)
+      // (The window losing the focus under that finger does not make it a new one.)
+      await p.evaluate(() => dispatchEvent(new Event('blur')))
       await p.locator('.srt-download').focus()
       await p.keyboard.press('Enter')
       await p.waitForSelector('.srt-ask')
@@ -215,10 +222,15 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
     if (await p.evaluate(() => [...document.querySelectorAll('video')].some((v) => !v.paused))) fail('Space on "Cancel" played the video')
 
     // With the masking off the main save shows the bleeped word: the same.
+    // (The bleep settings are in "Text", the files in "Create".)
+    const tool = (s) => p.evaluate((s) => document.querySelector(`.panel-head [data-sub=${s}]`).click(), s)
+    await tool('list')
+    await p.waitForSelector('.bleep-set')
     await p.evaluate(() => { const f = document.querySelector('.bleep-set'); if (f && !f.open) f.querySelector('summary').click() })
     await p.waitForTimeout(300)
     await p.evaluate(() => document.querySelector('.mask-subs input').click())
     await p.waitForTimeout(400)
+    await tool('make')
     await asks('.srt-save', 'Save subtitles, the masking off')
 
     // Models > Delete all.

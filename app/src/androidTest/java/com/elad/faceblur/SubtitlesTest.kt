@@ -212,9 +212,13 @@ class SubtitlesTest {
         rule.waitForIdle()
         Thread.sleep(1000)
         shot(outDir, "4b_list_editor.png")
-        // "Save SRT now" is in the list's header, with the files the export would save.
         rule.onNodeWithTag("sheet.sheet").assertExists()
+        // "Save SRT now" is in Subtitles > Create, with the files the export would save.
+        rule.runOnIdle { ctrl.listEditor = false; ctrl.subsSheet = true }
+        rule.waitForIdle()
         rule.onNodeWithTag(Tags.SRT_SAVE).assertExists()
+        rule.runOnIdle { ctrl.subsSheet = false; ctrl.listEditor = true }
+        rule.waitForIdle()
         if (rule.runOnIdle { ctrl.srtFiles() }.isEmpty()) fail("no srt to save now")
         rule.runOnIdle { ctrl.changeSplit(SplitRule(chars = 15)) }
         val byChars = rule.runOnIdle { session.model.cues.map { it.en } }
@@ -243,7 +247,10 @@ class SubtitlesTest {
             if (rule.runOnIdle { session.model.cues.size } != n) fail("merge back")
         }
         // Translation after the fact.
-        inst.runOnMainSync { ctrl.translateSubtitles() }
+        inst.runOnMainSync {
+            ctrl.changeTranslateTo("en")
+            ctrl.translateSubtitles()
+        }
         val tr0 = System.currentTimeMillis()
         Thread.sleep(300)
         while (inst.onMain { ctrl.subsProgress != null } && System.currentTimeMillis() - tr0 < 180_000) Thread.sleep(200)

@@ -144,7 +144,7 @@ class TranslateLineShotsTest {
         rule.waitForIdle()
     }
 
-    private val actions = LineActions({}, {}, {}, {}, { _, _ -> }, {}, { false }, {}, {}, {}, {})
+    private val actions = LineActions({}, {}, {}, {}, { _, _ -> }, {}, { false }, {}, {}, {})
 
     @Composable
     private fun Scrolled(content: @Composable () -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) {
@@ -160,7 +160,7 @@ class TranslateLineShotsTest {
             when (place) {
                 Place.LINE -> Scrolled {
                     val d = openLineData(ctrl, id)!!
-                    OpenLine(if (state == State.TRANSLATING) d.copy(translate = EditorController.LineTranslate.RUNNING) else d, quick = false, actions)
+                    OpenLine(if (state == State.TRANSLATING) d.copy(translate = EditorController.LineTranslate.RUNNING) else d, actions)
                 }
                 Place.PANEL -> PropertiesPanel(ctrl, busy = false, SubtitleStyle())
                 Place.EDITOR -> CueEditorDialog(ctrl)

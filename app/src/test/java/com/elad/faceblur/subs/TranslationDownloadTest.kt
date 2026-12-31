@@ -177,6 +177,7 @@ class TranslationDownloadTest {
         val info = VideoInfo(android.net.Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
         val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0), scope, ctx, models, null)
         ctrl.model.setSentences(listOf(NewCue(0, 3000, "שלום", "", "he", null)))
+        ctrl.changeTranslateTo(SubLanguages.ENGLISH)
         return ctrl
     }
 
@@ -610,7 +611,7 @@ class TranslationDownloadTest {
             // Kept as this video's choice, as it was.
             assertEquals(choice, ctrl.subsShow)
             // "None": the notice says where to turn it on.
-            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")))
+            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"כתוביות בסרטון המיוצא\".")))
         }
     }
 
@@ -630,7 +631,7 @@ class TranslationDownloadTest {
         assertEquals(SubLang.BOTH, subsShowOf(saveAndLoad()))
         ctrl.subsShow = null
         ctrl.subsPicked = false
-        ctrl.changeTranslateTo(null)
+        ctrl.restoreTranslateTo("")
         val after = saveAndLoad()
         assertNull(subsShowOf(after))
         assertTrue(!after.optBoolean("subsPicked"))

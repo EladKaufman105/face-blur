@@ -1,10 +1,13 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.indication
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.BorderStroke
@@ -16,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,13 +28,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,17 +43,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
@@ -71,13 +74,9 @@ import androidx.compose.ui.unit.sp
 import com.elad.faceblur.i18n.t
 import kotlinx.coroutines.delay
 
-/** The open line's buttons hold little room of their own, so they sit in one row on a 360 dp phone (as the web's). */
-private val TightButton = PaddingValues(horizontal = Space.S, vertical = Space.S)
 private val WordChipHeight = 38.dp
 private val WordTouch = 48.dp
-
-/** Split, join and delete: tighter still, so the three share a row in English too. */
-private val ToolButton = PaddingValues(horizontal = Space.XS, vertical = Space.S)
+private val BarHeight = 56.dp
 
 /** One subtitle as its row of the list shows it (all that can change it, so an unchanged row is not drawn again). */
 internal data class LineData(
@@ -132,7 +131,6 @@ internal class LineActions(
     val onCutWord: (Int) -> Unit,
     /** Bleeps the word or takes its bleep off; true when it stays bleeped because a neighbour's bleep covers it. */
     val onBleepWord: (Int) -> Boolean,
-    val onQuick: (Boolean) -> Unit,
     val onSplit: (caret: Int) -> Unit,
     val onMerge: () -> Unit,
     val onDelete: () -> Unit,
@@ -274,54 +272,195 @@ internal fun OpenLineWarning(id: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * A line opened on its own (the web's `.clip.open`): its text and translation to edit, its spoken words as chips to cut or bleep,
- * a cut of the whole line, split, merge and delete. Editing the text never moves a word's time or its bleep.
+ * A line opened on its own (the web's `.clip.open`): its text and translation in one box, its spoken words as chips, and one bar of
+ * actions that follows what is chosen: the line's (split, merge, cut, delete) or a chosen word's (cut, bleep). Editing the text never
+ * moves a word's time or its bleep.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, modifier: Modifier = Modifier, speaker: (@Composable () -> Unit)? = null) {
+internal fun OpenLine(data: OpenLineData, actions: LineActions, modifier: Modifier = Modifier, speaker: (@Composable () -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val id = data.line.id
     var caret by remember(id) { mutableIntStateOf(-1) }
+    var chosen by remember(id) { mutableStateOf<Int?>(null) }
+    var stuck by remember(id) { mutableStateOf(false) }
+    val word = data.words.firstOrNull { it.k == chosen }
+    val bar = remember { BringIntoViewRequester() }
+    // The actions of a word just chosen are shown (the sheet is short).
+    LaunchedEffect(word?.k) { if (word != null) bar.bringIntoView() }
     Surface(
         color = colors.surfaceContainerHigh,
         shape = RoundedCornerShape(Radius.Card),
-        border = BorderStroke(2.dp, colors.primary),
+        border = BorderStroke(2.dp, Feature.SUBTITLES.tint),
         modifier = modifier.fillMaxWidth().testTag(Tags.LINE_OPEN),
     ) {
-        Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LineButton(t("סיום"), Tags.LINE_CLOSE, actions.onClose)
-                    Spacer(Modifier.size(Space.XS))
-                    LineButton(ltr(mmss(data.line.startMs)), Tags.LINE_SEEK, actions.onSeek)
-                    speaker?.invoke()
+        Column(Modifier.padding(start = Space.M, end = Space.M, top = Space.XS, bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // The line's time: a tap plays from there.
+                val play = t("נגן מכאן")
+                Row(
+                    Modifier
+                        .testTag(Tags.LINE_SEEK)
+                        .clip(PanelCorners)
+                        .clickable(onClickLabel = play, role = Role.Button, onClick = actions.onSeek)
+                        .heightIn(min = MinTouch)
+                        .widthIn(min = MinTouch)
+                        .padding(horizontal = Space.XS),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.XS),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                    Text(ltr(mmss(data.line.startMs)), style = MaterialTheme.typography.labelLarge.tnum(), color = colors.onSurfaceVariant)
                 }
-                LineButton(
-                    if (data.allCut) t("החזר את כל השורה") else t("חתוך את כל השורה"),
-                    Tags.LINE_CUT,
-                    actions.onCutLine,
-                    filled = if (data.allCut) colors.error to colors.onError else null,
-                ) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
+                speaker?.invoke()
+                Spacer(Modifier.weight(1f))
+                SmallButton(t("סיום"), actions.onClose, Modifier.testTag(Tags.LINE_CLOSE))
             }
-            LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.ltr, actions.onTextFocus, { caret = it }) { actions.onText(it, data.translation) }
-            if (data.showTranslation) {
-                TranslationLabelRow(data.translate, actions.onTranslate)
-                LineField(id, data.translation, t("תרגום"), Tags.LINE_TRANSLATION, rtl = null, actions.onTextFocus, {}) { actions.onText(data.spoken, it) }
+            // The two texts, one box. A tap into them lets the chosen word go (seen before the field takes it), so "split here" is there at once.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.Control)).background(colors.surfaceContainerLowest)
+                    .pointerInput(id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (waitForUpOrCancellation(PointerEventPass.Initial) != null) chosen = null
+                        }
+                    },
+            ) {
+                LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.ltr, onFocus = actions.onTextFocus, onCaret = { caret = it }) {
+                    actions.onText(it, data.translation)
+                }
+                if (data.showTranslation) {
+                    HorizontalDivider()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TranslateIconButton(data.translate, actions.onTranslate, Modifier.padding(start = Space.XS))
+                        LineField(
+                            id, data.translation, t("תרגום"), Tags.LINE_TRANSLATION, rtl = null, dim = data.hidden != null,
+                            modifier = Modifier.weight(1f), onFocus = actions.onTextFocus,
+                        ) { actions.onText(data.spoken, it) }
+                    }
+                }
             }
-            data.hidden?.let { HiddenTranslation(it, actions.onApprove) }
-            WordPicker(data, quick, actions)
-            // Three equal buttons, the icon over the name (the web's `.p-trio`); one under the other where a word does not fit.
-            PanelPair(wrap = true) {
-                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton, stacked = true) { Icon(EditorIcons.Cut, null, Modifier.size(20.dp)) }
-                LineButton(t("מזג עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton, stacked = true) { Icon(AppIcons.MergeDown, null, Modifier.size(20.dp)) }
-                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton, stacked = true) { Icon(Icons.Filled.Delete, null, Modifier.size(20.dp)) }
+            data.hidden?.let { HiddenTranslation(it, actions.onApprove, boxed = true) }
+            if (data.words.isEmpty()) {
+                Text(t("אין כאן מילים מזוהות. אפשר לחתוך את כל השורה."), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            } else {
+                CompositionLocalProvider(LocalLayoutDirection provides if (data.ltr) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (w in data.words) {
+                            WordChip(w, chosen == w.k) {
+                                stuck = false
+                                chosen = if (chosen == w.k) null else w.k
+                            }
+                        }
+                    }
+                }
+                if (word == null) {
+                    Text(t("הקש על מילה כדי לחתוך או לצפצף"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+            ActionBar(Modifier.bringIntoViewRequester(bar)) {
+                if (word != null) {
+                    BarAction(if (word.cut) t("החזר לסרטון") else t("חתוך מילה"), Tags.ACT_CUT, { actions.onCutWord(word.k) }) {
+                        Icon(EditorIcons.Cut, null, Modifier.size(20.dp))
+                    }
+                    BarAction(if (word.beeped) t("בטל צפצוף") else t("צפצף"), Tags.ACT_BEEP, { stuck = actions.onBleepWord(word.k) }) {
+                        Text("♪", style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {})
+                    }
+                } else {
+                    BarAction(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }) { Icon(AppIcons.SplitLine, null, Modifier.size(20.dp)) }
+                    BarAction(t("מזג עם הבאה"), Tags.LINE_MERGE, actions.onMerge) { Icon(AppIcons.MergeDown, null, Modifier.size(20.dp)) }
+                    BarAction(if (data.allCut) t("החזר שורה") else t("חתוך שורה"), Tags.LINE_CUT, actions.onCutLine) {
+                        Icon(EditorIcons.Cut, null, Modifier.size(20.dp))
+                    }
+                    BarAction(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error) { Icon(Icons.Filled.Delete, null, Modifier.size(20.dp)) }
+                }
+            }
+            if (stuck) {
+                Text(
+                    t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
     }
 }
 
-/** The open line's text box; while it has focus it stays in view over the keyboard. */
+/**
+ * The open line's one bar: equal parts with a hairline between them, the icon over the name. Where the names don't fit one row
+ * (large text, a narrow screen) it is two rows of two.
+ */
+@Composable
+private fun ActionBar(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Layout(
+        content,
+        modifier
+            .fillMaxWidth()
+            .clip(PanelCorners)
+            .background(colors.outline)
+            .border(1.dp, colors.outline, PanelCorners)
+            .padding(1.dp),
+    ) { cells, constraints ->
+        val gap = 1.dp.roundToPx()
+        val width = constraints.maxWidth
+        val wants = cells.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        // As equal as they can be: the widest name decides whether they share one row.
+        val fits = wants.sum() + gap * (cells.size - 1) <= width
+        // Too long for one row: two by two, and one under another where a word of a name would not fit half the row.
+        val mins = cells.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        val rows = if (fits) listOf(cells.indices.toList()) else cells.indices.chunked(2).flatMap { pair ->
+            if (pair.sumOf { mins[it] } + gap * (pair.size - 1) <= width) listOf(pair) else pair.map { listOf(it) }
+        }
+        var y = 0
+        val placed = ArrayList<Triple<Placeable, Int, Int>>()
+        for (row in rows) {
+            val room = width - gap * (row.size - 1)
+            val share = room / row.size
+            val own = row.map { wants[it] }
+            // Equal where every name fits its share; else each what it needs (in full, or its longest word) and the rest shared.
+            val low = row.map { mins[it] }
+            val widths = when {
+                own.all { it <= share } -> List(row.size) { share }
+                own.sum() <= room -> own.map { it + (room - own.sum()) / row.size }
+                low.all { it <= share } -> List(row.size) { share }
+                else -> low.map { it + (room - low.sum()) / row.size }
+            }
+            val last = room - widths.dropLast(1).sum()
+            val all = widths.dropLast(1) + last
+            val height = row.indices.maxOf { cells[row[it]].maxIntrinsicHeight(all[it]) }
+            var x = 0
+            row.indices.forEach { i ->
+                placed += Triple(cells[row[i]].measure(Constraints.fixed(all[i], height)), x, y)
+                x += all[i] + gap
+            }
+            y += height + gap
+        }
+        layout(width, y - gap) { placed.forEach { (p, x, top) -> p.placeRelative(x, top) } }
+    }
+}
+
+@Composable
+private fun BarAction(text: String, tag: String, onClick: () -> Unit, color: Color = MaterialTheme.colorScheme.onSurface, icon: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .testTag(tag)
+            .background(MaterialTheme.colorScheme.outlineVariant)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = BarHeight)
+            .padding(horizontal = Space.XS, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides color) {
+            icon()
+            Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** One of the open line's two texts; while it has focus it stays in view over the keyboard. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LineField(
@@ -330,8 +469,10 @@ private fun LineField(
     label: String,
     tag: String,
     rtl: Boolean?,
+    modifier: Modifier = Modifier,
+    dim: Boolean = false,
     onFocus: () -> Unit,
-    onCaret: (Int) -> Unit,
+    onCaret: (Int) -> Unit = {},
     onChange: (String) -> Unit,
 ) {
     val requester = remember { BringIntoViewRequester() }
@@ -352,150 +493,11 @@ private fun LineField(
         onCaret = onCaret,
         onFocusState = { focused = it },
         textStyle = MaterialTheme.typography.bodyLarge,
-        background = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier.bringIntoViewRequester(requester).testTag(tag).semantics { contentDescription = label }.heightIn(min = 56.dp),
+        textColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant else null,
+        background = Color.Transparent,
+        modifier = modifier.bringIntoViewRequester(requester).testTag(tag).semantics { contentDescription = label }.heightIn(min = MinTouch),
         onChange = onChange,
     )
-}
-
-@Composable
-private fun LineButton(
-    text: String,
-    tag: String,
-    onClick: () -> Unit,
-    color: Color = MaterialTheme.colorScheme.onSurface,
-    filled: Pair<Color, Color>? = null,
-    padding: PaddingValues = TightButton,
-    modifier: Modifier = Modifier,
-    /** The icon over the name (buttons that share a row). */
-    stacked: Boolean = false,
-    icon: (@Composable () -> Unit)? = null,
-) {
-    val colors = MaterialTheme.colorScheme
-    FilledTonalButton(
-        onClick = onClick,
-        contentPadding = padding,
-        shape = PanelCorners,
-        // A clear box on the card (whose tone is the theme's usual button tone): a fill and an outline.
-        border = if (filled == null) BorderStroke(1.dp, colors.outline) else null,
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: colors.outlineVariant, contentColor = filled?.second ?: color),
-        modifier = modifier.testTag(tag).heightIn(min = MinTouch),
-    ) {
-        if (stacked) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                icon?.invoke()
-                Text(text, textAlign = TextAlign.Center)
-            }
-        } else {
-            if (icon != null) {
-                icon()
-                Spacer(Modifier.size(Space.XS))
-            }
-            Text(text, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-/**
- * The spoken words of the open line as chips (the web's `WordPicker`): a tap chooses a word, then it is cut from the video (or brought
- * back) or bleeped (or the bleep taken off). "Quick bleep" turns every tap into a bleep, to hide several words fast. The words are the
- * recording's: what the text was edited to does not change them.
- */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
-@Composable
-private fun WordPicker(data: OpenLineData, quick: Boolean, actions: LineActions) {
-    val colors = MaterialTheme.colorScheme
-    if (data.words.isEmpty()) {
-        Text(t("אין כאן מילים מזוהות. אפשר לחתוך את כל השורה."), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        return
-    }
-    val id = data.line.id
-    var chosen by remember(id) { mutableStateOf<Int?>(null) }
-    var stuck by remember(id) { mutableStateOf(false) }
-    val word = data.words.firstOrNull { it.k == chosen }
-    val requester = remember { BringIntoViewRequester() }
-    // The actions of a word just chosen are shown (the sheet is short).
-    LaunchedEffect(word?.k) { if (word != null) requester.bringIntoView() }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        // A narrow screen with large text: beside the button the hint would be a column of a few letters, so it goes above it.
-        val narrow = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 300f
-        val hint: @Composable (Modifier) -> Unit = { modifier ->
-            Text(
-                if (quick) t("צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.") else t("בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים."),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = modifier,
-            )
-        }
-        val toggle: @Composable () -> Unit = {
-            Surface(
-                color = if (quick) colors.secondaryContainer else Color.Transparent,
-                contentColor = if (quick) colors.onSecondaryContainer else colors.onSurface,
-                shape = PanelCorners,
-                border = BorderStroke(if (quick) 2.dp else 1.dp, if (quick) colors.onSurface else colors.outline),
-            ) {
-                Row(
-                    Modifier
-                        .testTag(Tags.QUICK_BLEEP)
-                        .toggleable(quick, role = Role.Switch) { actions.onQuick(it); chosen = null; stuck = false }
-                        .heightIn(min = MinTouch)
-                        .padding(horizontal = Space.M),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.XS),
-                ) {
-                    if (quick) Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
-                    Text("♪ " + t("צפצוף מהיר"), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
-            }
-        }
-        if (narrow) {
-            hint(Modifier.fillMaxWidth())
-            toggle()
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                hint(Modifier.weight(1f))
-                toggle()
-            }
-        }
-        CompositionLocalProvider(LocalLayoutDirection provides if (data.ltr) LayoutDirection.Ltr else LayoutDirection.Rtl) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (w in data.words) {
-                    WordChip(w, chosen == w.k && !quick) {
-                        if (quick) {
-                            stuck = actions.onBleepWord(w.k)
-                        } else {
-                            stuck = false
-                            chosen = if (chosen == w.k) null else w.k
-                        }
-                    }
-                }
-            }
-        }
-        if (word != null && !quick) {
-            PanelPair(Modifier.bringIntoViewRequester(requester)) {
-                LineButton(
-                    if (word.cut) t("החזר לסרטון") else t("חתוך מהסרטון"),
-                    Tags.ACT_CUT,
-                    { actions.onCutWord(word.k) },
-                    filled = if (word.cut) colors.error to colors.onError else null,
-                ) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
-                LineButton(
-                    "♪ " + if (word.beeped) t("בטל צפצוף") else t("צפצף"),
-                    Tags.ACT_BEEP,
-                    { stuck = actions.onBleepWord(word.k) },
-                    filled = if (word.beeped) colors.primary to colors.onPrimary else null,
-                )
-            }
-        }
-        if (stuck) {
-            Text(
-                t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.primary,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-    }
 }
 
 @Composable
@@ -518,7 +520,8 @@ private fun WordChip(w: WordData, chosen: Boolean, onClick: () -> Unit) {
     ) {
         Surface(
             color = if (w.cut) colors.error else colors.outlineVariant,
-            contentColor = if (w.cut) colors.onError else colors.onSurface,
+            // A bleeped word is in the bleeps' color, its name and its ring (the web's `.word.beep`).
+            contentColor = if (w.cut) colors.onError else if (w.beeped) amber else colors.onSurface,
             shape = shape,
             border = BorderStroke(
                 if (chosen || w.beeped) 2.dp else 1.dp,
@@ -529,19 +532,15 @@ private fun WordChip(w: WordData, chosen: Boolean, onClick: () -> Unit) {
                 Modifier
                     .clip(shape)
                     .indication(press, ripple())
-                    // A bleeped word is underlined in the bleeps' color (the web's `.word.beep`).
-                    .drawBehind {
-                        if (w.beeped) {
-                            val h = 3.dp.toPx()
-                            drawRect(amber, Offset(0f, size.height - h), Size(size.width, h))
-                        }
-                    }
                     .heightIn(min = WordChipHeight)
                     .widthIn(min = WordChipHeight)
                     .padding(horizontal = Space.M),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(w.text, style = MaterialTheme.typography.bodyMedium, textDecoration = if (w.cut) TextDecoration.LineThrough else null)
+                Text(
+                    w.text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (w.beeped) FontWeight.Bold else null,
+                    textDecoration = if (w.cut) TextDecoration.LineThrough else null,
+                )
             }
         }
     }

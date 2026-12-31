@@ -1,6 +1,6 @@
 // The one page that edits subtitle words (Subtitles group, the list): compact rows (time, text on two lines at most, marks for cut and
 // bleeped words); a tap opens one line alone: its text and translation to edit, its spoken words as chips (a tap chooses a word, then Cut
-// from the video / Bring back, Bleep / Remove bleep; "quick bleep" bleeps with each tap), a cut for the whole line. Edit -> "By text" only
+// from the video / Bring back, Bleep / Remove bleep), in one bar of actions that is otherwise the line's: split, merge, cut, delete. Edit -> "By text" only
 // points to this page. Privacy: a cut word is not in the saved SRT, a bleeped word is hidden there (****) before and after the text is
 // edited, editing the text never un-bleeps and never moves a word's time, and the mask warning of an open line sits above its text, in view
 // with the keyboard up. The speech model is blocked: a fake worker gives the words (as panels.cjs).
@@ -45,16 +45,17 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       const total = async () => Number(await p.getAttribute('.cue-list', 'data-cut'))
       const overflow = () => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       const tag = `${vw}x${vh}`
-      // The saved SRT, as the export shows it (the Subtitles group, the list).
+      // The saved SRT, as the export shows it (the Subtitles group, Create: the files are there).
       const srt = async () => {
         await grp('subs')
-        await p.click('.panel-head [data-sub=list]')
+        await p.click('.panel-head [data-sub=make]')
         const d = p.waitForEvent('download')
         await p.click('.srt-save')
         if (await p.$('.srt-ask')) fail('the SRT asked about a bleeped word that may show')
         const f = await d
         const path = `${out}/${tag}-${Date.now()}.srt`
         await f.saveAs(path)
+        await p.click('.panel-head [data-sub=list]')
         return fs.readFileSync(path, 'utf8')
       }
       // ---- Edit -> by text points to the one page (no second editor in the Edit group)
@@ -83,10 +84,18 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       if ((await p.$$('.cue-list .line-row')).length !== 2 || (await p.$$('.clip.open')).length !== 1) fail(tag + ': the other lines are not still compact rows')
       const chips = await p.$$eval('.clip.open .word', (e) => e.map((x) => x.textContent))
       if (chips.join(' ') !== 'היום נדבר על סודות גדולים.') fail(tag + ': the chips are ' + chips.join(' '))
-      for (const sel of ['.clip.open .word', '.line-back', '.line-cut-all', '.clip.open .line-input', '.quick-beep']) {
+      for (const sel of ['.clip.open .word', '.line-back', '.line-cut-all', '.cue-split', '.cue-merge', '.cue-delete', '.clip.open .time-btn', '.clip.open .line-input']) {
         for (const e of await p.$$(sel)) { const r = await e.boundingBox(); if (r.height < 44 - 0.5) fail(`${tag}: ${sel} is ${r.height} px high`) }
       }
       if ((await overflow()) > 0) fail(tag + ': the editor scrolls sideways')
+      // ---- one bar of actions: the line's, and the chosen word's in their place (a second tap lets the word go); no quick bleep
+      const bar = () => p.$$eval('.clip.open .line-bar > button', (e) => e.map((x) => x.className.split(' ')[0]).join(' '))
+      if ((await bar()) !== 'cue-split cue-merge line-cut-all cue-delete') fail(tag + ': the line\'s bar is ' + (await bar()))
+      await p.click('.clip.open .word >> nth=0')
+      if ((await bar()) !== 'act-cut act-beep') fail(tag + ': a chosen word\'s bar is ' + (await bar()))
+      await p.click('.clip.open .word >> nth=0')
+      if ((await bar()) !== 'cue-split cue-merge line-cut-all cue-delete') fail(tag + ': the word did not let go: ' + (await bar()))
+      if (await p.$('.quick-beep')) fail(tag + ': quick bleep is still there')
       // ---- opening another line closes this one
       await p.click('.cue-list .line-row >> nth=0')
       await p.waitForFunction(() => document.querySelectorAll('.clip.open').length === 1 && document.querySelector('.clip.open .time-btn').textContent.trim() === '0:00')   // (the line appears just before its first word, given at 1.0 s)
@@ -97,7 +106,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       if ((await total()) !== 0) fail('something is cut already')
       await p.click('.clip.open .word >> nth=3')   // סודות
       await p.waitForSelector('.word-acts')
-      for (const e of await p.$$('.word-acts .btn')) { const r = await e.boundingBox(); if (r.height < 44 - 0.5) fail(tag + ': an action is ' + r.height + ' px') }
+      for (const e of await p.$$('.word-acts > button')) { const r = await e.boundingBox(); if (r.height < 44 - 0.5) fail(tag + ': an action is ' + r.height + ' px') }
       await p.screenshot({ path: `${out}/shots/${tag}-line.png` })
       await p.click('.act-cut')
       await p.waitForTimeout(250)
@@ -185,9 +194,12 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
        fail(tag + ': after focusing the text: ' + JSON.stringify(w2))
       // saving the SRT asks first with a subtitle that may show a bleeped word (privacy gate stays)
       await p.setViewportSize({ width: vw, height: vh })
+      await p.click('.panel-head [data-sub=make]')
       await p.click('.srt-save')
       await p.waitForSelector('.srt-ask', { timeout: 3000 })
       await p.click('.srt-ask-no')
+      await p.click('.panel-head [data-sub=list]')
+      await p.waitForSelector('.clip.open')
       // typed back: the bleeped word is masked by itself and the warning goes
       await p.fill('.clip.open .line-input', 'היום נדבר על סודות גדולים מאוד')
       await p.waitForFunction(() => !document.querySelector('.cue-mask-warn'), null, { timeout: 3000 })
@@ -209,27 +221,21 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.waitForTimeout(250)
       if ((await total()) !== before) fail(tag + ': the line did not come back')
       await p.click('.line-back')
-      // ---- quick bleep: each tap bleeps a word, without choosing it first
+      // ---- two words of one line, each chosen and bleeped, and then taken off
       await p.click('.cue-list .line-row >> nth=0')
       await p.waitForSelector('.clip.open')
-      await p.click('.quick-beep')
-      if (await p.$('.word-acts')) fail(tag + ': actions show in quick bleep')
-      await p.click('.clip.open .word >> nth=0')
-      await p.click('.clip.open .word >> nth=2')
-      if ((await p.$$('.clip.open .word.beep')).length !== 2) fail(tag + ': quick bleep did not bleep two words')
-      await p.screenshot({ path: `${out}/shots/${tag}-quick.png` })
+      for (const k of [0, 2]) { await p.click(`.clip.open .word >> nth=${k}`); await p.click('.act-beep') }
+      if ((await p.$$('.clip.open .word.beep')).length !== 2) fail(tag + ': two words are not bleeped')
+      await p.screenshot({ path: `${out}/shots/${tag}-bleeped.png` })
       await p.click('.line-back')
       s = await srt()
-      if (s.includes('שלום') || s.includes('ברוכים')) fail(tag + ': a quick-bleeped word is in the SRT')
+      if (s.includes('שלום') || s.includes('ברוכים')) fail(tag + ': a bleeped word is in the SRT')
       await p.click('.cue-list .line-row >> nth=0')
-      if ((await p.getAttribute('.quick-beep', 'aria-pressed')) !== 'true') fail(tag + ': quick bleep did not stay on for the next line')
-      await p.click('.clip.open .word >> nth=0')
-      await p.click('.clip.open .word >> nth=2')
-      if (await p.$('.clip.open .word.beep')) fail(tag + ': quick bleep did not remove the bleeps')
+      for (const k of [0, 2]) { await p.click(`.clip.open .word >> nth=${k}`); await p.click('.act-beep') }
+      if (await p.$('.clip.open .word.beep')) fail(tag + ': the bleeps were not removed')
       await p.click('.line-back')
       // ---- remove the bleep from its word: the SRT shows the word again
       await p.click('.cue-list .line-row >> nth=1')
-      await p.click('.quick-beep')   // (quick bleep off again)
       await p.click('.clip.open .word >> nth=3')
       await p.click('.act-beep')
       await p.waitForTimeout(300)
@@ -252,7 +258,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.waitForTimeout(250)
       await p.click('.line-back')
       await p.waitForSelector('.line-row.gone')
-      // ---- the open line while typing, the warning on one line, Escape, quick bleep's reset, "By text" bringing the list into view
+      // ---- the open line while typing, the warning on one line, Escape, "By text" bringing the list into view
       await grp('subs')
       await p.click('.panel-head [data-sub=list]')
       await p.waitForSelector('.cue-list .line-row')
@@ -317,16 +323,6 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.waitForFunction(() => !document.querySelector('.open-warn'))
       await p.$eval('.line-back', (e) => e.click())
       await p.waitForSelector('.clip.open', { state: 'detached' })
-      // quick bleep goes off when the group is left
-      await p.click('.cue-list .line-row >> nth=0')
-      await p.click('.quick-beep')
-      if ((await p.getAttribute('.quick-beep', 'aria-pressed')) !== 'true') fail(tag + ': quick bleep did not turn on')
-      await grp('faces')
-      await grp('subs')
-      await p.click('.panel-head [data-sub=list]')
-      await p.waitForSelector('.cue-list .line-row')
-      await p.waitForSelector('.clip.open .quick-beep')   // (the first line is still open)
-      if ((await p.getAttribute('.quick-beep', 'aria-pressed')) !== 'false') fail(tag + ': quick bleep stayed on after the group was left')
       // Edit > By text opens the list and brings it into view
       await grp('edit')
       await p.click('.cut-lines')

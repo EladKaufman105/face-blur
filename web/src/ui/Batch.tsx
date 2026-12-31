@@ -16,7 +16,7 @@ import { DetectionNotice } from './DetectionNotice'
 import { loadWatermark } from './EditorTabs'
 import { SwitchRow } from './controls'
 import { QualityChoice, useSpeechPlan } from './SpeechUi'
-import { grantSpeech, mbOf } from '../lib/speech'
+import { grantSpeech, mbLabel } from '../lib/speech'
 import './templates-en'
 
 const thumbs = new WeakMap<File, Promise<string | null>>()
@@ -162,7 +162,7 @@ export function BatchSetup({ onBack, onStarted, initial }: { onBack: () => void;
         {files.length > 0 && <p class="small muted" style="margin:0">{t('ההערכה משתפרת אחרי שהמכשיר הזה מעבד כמה סרטונים.')}</p>}
         {settings.createSubs && cached === false && (
           <>
-            <p class="small batch-model" style="margin:0;color:var(--primary)">{t('כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%d MB).', mbOf(speechPlan))}</p>
+            <p class="small batch-model" style="margin:0;color:var(--primary)">{t('כתוביות צריכות מודל זיהוי דיבור, שמורידים פעם אחת (%s).', mbLabel(speechPlan))}</p>
             <QualityChoice language={settings.language} />
           </>
         )}

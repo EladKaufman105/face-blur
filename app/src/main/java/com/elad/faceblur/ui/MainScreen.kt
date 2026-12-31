@@ -111,6 +111,8 @@ fun MainScreen(vm: MainViewModel) {
             },
             onSaved = vm::templateSaved,
             isNew = true,
+            lastTarget = vm.prefs.translateTarget,
+            onTarget = vm.prefs::updateTranslateTarget,
         )
         return
     }
@@ -129,6 +131,8 @@ fun MainScreen(vm: MainViewModel) {
                     if (backToManager) { backToManager = false; showTemplates = true }
                 },
                 onSaved = vm::templateSaved,
+                lastTarget = vm.prefs.translateTarget,
+                onTarget = vm.prefs::updateTranslateTarget,
             )
             return
         }

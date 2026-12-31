@@ -93,6 +93,15 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       if ((await p.$$('.tpl-burn button')).length !== 2) fail('with no translation the video has two choices')
       await p.click('.tpl-translate')
       await p.waitForFunction(() => document.querySelectorAll('.tpl-burn button').length === 4)
+      // No language is chosen for the person: nothing selected, the spoken language not offered, and no save until one is picked.
+      if (await p.$('.tpl-translate-to button.on')) fail('a translation language was chosen for the person')
+      const offered = await p.$$eval('.tpl-translate-to button', (bs) => bs.map((b) => b.textContent))
+      if (offered.length !== 3 || offered.includes('עברית')) fail('the spoken language should not be offered: ' + offered)
+      if (!(await p.$eval('.tpl-save', (e) => e.disabled))) fail('saved with a translation and no language')
+      if ((await p.textContent('.tpl-save-why').catch(() => null)) !== 'בחר לאיזו שפה לתרגם.') fail('the disabled Save does not say why')
+      // (A language other than English, which is what the old automatic would give: the template's own must be used.)
+      await p.click('.tpl-translate-to button:has-text("רוסית")')
+      if (await p.$('.tpl-save-why')) fail('the reason stays with a language chosen')
       await p.click('.tpl-burn button[data-burn="BOTH"]')
       await p.screenshot({ path: `${out}/1_editor.png` })
       // Off and on again: a choice that needs the translation goes back to the spoken text.
@@ -105,7 +114,7 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       await p.waitForSelector('.tpl-sheet', { state: 'detached' })
       const j = await stored(p)
       console.log('stored:', JSON.stringify(j?.subs))
-      if (j?.subs?.translate !== true || j?.subs?.burn !== 'BOTH') fail('the translation was not saved: ' + JSON.stringify(j?.subs))
+      if (j?.subs?.translate !== true || j?.subs?.translateTo !== 'ru' || j?.subs?.burn !== 'BOTH') fail('the translation was not saved: ' + JSON.stringify(j?.subs))
 
       // ---- the editor: the template applied there translates the subtitles it makes
       await p.goto(url)
@@ -123,8 +132,8 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       ed = ed[0] ?? []
       const tr = await p.evaluate(() => window.__tr)
       console.log('editor cues:', JSON.stringify(ed), '· translator:', JSON.stringify(tr))
-      if (!tr.some((x) => x.create && x.create[0] === 'he' && x.create[1] === 'en')) fail('not translated from Hebrew to English')
-      if (ed.length !== 2 || ed.some((c) => c.tr !== `[en] ${c.text}`)) fail('the editor did not translate the subtitles: ' + JSON.stringify(ed))
+      if (!tr.some((x) => x.create && x.create[0] === 'he' && x.create[1] === 'ru')) fail('not translated from Hebrew to Russian, the template\'s language: ' + JSON.stringify(tr))
+      if (ed.length !== 2 || ed.some((c) => c.tr !== `[ru] ${c.text}`)) fail('the editor did not translate the subtitles: ' + JSON.stringify(ed))
       if (await p.$('.tpl-note')) {
         const n = await p.textContent('.tpl-note')
         if (n.includes('תרגום')) fail('a translation note: ' + n)
@@ -150,6 +159,27 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       for (let i = 0; i < 40 && cues.length < 2; i++) { await p.waitForTimeout(500); cues = (await projectCues(p)).flat() }
       if (cues.length !== 2 || cues.some((c) => c.tr)) fail('the subtitles should be kept, untranslated: ' + JSON.stringify(cues))
       await p.screenshot({ path: `${out}/5_no_translator.png` })
+      await p.context().close()
+    }
+    // ---- a batch: into the template's language; with none picked (as the app can save it) nothing is translated, and it is said
+    for (const [to, note] of [['ar', null], ['none', 'לא נבחרה שפת תרגום']]) {
+      const p = (cur = await newPage(true))
+      await p.goto(url)
+      await p.waitForTimeout(800)
+      await seed(p, { ...SEED, subs: { ...SEED.subs, translate: true, translateTo: to, burn: 'BOTH' } })
+      await p.reload()
+      await p.waitForTimeout(800)
+      await p.click('.several')
+      await p.waitForSelector('.batch-setup')
+      await p.setInputFiles('.batch-input', [video])
+      await p.click('.tpl-card[data-tpl="tptr"]')
+      await p.click('.batch-start')
+      if (await p.$('.speech-ask') || await p.waitForSelector('.speech-ask', { timeout: 15000 }).catch(() => null)) await p.click('.speech-go')
+      await p.waitForSelector('.batch-home', { timeout: 300000 })
+      const tr = await p.evaluate(() => window.__tr)
+      const notes = await p.$$eval('.batch-item .batch-note, .batch-items .batch-note', (es) => es.map((e) => e.textContent))
+      console.log('batch', to, '· translator:', JSON.stringify(tr.filter((x) => x.create)), '· notes:', JSON.stringify(notes))
+      if (note ? tr.length > 0 || !notes.some((n) => n.includes(note)) : !tr.some((x) => x.create && x.create[1] === to)) fail(`batch into ${to}: ${JSON.stringify(tr)} ${JSON.stringify(notes)}`)
       await p.context().close()
     }
     console.log('PASS')

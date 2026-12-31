@@ -2,8 +2,7 @@ import { AskSheet } from './AskSheet'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SubTiming } from '../lib/cueshow'
 import { ShiftControls } from './SubTimingControls'
-import { SplitLength } from './SplitLength'
-import { type ComponentChildren } from 'preact'
+import { nameOf as splitName, SplitLength } from './SplitLength'
 import { storageKey } from '../lib/channel'
 import { lastLogo, readLogo, saveLogo } from '../lib/logostore'
 import { t, duration } from '../i18n'
@@ -11,22 +10,23 @@ import { decodeSound, forgetSfx, MAX_IMPORT_SEC, previewSfx, sfxName, SFX_GROUPS
 import { NO_WATERMARK, normalizeWatermark, POSITIONS, type Watermark, type WatermarkLook } from '../lib/watermark'
 import { fontFamily, SUB_COLORS, SUB_FONTS } from '../lib/substyle'
 import { FontAxes } from './FontAxes'
-import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon } from './icons'
-import { ActionItem, PanelActions, PanelPrimary } from './PanelButtons'
+import { AddIcon, CloseIcon, DeleteIcon, PlayIcon, WaveformIcon, EditIcon, RefreshIcon, TranslateIcon, UploadIcon, SaveIcon, SearchIcon, TuneIcon } from './icons'
+import { ActionItem, PanelActions, PanelPair, PanelPrimary } from './PanelButtons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
 import { maskGate, worseThan } from '../lib/retranslate'
 import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, handWords, splitCue, toSrt, typedTr, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { hiddenKind } from '../lib/linetranslate'
-import { TrHidden, TrLabel, type LineTranslate } from './LineTranslate'
+import { TranslateIconButton, TrHidden, type LineTranslate } from './LineTranslate'
 import { SubStyleCard } from './SubStyleCard'
-import { CutAllButton, LineRow, WordPicker } from './LineEdit'
+import { LineRow, WordPicker } from './LineEdit'
 import { cutTotal, type Range } from '../lib/cutmap'
 import { canTranslate, guessLang, LANG_NAMES, translatableFrom, translateAll } from '../lib/translate'
+import { savedTarget, saveTarget } from '../lib/translatepref'
 import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { dropDetector } from '../lib/templaterun'
-import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, speechEnvelope, transcribeFile, type SpeechStatus } from '../lib/speech'
+import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbLabel, probeDevice, setLangChoice, SpeechAborted, speechEnvelope, transcribeFile, type SpeechStatus } from '../lib/speech'
 import { HebrewOfferCard, QualityChoice, useSpeechPlan, useSpeechTask } from './SpeechUi'
 import { TaskPointer } from './StatusStrip'
 import { useTask } from '../lib/tasks'
@@ -190,11 +190,27 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
  * Translating the subtitles on the device (the browser's own translator), and what the video
  * shows: the text, the translation or both.
  */
+/** The language most of the translations are in, of those offered and never [from]; null: there is none. */
+function translationLang(cues: Cue[], from: string): string | null {
+  const n = new Map<string, number>()
+  for (const c of cues) {
+    const lang = c.tr?.trim() ? guessLang(c.tr) : null
+    if (lang && lang !== from && LANG_NAMES.some(([code]) => code === lang)) n.set(lang, (n.get(lang) ?? 0) + 1)
+  }
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
 function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onBusy, onAttention }: { cues: Cue[]; words: Word[]; bleeped: Set<number>; maskOn: boolean; onCues: (c: Cue[], step?: boolean) => void; show: SubShow; onShow: (s: SubShow) => void; onBusy?: (b: boolean) => void; onAttention?: () => void }) {
   const latest = useRef(cues)
   latest.current = cues
   const from = guessLang(cues.map((c) => c.text).join(' '))
-  const [to, setTo] = useState(from === 'en' ? 'he' : 'en')
+  // What the person picked, last time or now; the spoken language isn't offered. With none picked yet, a video that has
+  // translations goes on in their language (as the app); shown, not remembered.
+  // (Read on every draw: it is also picked in the question one line's "Translate" asks.)
+  const picked = savedTarget()
+  const [, redraw] = useState(0)
+  const to = picked === null ? translationLang(cues, from) : picked !== from ? picked : null
+  const setTo = (code: string) => { saveTarget(code); redraw((n) => n + 1) }
   const [run, setRun] = useState<{ stage: 'download' | 'translate'; p: number } | null>(null)
   useTask('translate', run ? { kind: 'translate', label: run.stage === 'download' ? t('מוריד את חבילת השפה…') : t('מתרגם…'), progress: run.p } : null)
   useEffect(() => { onBusy?.(run !== null) }, [run !== null])
@@ -206,6 +222,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
   const [error, setError] = useState<string | null>(null)
   const translated = cues.some((c) => c.tr !== undefined)
   const go = async () => {
+    if (!to) return
     setError(null)
     setRun({ stage: 'translate', p: 0 })
     try {
@@ -228,44 +245,47 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
   }
   return (
     <section class="card translate">
-      <h3 class="section-title">{t('תרגום')}</h3>
+      <div class="mcard">
+      <div class="mblock">
       {!translatableFrom(from) ? (
         <p class="small muted translate-unsupported" style="margin:0">{t('אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.')}</p>
       ) : !canTranslate() ? (
         <p class="small muted translate-unsupported" style="margin:0">{t('תרגום על המכשיר זמין בכרום ובאדג׳ במחשב. בטלפון ובטאבלט אפשר לתרגם באפליקציה לאנדרואיד, או לכתוב את התרגום כאן ביד.')}</p>
       ) : (
         <>
-          <div class="translate-lang">
-            <span class="small">{t('לשפה')}</span>
-            <div ref={fitSeg} class="seg translate-to" role="radiogroup" aria-label={t('לשפה')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
-              {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
-                <button class={to === code ? 'on' : ''} role="radio" aria-checked={to === code} onClick={() => setTo(code)}>{t(label)}</button>
-              ))}
-            </div>
+          <strong class="small-title">{t('תרגום ל…')}</strong>
+          <div ref={fitSeg} class="seg translate-to" role="radiogroup" aria-label={t('תרגום ל…')} style={{ gridTemplateColumns: `repeat(${LANG_NAMES.filter(([code]) => code !== from).length}, 1fr)` }}>
+            {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
+              <button class={to === code ? 'on' : ''} role="radio" aria-checked={to === code} onClick={() => setTo(code)}>{t(label)}</button>
+            ))}
           </div>
           {run && <TaskPointer cls="translate-pointer" />}
+          {!run && <button type="button" class="btn tonal p-wide translate-go" disabled={!to} onClick={go}><TranslateIcon size={20} /> {translated ? t('תרגם שוב') : t('תרגם')}</button>}
           {error && <p class="small" style="margin:0;color:var(--primary)">{error}</p>}
         </>
       )}
-      {((canTranslate() && translatableFrom(from) && !run) || !translated) && (
+      </div>
+      {!translated && (
         <PanelActions>
-          {canTranslate() && translatableFrom(from) && !run && <ActionItem cls="translate-go" icon={<TranslateIcon size={22} />} label={translated ? t('תרגם שוב') : t('תרגם')} onClick={go} />}
-          {!translated && <ActionItem cls="translate-manual" icon={<EditIcon size={22} />} label={t('הוסף תרגום ביד')} onClick={() => onCues(cues.map((c) => ({ ...c, tr: c.tr ?? '' })), true)} />}
+          <ActionItem cls="translate-manual" icon={<EditIcon size={22} />} label={t('הוסף תרגום ביד')} onClick={() => onCues(cues.map((c) => ({ ...c, tr: c.tr ?? '' })), true)} />
         </PanelActions>
       )}
       {translated && (
         <>
+          <div class="mblock">
           <h4 class="caption">{t('בסרטון')}</h4>
           <div ref={fitSeg} class="seg sub-show" role="radiogroup">
             {([['src', 'המקור'], ['tr', 'התרגום'], ['both', 'שניהם']] as [SubShow, string][]).map(([v, label]) => (
               <button class={show === v ? 'on' : ''} role="radio" aria-checked={show === v} onClick={() => onShow(v)}>{t(label)}</button>
             ))}
           </div>
+          </div>
           <PanelActions>
             <ActionItem danger icon={<DeleteIcon size={22} />} label={t('מחק את התרגום')} onClick={() => { onCues(cues.map(({ tr, trs, trm, ok, pend, kept, ...c }) => c), true); onShow('src') }} />
           </PanelActions>
         </>
       )}
+      </div>
     </section>
   )
 }
@@ -388,7 +408,7 @@ function SpeechNote() {
     <p class="small muted speech-note" style="margin:10px 0 0">
       {t('הזיהוי רץ על המכשיר עם Whisper, והקול לא עוזב אותו.')}{' '}
       {plan.model === 'ivrit' && <>{t('מודל העברית של ivrit.ai, כמו באפליקציה.')}{' '}</>}
-      {cached ? t('המודל כבר במכשיר.') : t('בפעם הראשונה יורד מודל של כ-%d MB (נשמר בדפדפן לפעמים הבאות).', mbOf(plan))}
+      {cached ? t('המודל כבר במכשיר.') : t('בפעם הראשונה יורד מודל של כ-%s (נשמר בדפדפן לפעמים הבאות).', mbLabel(plan))}
       {/* No connection and the model isn't here: say so now, not after a tap that would wait for a network that isn't there. */}
       {cached === false && !online.value && <strong class="speech-offline" role="alert" style="display:block;margin-top:6px;color:var(--danger-text)">{offlineModelText()}</strong>}
     </p>
@@ -402,7 +422,7 @@ export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number }
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onSrtWait, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
+export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCues, onSrtWait, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, onPlay, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
   /** "Translate" for one subtitle, and approving a hidden translation (both kept by the editor). */
   line: LineTranslate; onApprove: (id: number) => void
   /** The shift of all the subtitles and "no gaps". */
@@ -415,8 +435,6 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   videoLength?: number
   /** The video's cuts: a line's words are cut from the video here too (one list to edit, cut and bleep subtitle words). */
   cuts: Range[]; onCuts: (r: Range[]) => void
-  /** The tool panel is open (a phone's closes: quick bleep is turned off with it). */
-  panelOpen?: boolean
   /** Counts up when the editor wants the list in view (Edit > By text opens it). */
   focusList?: number
   /** Counts up when the editor wants the bleep fold open (the export sheet's link). */
@@ -429,6 +447,8 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   onReplace: (c: Cue[], w: Word[], b: Set<number>) => void
   bleeped: Set<number>; onBleeped: (b: Set<number>) => void; tone: boolean; onTone: (t: boolean) => void
   style: SubStyle; onStyle: (s: SubStyle) => void; time: number; onSeek: (t: number) => void
+  /** The open line's time: the video plays from there. */
+  onPlay: (t: number) => void
   /** The subtitles as the export shows them (bleeped words hidden, times after the cuts): what "Save subtitles (SRT)" writes. */
   srtCues: () => Cue[]
   /** Set while translations are on their way after a bleep: a saved .srt waits for them. */
@@ -591,7 +611,10 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     await onSrtWait()
     const now = latestSrt.current.gate()
     // It may show more than was asked about: asked again, nothing is saved.
-    if (worseThan(now, asked)) return setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
+    if (worseThan(now, asked)) {
+      setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
+      return
+    }
     saveSrt(latestSrt.current.cues())
   }
   const saveSrt = (list: Cue[]) => {
@@ -615,7 +638,6 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
   useEffect(() => { onBusy?.(anyBusy) }, [anyBusy])
   // The subtitle being edited (its actions show; the video shows it too).
   const [openId, setOpenId] = useState<number | null>(null)
-  const [quickBeep, setQuickBeep] = useState(false)
   // The line is gone (deleted, undone): nothing stays open.
   useEffect(() => { if (openId !== null && !cues.some((c) => c.id === openId)) setOpenId(null) }, [openId, cues])
   // An opened line comes into view; one with the mask warning goes to the top of what scrolls, where its warning (stuck there) is whole.
@@ -628,8 +650,6 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     if (openId === null) return
     listRef.current?.querySelector('.clip.open')?.scrollIntoView({ block: warnAtOpen.current ? 'start' : 'nearest' })
   }, [openId])
-  // Quick bleep is a mode of one visit: it goes off when the panel closes, the group changes or another tool opens.
-  useEffect(() => { if (!panelOpen || hidden || (part && part !== 'list')) setQuickBeep(false) }, [panelOpen, hidden, part])
   const listRef = useRef<HTMLElement>(null)
   useEffect(() => { if (focusList > 0) listRef.current?.scrollIntoView({ block: 'start' }) }, [focusList])
   const [warnFull, setWarnFull] = useState(false)
@@ -655,12 +675,18 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
     onSeek(Math.min(...list.map((c) => c.start)) + 0.01)
     onPart?.('list')
   }
-  // The import is a row of the card it stands in: [before] and [after] are that card's other rows.
-  const srtCard = (before?: ComponentChildren, after?: ComponentChildren) => busy ? ((before || after) ? <PanelActions>{before}{after}</PanelActions> : null) : (
+  // The subtitles as files, in "Create": saving (the main one is the file as exported, bleeped words hidden) and importing.
+  const srtSave = cues.length > 0 && (
     <>
+      <ActionItem cls="srt-save" icon={<SaveIcon size={22} />} label={srtShowsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')} title={srtShowsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')} onClick={srtMasked} />
+      {bleeped.size > 0 && !srtShowsBleeps && <ActionItem cls="srt-download" icon={<SaveIcon size={22} />} label={t('שמור SRT לעריכה, בלי הסתרה')} title={t('הקובץ כולל את כל המילים, בלי הסתרה: לעריכה')} onClick={() => setSrtAsk('edit')} />}
+    </>
+  )
+  const srtCard = (srtSave || !busy) && (
+    <div class="srt-tools" style="display:grid;gap:8px">
       <PanelActions>
-        {before}
-        <ActionItem cls="srt-import" icon={<UploadIcon size={22} />} label={t('ייבוא קובץ SRT')} file={{
+        {srtSave}
+        {!busy && <ActionItem cls="srt-import" icon={<UploadIcon size={22} />} label={t('ייבוא קובץ SRT')} file={{
           accept: '.srt,text/plain,application/x-subrip',
           onFile: async (f) => {
             setImportErr(null)
@@ -670,11 +696,20 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
             if (cues.length > 0 || bleeped.size > 0) setPendingImport(list)
             else applyImport(list)
           },
-        }} />
-        {after}
+        }} />}
       </PanelActions>
-      {importErr && <p class="small srt-error" role="alert" style="margin:0;color:var(--primary)">{importErr}</p>}
-      {pendingImport && (
+      {srtAsk && (
+        <AskSheet
+          cls="srt-ask"
+          title={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}
+          text={srtAsk === 'mask' ? (maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)) : t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}
+          leave={{ text: t('ביטול'), cls: 'srt-ask-no', onClick: () => setSrtAsk(false) }}
+          go={{ text: t('שמור'), cls: 'srt-ask-yes', onClick: srtAsk === 'shown' || srtAsk === 'mask' ? () => void saveExported() : srt }}
+          danger
+        />
+      )}
+      {!busy && importErr && <p class="small srt-error" role="alert" style="margin:0;color:var(--primary)">{importErr}</p>}
+      {!busy && pendingImport && (
         <AskSheet
           cls="srt-confirm"
           title={t('להחליף את הכתוביות?')}
@@ -686,7 +721,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
           danger
         />
       )}
-    </>
+    </div>
   )
   // The bleep settings: one small section at the top of the list (the list is the only place that lists the lines). Always there with subtitles
   // that have words; marked while words are bleeped; opened on its own when bleeped words have no subtitle left, so they are never out of view.
@@ -733,65 +768,49 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       </div>
     </details>
   )
-  // Saving the subtitles as an SRT file: always in view with the list, not folded away. The main action is the file as exported (bleeped words hidden).
-  const srtBlock = (
-    <div class="srt-tools" style="display:grid;gap:8px">
-      <PanelActions>
-        <ActionItem cls="srt-save" icon={<SaveIcon size={22} />} label={srtShowsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')} title={srtShowsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')} onClick={srtMasked} />
-        {bleeped.size > 0 && !srtShowsBleeps && <ActionItem cls="srt-download" icon={<SaveIcon size={22} />} label={t('שמור SRT לעריכה, בלי הסתרה')} title={t('הקובץ כולל את כל המילים, בלי הסתרה: לעריכה')} onClick={() => setSrtAsk('edit')} />}
-      </PanelActions>
-    {srtAsk && (
-      <AskSheet
-        cls="srt-ask"
-        title={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}
-        text={srtAsk === 'mask' ? (maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)) : t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}
-        leave={{ text: t('ביטול'), cls: 'srt-ask-no', onClick: () => setSrtAsk(false) }}
-        go={{ text: t('שמור'), cls: 'srt-ask-yes', onClick: srtAsk === 'shown' || srtAsk === 'mask' ? () => void saveExported() : srt }}
-        danger
-      />
-    )}
-    </div>
-  )
-  // What used to be folded away as "more options". On a phone each piece sits in the sub-tool it
-  // belongs to (making and translating, the list's tools); on a wide screen they share one fold,
-  // which shows only when it has something in it.
-  const findRow = <ActionItem cls="find-open" icon={<SearchIcon size={22} />} label={t('חפש והחלף')} opens={!findOpen} expanded={findOpen} pressed={findOpen} onClick={() => { setFindOpen(!findOpen); setFindResult(null) }} />
-  const findBlock = cues.length > 0 && (
-    <>
-      {/* In the panel this row is in the list's card, beside "Add a subtitle here". */}
-      {!part && srtCard(findRow)}
-      {findOpen && (
-        <div class="find-row">
-          <input class="text-in find-in" dir="auto" placeholder={t('חפש')} value={find} onInput={(e) => { setFind((e.currentTarget as HTMLInputElement).value); setFindResult(null) }} />
-          <input class="text-in repl-in" dir="auto" placeholder={t('החלף ב…')} value={repl} onInput={(e) => { setRepl((e.currentTarget as HTMLInputElement).value); setFindResult(null) }} />
-          <button class="btn tonal p-wide replace-all" disabled={!find} onClick={replaceAll}>{t('החלף הכל')}</button>
-          {findResult && <span class="small muted find-result">{findResult}</span>}
-        </div>
-      )}
-    </>
-  )
-  // How the subtitles are cut and when they show: always in view with the list, above it.
-  const timingCard = cues.length > 0 && (
-    <section class="card sub-timing">
+  // "Splitting and timing": how the subtitles are cut and when they show, one fold above the lines, closed until wanted.
+  const [splitOpen, setSplitOpen] = useState(false)
+  const splitFold = (
+    <details class="split-set sub-timing" open={splitOpen} onToggle={(e) => setSplitOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>
+        <TuneIcon size={18} />
+        <span class="split-head">
+          <span class="split-title">{t('חלוקה ותזמון')}</span>
+          <span class="split-value">{splitName(split)}</span>
+        </span>
+      </summary>
+      <div class="split-body">
         {words.length > 0 && <SplitLength split={split} onPick={regroup} byChars={byChars} onByChars={setByChars} />}
-      <SwitchRow cls="no-gaps" title={t('בלי רווחים בין כתוביות')} text={t('חוץ משקט של שנייה')} on={timing.noGaps} onChange={(noGaps) => onTiming({ ...timing, noGaps })} />
-      <ShiftControls timing={timing} onTiming={onTiming} />
-    </section>
+        <SwitchRow cls="no-gaps" title={t('בלי רווחים בין כתוביות')} text={t('חוץ משקט של שנייה')} on={timing.noGaps} onChange={(noGaps) => onTiming({ ...timing, noGaps })} />
+        <ShiftControls timing={timing} onTiming={onTiming} />
+      </div>
+    </details>
+  )
+  const addButton = <button type="button" class="btn tonal cue-add" onClick={addHere}><AddIcon size={20} /> {t('הוסף כתובית כאן')}</button>
+  const findButton = <button type="button" class={'btn tonal find-open' + (findOpen ? ' on' : '')} aria-expanded={findOpen} aria-pressed={findOpen} onClick={() => { setFindOpen(!findOpen); setFindResult(null) }}><SearchIcon size={20} /> {t('חפש והחלף')}</button>
+  const findRow = findOpen && (
+    <div class="find-row">
+      <input class="text-in find-in" dir="auto" placeholder={t('חפש')} value={find} onInput={(e) => { setFind((e.currentTarget as HTMLInputElement).value); setFindResult(null) }} />
+      <input class="text-in repl-in" dir="auto" placeholder={t('החלף ב…')} value={repl} onInput={(e) => { setRepl((e.currentTarget as HTMLInputElement).value); setFindResult(null) }} />
+      <button class="btn tonal p-wide replace-all" disabled={!find} onClick={replaceAll}>{t('החלף הכל')}</button>
+      {findResult && <span class="small muted find-result">{findResult}</span>}
+    </div>
   )
   const makeBlock = cues.length === 0 ? (!busy && (
     <>
       <p class="small muted" style="margin:0">{t('איכות הזיהוי')}</p>
       <QualityChoice />
-      {srtCard()}
+      {srtCard}
     </>
   )) : (
     <>
       <TranslateCard cues={cues} words={words} bleeped={bleeped} maskOn={style.maskBleeped !== false} onCues={onCues} show={style.show ?? 'src'} onShow={(v) => set({ show: v })} onBusy={(b) => setKid('tr', b)} onAttention={attention} />
       <SpeakersCard file={file} cues={cues} onCues={onCues} color={style.color} chosen={style.speakerColors} onBusy={(b) => setKid('spk', b)} onAttention={attention} />
-      {(() => {
-        const del = <ActionItem cls="subs-delete" danger icon={<DeleteIcon size={22} />} label={t('מחק כתוביות')} onClick={() => { onReplace([], words, bleeped); setOpenId(null); setPendingImport(null) }} />
-        return part ? srtCard(undefined, del) : <PanelActions>{del}</PanelActions>
-      })()}
+      {/* On a wide screen the files are a card of their own above the lines: saving is never folded away. */}
+      {part && srtCard}
+      <PanelActions>
+        <ActionItem cls="subs-delete" danger icon={<DeleteIcon size={22} />} label={t('מחק כתוביות')} onClick={() => { onReplace([], words, bleeped); setOpenId(null); setPendingImport(null) }} />
+      </PanelActions>
     </>
   )
   const more = part ? (
@@ -799,14 +818,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       {part === 'make' && cues.length === 0 && makeBlock && <section class="card subs-make-more">{makeBlock}</section>}
       {/* Kept (hidden) while another tool is open: a running translation or speaker search goes on. */}
       {cues.length > 0 && <div class="subs-make-more" hidden={part !== 'make'}>{makeBlock}</div>}
-      {part === 'list' && cues.length > 0 && <section class="card subs-list-tools">{findBlock}</section>}
     </>
   ) : (cues.length > 0 || makeBlock) ? (
     <details class="card subs-more">
       <summary>{t('עוד אפשרויות')}</summary>
-      <div class="subs-more-body">
-        {cues.length === 0 ? makeBlock : <>{findBlock}{makeBlock}</>}
-      </div>
+      <div class="subs-more-body">{makeBlock}</div>
     </details>
   ) : null
   return (
@@ -816,12 +832,14 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
           <h3 class="section-title">{t('כתוביות')}</h3>
           {!busy && (
             <>
-              <p class="small muted" style="margin:0 0 8px">{t('שפת הדיבור')}</p>
-              <div class="chips scroll-row lang-chips">
-                {LANGUAGES.map(([code, label]) => (
-                  <button class={'chip' + (lang === code ? ' on' : '')} aria-pressed={!!(lang === code)} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
-                ))}
-              </div>
+              <div class="mcard speech-lang"><div class="mblock">
+                <p class="small muted" style="margin:0">{t('שפת הדיבור')}</p>
+                <div class="chips scroll-row lang-chips">
+                  {LANGUAGES.map(([code, label]) => (
+                    <button class={'chip' + (lang === code ? ' on' : '')} aria-pressed={!!(lang === code)} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
+                  ))}
+                </div>
+              </div></div>
               {bleeped.size > 0 && (
                 <div style="margin:12px 0 0;display:grid;gap:8px">
                   <p class="small" style="margin:0">{bleeped.size === 1 ? t('מילה אחת מצופצפת. בכתוביות חדשות יצופצפו המילים שבאותו זמן.') : t('%d מילים מצופצפות. בכתוביות חדשות יצופצפו המילים שבאותו זמן.', bleeped.size)}</p>
@@ -846,13 +864,20 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
       {show('make') && cues.length > 0 && busy && run && <section class="card"><TaskPointer cls="speech-pointer" /></section>}
       {/* The looks, with a sample of each, show at once (also before the subtitles are made). */}
       {show('style') && <SubStyleCard file={file} style={style} onStyle={onStyle} />}
-      {show('list') && timingCard}
+      {!part && cues.length > 0 && srtCard && <section class="card subs-files">{srtCard}</section>}
       {show('list') && cues.length > 0 && (
         <section class="card cue-list" ref={listRef} data-cut={cutTotal(cuts).toFixed(3)}>
           <h3 class="section-title keep">{t('הטקסט')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{cues.length}</span></h3>
           <p class="small muted" style="margin:0">{t('הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים.')}</p>
-          {bleepSet}
-          {srtBlock}
+          <div class="list-folds">
+            {bleepSet}
+            {splitFold}
+          </div>
+          <PanelPair cls="list-tools">
+            {addButton}
+            {findButton}
+          </PanelPair>
+          {findRow}
           {listNote && <p class="small" style="margin:0;color:var(--primary)">{listNote}</p>}
           <div class="clips">
             {sorted.map((c) => {
@@ -889,12 +914,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
               }}>
                 {warnP}
                 <div class="line-ed-head">
-                  <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סיום')}</button>
-                  <button class="time-btn" onClick={() => onSeek(at.start + 0.01)} dir="ltr">{duration(at.start)}</button>
+                  <button class="time-btn" title={t('נגן מכאן')} aria-label={t('נגן מכאן') + ' ' + duration(at.start)} onClick={() => onPlay(at.start + 0.01)} dir="ltr"><PlayIcon size={16} />{duration(at.start)}</button>
                   {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
-                  <CutAllButton c={c} words={words} cuts={cuts} onCuts={onCuts} />
+                  <button class="btn tonal small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סיום')}</button>
                 </div>
-                <div class="cue-fields">
+                <div class="line-box">
                   <textarea
                     class="cue-text line-input"
                     dir="auto"
@@ -913,27 +937,19 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cu
                     onKeyUp={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
                   />
                   {c.tr !== undefined && (
-                    <>
-                      <TrLabel state={line.state(c)} onTranslate={() => line.run(c.id)} />
+                    <div class="line-tr-row">
                       <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, typedTr((e.currentTarget as HTMLTextAreaElement).value)) }} />
-                    </>
+                      <TranslateIconButton state={line.state(c)} onTranslate={() => line.run(c.id)} />
+                    </div>
                   )}
                 </div>
-                {trHidden && <TrHidden kind={trHidden} onApprove={() => onApprove(c.id)} />}
-                <WordPicker quick={quickBeep} onQuick={setQuickBeep} c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered} />
-                <div class="cue-acts p-trio">
-                  <button class="btn tonal cue-split" onClick={() => splitAt(c)}><CutIcon size={20} /> {t('פצל כאן')}</button>
-                  <button class="btn tonal cue-merge" onClick={() => mergeNext(c)}><MergeIcon size={20} /> {t('מזג עם הבאה')}</button>
-                  <button class="btn tonal danger cue-delete" onClick={() => { setOpenId(null); onCues(cues.filter((x) => x.id !== c.id), true) }}><DeleteIcon size={20} /> {t('מחק')}</button>
-                </div>
+                {trHidden && <TrHidden boxed kind={trHidden} onApprove={() => onApprove(c.id)} />}
+                <WordPicker c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered}
+                  onSplit={() => splitAt(c)} onMerge={() => mergeNext(c)} onDelete={() => { setOpenId(null); onCues(cues.filter((x) => x.id !== c.id), true) }} />
               </div>
               )
             })}
           </div>
-          <PanelActions>
-            <ActionItem cls="cue-add" icon={<AddIcon size={22} />} label={t('הוסף כתובית כאן')} onClick={addHere} />
-            {part && findRow}
-          </PanelActions>
         </section>
       )}
       {more}

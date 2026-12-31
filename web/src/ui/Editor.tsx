@@ -20,7 +20,7 @@ import { hiddenKind } from '../lib/linetranslate'
 import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
 import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
 import { useRetranslate } from './useRetranslate'
-import { useLineTranslate } from './LineTranslate'
+import { useLineTranslate, TargetAsk } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -1181,11 +1181,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             // The template's translation (as the app's): each subtitle that still says what was translated, and has no translation typed meanwhile, takes it.
             run(t('מתרגם… %d%', 0))
             try {
-              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal)).map((c) => [c.id, c]))
+              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal, tpl.translateTo)).map((c) => [c.id, c]))
               setCues((now) => now.map((c) => { const x = tr.get(c.id); return x && x.text === c.text && !c.tr ? { ...c, tr: x.tr, trs: x.trs } : c }))
             } catch (e) {
               if (ctl.signal.aborted) return
-              notes.push(translateNote(e))
+              notes.push(translateNote(e, cs.length))
             }
           }
         } catch (e) {
@@ -2710,7 +2710,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
-            panelOpen={panelOpen}
             focusList={listFocus}
             openFold={foldOpen}
             cuts={cuts}
@@ -2737,6 +2736,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onReplace={replaceSubs}
             bleeped={bleeped}
             onBleeped={setBleepedH}
+            onPlay={(at) => { const v = video.current; if (!v) return; v.currentTime = at; if (!playLocked) v.play().catch(() => {}) }}
             tone={tone}
             onTone={setTone}
             style={subStyle}
@@ -3018,6 +3018,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>
   return (
     <>
+    {lineTr.ask != null && <TargetAsk from={lineTr.ask} onClose={lineTr.closeAsk!} />}
     {rerunSheet && <RerunSheet initial={detectedAs()} onRun={rerunChosen} onClose={() => setRerunSheet(false)} />}
     {rerunAsk && (
       <RerunAsk

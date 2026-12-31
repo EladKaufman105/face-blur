@@ -1,7 +1,6 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.filled.Edit
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build

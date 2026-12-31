@@ -293,17 +293,18 @@ class TranslationApprovalTest {
     @Test
     fun aSentenceGoesIntoTheLanguageOfTheOtherTranslations() {
         fun m(vararg cues: NewCue) = empty().also { it.setSentences(cues.toList()) }
-        fun target(m: EditModel, i: Int, pick: String? = null) = m.translationTarget(m.sentenceJob(m.cues[i].id, true)!!, pick)
+        fun target(m: EditModel, i: Int, pick: String? = null, auto: Boolean = false) = m.translationTarget(m.sentenceJob(m.cues[i].id, true)!!, pick, auto)
         // A reopened project: the pick is unknown, the other lines say.
         val ar = m(NewCue(0, 1000, "שלום", "", "he", null), NewCue(2000, 3000, "להתראות", "مع السلامة", "he", null))
         assertEquals("ar", target(ar, 0))
         assertEquals("ar", target(ar, 0, pick = "ru"))
         // Speech in two languages, automatic: each its own way.
         val both = m(NewCue(0, 1000, "שלום", "Hello", "he", null), NewCue(2000, 3000, "", "Good night", "en", null))
-        assertEquals("he", target(both, 1))
-        assertEquals("en", target(both, 0))
-        // Nothing to go by: as "Translate" would.
-        assertEquals("en", target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0))
+        assertEquals("he", target(both, 1, auto = true))
+        assertEquals("en", target(both, 0, auto = true))
+        // Nothing to go by: the pick, or the old automatic; with neither, nothing is translated.
+        assertNull(target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0))
+        assertEquals("en", target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0, auto = true))
         assertEquals("ru", target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0, pick = "ru"))
     }
 }
