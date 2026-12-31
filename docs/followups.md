@@ -1007,3 +1007,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The export sheet, its faces line and the name "Balanced" are not in the iOS app yet. [ios] — port them; the faces line says only whether the blur is on, as the app's and the web's.
 - The frame's shape changed in Picture does not reset a chosen smaller resolution, as the sheet's own shape chips did: the chips show "source" and the size stored is ignored when the frame has none that big. [app] [web] — reset it where the shape is chosen.
 - The export screen's faces line: "off for 1 · 2 places to check" puts two numbers side by side, and with large text the line can break between the number and its word. Give the places a line of their own. [app, web] (`ExportFacesRow`, `ExportSheet.tsx`)
+
+## Faces list pictures (#219)
+
+- One blur whose frame throws (not just missing) ends the pass, so the blurs after it get no picture either: catch per blur, and log the blurs still missing after the last try. [app] (`FaceThumbs.load`)
+- When the set of blurs changes, all pictures are read again and the first pass replaces those already shown: keep the old ones until there are new. [app] (`FacesList.kt`)
+- The wait between the tries is a `Thread.sleep` (up to 1.6 s on an IO thread after the list was left): a suspending `delay` would end at once, with tests for leaving during the wait. [app] (`FaceThumbs.withRetries`)
