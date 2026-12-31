@@ -232,7 +232,10 @@ private fun IdentityOffer(downloads: ModelDownloads, update: Boolean) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(AppIcons.Person, null, Modifier.size(22.dp), tint = Feature.FACES.tint) }
         Column(Modifier.weight(1f)) {
             Text(t("מזג פנים של אותו אדם"), style = MaterialTheme.typography.titleSmall)
-            Text(t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו."), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            // A model that is too old says so: "one-time" would be untrue of a second download.
+            val about = if (update) t("המודל במכשיר ישן מדי לגרסה הזו של ONIT") + ". " + t("ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
+                else t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
+            Text(about, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             if (offline) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, color = colors.error)
             if (under) button()
         }
@@ -299,26 +302,27 @@ private fun DetectionCard(ctrl: EditorController, addBlur: (@Composable () -> Un
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            addBlur?.invoke()
         }
         // Never without the whole pack of the detection chosen (selfie mode: its own): the "download to use" card first.
         val pack = if (ctrl.session.settings.detect == com.elad.faceblur.analysis.DetectMode.SELFIE) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
         ModelCard(pack)
         var how by rememberSaveable { mutableStateOf(false) }
         val s = ctrl.session.settings
+        // The choice's own warning stays in view with the settings folded.
+        if (!how && s.fast) FastDetectionWarning()
+        if (!how && s.selfie) SelfieDetectionWarning()
+        // The main button right under the words: in view on a half-open sheet. Adding by hand and the settings come after it.
+        PanelPrimary(t("זהה פנים"), ctrl::findFaces, Modifier.testTag(Tags.FIND_FACES), enabled = ctrl.segmentProgress == null)
+        if (addBlur != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { addBlur() }
+        if (ctrl.session.faceBlurPending) {
+            PanelQuiet(t("בלי טשטוש פנים"), ctrl::dropFaceBlur, Modifier.testTag(Tags.DROP_BLUR))
+        }
         Fold(t("זיהוי"), how, { how = !how }, Modifier.testTag(Tags.BLUR_SETTINGS), value = detectionSummary(s.detect, s.sensitivity), icon = AppIcons.Face, tint = Feature.FACES.tint) {
             DetectionControls(
                 s.detect, s.sensitivity,
                 onDetect = { ctrl.chooseDetection(it, ctrl.session.settings.sensitivity) },
                 onSensitivity = { ctrl.chooseDetection(ctrl.session.settings.detect, it) },
             )
-        }
-        // The choice's own warning stays in view with the settings folded.
-        if (!how && s.fast) FastDetectionWarning()
-        if (!how && s.selfie) SelfieDetectionWarning()
-        PanelPrimary(t("זהה פנים"), ctrl::findFaces, Modifier.testTag(Tags.FIND_FACES), enabled = ctrl.segmentProgress == null)
-        if (ctrl.session.faceBlurPending) {
-            PanelQuiet(t("בלי טשטוש פנים"), ctrl::dropFaceBlur, Modifier.testTag(Tags.DROP_BLUR))
         }
     }
 }

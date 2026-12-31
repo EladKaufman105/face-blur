@@ -1,5 +1,6 @@
 // The controls the menus share (ui/controls.tsx): segments are one row and become chips when a name does not fit; a switch row
-// is one switch, pressed anywhere on it; the watermark's number is how transparent it is (the stored opacity is unchanged).
+// is one switch, pressed anywhere on it; the watermark's number is how transparent it is (the stored opacity is unchanged); on a
+// phone, "find faces" is in view when Faces opens.
 // Run: node tests/controls.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
@@ -70,7 +71,28 @@ const fail = (m) => { throw new Error('FAIL ' + m) }
     await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.endsWith('watermark') && Math.abs(JSON.parse(localStorage.getItem(k)).opacity - 0.2) < 1e-6))
       .catch(() => fail('the stored opacity is not 0.2 after 80% transparency'))
     await p.screenshot({ path: `${out}/2_watermark.png` })
-    console.log('ok: segments fall back to chips, a switch row is one switch, the watermark number is transparency')
+    // ---- Faces before a search, on a phone's tool sheet: "find faces" is right after the words and in view; "add blur" comes after it
+    const phone = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'he-IL' })
+    const q = await phone.newPage()
+    q.on('pageerror', (e) => fail('page error: ' + e.message))
+    await q.goto(url.replace(/&sheet=\d/, '') + '&sheet=1')
+    await q.waitForTimeout(800)
+    await F.openEditor(q, video)
+    await F.openFaces(q)
+    for (const [w, h] of [[390, 844], [360, 640]]) {
+      await q.setViewportSize({ width: w, height: h })
+      await q.waitForTimeout(700)
+      const g = await q.evaluate(() => {
+        const r = (s) => document.querySelector(s).getBoundingClientRect()
+        return { words: r('.detect-card .mcard').bottom, find: r('.detect-faces'), add: r('.detect-card .add-blur').top, more: r('.detect-opts').top, panel: r('.panel-body'), vh: innerHeight }
+      })
+      const tag = `${w}x${h}: ` + JSON.stringify(g)
+      if (g.find.top - g.words > 16) fail('"find faces" is not right after the words ' + tag)
+      if (g.add < g.find.bottom || g.more < g.add) fail('"add blur" and the settings come after "find faces" ' + tag)
+      if (h === 844 && g.find.bottom > Math.min(g.panel.bottom, g.vh)) fail('"find faces" is out of view on a half-open sheet ' + tag)
+      await q.screenshot({ path: `${out}/3_faces_${w}.png` })
+    }
+    console.log('ok: segments fall back to chips, a switch row is one switch, the watermark number is transparency, "find faces" is in view')
   } finally {
     await b.close()
   }

@@ -361,7 +361,7 @@ const EN: Record<string, string> = {
   'קו מתאר': 'Outline',
   'רקע': 'Box',
   'רקע\u200E': 'Background',
-  'שקיפות': 'Opacity',
+  'שקיפות': 'Transparency',
   'ווש': 'Whoosh',
   'ווש מהיר': 'Swoosh',
   'וויפ': 'Whip',

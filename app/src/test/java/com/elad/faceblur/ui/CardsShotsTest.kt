@@ -1,6 +1,27 @@
 package com.elad.faceblur.ui
 
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.elad.faceblur.MainViewModel
+import com.elad.faceblur.batch.Batch
+import com.elad.faceblur.batch.BatchItem
+import com.elad.faceblur.batch.ItemStatus
+import com.elad.faceblur.models.ModelDownloads
+import com.elad.faceblur.models.ModelStore
+import com.elad.faceblur.models.PackId
+import java.io.RandomAccessFile
+import org.junit.Assert.assertTrue
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -55,12 +76,16 @@ class CardsShotsTest {
     private val out = File("build/shots").also { it.mkdirs() }
     private val info = VideoInfo(Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
 
-    @After fun reset() { I18n.lang = Lang.HE }
+    @After fun reset() {
+        I18n.lang = Lang.HE
+        ModelDownloads.resetForTest()
+        ModelStore.resetForTest()
+    }
 
-    private fun controller(): EditorController {
-        val tracks = (0..2).map { k -> TreeMap<Int, FaceBox>().apply { for (f in 0..120) put(f, FaceBox(0.2f + 0.3f * k, 0.4f, 0.15f, 0.1f)) } }
+    private fun controller(searched: Boolean = true): EditorController {
+        val tracks = (0 until if (searched) 3 else 0).map { k -> TreeMap<Int, FaceBox>().apply { for (f in 0..120) put(f, FaceBox(0.2f + 0.3f * k, 0.4f, 0.15f, 0.1f)) } }
         val analysis = AnalysisResult(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(600), emptyMap(), tracks, 1080, 1920, 0, 30f, null)
-        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0)
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0, subtitlesOnly = !searched)
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         return EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), context, ModelManager(context))
     }
@@ -135,6 +160,80 @@ class CardsShotsTest {
     @Test fun sound() {
         val ctrl = controller()
         shot("14-sound") { VoicePanel(ctrl) }
+    }
+
+    /** The face pack as installed (sparse files of the right sizes): the usual state, with no download card in the menu. */
+    private fun installFaces() {
+        ModelDownloads.resetForTest()
+        ModelStore.resetForTest()
+        val store = ModelStore.get(ApplicationProvider.getApplicationContext())
+        store.dir.mkdirs()
+        for (f in store.registry[PackId.FACES].files) RandomAccessFile(File(store.dir, f.name), "rw").use { it.setLength(f.size) }
+        assertTrue(store.markInstalled(PackId.FACES))
+    }
+
+    private fun assertWhole(tag: String) {
+        val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
+        val shown = node.boundsInRoot
+        assertTrue("$tag is cut: $shown of ${node.size}", shown.height >= node.size.height - 1)
+        assertTrue("$tag is below the screen: $shown", shown.bottom <= rule.onRoot().fetchSemanticsNode().size.height + 1)
+    }
+
+    /** Faces with nothing searched yet, in the phone's tool sheet as it opens: "find faces" is there without scrolling. */
+    private fun notSearched(name: String, width: Int, height: Int, snap: SheetSnap) {
+        installFaces()
+        val ctrl = controller(searched = false)
+        shot(name) {
+            Column(Modifier.size(width.dp, height.dp)) {
+                Box(Modifier.height(24.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    PhoneSheetLayout(
+                        state = SheetState(snap),
+                        keyboard = false,
+                        topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                        video = { m -> Box(m.background(Color.Black)) },
+                        transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                        timeline = { _, _ -> Box(Modifier.fillMaxSize()) },
+                        alert = {},
+                        groups = { SheetGroupRow(ToolGroup.FACES, emptySet()) {} },
+                        body = {
+                            CompositionLocalProvider(LocalSheetPanel provides true) { BlurPanel(ctrl, busy = false) {} }
+                        },
+                    )
+                }
+                Box(Modifier.height(24.dp))
+            }
+        }
+        assertWhole(Tags.FIND_FACES)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun findFacesIsInViewOnAHalfOpenSheet() = notSearched("15-not-searched", 390, 844, SheetSnap.HALF)
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun findFacesIsInViewOnASmallPhone() = notSearched("16-not-searched-small", 360, 640, SheetSnap.FULL)
+
+    /** A template that needs a model that is missing: the button is off, and the model's card says why without scrolling. */
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun templateMissingModelIsInView() {
+        val rows = BuiltInTemplates.all.map(::templateRow)
+        shot("17-template-missing") { TemplateSheetContent(rows, rows.first().id, {}, listOf(PackId.FACES), {}, {}, {}) }
+        assertWhole(Tags.modelCard(PackId.FACES))
+    }
+
+    /** A finished batch: the video that needs a look has its red "check" button. */
+    @Test fun batchNeedsCheck() {
+        val items = listOf(ItemStatus.NO_FACES, ItemStatus.SAVED).mapIndexed { i, st ->
+            BatchItem(i, Uri.EMPTY, "walk$i.mp4", 10_000, null).apply { status = st; projectId = "p$i" }
+        }
+        val batch = Batch(items, com.elad.faceblur.template.TemplateSettings(), "ONIT").apply { finished = true }
+        val vm = MainViewModel(ApplicationProvider.getApplicationContext())
+        shot("18-batch-check") {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { BatchRunContent(vm, batch) }
+        }
     }
 
     /** A padding stored from another slider's range never reads as under 0% or over 100%. */

@@ -364,14 +364,18 @@ internal fun OptionDivider() = HorizontalDivider(color = MaterialTheme.colorSche
 
 /** A button beside something (a value, a title): 40 dp drawn, 48 to touch, with a thin outline. */
 @Composable
-internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+internal fun SmallButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
+    /** Its outline and words in this color: something here needs the person (a video to check). */
+    accent: Color? = null,
+) {
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = PanelCorners,
-        border = BorderStroke(1.dp, colors.outline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh, contentColor = colors.onSurface),
+        border = BorderStroke(if (accent != null) 1.5.dp else 1.dp, accent ?: colors.outline),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh, contentColor = accent ?: colors.onSurface),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.XS),
         modifier = modifier.heightIn(min = 40.dp),
     ) {

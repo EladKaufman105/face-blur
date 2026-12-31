@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Edit
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -327,7 +329,7 @@ private fun BatchRow(vm: MainViewModel, batch: Batch, item: BatchItem) {
                     // Opening a video in the editor waits for the batch: both use the same temp files and models.
                     batch.finished && item.projectId != null && status != ItemStatus.SKIPPED -> {
                         if (item.needsCheck) {
-                            PanelButton(t("בדיקה"), { vm.checkBatchItem(item) }, danger = true)
+                            SmallButton(t("בדיקה"), { vm.checkBatchItem(item) }, Modifier.heightIn(min = MinTouch), icon = Icons.Filled.Edit, accent = MaterialTheme.colorScheme.error)
                         } else {
                             SmallButton(t("בדיקה"), { vm.checkBatchItem(item) })
                         }

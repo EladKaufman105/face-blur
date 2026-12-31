@@ -2539,11 +2539,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               </>
             ) : (
               <>
+                <div class="mcard"><div class="mblock"><p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p></div></div>
+                {/* The main button right under the words: in view on a half-open sheet. Adding by hand and the settings come after it. */}
+                <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
+                {!analyzed && tracks.length === 0 && addBlurBtn}
+                {/* Blur was asked for and never finished: a deliberate way to go on without it (the app's same button). */}
+                {blurWanted && <button type="button" class="btn ghost drop-blur" style="width:100%" onClick={() => { setBlurWanted(false); setDetFail(null) }}>{t('בלי טשטוש פנים')}</button>}
                 <div class="mcard">
-                  <div class="mblock">
-                    <p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
-                    {!analyzed && tracks.length === 0 && addBlurBtn}
-                  </div>
                   <div class="mblock">
                     <details class="more detect-opts">
                       <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
@@ -2551,9 +2553,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                     </details>
                   </div>
                 </div>
-                <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
-                {/* Blur was asked for and never finished: a deliberate way to go on without it (the app's same button). */}
-                {blurWanted && <button type="button" class="btn ghost drop-blur" style="width:100%" onClick={() => { setBlurWanted(false); setDetFail(null) }}>{t('בלי טשטוש פנים')}</button>}
               </>
             )}
           </section>
@@ -2997,7 +2996,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [notYetNow, notYetThen] = t('הפנים עוד לא טושטשו · הטשטוש יופיע בסיום').split(' · ')
   const notYetLabel = <div class="not-yet" role="status">{notYetNow}<span class="more"> · {notYetThen}</span>{playLocked && !playing && <small id="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</small>}</div>
   const safeBar = safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />
-  const addHint = adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>
+  const addHint = adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}<small>{t('לכל מה שלא נמצא, גם לוחית רישוי')}</small></div>
   // (The app's toast, a model ready or failed, over the full-screen preview too: the page's own is outside the full-screen element.)
   const messages = <>{notice && <div class="toast" role="status">{notice}</div>}{fullOpen.value && <ModelToast />}</>
   const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>

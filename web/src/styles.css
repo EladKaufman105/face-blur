@@ -1952,6 +1952,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 @container notes (max-height: 159px) {
   .notes > .not-yet { font-size: 11px; padding: 1px 8px; }
   .notes > .not-yet .more { display: none; }
+  .notes > .screen-hint small { display: none; }
 }
 @container notes (max-height: 99px) {
   .notes > * + *, .notes > :first-child { margin-top: 0; }

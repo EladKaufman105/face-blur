@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,7 +93,13 @@ internal fun TemplateSheetContent(
             PanelActions {
                 ActionItem(Icons.Filled.Add, t("שמור את ההגדרות כתבנית"), onSave, Modifier.testTag(Tags.TEMPLATE_SAVE), opens = true)
             }
-            for (id in missing) ModelCard(id)
+        }
+        // A model the chosen one needs is why the button is off: its card is here, in view above it (scrolling by itself if tall).
+        if (missing.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) { for (id in missing) ModelCard(id) }
         }
         if (rows.any { it.id == selected && it.blurs }) {
             Text(t("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."), style = MaterialTheme.typography.bodyMedium)

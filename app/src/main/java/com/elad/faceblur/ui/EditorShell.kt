@@ -67,6 +67,9 @@ import com.elad.faceblur.pipeline.ExportOptions
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/** What to do in the "add a blur" mode, and what it is for (also something that is not a face). */
+internal fun addBlurHint() = t("הקש על הפנים שצריך לטשטש") + "\n" + t("לכל מה שלא נמצא, גם לוחית רישוי")
+
 /**
  * Messages, and the progress of work that runs in the background (following a face, making
  * subtitles): off the faces, at the video's bottom edge. Never on the timeline.
@@ -79,7 +82,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         if (ctrl.addMode) {
-            Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
+            Banner(addBlurHint(), action = t("ביטול")) { ctrl.addMode = false }
         }
         if (ctrl.timesRefused) {
             val msg = timesRefusedText()
