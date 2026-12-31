@@ -1006,4 +1006,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - The export sheet, its faces line and the name "Balanced" are not in the iOS app yet. [ios] — port them; the faces line says only whether the blur is on, as the app's and the web's.
 - The frame's shape changed in Picture does not reset a chosen smaller resolution, as the sheet's own shape chips did: the chips show "source" and the size stored is ignored when the frame has none that big. [app] [web] — reset it where the shape is chosen.
-
+- The export screen's faces line: "off for 1 · 2 places to check" puts two numbers side by side, and with large text the line can break between the number and its word. Give the places a line of their own. [app, web] (`ExportFacesRow`, `ExportSheet.tsx`)

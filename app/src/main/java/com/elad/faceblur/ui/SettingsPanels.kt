@@ -330,7 +330,8 @@ fun ExportSheetBody(
         var facesPx by remember { mutableIntStateOf(0) }
         val shownFaces = faces?.takeIf { !noBlur && !unsearched && !audioOnly }
         val extraPx = if (shownFaces != null) facesPx + with(LocalDensity.current) { Space.S.roundToPx() } else 0
-        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx - extraPx > room * FOOTER_SHARE
+        // With the line the footer still has to fit: the button is its last thing, and would be the one squeezed out.
+        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && (footerPx - extraPx > room * FOOTER_SHARE || footerPx > room * FOOTER_SHARE_WHOLE)
         val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
             if (!audioOnly) {
@@ -459,6 +460,9 @@ private fun ExportFacesRow(faces: ExportFaces, onClick: () -> Unit, modifier: Mo
 
 /** The share of the export sheet's height the pinned footer may take; with more, the whole sheet scrolls. */
 internal const val FOOTER_SHARE = 0.6f
+
+/** The same for the footer with the faces line in it. */
+private const val FOOTER_SHARE_WHOLE = 0.8f
 
 /** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
 internal fun maskWarnText(n: Int, export: Boolean): String = when {

@@ -22,6 +22,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
@@ -251,6 +253,33 @@ class ExportSheetFitTest {
         }
         rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performScrollTo().performClick()
         rule.onNodeWithTag(Tags.EXPORT_GO).performScrollTo().performClick()
+        assertEquals(1, went)
+    }
+
+    /** In a very short window the longest faces line can fill the footer by itself: the button keeps its height and is reached. */
+    @Test
+    fun theButtonIsNeverSqueezedByTheFacesLine() {
+        var height by mutableStateOf(640.dp)
+        var went = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                EditorTheme {
+                    ExportSheetBody(
+                        video, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = true, action = "Export",
+                        audioOnly = false, onAudioOnly = {}, noBlur = false, bleeped = 12, bleepShown = true, onOpenBleeps = {},
+                        faces = ExportFaces(24, 11, holes = 12), modifier = Modifier.height(height),
+                    )
+                }
+            }
+        }
+        for (h in 640 downTo 240 step 40) {
+            height = h.dp
+            rule.waitForIdle()
+            val scrolls = runCatching { rule.onNodeWithTag(Tags.EXPORT_GO).performScrollTo() }.isSuccess
+            val go = rule.onNodeWithTag(Tags.EXPORT_GO).assertIsDisplayed().getBoundsInRoot()
+            assertTrue("at $h dp (scrolls: $scrolls) the button is ${go.bottom - go.top} tall and ends at ${go.bottom}", go.bottom - go.top >= 48.dp && go.bottom <= h.dp)
+        }
+        rule.onNodeWithTag(Tags.EXPORT_GO).performClick()
         assertEquals(1, went)
     }
 }
