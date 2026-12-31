@@ -160,7 +160,7 @@ private fun <T> SegmentTrack(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = nameStyle, color = if (sel) colors.onSurface else colors.onSurfaceVariant)
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = dirStyle(nameStyle), color = if (sel) colors.onSurface else colors.onSurfaceVariant)
                         if (under != null) {
                             Text(under(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = underStyle, color = colors.onSurfaceVariant, modifier = Modifier.testTag("export.optionSize"))
                         }
@@ -225,7 +225,7 @@ private fun Chip(label: String, on: Boolean, role: Role, onClick: () -> Unit, ti
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val color = if (on) colors.onSurface else colors.onSurfaceVariant
-                Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp), fontWeight = FontWeight.Bold, color = color, textAlign = TextAlign.Center)
+                Text(label, style = dirStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp)), fontWeight = FontWeight.Bold, color = color, textAlign = TextAlign.Center)
                 if (under != null) {
                     Text(under, style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 16.sp).tnum(), color = colors.onSurfaceVariant, modifier = Modifier.testTag("export.optionSize"))
                 }
@@ -326,8 +326,8 @@ internal fun SwitchRow(
             Spacer(Modifier.width(Space.M))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface.copy(alpha = alpha))
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant.copy(alpha = alpha))
+            Text(title, style = dirStyle(MaterialTheme.typography.titleSmall), color = colors.onSurface.copy(alpha = alpha))
+            if (subtitle != null) Text(subtitle, style = dirStyle(MaterialTheme.typography.bodySmall), color = colors.onSurfaceVariant.copy(alpha = alpha))
         }
         Spacer(Modifier.width(Space.M))
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
@@ -372,7 +372,7 @@ internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier =
             Icon(icon, null, Modifier.size(18.dp))
             Spacer(Modifier.width(Space.XS))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), textAlign = TextAlign.Center)
+        Text(text, style = dirStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)), textAlign = TextAlign.Center)
     }
 }
 

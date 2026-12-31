@@ -11,10 +11,10 @@ import { ModelsRow } from './Models'
 import { BETA } from '../lib/channel'
 import { BetaAboutRows, ImportFromRelease } from './Beta'
 import { tapCounter } from '../lib/egg-taps'
+import { VERSION_LABEL } from '../lib/version'
 import './home-en'
 import { fitSeg } from './controls'
 
-declare const __BUILD__: string
 
 export const RELEASES = 'https://github.com/EladKaufman105/face-blur/releases/latest'
 
@@ -175,8 +175,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
               </a>
               <div class="settings-row about-version" onClick={versionTap}>
                 <span class="row-ic"><InfoIcon size={24} /></span>
-                <span class="grow"><strong>{t('גרסת ווב')}</strong></span>
-                <bdi dir="ltr" class="num muted">2.0 ({__BUILD__})</bdi>
+                <span class="grow"><strong>{t('גרסה')}</strong></span>
+                <bdi dir="ltr" class="num muted">{VERSION_LABEL}</bdi>
               </div>
             </div>
           </section>

@@ -2300,7 +2300,9 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .templates-body .tpl-item > .row { flex-wrap: wrap; }
 .templates-body .tpl-item-info { flex: 1 1 8em; min-width: 0; }
 .templates-body .tpl-item-name { white-space: normal; overflow-wrap: anywhere; }
-.templates-body .tpl-acts { margin-inline-start: auto; }
+.templates-body .tpl-acts { margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; }
+.templates-body .tpl-acts .small-btn { min-height: 48px; }
+.templates-body .tpl-new { border-radius: var(--radius-card); }
 .mc .btn.tonal { border: 1px solid var(--outline); }
 .set-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 10px 12px 12px; }
 .set-block h4 { margin: 0; font: var(--text-label); }

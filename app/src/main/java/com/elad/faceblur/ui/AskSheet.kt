@@ -121,8 +121,8 @@ internal fun ColumnScope.AskBody(
         verticalArrangement = Arrangement.spacedBy(Space.L),
     ) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            if (title != null) Text(title, style = AppType.Title, modifier = Modifier.semantics { heading() })
-            if (text != null) Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (title != null) Text(title, style = dirStyle(AppType.Title), modifier = Modifier.semantics { heading() })
+            if (text != null) Text(text, style = dirStyle(MaterialTheme.typography.bodyMedium), color = MaterialTheme.colorScheme.onSurfaceVariant)
             content?.invoke(this)
         }
         Answers {
@@ -148,7 +148,7 @@ private fun AnswerButton(a: Answer, onClick: () -> Unit, filled: Boolean = false
         shape = PanelCorners,
         colors = if (red) ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError) else ButtonDefaults.buttonColors(),
         modifier = tag.heightIn(min = MinTouch),
-    ) { Text(a.text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
+    ) { Text(a.text, style = dirStyle(MaterialTheme.typography.titleSmall), textAlign = TextAlign.Center) }
 }
 
 /**
@@ -184,7 +184,7 @@ private fun Answers(content: @Composable () -> Unit) {
 internal fun SheetHeader(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("חזרה")) }
-        Text(title, style = AppType.Title, modifier = Modifier.weight(1f).semantics { heading() })
+        Text(title, style = dirStyle(AppType.Title), modifier = Modifier.weight(1f).semantics { heading() })
         IconButton(onClick = onClose, modifier = Modifier.testTag(Tags.SHEET_CLOSE)) { Icon(Icons.Filled.Close, t("סגור")) }
     }
 }

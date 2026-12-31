@@ -327,9 +327,9 @@ export function TemplatesManager() {
           </div>
           <div class="tpl-acts">
             <button class="icon-btn tpl-edit" aria-label={`${t('עריכה')}: ${templateLabel(tp)}`} title={t('עריכה')} onClick={() => setEditing(tp)}><EditIcon size={20} /></button>
-            <button class="btn ghost small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
-            {!tp.builtIn && <button class="btn ghost small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
-            {edited && <button class="btn ghost small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
+            <button class="btn tonal small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
+            {!tp.builtIn && <button class="btn tonal small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
+            {edited && <button class="btn tonal small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
             {!tp.builtIn && <button class="icon-btn danger tpl-del" aria-label={`${t('מחק')}: ${tp.name}`} title={t('מחק')} onClick={() => setDeleting(deleting === tp.id ? null : tp.id)}><DeleteIcon size={20} /></button>}
           </div>
         </div>

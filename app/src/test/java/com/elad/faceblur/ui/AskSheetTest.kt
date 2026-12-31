@@ -2,6 +2,7 @@ package com.elad.faceblur.ui
 
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,7 +56,7 @@ class AskSheetTest {
     @Composable
     private fun Themed(theme: ThemeMode, content: @Composable () -> Unit) {
         FaceBlurTheme(theme) {
-            CompositionLocalProvider(LocalLayoutDirection provides if (I18n.lang == Lang.RU) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+            CompositionLocalProvider(LocalLayoutDirection provides if (I18n.lang.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 Box(Modifier) { content() }
             }
         }
@@ -149,6 +152,53 @@ class AskSheetTest {
         rule.onNodeWithText(t("שמור")).assertIsNotEnabled()
         rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0-0-0-0-0-0-d-ask-ru-three.png")
     }
+
+    /**
+     * The words run the way the app does, not the phone (here a left-to-right one): a button's label that mixes Hebrew or Arabic with
+     * "Wi-Fi" once ran left to right in the question's sheet.
+     */
+    private fun wordsRunTheAppsWay(lang: Lang) {
+        I18n.lang = lang
+        val way = if (lang.rtl) ResolvedTextDirection.Rtl else ResolvedTextDirection.Ltr
+        val title = t("להוריד בחבילת הגלישה?")
+        val text = t("ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.").format(modelSize(30_600_000L))
+        val wait = t("חכה ל-Wi-Fi")
+        val now = t("הורד עכשיו")
+        rule.setContent {
+            Themed(ThemeMode.DARK) {
+                Column {
+                    PanelButton(t("רק Wi-Fi"), {})
+                    SmallButton(t("ממתין ל-Wi-Fi"), {})
+                    ActionItem(null, t("כל הורדה מחכה ל-Wi-Fi."), {})
+                }
+                AskSheet(title, onDismiss = {}, leave = Answer(wait) {}, go = Answer(now) {}, text = text)
+            }
+        }
+        rule.waitForIdle()
+        for (words in listOf(title, text, wait, now, t("רק Wi-Fi"), t("ממתין ל-Wi-Fi"), t("כל הורדה מחכה ל-Wi-Fi."))) {
+            val laid = laidOut(words)
+            assertEquals(words, way, laid.getParagraphDirection(0))
+        }
+        // And what is seen: in a right-to-left label the Latin word, said last, is to the left of the first one.
+        if (lang.rtl) {
+            val laid = laidOut(wait)
+            assertTrue(laid.getBoundingBox(wait.indexOf('W')).left < laid.getBoundingBox(0).left)
+        }
+    }
+
+    private fun laidOut(words: String): TextLayoutResult {
+        val out = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(words, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(out) }
+        return out.single()
+    }
+
+    @Test fun hebrewRunsRightToLeft() = wordsRunTheAppsWay(Lang.HE)
+
+    @Test fun arabicRunsRightToLeft() = wordsRunTheAppsWay(Lang.AR)
+
+    @Test fun englishRunsLeftToRight() = wordsRunTheAppsWay(Lang.EN)
+
+    @Test fun russianRunsLeftToRight() = wordsRunTheAppsWay(Lang.RU)
 
     @Test
     fun aMessageHasOneButton() {
