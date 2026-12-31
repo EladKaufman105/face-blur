@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -83,61 +84,65 @@ private fun SfxTab(ctrl: EditorController) {
     val sounds = if (category == SfxCategory.MINE) mine else SfxLibrary.builtins.filter { it.category == category }
     Column(Modifier.fillMaxWidth().then(panelBody())) {
         // The categories wrap (no sideways scroller inside the sheet's page).
-        ChoiceChips(SfxCategory.entries.map { it to t(it.label) }, category, { category = it }, Modifier.padding(horizontal = Space.L))
+        MenuCard(Modifier.padding(horizontal = Space.L)) {
+            ChoiceChips(SfxCategory.entries.map { it to t(it.label) }, category, { category = it })
+        }
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.L, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = Space.L, vertical = Space.S),
         ) {
-            Text(
-                if (category == SfxCategory.MINE && mine.isEmpty()) t("כאן יופיעו צלילים שתייבא מהטלפון (עד 20 שניות כל אחד).")
-                else t("הקש על צליל כדי להוסיף אותו במיקום הנוכחי. ▶ כדי לשמוע."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (snd in sounds) {
-                    Surface(
-                        onClick = { ctrl.addSfx(snd.id) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
-                            IconButton(onClick = { SfxPlayer.play(context, snd.id) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Filled.PlayArrow, t("השמע"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(t(snd.name), style = MaterialTheme.typography.labelLarge)
-                            if (!snd.builtin) {
-                                IconButton(onClick = { SfxLibrary.delete(context, snd.id); userVersion++ }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Filled.Close, t("מחק"), Modifier.size(14.dp))
+            MenuCard {
+                Text(
+                    if (category == SfxCategory.MINE && mine.isEmpty()) t("כאן יופיעו צלילים שתייבא מהטלפון (עד 20 שניות כל אחד).")
+                    else t("הקש על צליל כדי להוסיף אותו במיקום הנוכחי. ▶ כדי לשמוע."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (snd in sounds) {
+                        Surface(
+                            onClick = { ctrl.addSfx(snd.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = raisedColor,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
+                                IconButton(onClick = { SfxPlayer.play(context, snd.id) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Filled.PlayArrow, t("השמע"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                }
+                                Text(t(snd.name), style = MaterialTheme.typography.labelLarge)
+                                if (!snd.builtin) {
+                                    IconButton(onClick = { SfxLibrary.delete(context, snd.id); userVersion++ }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Filled.Close, t("מחק"), Modifier.size(14.dp))
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (category == SfxCategory.MINE) Surface(
-                    onClick = { if (!importing) picker.launch(arrayOf("audio/*")) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (importing) t("מייבא…") else t("ייבוא צליל"), style = MaterialTheme.typography.labelLarge)
+                    if (category == SfxCategory.MINE) Surface(
+                        onClick = { if (!importing) picker.launch(arrayOf("audio/*")) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (importing) t("מייבא…") else t("ייבוא צליל"), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
-            }
-            val n = ctrl.model.sfx.size
-            if (n > 0) {
-                Text(
-                    if (n == 1) t("צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.")
-                    else t("%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.").format(n),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                val n = ctrl.model.sfx.size
+                if (n > 0) {
+                    Text(
+                        if (n == 1) t("צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.")
+                        else t("%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.").format(n),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }
@@ -176,7 +181,7 @@ private fun SoundBody(content: @Composable ColumnScope.() -> Unit) {
             .then(panelBody())
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Space.L, vertical = Space.S),
-        verticalArrangement = Arrangement.spacedBy(Space.M),
+        verticalArrangement = Arrangement.spacedBy(Space.S),
         content = content,
     )
 }
@@ -192,29 +197,37 @@ internal fun CleanupTab(
     onEnhance: (Boolean) -> Unit,
     onLoud: (Boolean) -> Unit,
 ) {
-    Text(t("הסרת רעשי רקע"), style = MaterialTheme.typography.titleSmall)
-    Text(t("מזגן, רוח, תנועה, זמזום. נשמע מיד בנגן."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), denoise, onDenoise)
-    SwitchRow(t("שיפור קול"), enhance, t("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"), onChange = onEnhance)
-    SwitchRow(
-        t("עוצמה לרשתות"),
-        loud,
-        if (measuring) t("מודד את העוצמה…")
-        else if (loud) t("מיושר לעוצמה של הרשתות (%s), בלי עיוות").format(ltr("%+.1f dB".format(gainDb)))
-        else t("כמו שטיקטוק, אינסטגרם ויוטיוב מצפים"),
-        enabled = !measuring,
-        onChange = onLoud,
-    )
+    PanelActions {
+        CardBlock {
+            Text(t("הסרת רעשי רקע"), style = MaterialTheme.typography.titleSmall)
+            Text(t("מזגן, רוח, תנועה, זמזום. נשמע מיד בנגן."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), denoise, onDenoise)
+        }
+        CardBlock { SwitchRow(t("שיפור קול"), enhance, t("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"), onChange = onEnhance) }
+        CardBlock {
+            SwitchRow(
+                t("עוצמה לרשתות"),
+                loud,
+                if (measuring) t("מודד את העוצמה…")
+                else if (loud) t("מיושר לעוצמה של הרשתות (%s), בלי עיוות").format(ltr("%+.1f dB".format(gainDb)))
+                else t("כמו שטיקטוק, אינסטגרם ויוטיוב מצפים"),
+                enabled = !measuring,
+                onChange = onLoud,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VoiceTab(voice: VoiceFx, onVoice: (VoiceFx) -> Unit) {
-    Caption(t("שינוי קול"))
-    ChoiceChips(VoiceFx.entries.map { it to voiceLabel(it) }, voice, onVoice)
-    Text(
-        t("שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה."),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    MenuCard {
+        Caption(t("שינוי קול"))
+        ChoiceChips(VoiceFx.entries.map { it to voiceLabel(it) }, voice, onVoice)
+        Text(
+            t("שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

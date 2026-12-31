@@ -4,7 +4,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -43,13 +52,17 @@ internal fun Fold(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     value: String? = null,
+    /** The row's mark, in the group's color. */
+    icon: ImageVector? = null,
+    tint: Color = MaterialTheme.colorScheme.primary,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.STATE), label = "fold")
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth(),
+        border = if (MaterialTheme.colorScheme.isLight) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        modifier = modifier.fillMaxWidth().testTag(Tags.MENU_CARD),
     ) {
         Column {
             Row(
@@ -60,11 +73,15 @@ internal fun Fold(
                         heading()
                         if (open) collapse { onToggle(); true } else expand { onToggle(); true }
                     }
-                    .heightIn(min = MinTouch)
+                    .heightIn(min = 52.dp)
                     .padding(horizontal = Space.M, vertical = Space.S),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
             ) {
+                if (icon != null) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
+                    Spacer(Modifier.width(Space.XS))
+                }
                 // The name is measured first and is never crushed; a long value takes what is left and ends in "…".
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -74,11 +91,16 @@ internal fun Fold(
                 Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AnimatedVisibility(open, enter = FoldIn, exit = FoldOut) {
-                Column(
-                    Modifier.fillMaxWidth().padding(start = Space.M, end = Space.M, bottom = Space.M),
-                    verticalArrangement = Arrangement.spacedBy(Space.M),
-                    content = content,
-                )
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    CompositionLocalProvider(LocalOnCard provides true) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = Space.M, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(Space.M),
+                            content = content,
+                        )
+                    }
+                }
             }
         }
     }

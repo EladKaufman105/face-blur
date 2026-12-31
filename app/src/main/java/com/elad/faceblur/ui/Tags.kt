@@ -152,6 +152,8 @@ object Tags {
     const val TEMPLATE_EDITOR_NAME = "templateEditor.name"
     const val TEMPLATE_NEW = "templates.new"
     const val ADD_BLUR = "tool.addBlur"
+    /** Every card of a menu (the panels' margin check reads it). */
+    const val MENU_CARD = "menu.card"
     const val PANEL_CLOSE = "panel.close"
     const val PANEL_DONE = "panel.done"
     const val SUB_FINE = "subs.fine"

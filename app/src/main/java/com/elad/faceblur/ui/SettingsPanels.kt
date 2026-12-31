@@ -188,15 +188,14 @@ fun ExportOptionsPanel(
     val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
     val short = minOf(fullW, fullH)
     val sizes = ExportOptions.resolutionChoices(info, options.aspect)
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+    // A card for the picture's shape, one for the file's size, one for its coding, and the watermark's.
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
             Caption(t("רזולוציה"))
             ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${short}p"))) + sizes.map { it to ltr("${it}p") },
                 if (options.shortSide in sizes) options.shortSide else 0,
             ) { onChange(options.copy(shortSide = it)) }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("פורמט"))
             Segments(
                 listOf(
@@ -215,15 +214,13 @@ fun ExportOptionsPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קצב פריימים"))
             ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${info.fps.roundToInt()} fps"))) + ExportOptions.fpsChoices(info).map { it to ltr("$it fps") },
                 if (options.fps in ExportOptions.fpsChoices(info)) options.fps else 0,
             ) { onChange(options.copy(fps = it)) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
             Caption(t("איכות וגודל קובץ"))
             val estimates = options.qualityEstimates(info, durationMs)
             Segments(
@@ -249,7 +246,7 @@ fun ExportOptionsPanel(
             }
             QualityNote(options.quality, options.qualityCase(info), chosen.sameAsOriginal)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
             Caption(t("קידוד"))
             Segments(
                 listOf(
@@ -271,7 +268,7 @@ fun ExportOptionsPanel(
         }
         if (onEditWatermark != null) {
             val wm = options.watermark
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            MenuCard { Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Caption(t("סימן מים"))
                     Text(
@@ -286,7 +283,7 @@ fun ExportOptionsPanel(
                     )
                 }
                 SmallButton(t("ערוך"), onEditWatermark)
-            }
+            } }
         } else Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("סימן מים"))
             if (options.watermark.enabled(LocalContext.current)) {
@@ -392,33 +389,35 @@ fun ExportSheetBody(
         val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx > room * FOOTER_SHARE
         val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
-            if (onAudioOnly != null) {
-                Segments(
-                    listOf(false to t("סרטון"), true to t("סאונד בלבד (MP3)")),
-                    audioOnly,
-                    onAudioOnly,
-                )
-            }
-            if (audioOnly) {
-                Text(
-                    t("הסאונד נשמר כקובץ MP3, עם אותן עריכות כמו בסרטון: שינוי קול, חיתוכים, ביפים, אפקטים וניקוי."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
-                if (hasSubs) {
-                    HorizontalDivider()
-                    SubtitleExportOptions(options, onChange, hasTranslation)
+            if (onAudioOnly != null || audioOnly) MenuCard {
+                if (onAudioOnly != null) {
+                    Segments(
+                        listOf(false to t("סרטון"), true to t("סאונד בלבד (MP3)")),
+                        audioOnly,
+                        onAudioOnly,
+                    )
+                }
+                if (audioOnly) {
+                    Text(
+                        t("הסאונד נשמר כקובץ MP3, עם אותן עריכות כמו בסרטון: שינוי קול, חיתוכים, ביפים, אפקטים וניקוי."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
+            if (!audioOnly) {
+                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
+                if (hasSubs) MenuCard { SubtitleExportOptions(options, onChange, hasTranslation) }
+            }
+            // Not the sheet's action: in the scroll, so the export button stays the last thing pinned.
+            if (onSaveTemplate != null) PanelActions { ActionItem(AppIcons.Template, t("שמור כתבנית"), onSaveTemplate) }
         }
         val footer: @Composable () -> Unit = {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .onSizeChanged { footerPx = it.height }
-                    .padding(horizontal = Space.XL)
+                    .padding(horizontal = Space.L)
                     .padding(top = Space.M, bottom = Space.S)
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(Space.S),
@@ -463,16 +462,13 @@ fun ExportSheetBody(
                 if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.
-                GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
-                if (onSaveTemplate != null) {
-                    SmallButton(t("שמור כתבנית"), onSaveTemplate, Modifier.fillMaxWidth())
-                }
+                PanelPrimary(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
             }
         }
         if (scrollsAll) {
             // A footer too tall to pin: the sheet scrolls as a whole, so the options are never squeezed out of view.
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = Space.XL).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L), content = optionsBody)
+                Column(Modifier.fillMaxWidth().padding(horizontal = Space.L).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S), content = optionsBody)
                 HorizontalDivider()
                 footer()
             }
@@ -483,9 +479,9 @@ fun ExportSheetBody(
                         .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Space.XL)
+                        .padding(horizontal = Space.L)
                         .padding(bottom = Space.M),
-                    verticalArrangement = Arrangement.spacedBy(Space.L),
+                    verticalArrangement = Arrangement.spacedBy(Space.S),
                     content = optionsBody,
                 )
                 HorizontalDivider()

@@ -1,0 +1,138 @@
+package com.elad.faceblur.ui
+
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.elad.faceblur.analysis.AnalysisResult
+import com.elad.faceblur.analysis.Box as FaceBox
+import com.elad.faceblur.edit.EditSession
+import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.effects.BlurMode
+import com.elad.faceblur.i18n.I18n
+import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.i18n.t
+import com.elad.faceblur.pipeline.ExportOptions
+import com.elad.faceblur.pipeline.Settings
+import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.pipeline.Watermark
+import com.elad.faceblur.prefs.ThemeMode
+import com.elad.faceblur.subs.ModelManager
+import com.elad.faceblur.template.BuiltInTemplates
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.util.TreeMap
+
+/** Pictures of the menus laid out as cards (CI prints them, ci/print-shots.py). */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
+class CardsShotsTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val out = File("build/shots").also { it.mkdirs() }
+    private val info = VideoInfo(Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
+
+    @After fun reset() { I18n.lang = Lang.HE }
+
+    private fun controller(): EditorController {
+        val tracks = (0..2).map { k -> TreeMap<Int, FaceBox>().apply { for (f in 0..120) put(f, FaceBox(0.2f + 0.3f * k, 0.4f, 0.15f, 0.1f)) } }
+        val analysis = AnalysisResult(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(600), emptyMap(), tracks, 1080, 1920, 0, 30f, null)
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0)
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        return EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), context, ModelManager(context))
+    }
+
+    private fun shot(name: String, lang: Lang = Lang.HE, light: Boolean = false, scale: Float = 1f, content: @Composable () -> Unit) {
+        I18n.lang = lang
+        val body: @Composable () -> Unit = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) { content() }
+        }
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                LocalDensity provides Density(LocalDensity.current.density, scale),
+                LocalSidePanel provides true,
+            ) {
+                if (light) FaceBlurTheme(ThemeMode.LIGHT) { body() } else EditorTheme { body() }
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage(File(out, "00-0-0-cards-$name.png").path)
+    }
+
+    private fun faces(name: String, lang: Lang = Lang.HE, light: Boolean = false, scale: Float = 1f) {
+        val ctrl = controller()
+        shot(name, lang, light, scale) { BlurPanel(ctrl, busy = false) {} }
+    }
+
+    @Test fun facesDark() = faces("01-faces")
+    @Test fun facesLight() = faces("02-faces-light", light = true)
+    @Test fun facesRussian() = faces("03-faces-ru", Lang.RU)
+    @Test fun facesLarge() = faces("04-faces-2x", scale = 2f)
+
+    private val mark = Watermark(text = "@walk")
+
+    @Test fun watermarkDark() = shot("05-watermark") { WatermarkPanel(mark, {}, {}) }
+    @Test fun watermarkRussian() = shot("06-watermark-ru", Lang.RU, scale = 1.3f) { WatermarkPanel(mark, {}, {}) }
+
+    private fun templates(name: String, lang: Lang, light: Boolean = false) = shot(name, lang, light) {
+        val rows = BuiltInTemplates.all.map(::templateRow)
+        TemplateSheetContent(rows, rows.first().id, {}, emptyList(), {}, {}, {})
+    }
+
+    @Test fun templateSheet() = templates("07-templates", Lang.HE)
+    @Test fun templateSheetLight() = templates("08-templates-ru-light", Lang.RU, light = true)
+
+    private fun export(name: String, lang: Lang, light: Boolean = false) = shot(name, lang, light) {
+        ExportSheetBody(
+            info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצא"),
+            onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = true,
+        )
+    }
+
+    @Test fun exportSheet() = export("09-export", Lang.HE)
+    @Test fun exportSheetLight() = export("10-export-ru-light", Lang.RU, light = true)
+
+    @Test fun properties() {
+        val ctrl = controller()
+        ctrl.select(ctrl.model.tracks.first().id)
+        shot("11-properties") { PropertiesPanel(ctrl, busy = false, com.elad.faceblur.subs.SubtitleStyle()) }
+    }
+
+    @Test fun cut() {
+        val ctrl = controller()
+        shot("12-cut") { CutPanel(ctrl) }
+    }
+
+    @Test fun background() {
+        val ctrl = controller()
+        shot("13-background") { BackgroundPanel(ctrl) }
+    }
+
+    @Test fun sound() {
+        val ctrl = controller()
+        shot("14-sound") { VoicePanel(ctrl) }
+    }
+}

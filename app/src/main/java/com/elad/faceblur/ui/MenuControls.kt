@@ -81,7 +81,7 @@ private val trackColor: Color
     @Composable get() = MaterialTheme.colorScheme.let { if (it.isLight) it.outlineVariant else it.background }
 
 /** The fill of the chosen segment or chip. */
-private val raisedColor: Color
+internal val raisedColor: Color
     @Composable get() = MaterialTheme.colorScheme.let { if (it.isLight) it.surfaceContainerLowest else it.outlineVariant }
 
 // ---------------------------------------------------------------------- choose one, or several
@@ -363,7 +363,7 @@ internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier =
         enabled = enabled,
         shape = PanelCorners,
         border = BorderStroke(1.dp, colors.outline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh, contentColor = colors.onSurface),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.XS),
         modifier = modifier.heightIn(min = 40.dp),
     ) {

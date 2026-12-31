@@ -70,32 +70,35 @@ internal fun TemplateSheetContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The list scrolls; what the chosen one does and its button are last and stay in view under it.
     Column(
-        modifier.fillMaxWidth().testTag(Tags.TEMPLATE_SHEET).verticalScroll(rememberScrollState()).padding(horizontal = Space.L).padding(bottom = Space.L),
+        modifier.fillMaxWidth().testTag(Tags.TEMPLATE_SHEET).padding(horizontal = Space.L).padding(bottom = Space.L),
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t("תבנית"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, t("סגור")) }
-        }
-        Text(t("תבנית מפעילה כמה הגדרות בבת אחת. אפשר לשנות כל דבר אחר כך."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OptionCard(Modifier.selectableGroup()) {
-            TemplateChoiceRow(t("בלי תבנית"), t("בלי שינוי: ההגדרות נשארות כמו שהן"), selected == null, Tags.TEMPLATE_ROW_NONE) { onSelect(null) }
-            for (r in rows) {
-                OptionDivider()
-                TemplateChoiceRow(r.name, r.summary, selected == r.id, Tags.templateRow(r.id)) { onSelect(r.id) }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("תבנית"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, t("סגור")) }
             }
+            Text(t("תבנית מפעילה כמה הגדרות בבת אחת. אפשר לשנות כל דבר אחר כך."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OptionCard(Modifier.selectableGroup()) {
+                TemplateChoiceRow(t("בלי תבנית"), t("בלי שינוי: ההגדרות נשארות כמו שהן"), selected == null, Tags.TEMPLATE_ROW_NONE) { onSelect(null) }
+                for (r in rows) {
+                    OptionDivider()
+                    TemplateChoiceRow(r.name, r.summary, selected == r.id, Tags.templateRow(r.id)) { onSelect(r.id) }
+                }
+            }
+            PanelActions {
+                ActionItem(Icons.Filled.Add, t("שמור את ההגדרות כתבנית"), onSave, Modifier.testTag(Tags.TEMPLATE_SAVE), opens = true)
+            }
+            for (id in missing) ModelCard(id)
         }
         if (rows.any { it.id == selected && it.blurs }) {
             Text(t("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."), style = MaterialTheme.typography.bodyMedium)
         }
-        for (id in missing) ModelCard(id)
         PanelPrimary(
             t("החל תבנית"), { if (selected == null) onClose() else onApply() }, Modifier.testTag(Tags.TEMPLATE_APPLY), enabled = missing.isEmpty(),
         )
-        PanelActions {
-            ActionItem(Icons.Filled.Add, t("שמור את ההגדרות כתבנית"), onSave, Modifier.testTag(Tags.TEMPLATE_SAVE), opens = true)
-        }
     }
 }
 

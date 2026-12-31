@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,7 +101,7 @@ internal fun BatchSetupContent(vm: MainViewModel, s: UiState.BatchSetup, onAddMo
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         EnterUp(0) {
             SectionHeader(
                 t("כמה סרטונים"),
@@ -111,12 +110,10 @@ internal fun BatchSetupContent(vm: MainViewModel, s: UiState.BatchSetup, onAddMo
             )
         }
         EnterUp(1) {
-            ClipCard {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    for (v in s.videos) VideoRow(v) { vm.removeBatchVideo(v) }
-                    if (s.videos.size < BatchMath.MAX_VIDEOS) {
-                        AccentOutlinedButton(t("הוסף סרטונים"), onAddMore, Modifier.fillMaxWidth(), accent = MaterialTheme.colorScheme.onSurfaceVariant, height = 44.dp)
-                    }
+            MenuCard {
+                for (v in s.videos) VideoRow(v) { vm.removeBatchVideo(v) }
+                if (s.videos.size < BatchMath.MAX_VIDEOS) {
+                    SmallButton(t("הוסף סרטונים"), onAddMore, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -130,8 +127,7 @@ internal fun BatchSetupContent(vm: MainViewModel, s: UiState.BatchSetup, onAddMo
             )
         }
         EnterUp(3) {
-            ClipCard {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+            MenuCard {
                     SectionTitle(t("לפני שמתחילים"))
                     PlanRow(t("זמן משוער"), estimateText(estimate), true)
                     if (settings.blurOff) NoBlurWarning(t("הפנים לא יטושטשו בסרטונים האלה: בתבנית הזו אין טשטוש פנים."), Modifier.testTag(Tags.NO_BLUR_WARNING))
@@ -162,16 +158,12 @@ internal fun BatchSetupContent(vm: MainViewModel, s: UiState.BatchSetup, onAddMo
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
             }
         }
         EnterUp(4) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                GradientButton(
-                    t("התחל עיבוד"), { start() }, Modifier.fillMaxWidth().testTag("batch.start"),
-                    icon = EditorIcons.ExportIcon, enabled = canStart,
-                )
-                TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(t("חזרה")) }
+                PanelPrimary(t("התחל עיבוד"), { start() }, Modifier.testTag("batch.start"), icon = EditorIcons.ExportIcon, enabled = canStart)
+                PanelQuiet(t("חזרה"), onBack)
             }
         }
     }
@@ -253,9 +245,9 @@ internal fun BatchRunContent(vm: MainViewModel, batch: Batch) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                            AccentOutlinedButton(t("בטל הכל"), { confirmCancel = true }, Modifier.weight(1f), accent = MaterialTheme.colorScheme.error, height = 48.dp)
-                            AccentOutlinedButton(t("למסך הבית"), vm::leaveBatch, Modifier.weight(1f), accent = MaterialTheme.colorScheme.onSurfaceVariant, height = 48.dp)
+                        PanelPair {
+                            PanelButton(t("בטל הכל"), { confirmCancel = true }, danger = true)
+                            PanelButton(t("למסך הבית"), vm::leaveBatch)
                         }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,9 +269,9 @@ internal fun BatchRunContent(vm: MainViewModel, batch: Batch) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                            AccentOutlinedButton(t("סיום"), vm::closeBatch, Modifier.weight(1f), accent = MaterialTheme.colorScheme.onSurfaceVariant, height = 48.dp)
-                            AccentOutlinedButton(t("למסך הבית"), vm::leaveBatch, Modifier.weight(1f), accent = MaterialTheme.colorScheme.onSurfaceVariant, height = 48.dp)
+                        PanelPair {
+                            PanelButton(t("סיום"), vm::closeBatch)
+                            PanelButton(t("למסך הבית"), vm::leaveBatch)
                         }
                     }
                 }
@@ -331,13 +323,13 @@ private fun BatchRow(vm: MainViewModel, batch: Batch, item: BatchItem) {
                     }
                 }
                 when {
-                    status == ItemStatus.WAITING || active -> TextButton(onClick = { batch.skip(item) }) { Text(t("דלג")) }
+                    status == ItemStatus.WAITING || active -> SmallButton(t("דלג"), { batch.skip(item) })
                     // Opening a video in the editor waits for the batch: both use the same temp files and models.
                     batch.finished && item.projectId != null && status != ItemStatus.SKIPPED -> {
                         if (item.needsCheck) {
-                            AccentOutlinedButton(t("בדיקה"), { vm.checkBatchItem(item) }, accent = MaterialTheme.colorScheme.error, icon = Icons.Filled.Edit, height = 44.dp)
+                            PanelButton(t("בדיקה"), { vm.checkBatchItem(item) }, danger = true)
                         } else {
-                            TextButton(onClick = { vm.checkBatchItem(item) }) { Text(t("בדיקה")) }
+                            SmallButton(t("בדיקה"), { vm.checkBatchItem(item) })
                         }
                     }
                 }
