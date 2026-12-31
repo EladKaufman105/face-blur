@@ -1,0 +1,30 @@
+// The hidden game's English (Arabic and Russian are in lang/, keyed the same way).
+import { addEnglish } from '../../i18n'
+
+addEnglish({
+  'טשטש!': 'Blur!',
+  'החלק עם האצבע על הפרצופים לפני שהם בורחים.': 'Swipe over the faces before they get away.',
+  'באלה לא נוגעים': 'Hands off these two',
+  'שחק': 'Play',
+  'השיא שלך: %d': 'Your best: %d',
+  'עוד סיבוב': 'Another round',
+  'הפסקה': 'Paused',
+  'שיא חדש!': 'New best!',
+  'נחשפת!': 'Exposed!',
+  'לא טשטשת אף פרצוף.': 'You didn’t blur a single face.',
+  'טשטשת פרצוף אחד.': 'You blurred one face.',
+  'טשטשת %d פרצופים.': 'You blurred %d faces.',
+  'עם הבונוס: %d נקודות.': 'With the bonus: %d points.',
+  'טשש!': 'Fzzt!',
+  'טושטש!': 'Blurred!',
+  'פףף!': 'Poof!',
+  'טשטוש לכולם!': 'Blur for everyone!',
+  'זה כלב!': 'That’s a dog!',
+  'הכלב לא ביקש צנזורה': 'The dog never asked for that',
+  'זה חתול!': 'That’s a cat!',
+  'החתול של השכונה': 'The neighbourhood cat',
+  '%d בהחלקה אחת! +%d': '%d in one swipe! +%d',
+  'צולם!': 'Snapped!',
+  'חיים: %d': 'Lives: %d',
+  'שדה המשחק. מחליקים עם האצבע או עם העכבר על הפרצופים.': 'The playing field. Swipe over the faces with a finger or the mouse.',
+})
