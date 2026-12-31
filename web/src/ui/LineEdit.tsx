@@ -82,6 +82,15 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
   const isBeep = k !== null && bleeped.has(k)
   const span = cueSpan(c, words)
   const all = covers(cuts, span[0], span[1])
+  // A tap into the line's text lets the chosen word go: the line's own actions ("split here") are there at once.
+  useEffect(() => {
+    const line = root.current?.closest('.clip')
+    if (!line) return
+    const letGo = (e: Event) => { if ((e.target as Element).matches('textarea, input[type=text], input:not([type])')) setSel(null) }
+    line.addEventListener('focusin', letGo)
+    line.addEventListener('click', letGo)
+    return () => { line.removeEventListener('focusin', letGo); line.removeEventListener('click', letGo) }
+  }, [])
   // The actions of a word just chosen are shown (the sheet is short).
   useEffect(() => { if (k !== null) root.current?.querySelector('.line-bar')?.scrollIntoView({ block: 'nearest' }) }, [k])
   const toggleCut = ([a, b]: Range) => onCuts(covers(cuts, a, b) ? uncut(cuts, a, b) : addCut(cuts, a, b, CUT_JOIN))
@@ -104,7 +113,7 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
                 onClick={() => { setNote(null); setSel(k === i ? null : i) }}>{words[i].text.trim()}</button>
             ) : null))}
           </div>
-          <span class="small muted word-hint">{t('הקש על מילה כדי לחתוך או לצפצף')}</span>
+          {!w && <span class="small muted word-hint">{t('הקש על מילה כדי לחתוך או לצפצף')}</span>}
         </>
       )}
       {w ? (

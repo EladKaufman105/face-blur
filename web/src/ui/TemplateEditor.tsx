@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { lang, t } from '../i18n'
 import { type BlurMode } from '../lib/types'
 import { LANGUAGES } from '../lib/subtitles'
-import { autoTarget, canTranslate, LANG_NAMES, targetLang } from '../lib/translate'
+import { autoTarget, canTranslate, LANG_NAMES, NO_TARGET, targetLang } from '../lib/translate'
 import { savedTarget, saveTarget } from '../lib/translatepref'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { NO_WATERMARK } from '../lib/watermark'
@@ -81,10 +81,12 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const [splitByChars, setSplitByChars] = useState<boolean | null>(null)
   const dirty = name !== template.name || !sameJson(draft, template)
   // The template's translation: what it says, or what the old automatic meant for one saved before the language was chosen.
-  // A translation with no language chosen yet, or into the speech's own language, isn't saved.
+  // A translation with no language chosen yet, or into the speech's own language, isn't saved (and Save says why).
   const speech = targetLang(draft.subs?.language)
   const translateTo = draft.subs?.translateTo ?? autoTarget(speech ?? 'he')
-  const untargeted = !!draft.subs?.create && !!draft.subs?.translate && (draft.subs?.translateTo === '' || (speech !== undefined && draft.subs?.translateTo === speech))
+  const translating = !!draft.subs?.create && !!draft.subs?.translate
+  const untargeted = translating && (draft.subs?.translateTo === NO_TARGET || (speech !== undefined && draft.subs?.translateTo === speech))
+  const saveWhy = untargeted && <p class="small tpl-save-why" role="status" style="margin:0;color:var(--primary)">{draft.subs?.translateTo === NO_TARGET ? t('בחר לאיזו שפה לתרגם.') : t('צריך לבחור שפה אחרת משפת הדיבור.')}</p>
   const leave = useRef<() => void>(() => {})
   leave.current = () => { if (askRestore) setAskRestore(false); else if (askLeave) setAskLeave(false); else if (dirty) setAskLeave(true); else onClose() }
   useEffect(() => {
@@ -189,7 +191,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
             {cat('subs', subs && (
               <>
                 <SwitchRow cls="tpl-create" title={t('ליצור כתוביות אוטומטית')} text={t('זיהוי הדיבור במכשיר, לכל סרטון')} on={!!subs.create} onChange={(on) => patch('subs', { create: on })} />
-                {subs.create && <SwitchRow cls="tpl-translate" title={t('הוסף תרגום')} text={canTranslate() ? t('עברית, אנגלית, ערבית ורוסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).')} on={!!subs.translate} onChange={(on) => patch('subs', { translate: on, translateTo: on ? savedTarget() ?? '' : undefined, burn: !on && (subs.burn === 'TRANSLATED' || subs.burn === 'BOTH') ? 'ORIGINAL' : subs.burn })} />}
+                {subs.create && <SwitchRow cls="tpl-translate" title={t('הוסף תרגום')} text={canTranslate() ? t('עברית, אנגלית, ערבית ורוסית, במכשיר') : t('הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן).')} on={!!subs.translate} onChange={(on) => patch('subs', { translate: on, translateTo: on ? savedTarget() ?? NO_TARGET : undefined, burn: !on && (subs.burn === 'TRANSLATED' || subs.burn === 'BOTH') ? 'ORIGINAL' : subs.burn })} />}
                 {subs.create && subs.translate && (
                   <>
                     <h4 class="caption">{t('תרגום ל…')}</h4>
@@ -291,6 +293,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
           </div>
         </div>
         {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
+        {saveWhy}
         <div class="tpl-foot">
           {edited && <button class="btn tonal tpl-restore" onClick={() => setAskRestore(true)}>{t('שחזר מקור')}</button>}
           <span class="grow" />
@@ -302,6 +305,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
           <div class="confirm tpl-leave" role="alertdialog" aria-label={t('לשמור את השינויים?')}>
             <strong class="small">{t('לשמור את השינויים?')}</strong>
             <span class="small">{t('עשית שינויים בתבנית שלא נשמרו.')}</span>
+            {saveWhy}
             <div class="row" style="flex-wrap:wrap">
               <button class="btn small-btn primary tpl-leave-save" disabled={busy || untargeted || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
               <button class="btn ghost small-btn tpl-leave-keep" onClick={() => setAskLeave(false)}>{t('המשך לערוך')}</button>

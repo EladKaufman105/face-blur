@@ -419,7 +419,7 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   /** Counts up when the editor wants the bleep fold open (the export sheet's link). */
   openFold?: number
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'; the bleep settings are a section of the list); on a wide screen all of them. */
-  part?: 'make' | 'list' | 'style'; onPart?: (p: 'list') => void
+  part?: 'make' | 'list' | 'style'; onPart?: (p: 'make' | 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
   file: File; cues: Cue[]; onCues: (c: Cue[], step?: boolean) => void; words: Word[]
   /** The subtitles, their words and the bleeped words replaced together, as one undo step. */
@@ -590,7 +590,13 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
     await onSrtWait()
     const now = latestSrt.current.gate()
     // It may show more than was asked about: asked again, nothing is saved.
-    if (worseThan(now, asked)) return setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
+    if (worseThan(now, asked)) {
+      setSrtAsk(now.warned.length > 0 ? 'mask' : 'shown')
+      // Also for a person who went on to the text meanwhile: the question is brought into view.
+      onPart?.('make')
+      setTimeout(() => document.querySelector('.srt-ask')?.scrollIntoView({ block: 'nearest' }), 50)
+      return
+    }
     saveSrt(latestSrt.current.cues())
   }
   const saveSrt = (list: Cue[]) => {

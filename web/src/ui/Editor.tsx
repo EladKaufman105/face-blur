@@ -1167,11 +1167,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             // The template's translation (as the app's): each subtitle that still says what was translated, and has no translation typed meanwhile, takes it.
             run(t('מתרגם… %d%', 0))
             try {
-              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal)).map((c) => [c.id, c]))
+              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal, tpl.translateTo)).map((c) => [c.id, c]))
               setCues((now) => now.map((c) => { const x = tr.get(c.id); return x && x.text === c.text && !c.tr ? { ...c, tr: x.tr, trs: x.trs } : c }))
             } catch (e) {
               if (ctl.signal.aborted) return
-              notes.push(translateNote(e))
+              notes.push(translateNote(e, cs.length))
             }
           }
         } catch (e) {

@@ -9,6 +9,11 @@ export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'א�
 /** [v] when it is a language a translation may be asked into. */
 export const targetLang = (v: unknown): string | undefined => (LANG_NAMES.some(([code]) => code === v) ? (v as string) : undefined)
 
+/** A translation switched on with no language picked (as the app's templates say it): nothing is translated, and it is said.
+ * No target at all is something else: the old automatic, of what an older version saved. */
+export const NO_TARGET = 'none'
+export const savedTargetOf = (v: unknown): string | undefined => (v === NO_TARGET ? NO_TARGET : targetLang(v))
+
 /** Whether this browser translates on the device. */
 export const canTranslate = () => typeof (globalThis as any).Translator !== 'undefined'
 
@@ -120,7 +125,7 @@ export const autoTarget = (from: string) => (from === 'en' ? 'he' : 'en')
 export function prepareTranslation(s: { createSubs: boolean; translate: boolean; translateTo?: string; language: string | null }) {
   const from = s.language ? SPOKEN_CODE[s.language] : undefined
   const T = (globalThis as any).Translator
-  if (!s.createSubs || !s.translate || !from || !T) return
+  if (!s.createSubs || !s.translate || s.translateTo === NO_TARGET || !from || !T) return
   const to = s.translateTo || autoTarget(from)
   if (to === from) return
   try {
@@ -135,6 +140,7 @@ export function prepareTranslation(s: { createSubs: boolean; translate: boolean;
  */
 export async function translateCues<C extends { text: string; tr?: string; trs?: string }>(cues: C[], spoken: string | null, onProgress: (stage: 'download' | 'translate', p: number) => void, signal?: AbortSignal, target?: string): Promise<C[]> {
   const from = (spoken && SPOKEN_CODE[spoken]) || guessLang(cues.map((c) => c.text).join(' '))
+  if (target === NO_TARGET) throw new Error('none')
   // With no screen to cancel from, a translator that never answers (seen in a headless browser) must not hold the video.
   const T = (globalThis as any).Translator
   if (!T) throw new Error('unsupported')
@@ -154,6 +160,7 @@ export async function translateCues<C extends { text: string; tr?: string; trs?:
 /** Why a template's translation was not made, as a note on the video. */
 export function translateNote(e: unknown, lines = 0): string {
   const m = String((e as Error)?.message ?? e)
+  if (m === 'none') return t('לא נבחרה שפת תרגום')
   if (m === 'same') return t('נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.', lines)
   if (m === 'unsupported') return t('התרגום לא נוצר: הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן). הכתוביות נשארו בשפת הדיבור.')
   if (m === 'unavailable') return t('התרגום לא נוצר: הדפדפן לא מתרגם בין השפות האלה. הכתוביות נשארו בשפת הדיבור.')
