@@ -313,6 +313,7 @@ internal val English: Map<String, String> = mapOf(
     "תרגום" to "Translation",
     "תרגם את הכתוביות (עברית ↔ אנגלית)" to "Translate the subtitles (Hebrew ↔ English)",
     // UI review
+    "כתובית אחת עוד בלי תרגום" to "One subtitle still untranslated",
     "%d כתוביות עוד בלי תרגום" to "%d subtitles still untranslated",
     "או כתוב כתוביות בעצמך" to "Or write subtitles yourself",
     "הפנים מזוהות ומטושטשות אוטומטית. אפשר לבדוק ולתקן לפני השמירה." to "Faces are found and blurred automatically. Check and fix before saving.",

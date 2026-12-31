@@ -89,14 +89,15 @@ class SubsMenuShotsTest {
         val tab = if (making) 0 else 1
         val tabs = tabsOf(ToolGroup.SUBTITLES, hasCues = scene != Scene.CREATE)
         rule.setContent {
-            CompositionLocalProvider(
-                LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                LocalDensity provides Density(LocalDensity.current.density, font),
-                LocalPanelTabs provides PanelTabs(tabs, tabs.getOrNull(tab), ToolGroup.SUBTITLES.tint) {},
-                LocalSidePanel provides true,
-                LocalSheetPanel provides true,
-            ) {
-                EditorTheme {
+            // The theme around everything, as in the app: a tint read outside it would be the light theme's.
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    LocalDensity provides Density(LocalDensity.current.density, font),
+                    LocalPanelTabs provides PanelTabs(tabs, tabs.getOrNull(tab), ToolGroup.SUBTITLES.tint) {},
+                    LocalSidePanel provides true,
+                    LocalSheetPanel provides true,
+                ) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) {
                         Column { if (making) SubtitlesPanel(ctrl, ExportOptions(), {}) else AllSubtitlesPanel(ctrl) }
                     }

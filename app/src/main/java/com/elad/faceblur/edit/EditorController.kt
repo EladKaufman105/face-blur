@@ -1103,6 +1103,8 @@ class EditorController(
                 val r = job.result ?: return@launch
                 // Keep the transcription even if translating fails or is stopped.
                 splitJob.cancel()
+                // The language of the translations these lines replace.
+                val translatedInto = documentTarget(null)
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
                 splitApplied = split
@@ -1115,6 +1117,8 @@ class EditorController(
                     return@launch
                 }
                 if (!sidePanels) subsSheet = false
+                // None was picked and the menu showed the old translations' language: the new lines get it (not remembered).
+                if (translateOnCreate && !translateAuto && translateTo == null) translateTo = translatedInto
                 if (translateOnCreate && !translateAuto && (translateTo == null || translateTo == spokenLanguage)) {
                     // Nothing was chosen that this speech can be translated into.
                     notice = t("נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.").format(r.lines.size)
@@ -1446,7 +1450,8 @@ class EditorController(
                 ctx,
                 todo.map { it.pair },
                 todo.map { it.src },
-                translateTo,
+                // With none picked, the language the other translations are in (as the menu shows it).
+                translateTo ?: if (translateAuto) null else documentTarget(spokenLanguage),
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
                 ask,
                 // Only the lines that need it are sent: Arabic or Persian is decided by all of them.
@@ -3070,9 +3075,20 @@ class EditorController(
         prefs?.updateTranslateTarget(v)
     }
 
-    /** The language shown chosen for speech in [from] (null: not known); null: none is, so there is nothing to translate into. */
-    fun chosenTarget(from: String?): String? =
-        if (translateAuto) SubLanguages.target(from ?: SubLanguages.HEBREW, null) else translateTo?.takeIf { it != from }
+    /**
+     * The language shown chosen for speech in [from] (null: not known); null: none is, so there is nothing to translate into.
+     * With none picked yet, a video that has translations goes on in their language.
+     */
+    fun chosenTarget(from: String?): String? = when {
+        translateAuto -> SubLanguages.target(from ?: SubLanguages.HEBREW, null)
+        translateTo == null -> documentTarget(from)
+        else -> translateTo?.takeIf { it != from }
+    }
+
+    /** The language most of the translations are in, never [from] (null: there is none). */
+    private fun documentTarget(from: String?): String? = model.cues
+        .mapNotNull { c -> c.otherText.takeIf { it.isNotBlank() }?.let(SubLanguages::scriptLang) }
+        .filter { SubLanguages.translatable(it) && it != from }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 
     /** What a saved project keeps: a language, "" for the old automatic, "none" for not chosen. */
     val savedTranslateTo: String get() = translateTo ?: if (translateAuto) "" else "none"

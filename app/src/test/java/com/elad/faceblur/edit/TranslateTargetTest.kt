@@ -67,4 +67,23 @@ class TranslateTargetTest {
         assertNull(read(SubsPart(create = true, translate = true)).translateTo)
         assertNull(read(SubsPart(create = true, translate = true, translateTo = "")).translateTo)
     }
+
+    @Test fun withNothingPickedAVideoGoesOnInTheLanguageOfItsTranslations() {
+        val prefs = AppPrefs(ctx)
+        val ctrl = controller(prefs)
+        ctrl.session.model.setSentences(
+            listOf(
+                NewCue(0, 400, "שלום", "Hello", SubLanguages.HEBREW, emptyList()),
+                NewCue(500, 900, "להתראות", "", SubLanguages.HEBREW, emptyList()),
+            ),
+        )
+        assertEquals(SubLanguages.ENGLISH, ctrl.chosenTarget(SubLanguages.HEBREW))
+        // Shown, not picked: nothing is stored.
+        assertNull(ctrl.translateTo)
+        assertNull(prefs.translateTarget)
+        // Never the spoken language, and a pick comes first.
+        assertNull(ctrl.chosenTarget(SubLanguages.ENGLISH))
+        ctrl.changeTranslateTo(SubLanguages.RUSSIAN)
+        assertEquals(SubLanguages.RUSSIAN, ctrl.chosenTarget(SubLanguages.HEBREW))
+    }
 }
