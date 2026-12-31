@@ -2353,3 +2353,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .panel-card:has(> .p-actions:only-child) > .p-actions { margin-top: -10px; border-top: 0; }
 .editor.tsheet .panel-body .subs-start .speech-lang { margin-bottom: 8px; }
 .editor.tsheet .subs-start .speech-lang > p.small { margin: 0; }
+/* On the narrowest phones the card's sides and the chips' give up a little, so the language chips take no more rows than they did without the card. */
+@media (max-width: 340px) {
+  .panel-body .subs-start .speech-lang { padding-inline: 8px; }
+  .panel-body .subs-start .speech-lang .chip { padding-inline: 10px; }
+}
