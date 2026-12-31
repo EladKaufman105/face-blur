@@ -42,7 +42,7 @@ t() {
       echo "::endgroup::"
       note error "tests/$1 failed" "$log"
       rm -f "$log"
-      return 0 # TEMPORARY
+      return 1
     fi
   fi
   rm -f "$log"
