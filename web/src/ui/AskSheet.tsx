@@ -36,12 +36,13 @@ export function AskSheet(p: {
   const box = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLDivElement>(null)
   const id = useId()
-  const busy = useRef(false)
-  // One answer to one tap: a second one before the sheet is gone does nothing.
-  const once = (f: () => void) => (e?: Event) => {
-    if (busy.current) { e?.preventDefault(); return }
-    busy.current = true
-    setTimeout(() => { busy.current = false }, 300)
+  const busy = useRef(new Set<string>())
+  // A double tap answers once: the same answer again before the sheet is gone does nothing. (Another answer works at once:
+  // some leave the sheet open, as copying the crash report does.)
+  const once = (key: string, f: () => void) => (e?: Event) => {
+    if (busy.current.has(key)) { e?.preventDefault(); return }
+    busy.current.add(key)
+    setTimeout(() => { busy.current.delete(key) }, 300)
     f()
   }
   const dismiss = useRef(p.onDismiss ?? p.leave.onClick)
@@ -54,7 +55,7 @@ export function AskSheet(p: {
       // The top question alone answers the keys.
       const all = document.querySelectorAll('.ask-back')
       if (all[all.length - 1] !== back.current) return
-      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); once(() => dismiss.current())() }
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); once('dismiss', () => dismiss.current())() }
       else if (e.key === 'Tab') {
         const list = [...sheet.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input, summary')]
         if (!list.length) return
@@ -81,12 +82,12 @@ export function AskSheet(p: {
   }, [])
   const button = (a: Answer, cls: string) =>
     a.href !== undefined ? (
-      <a class={`btn ${cls} ${a.cls ?? ''}`} href={a.href} download={a.download} onClick={once(a.onClick)}>{a.text}</a>
+      <a class={`btn ${cls} ${a.cls ?? ''}`} href={a.href} download={a.download} onClick={once(cls, a.onClick)}>{a.text}</a>
     ) : (
-      <button type="button" class={`btn ${cls} ${a.cls ?? ''}`} disabled={a.disabled} onClick={once(a.onClick)}>{a.text}</button>
+      <button type="button" class={`btn ${cls} ${a.cls ?? ''}`} disabled={a.disabled} onClick={once(cls, a.onClick)}>{a.text}</button>
     )
   return createPortal(
-    <div class={'sheet-back ask-back ' + (p.backCls ?? '')} ref={back} onClick={(e) => { if (e.target === e.currentTarget) once(() => dismiss.current())() }}>
+    <div class={'sheet-back ask-back ' + (p.backCls ?? '')} ref={back} onClick={(e) => { if (e.target === e.currentTarget) once('dismiss', () => dismiss.current())() }}>
       <div class={'sheet ask ' + (p.cls ?? '')} ref={box} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
         {p.title && <h2 class="sheet-title" id={id + 't'}>{p.title}</h2>}
         <div class="sheet-body">
