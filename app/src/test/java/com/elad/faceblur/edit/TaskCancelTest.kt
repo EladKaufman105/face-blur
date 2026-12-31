@@ -68,12 +68,21 @@ class TaskCancelTest {
         }
     }
 
-    /** As the app starts a template (MainViewModel.applyTemplateAsync). */
-    private fun startTemplate(ctrl: EditorController, s: TemplateSettings) {
+    /**
+     * As the app starts a template (MainViewModel.applyTemplateAsync). With [until], the main thread stops at the task that
+     * makes it true: a step so short that its result is already waiting for the main thread is still running then, not landed.
+     */
+    private fun startTemplate(ctrl: EditorController, s: TemplateSettings, until: (() -> Boolean)? = null) {
         val job = scope.launch(start = CoroutineStart.LAZY) { TemplateRunner.applyProcessing(ctrl, s) }
         ctrl.templateJob = job
         job.start()
-        shadowOf(Looper.getMainLooper()).idle()
+        val main = shadowOf(Looper.getMainLooper())
+        if (until == null) return main.idle()
+        var i = 0
+        while (!until() && i++ < 500) {
+            if (main.isIdle) Thread.sleep(2) else main.runOneTask()
+        }
+        assertTrue("the template's step started", until())
     }
 
     private val cut = TemplateSettings(cutSilences = true, minPauseMs = 500)
@@ -115,8 +124,7 @@ class TaskCancelTest {
 
     @Test fun aCancelledTemplateCutsNothing() {
         val ctrl = withSound()
-        startTemplate(ctrl, cut)
-        assertTrue(ctrl.cutBusy)
+        startTemplate(ctrl, cut) { ctrl.cutBusy }
         ctrl.stopTemplate()
         settle()
         assertEquals(0, ctrl.cutCount)
@@ -133,8 +141,7 @@ class TaskCancelTest {
 
     @Test fun aCancelledTemplateChangesNoLoudness() {
         val ctrl = withSound()
-        startTemplate(ctrl, loud)
-        assertTrue(ctrl.loudnessBusy)
+        startTemplate(ctrl, loud) { ctrl.loudnessBusy }
         ctrl.stopTemplate()
         settle()
         assertFalse(ctrl.audio.loud)
