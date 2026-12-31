@@ -137,6 +137,7 @@ const [, , url, out] = process.argv
       await closed('Escape twice')
       // A held Escape closes the game, never Settings after it.
       await open()
+      await p.waitForSelector('.egg')
       await p.keyboard.down('Escape')
       for (let i = 0; i < 3; i++) await p.keyboard.down('Escape')
       await p.keyboard.up('Escape')
