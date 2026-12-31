@@ -175,13 +175,13 @@ class HomeShotsTest {
     }
 
     @Config(qualifiers = "w360dp-h860dp-xhdpi")
-    @Test fun settingsFirst() = shot("00-0g-settings-he-360") { Settings(true, false) }
+    @Test fun settingsFirst() = shot("00-0-0-0-0-0-0-g-settings-he-360") { Settings(true, false) }
 
     @Config(qualifiers = "w360dp-h1400dp-mdpi")
-    @Test fun settingsLarge() = shot("00-0h-settings-he-2x", font = 2f) { Settings(true, false) }
+    @Test fun settingsLarge() = shot("00-0-0-0-0-0-0-h-settings-he-2x", font = 2f) { Settings(true, false) }
 
     @Config(qualifiers = "w360dp-h860dp-mdpi")
-    @Test fun settingsLight() = shot("00-0i-settings-he-light", light = true) { Settings(true, false) }
+    @Test fun settingsLight() = shot("00-0-0-0-0-0-0-i-settings-he-light", light = true) { Settings(true, false) }
 
     @Composable
     private fun Settings(hebrew: Boolean, wide: Boolean) =

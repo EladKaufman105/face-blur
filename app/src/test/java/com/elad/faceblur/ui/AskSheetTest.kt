@@ -109,13 +109,13 @@ class AskSheetTest {
         assertEquals(leave.top, go.top)
         // Right to left: the start is the right side.
         assertTrue(leave.left > go.left)
-        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0a-ask-he-dark.png")
+        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0-0-0-0-0-0-a-ask-he-dark.png")
     }
 
     @Test
     fun light() {
         question(ThemeMode.LIGHT)
-        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0b-ask-he-light.png")
+        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0-0-0-0-0-0-b-ask-he-light.png")
     }
 
     /** Large text and long words: the answers stack, the leaving one at the bottom. */
@@ -126,7 +126,7 @@ class AskSheetTest {
         val leave = rule.onNodeWithText("חכה ל-Wi-Fi").getBoundsInRoot()
         val go = rule.onNodeWithText("הורד עכשיו").getBoundsInRoot()
         assertTrue(leave.top >= go.bottom)
-        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0c-ask-he-2x.png")
+        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0-0-0-0-0-0-c-ask-he-2x.png")
     }
 
     /** Three answers ("Save the changes?"), in Russian; a disabled one stays disabled. */
@@ -147,7 +147,7 @@ class AskSheetTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText(t("שמור")).assertIsNotEnabled()
-        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0d-ask-ru-three.png")
+        rule.onNodeWithTag(Tags.ASK_SHEET).captureRoboImage("build/shots/00-0-0-0-0-0-0-d-ask-ru-three.png")
     }
 
     @Test

@@ -102,7 +102,7 @@ class ModelStatesTest {
         for (s in states) for (word in s.words) inRow(s.id, word).assertExists()
         rule.onNodeWithTag(Tags.modelDownload(PackId.FACES)).assertIsEnabled()
         rule.onNodeWithTag(Tags.modelDownload(PackId.TRANSLATE_RU)).assertIsNotEnabled()
-        rule.onRoot().captureRoboImage("build/shots/00-0e-model-states-he-dark.png")
+        rule.onRoot().captureRoboImage("build/shots/00-0-0-0-0-0-0-e-model-states-he-dark.png")
     }
 
     @Test
@@ -111,6 +111,6 @@ class ModelStatesTest {
         rule.onNodeWithTag(Tags.modelDownload(PackId.FACES)).performScrollTo().performClick()
         rule.onNodeWithTag(Tags.modelLicence(PackId.FACES)).performClick()
         assertEquals(listOf("download FACES", "licence FACES"), taps)
-        rule.onRoot().captureRoboImage("build/shots/00-0f-model-states-he-light.png")
+        rule.onRoot().captureRoboImage("build/shots/00-0-0-0-0-0-0-f-model-states-he-light.png")
     }
 }
