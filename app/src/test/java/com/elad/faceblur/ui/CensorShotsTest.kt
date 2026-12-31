@@ -145,15 +145,23 @@ class CensorShotsTest {
         for (state in State.entries) shoot(state, Lang.HE, "360", lightTheme = true)
     }
 
+    private fun whole(lang: Lang, vararg tags: String) {
+        for (tag in tags) {
+            rule.onNodeWithTag(tag).performScrollTo()
+            val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
+            org.junit.Assert.assertTrue("$tag $lang", node.size.width > 0 && node.boundsInRoot.width >= node.size.width - 1)
+        }
+    }
+
     @Test @Config(qualifiers = "w320dp-h900dp-xhdpi")
     fun narrowWithLargeText() {
         for (lang in listOf(Lang.HE, Lang.EN, Lang.AR, Lang.RU)) {
             shoot(State.BLEEPED, lang, "320x2", scale = 2f)
-            for (tag in listOf(Tags.LINE_CLOSE, Tags.LINE_CUT, Tags.LINE_SPLIT, Tags.LINE_MERGE, Tags.LINE_DELETE)) {
-                rule.onNodeWithTag(tag).performScrollTo()
-                val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
-                org.junit.Assert.assertTrue("$tag $lang", node.size.width > 0 && node.boundsInRoot.width >= node.size.width - 1)
-            }
+            // The bar holds the chosen word's actions; with the word let go, the line's. Both are whole.
+            whole(lang, Tags.LINE_CLOSE, Tags.ACT_CUT, Tags.ACT_BEEP)
+            rule.onNodeWithText("אושר").performScrollTo().performClick()
+            rule.waitForIdle()
+            whole(lang, Tags.LINE_CUT, Tags.LINE_SPLIT, Tags.LINE_MERGE, Tags.LINE_DELETE)
         }
     }
 }

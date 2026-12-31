@@ -94,11 +94,13 @@ class SubsMenuShotsTest {
             ) {
                 EditorTheme {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxSize()) {
-                        Column { SubtitlesPanel(ctrl, ExportOptions(), {}) }
+                        Column { if (scene == Scene.CREATE) SubtitlesPanel(ctrl, ExportOptions(), {}) else AllSubtitlesPanel(ctrl) }
                     }
                 }
             }
         }
+        rule.waitForIdle()
+        if (scene != Scene.CREATE) rule.runOnIdle { ctrl.listEditor = true }
         rule.waitForIdle()
         if (scene == Scene.LINE || scene == Scene.WORD || scene == Scene.HIDDEN) {
             tap(Tags.line(ctrl.model.cues.minBy { it.startMs }.id))

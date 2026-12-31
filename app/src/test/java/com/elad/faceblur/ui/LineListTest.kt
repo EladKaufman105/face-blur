@@ -85,6 +85,8 @@ class LineListTest {
         tap(Tags.line(id))
         tap(Tags.word(0))
         tap(Tags.ACT_BEEP)
+        // A chosen word's actions stand in place of the line's: the word lets go first.
+        tap(Tags.word(0))
         tap(Tags.LINE_DELETE)
         rule.runOnIdle { assertTrue(ctrl.bleepFoldOpen) }
         rule.onNodeWithTag(Tags.orphan(0)).assertExists()
