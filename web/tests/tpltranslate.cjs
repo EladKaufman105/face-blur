@@ -92,6 +92,12 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       if ((await p.$$('.tpl-burn button')).length !== 2) fail('with no translation the video has two choices')
       await p.click('.tpl-translate')
       await p.waitForFunction(() => document.querySelectorAll('.tpl-burn button').length === 4)
+      // No language is chosen for the person: nothing selected, the spoken language not offered, and no save until one is picked.
+      if (await p.$('.tpl-translate-to button.on')) fail('a translation language was chosen for the person')
+      const offered = await p.$$eval('.tpl-translate-to button', (bs) => bs.map((b) => b.textContent))
+      if (offered.length !== 3 || offered.includes('עברית')) fail('the spoken language should not be offered: ' + offered)
+      if (!(await p.$eval('.tpl-save', (e) => e.disabled))) fail('saved with a translation and no language')
+      await p.click('.tpl-translate-to button:has-text("אנגלית")')
       await p.click('.tpl-burn button[data-burn="BOTH"]')
       await p.screenshot({ path: `${out}/1_editor.png` })
       // Off and on again: a choice that needs the translation goes back to the spoken text.
@@ -104,7 +110,7 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       await p.waitForSelector('.tpl-sheet', { state: 'detached' })
       const j = await stored(p)
       console.log('stored:', JSON.stringify(j?.subs))
-      if (j?.subs?.translate !== true || j?.subs?.burn !== 'BOTH') fail('the translation was not saved: ' + JSON.stringify(j?.subs))
+      if (j?.subs?.translate !== true || j?.subs?.translateTo !== 'en' || j?.subs?.burn !== 'BOTH') fail('the translation was not saved: ' + JSON.stringify(j?.subs))
 
       // ---- the editor: the template applied there translates the subtitles it makes
       await p.goto(url)

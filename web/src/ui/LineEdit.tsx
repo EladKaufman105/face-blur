@@ -1,8 +1,10 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
 import { addCut, CUT_JOIN, covers, uncut, type Range } from '../lib/cutmap'
 import { cueWi, wordSpan, type Cue, type Word } from '../lib/subtitles'
-import { CutIcon } from './icons'
+import { CutIcon, DeleteIcon, MergeIcon, SplitIcon } from './icons'
+import { fitSeg } from './controls'
 
 /** The recognized words a subtitle shows. */
 export function cueWords(c: Cue, words: Word[]): Word[] {
@@ -51,26 +53,24 @@ export function LineRow({ c, at = c.start, words, cuts, bleeped, covered, warn, 
   )
 }
 
-/** The cut for a whole line (or its bringing back). */
-export function CutAllButton({ c, words, cuts, onCuts }: { c: Cue; words: Word[]; cuts: Range[]; onCuts: (r: Range[]) => void }) {
-  const span = cueSpan(c, words)
-  const all = covers(cuts, span[0], span[1])
+/** One action of the open line's bar: its icon over its name. */
+function BarAction({ cls, icon, label, onClick, pressed, danger }: { cls: string; icon: ComponentChildren; label: string; onClick: () => void; pressed?: boolean; danger?: boolean }) {
   return (
-    <button class={'btn small-btn line-cut-all ' + (all ? 'danger-btn' : 'tonal')} aria-pressed={all} onClick={() => onCuts(all ? uncut(cuts, span[0], span[1]) : addCut(cuts, span[0], span[1], CUT_JOIN))}>
-      <CutIcon size={18} /> {all ? t('החזר את כל השורה') : t('חתוך את כל השורה')}
+    <button type="button" class={cls + (danger ? ' danger' : '')} aria-pressed={pressed} onClick={onClick}>
+      <span class="bar-ic" aria-hidden="true">{icon}</span>
+      <span class="bar-name">{label}</span>
     </button>
   )
 }
 
 /**
- * The spoken words of an open line as chips: a tap on one chooses it, then it is cut from the video (or brought back) or bleeped (or the
- * bleep removed). "Quick bleep" turns every tap into a bleep, to hide several words fast. The words' times and bleeps never change
- * with the text; cutting and bleeping work on the spoken words.
+ * The spoken words of an open line as chips, and the line's one bar of actions: split, merge, cut and delete the line; while a word is
+ * chosen (a tap, another tap lets it go) cut it from the video (or bring it back) or bleep it (or remove the bleep). The words' times and
+ * bleeps never change with the text; cutting and bleeping work on the spoken words.
  */
-export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered, quick, onQuick }: {
-  /** Quick bleep is kept by the list, so it stays on from one line to the next. */
-  quick: boolean; onQuick: (b: boolean) => void
+export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered, onSplit, onMerge, onDelete }: {
   c: Cue; words: Word[]; cuts: Range[]; onCuts: (r: Range[]) => void; bleeped: Set<number>; onBleeped: (b: Set<number>) => void; covered: Set<number>
+  onSplit: () => void; onMerge: () => void; onDelete: () => void
 }) {
   const [sel, setSel] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -80,8 +80,10 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
   const w = k === null ? null : words[k]
   const isCut = w ? covers(cuts, ...wordSpan(w)) : false
   const isBeep = k !== null && bleeped.has(k)
+  const span = cueSpan(c, words)
+  const all = covers(cuts, span[0], span[1])
   // The actions of a word just chosen are shown (the sheet is short).
-  useEffect(() => { if (k !== null) root.current?.querySelector('.word-acts')?.scrollIntoView({ block: 'nearest' }) }, [k])
+  useEffect(() => { if (k !== null) root.current?.querySelector('.line-bar')?.scrollIntoView({ block: 'nearest' }) }, [k])
   const toggleCut = ([a, b]: Range) => onCuts(covers(cuts, a, b) ? uncut(cuts, a, b) : addCut(cuts, a, b, CUT_JOIN))
   /** Bleeps the word, or takes its bleep off. A word on only because a neighbour's bleep covers it is not added (nor can it be taken off). */
   const beep = (i: number) => {
@@ -92,23 +94,30 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
     else n.add(i)
     onBleeped(n)
   }
-  if (ws.length === 0) return <p class="small muted" style="margin:0">{t('אין כאן מילים מזוהות. אפשר לחתוך את כל השורה.')}</p>
   return (
     <div class="word-pick" ref={root}>
-      <div class="word-pick-head">
-        <span class="small muted grow">{quick ? t('צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.') : t('בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים.')}</span>
-        <button class={'chip quick-beep' + (quick ? ' on' : '')} aria-pressed={quick} onClick={() => { onQuick(!quick); setSel(null); setNote(null) }}>♪ {t('צפצוף מהיר')}</button>
-      </div>
-      <div class="word-chips" dir="auto">
-        {ws.map((i) => (words[i] ? (
-          <button class={'word' + (covers(cuts, ...wordSpan(words[i])) ? ' on' : '') + (bleeped.has(i) || covered.has(i) ? ' beep' : '') + (k === i ? ' sel' : '')} aria-pressed={k === i} data-k={i}
-            onClick={() => { if (quick) { beep(i); return } setNote(null); setSel(k === i ? null : i) }}>{words[i].text.trim()}</button>
-        ) : null))}
-      </div>
-      {w && !quick && (
-        <div class="word-acts p-pair" role="group" aria-label={w.text.trim()}>
-          <button class={'btn act-cut ' + (isCut ? 'danger-btn' : 'tonal')} onClick={() => toggleCut(wordSpan(w))}><CutIcon size={18} /> {isCut ? t('החזר לסרטון') : t('חתוך מהסרטון')}</button>
-          <button class={'btn act-beep ' + (isBeep ? 'primary' : 'tonal')} aria-pressed={isBeep} onClick={() => beep(k!)}>♪ {isBeep ? t('בטל צפצוף') : t('צפצף')}</button>
+      {ws.length === 0 ? <p class="small muted" style="margin:0">{t('אין כאן מילים מזוהות. אפשר לחתוך את כל השורה.')}</p> : (
+        <>
+          <div class="word-chips" dir="auto">
+            {ws.map((i) => (words[i] ? (
+              <button class={'word' + (covers(cuts, ...wordSpan(words[i])) ? ' on' : '') + (bleeped.has(i) || covered.has(i) ? ' beep' : '') + (k === i ? ' sel' : '')} aria-pressed={k === i} data-k={i}
+                onClick={() => { setNote(null); setSel(k === i ? null : i) }}>{words[i].text.trim()}</button>
+            ) : null))}
+          </div>
+          <span class="small muted word-hint">{t('הקש על מילה כדי לחתוך או לצפצף')}</span>
+        </>
+      )}
+      {w ? (
+        <div ref={fitSeg} class="line-bar word-acts" role="group" aria-label={w.text.trim()}>
+          <BarAction cls="act-cut" icon={<CutIcon size={20} />} label={isCut ? t('החזר לסרטון') : t('חתוך מילה')} onClick={() => toggleCut(wordSpan(w))} />
+          <BarAction cls="act-beep" icon="♪" label={isBeep ? t('בטל צפצוף') : t('צפצף')} pressed={isBeep} onClick={() => beep(k!)} />
+        </div>
+      ) : (
+        <div ref={fitSeg} class="line-bar cue-acts" role="group" aria-label={t('עריכת שורה')}>
+          <BarAction cls="cue-split" icon={<SplitIcon size={20} />} label={t('פצל כאן')} onClick={onSplit} />
+          <BarAction cls="cue-merge" icon={<MergeIcon size={20} />} label={t('מזג עם הבאה')} onClick={onMerge} />
+          <BarAction cls="line-cut-all" icon={<CutIcon size={20} />} label={all ? t('החזר שורה') : t('חתוך שורה')} pressed={all} onClick={() => onCuts(all ? uncut(cuts, span[0], span[1]) : addCut(cuts, span[0], span[1], CUT_JOIN))} />
+          <BarAction cls="cue-delete" danger icon={<DeleteIcon size={20} />} label={t('מחק')} onClick={onDelete} />
         </div>
       )}
       {note && <p class="small" style="margin:0;color:var(--primary)" role="status">{note}</p>}

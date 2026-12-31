@@ -44,15 +44,24 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     await p.waitForSelector('.panel-head [data-sub=list]', { timeout: 30000 })
     const sub = (s) => p.click(`.panel-head [data-sub=${s}]`)
     await sub('make')
+    // ---- nothing is chosen until the person chooses, the spoken language isn't offered, and the choice is remembered
+    if (!(await p.$eval('.translate-go', (e) => e.disabled))) fail('"Translate" works with no language chosen')
+    if (await p.$('.translate-to button[aria-checked=true]')) fail('a language is chosen for the person')
+    if (await p.$('.translate-to button:has-text("עברית")')) fail('the spoken language is offered')
+    await p.click('.translate-to button:has-text("אנגלית")')   // (nothing is chosen for the person: the language first)
+    if (await p.$eval('.translate-go', (e) => e.disabled)) fail('"Translate" stays off with a language chosen')
+    if (!(await p.evaluate(() => Object.entries(localStorage).some(([k, v]) => k.endsWith('translate.to') && v === 'en')))) fail('the choice is not remembered')
     await p.click('.translate-go')
     await p.waitForFunction(() => window.__tr.length === 2)
 
     let n = 0
     const srt = async () => {
+      await sub('make')   // (the files are in "Create")
       const d = p.waitForEvent('download')
       await p.click('.srt-save')
       const path = `${out}/${++n}.srt`
       await (await d).saveAs(path)
+      await sub('list')
       return fs.readFileSync(path, 'utf8')
     }
     const open = '.clip.open'

@@ -22,6 +22,13 @@ const parse = (srt) => srt.trim().split(/\n\s*\n/).map((b) => {
 const worker = `const W = ${JSON.stringify(W)}
 self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => self.postMessage({ type: 'done', device: 'wasm', words: W, ms: { load: 1, recognize: 1, first: 1, decode: 1, after: 1, tokens: 1 } }), 600) }`
 
+/** "Splitting and timing" is a fold above the lines, closed until it is tapped: opened here. */
+async function openSplit(p) {
+  await p.waitForSelector('.split-set')
+  if (await p.$('.split-set:not([open])')) await p.click('.split-set > summary')
+  await p.waitForSelector('.split-set[open] .shift-slider')
+}
+
 /** The real boxes of the open list's top, checked; [at] names the screen in a failure. */
 async function layout(p, at, short) {
   const boxes = () => p.evaluate(() => {
@@ -33,7 +40,7 @@ async function layout(p, at, short) {
     return {
       left: b.left + parseFloat(css.paddingLeft), right: b.right - parseFloat(css.paddingRight), bodyTop: b.top, contentTop: b.top + parseFloat(css.paddingTop), rtl: css.direction === 'rtl',
       head: one('.panel-head'), sheet: !!document.querySelector('.editor.tsheet'),
-      tabs: one('.panel-head .subtabs'), done: one('.panel-done'), split: one('.split-cues'), unit: one('.split-unit'), row: one('.split-row'), chips: all('.split-row .chip'),
+      tabs: one('.panel-head .subtabs'), first: one('.cue-list'), fold: one('.split-body'), done: one('.panel-done'), split: one('.split-cues'), unit: one('.split-unit'), row: one('.split-row'), chips: all('.split-row .chip'),
       noGaps: one('.no-gaps'), shift: one('.sub-shift'), slider: one('.shift-slider'), steps: all('.shift-row .btn'), ends: all('.shift-ends span'),
       reset: reset && box(reset), sideways: document.documentElement.scrollWidth > innerWidth,
     }
@@ -50,7 +57,7 @@ async function layout(p, at, short) {
   // A short phone's gaps are smaller, and still equal.
   const gap = short ? 6 : 8
   if (!m.sheet) fail(`${at}: not the tool sheet`)
-  if (m.split.t - m.tabs.b < gap) fail(`${at}: the gap under the tabs is ${m.split.t - m.tabs.b}`)
+  if (m.first.t - m.tabs.b < gap) fail(`${at}: the gap under the tabs is ${m.first.t - m.tabs.b}`)
   near(m.tabs.t - m.head.t, m.contentTop - m.tabs.b, 'the gaps over and under the tabs')
   near(m.tabs.t - m.head.t, gap, 'the gap over the tabs')
   for (const [name, x] of [['split', m.split], ['unit', m.unit], ['no gaps', m.noGaps], ['timing', m.shift]]) inside(m, x, name)
@@ -58,7 +65,8 @@ async function layout(p, at, short) {
   // The lengths are one row beside their unit.
   near(m.split.h, 48, 'the length of a subtitle is not one row')
   // Reset is an outlined button: its outline is what ends at the margin.
-  if (m.reset) near(m.rtl ? m.reset.l : m.reset.r, m.rtl ? m.left : m.right, 'Reset does not end at the margin')
+  // (Inside the fold, whose own padding is 12 px.)
+  if (m.reset) near(m.rtl ? m.reset.l : m.reset.r, m.rtl ? m.fold.l + 12 : m.fold.r - 12, 'Reset does not end at the margin')
   // The ends' names are under the slider's ends.
   near(m.ends[0].l, m.slider.l, "the left end's name"); near(m.ends[1].r, m.slider.r, "the right end's name")
   if (m.ends.some((e) => e.t < m.slider.b - 1)) fail(`${at}: the ends' names are not under the slider`)
@@ -200,14 +208,16 @@ async function shortPhone(p, at) {
     const list = async () => {
       await F.openTab(p, 'subs')
       await p.click('.panel-head [data-sub=list]')
-      await p.waitForSelector('.sub-timing .shift-slider')
+      await openSplit(p)
     }
     const srt = async () => {
+      await p.click('.panel-head [data-sub=make]')   // (the files are in "Create")
       const d = p.waitForEvent('download')
       await p.click('.srt-save')
       const f = await d
       const path = `${out}/subtiming-${Date.now()}.srt`
       await f.saveAs(path)
+      await p.click('.panel-head [data-sub=list]')
       return parse(fs.readFileSync(path, 'utf8'))
     }
     const value = async () => (await p.textContent('.shift-value')).replace(/[\u200e\u200f\u2066-\u2069]/g, '').trim()
@@ -385,7 +395,7 @@ async function shortPhone(p, at) {
       await q.waitForSelector('.panel-head [data-sub=list]', { timeout: 30000 })
       await F.openTab(q, 'subs')
       await q.click('.panel-head [data-sub=list]')
-      await q.waitForSelector('.sub-timing .shift-slider')
+      await openSplit(q)
       // With a shift, so Reset is there.
       await q.click('.shift-later')
       await layout(q, `${locale} ${width}x${height}`, height <= 640)

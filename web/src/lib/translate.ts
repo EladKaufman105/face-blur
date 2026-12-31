@@ -6,6 +6,9 @@ import { protectMask, restoreMask } from './maskguard'
 
 export const LANG_NAMES: [string, string][] = [['he', 'עברית'], ['en', 'אנגלית'], ['ar', 'ערבית'], ['ru', 'רוסית']]
 
+/** [v] when it is a language a translation may be asked into. */
+export const targetLang = (v: unknown): string | undefined => (LANG_NAMES.some(([code]) => code === v) ? (v as string) : undefined)
+
 /** Whether this browser translates on the device. */
 export const canTranslate = () => typeof (globalThis as any).Translator !== 'undefined'
 
@@ -105,7 +108,8 @@ const SPOKEN_CODE: Record<string, string> = { hebrew: 'he', english: 'en', arabi
 /** How long a template's translation waits for the browser to say whether it translates. */
 const AVAILABILITY_WAIT_MS = 20000
 
-/** The language a template's translation goes to (as the app's "automatic"): English, and English speech to Hebrew. */
+/** The app's old "automatic" target: English, and English speech to Hebrew. Templates saved with it (no language of their own)
+ * keep it, and it is where a translation made again goes when the document says nothing. */
 export const autoTarget = (from: string) => (from === 'en' ? 'he' : 'en')
 
 /**
@@ -113,39 +117,44 @@ export const autoTarget = (from: string) => (from === 'en' ? 'he' : 'en')
  * on a tap): what automatic processing will translate later, from [spoken] (Whisper's name; null:
  * not known yet, nothing is done). Never throws.
  */
-export function prepareTranslation(s: { createSubs: boolean; translate: boolean; language: string | null }) {
+export function prepareTranslation(s: { createSubs: boolean; translate: boolean; translateTo?: string; language: string | null }) {
   const from = s.language ? SPOKEN_CODE[s.language] : undefined
   const T = (globalThis as any).Translator
   if (!s.createSubs || !s.translate || !from || !T) return
+  const to = s.translateTo || autoTarget(from)
+  if (to === from) return
   try {
-    Promise.resolve(T.create({ sourceLanguage: from, targetLanguage: autoTarget(from) })).then((tr: any) => tr?.destroy?.(), () => {})
+    Promise.resolve(T.create({ sourceLanguage: from, targetLanguage: to })).then((tr: any) => tr?.destroy?.(), () => {})
   } catch {}
 }
 
 /**
  * [cues] with their translations (a template's processing, no screen): from [spoken] (Whisper's
- * name; null: from the text's letters) to [autoTarget]. Each is translated from the text it shows
+ * name; null: from the text's letters) to [target] (none: [autoTarget]). Each is translated from the text it shows
  * (no word is bleeped yet). Throws as [translateAll]; [translateNote] says why in a line.
  */
-export async function translateCues<C extends { text: string; tr?: string; trs?: string }>(cues: C[], spoken: string | null, onProgress: (stage: 'download' | 'translate', p: number) => void, signal?: AbortSignal): Promise<C[]> {
+export async function translateCues<C extends { text: string; tr?: string; trs?: string }>(cues: C[], spoken: string | null, onProgress: (stage: 'download' | 'translate', p: number) => void, signal?: AbortSignal, target?: string): Promise<C[]> {
   const from = (spoken && SPOKEN_CODE[spoken]) || guessLang(cues.map((c) => c.text).join(' '))
   // With no screen to cancel from, a translator that never answers (seen in a headless browser) must not hold the video.
   const T = (globalThis as any).Translator
   if (!T) throw new Error('unsupported')
   if (!translatableFrom(from)) throw new Error('unavailable')
+  const to = target || autoTarget(from)
+  if (to === from) throw new Error('same')
   let timer = 0
   const known = await abortable(Promise.race([
-    Promise.resolve(T.availability({ sourceLanguage: from, targetLanguage: autoTarget(from) })),
+    Promise.resolve(T.availability({ sourceLanguage: from, targetLanguage: to })),
     new Promise((r) => { timer = setTimeout(() => r('timeout'), AVAILABILITY_WAIT_MS) as unknown as number }),
   ]), signal).finally(() => clearTimeout(timer))
   if (known === 'timeout') throw new Error('timeout')
-  const out = await translateAll(cues.map((c) => c.text), from, autoTarget(from), onProgress, signal)
+  const out = await translateAll(cues.map((c) => c.text), from, to, onProgress, signal)
   return cues.map((c, k) => ({ ...c, tr: out[k], trs: c.text }))
 }
 
 /** Why a template's translation was not made, as a note on the video. */
-export function translateNote(e: unknown): string {
+export function translateNote(e: unknown, lines = 0): string {
   const m = String((e as Error)?.message ?? e)
+  if (m === 'same') return t('נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.', lines)
   if (m === 'unsupported') return t('התרגום לא נוצר: הדפדפן הזה לא מתרגם על המכשיר (כרום ואדג׳ במחשב כן). הכתוביות נשארו בשפת הדיבור.')
   if (m === 'unavailable') return t('התרגום לא נוצר: הדפדפן לא מתרגם בין השפות האלה. הכתוביות נשארו בשפת הדיבור.')
   if ((e as Error)?.name === 'NotAllowedError') return t('התרגום לא נוצר: חבילת השפה עוד לא הורדה. אפשר לתרגם פעם אחת בעורך כדי להוריד אותה, ואז התרגום יעבוד גם כאן.')

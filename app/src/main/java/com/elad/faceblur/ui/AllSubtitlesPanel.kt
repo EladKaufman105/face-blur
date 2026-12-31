@@ -547,7 +547,8 @@ private fun OpenLineItem(ctrl: EditorController, id: Int, style: SubtitleStyle, 
     val actions = remember(ctrl, id) {
         LineActions(
             onClose = { ctrl.openLineId = null },
-            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, ctrl.shown(it).startMs) } },
+            // "Play from here": the line's start, and the video runs from it.
+            onSeek = { ctrl.model.cue(id)?.let { seekToLine(ctrl, ctrl.shown(it).startMs); ctrl.starter() } },
             onCutLine = { ctrl.toggleCutLine(id) },
             onTextFocus = ctrl::beginTextEdit,
             onText = { spoken, translation -> ctrl.typeCueText(id, spoken, translation) },

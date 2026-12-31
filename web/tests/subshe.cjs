@@ -35,7 +35,7 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     await F.openEditor(p, video)
     await p.click('.tabs button[data-g=subs]')
     await p.click('.lang-chips .chip >> text=עברית')
-    await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
+    await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine, details.split-set').forEach((d) => { d.open = true }))
     await p.click('.speech-quality [data-q=better]')
     const readNote = () => p.evaluate(() => [...document.querySelectorAll('.speech-note')].map((e) => e.textContent).join(' '))
     // Whether the model is already here is asked of the browser's cache a moment after the page shows: wait for it.
@@ -68,7 +68,7 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     if (!new RegExp(expect).test(cues.join(' '))) fail(`expected /${expect}/ in: ` + cues.join(' '))
     // Word timings: one word to a subtitle (the list shows whole seconds), and the starts rise and spread over the clip (a bleep lands on its word).
     const dur = await p.evaluate(() => document.querySelector('video').duration)
-    await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
+    await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine, details.split-set').forEach((d) => { d.open = true }))
     await p.click('.split-row .chip[data-split="1.0"]')
     const starts = await p.evaluate(() => [...document.querySelectorAll('.cue-list .line-time')].map((e) => e.textContent.trim()))
       .then((l) => l.map((s) => { const m = /^(\d+):(\d+)(?:\.(\d))?/.exec(s); return m ? Number(m[1]) * 60 + Number(m[2]) + Number(m[3] ?? 0) / 10 : NaN }))

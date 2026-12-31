@@ -62,11 +62,11 @@ export function TrLabel({ state, onTranslate }: { state: LineState; onTranslate:
 }
 
 const HIDDEN_TEXT: Record<HiddenKind, string> = {
-  'ask': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב, או בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, והצג אותו.',
+  'ask': 'התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה.',
   'says': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו, או תרגם שוב.',
-  'ask-persian': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. אין תרגום מפרסית. בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, ואז אפשר להציג אותו.',
+  'ask-persian': 'התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה. אין תרגום מפרסית.',
   'says-persian': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.',
-  'ask-none': 'התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. בדוק שאין בו אף מילה מצופצפת מהסרטון, וגם לא התרגום שלה, ואז אפשר להציג אותו.',
+  'ask-none': 'התרגום לא מוצג בסרטון: אולי יש בו מילה מצופצפת, או התרגום שלה.',
   'says-none': 'התרגום לא מוצג בסרטון: מופיעה בו המילה המצופצפת. תקן אותו.',
   'unknown': 'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. תרגם שוב, או בטל את הצפצוף הזה.',
   'unknown-persian': 'התרגום לא מוצג בסרטון, ואי אפשר לאשר אותו: יש צפצוף שלא ידוע איזו מילה הוא מכסה. אין תרגום מפרסית, אז בטל את הצפצוף הזה.',
@@ -74,12 +74,24 @@ const HIDDEN_TEXT: Record<HiddenKind, string> = {
   'translating': 'מתרגם…',
 }
 
+/** "Translate" beside an open line's translation, as an icon. Its room is kept when there is nothing to do, so the text doesn't move. */
+export function TranslateIconButton({ state, onTranslate }: { state: LineState; onTranslate: () => void }) {
+  const label = state === 'running' ? t('מתרגם…') : t('תרגם')
+  return (
+    <button type="button" class="tr-line tr-icon" style={state === 'hidden' ? { visibility: 'hidden' } : undefined} disabled={state !== 'ready'} aria-label={label} title={label} onClick={onTranslate}>
+      {state === 'running' ? <span class="spinner" /> : <TranslateIcon size={22} />}
+    </button>
+  )
+}
+
 /** Why the translation is not shown, and, on an open line ([onApprove]), "I checked, show it" where it doesn't say a bleeped word. */
 export function TrHidden({ kind, onApprove, boxed }: { kind: HiddenKind; onApprove?: () => void; boxed?: boolean }) {
+  const approve = onApprove && canApprove(kind) && <button type="button" class="btn tonal small-btn tr-approve" onClick={onApprove}>{t('בדקתי, להציג')}</button>
   return (
     <div class="cue-tr-hidden">
-      {boxed ? <WarnBox cls="small">{t(HIDDEN_TEXT[kind])}</WarnBox> : <p class="small muted" style="margin:0">{t(HIDDEN_TEXT[kind])}</p>}
-      {onApprove && canApprove(kind) && <button type="button" class="btn tonal small-btn tr-approve" onClick={onApprove}>{t('בדקתי, להציג')}</button>}
+      {boxed
+        ? <WarnBox cls="small tr-box"><span>{t(HIDDEN_TEXT[kind])}</span>{approve}</WarnBox>
+        : <><p class="small muted" style="margin:0">{t(HIDDEN_TEXT[kind])}</p>{approve}</>}
     </div>
   )
 }

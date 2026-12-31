@@ -2684,7 +2684,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
-            panelOpen={panelOpen}
             focusList={listFocus}
             openFold={foldOpen}
             cuts={cuts}
@@ -2711,6 +2710,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onReplace={replaceSubs}
             bleeped={bleeped}
             onBleeped={setBleepedH}
+            onPlay={(at) => { const v = video.current; if (!v) return; v.currentTime = at; if (!playLocked) v.play().catch(() => {}) }}
             tone={tone}
             onTone={setTone}
             style={subStyle}

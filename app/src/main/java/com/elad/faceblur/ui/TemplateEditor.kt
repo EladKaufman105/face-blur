@@ -94,6 +94,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The language a template's speech is in, where the template says it (the Hebrew model alone means Hebrew). */
+private fun spokenOf(p: SubsPart): String? = p.language?.takeIf { SubLanguages.translatable(it) }
+    ?: SubLanguages.HEBREW.takeIf { p.language == null && (p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW }
+
 private fun categoryIcon(c: TemplateCategory): ImageVector = when (c) {
     TemplateCategory.BLUR -> AppIcons.Face
     TemplateCategory.SUBTITLES -> AppIcons.Subtitles
@@ -160,8 +164,10 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
     var askRestore by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val dirty = draft != base || nameText != baseName
-    // A translation with no language chosen yet isn't saved.
-    val untargeted = draft.subs?.let { it.create == true && it.translate == true && it.translateTo == "" } == true
+    // A translation with no language chosen yet, or into the speech's own language, isn't saved.
+    val untargeted = draft.subs?.let {
+        it.create == true && it.translate == true && (it.translateTo == "" || (it.translateTo != null && it.translateTo == spokenOf(it)))
+    } == true
     val canSave = (dirty || isNew) && nameText.isNotBlank() && !untargeted
 
     // A built-in keeps its Hebrew name (shown translated) unless the user typed another.
@@ -384,8 +390,7 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
             }
             if (p.translate == true) {
                 // The language of the speech, where the template says it.
-                val from = p.language?.takeIf { SubLanguages.translatable(it) }
-                    ?: SubLanguages.HEBREW.takeIf { p.language == null && (p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW }
+                val from = spokenOf(p)
                 TranslateToRow(
                     from,
                     // (A template saved before the target was chosen: what automatic meant.)
