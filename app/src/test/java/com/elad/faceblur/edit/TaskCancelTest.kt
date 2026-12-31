@@ -91,18 +91,30 @@ class TaskCancelTest {
     /**
      * Starts a template and stops in the middle of its step, [turns] main-thread tasks after [busy] became true, with the next one
      * already waiting: 0, the step's work has not begun; 1, the sound was read; 2, the result is there and lands with the next task.
-     * One task at a time, so it is the same place on a fast machine and on a slow one.
+     * One task at a time. 0 is always reached; a background part that ends before the main thread could suspend posts nothing, so one task
+     * can then cover two of these places, or land the result: false when it landed, which says nothing about a cancel.
      */
-    private fun startTemplateInto(ctrl: EditorController, s: TemplateSettings, turns: Int, busy: () -> Boolean) {
+    private fun startTemplateInto(ctrl: EditorController, s: TemplateSettings, turns: Int, busy: () -> Boolean): Boolean {
         launchTemplate(ctrl, s)
         step("the template's step starts", busy)
         val main = shadowOf(Looper.getMainLooper())
         repeat(turns) {
-            step("the step goes on") { !main.isIdle }
+            step("the step goes on") { !main.isIdle || !busy() }
+            if (!busy()) return false
             main.runOneTask()
         }
-        step("the step's next task waits") { !main.isIdle }
-        assertTrue("the step still runs after $turns", busy())
+        step("the step's next task waits") { !main.isIdle || !busy() }
+        return busy()
+    }
+
+    /** A controller whose template was stopped by [startTemplateInto]: tried again, on a new one, while the result landed first. */
+    private fun stoppedInto(s: TemplateSettings, turns: Int, busy: (EditorController) -> Boolean): EditorController {
+        repeat(50) {
+            val ctrl = withSound()
+            if (startTemplateInto(ctrl, s, turns) { busy(ctrl) }) return ctrl
+            settle { ctrl.templateJob?.isActive != true }
+        }
+        throw AssertionError("the step always landed before turn $turns")
     }
 
     private val cut = TemplateSettings(cutSilences = true, minPauseMs = 500)
@@ -144,8 +156,7 @@ class TaskCancelTest {
 
     @Test fun aCancelledTemplateCutsNothing() {
         for (turns in 0..2) {
-            val ctrl = withSound()
-            startTemplateInto(ctrl, cut, turns) { ctrl.cutBusy }
+            val ctrl = stoppedInto(cut, turns) { it.cutBusy }
             ctrl.stopTemplate()
             settle()
             assertEquals("cancelled after $turns", 0, ctrl.cutCount)
@@ -163,8 +174,7 @@ class TaskCancelTest {
 
     @Test fun aCancelledTemplateChangesNoLoudness() {
         for (turns in 0..2) {
-            val ctrl = withSound()
-            startTemplateInto(ctrl, loud, turns) { ctrl.loudnessBusy }
+            val ctrl = stoppedInto(loud, turns) { it.loudnessBusy }
             ctrl.stopTemplate()
             settle()
             assertFalse("cancelled after $turns", ctrl.audio.loud)
