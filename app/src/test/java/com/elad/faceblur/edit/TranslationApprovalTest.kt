@@ -300,10 +300,11 @@ class TranslationApprovalTest {
         assertEquals("ar", target(ar, 0, pick = "ru"))
         // Speech in two languages, automatic: each its own way.
         val both = m(NewCue(0, 1000, "שלום", "Hello", "he", null), NewCue(2000, 3000, "", "Good night", "en", null))
-        assertEquals("he", target(both, 1))
-        assertEquals("en", target(both, 0))
-        // Nothing to go by: as "Translate" would.
-        assertEquals("en", target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0))
+        assertEquals("he", target(both, 1, auto = true))
+        assertEquals("en", target(both, 0, auto = true))
+        // Nothing to go by: the pick, or the old automatic; with neither, nothing is translated.
+        assertNull(target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0))
+        assertEquals("en", target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0, auto = true))
         assertEquals("ru", target(m(NewCue(0, 1000, "שלום", "", "he", null)), 0, pick = "ru"))
     }
 }
