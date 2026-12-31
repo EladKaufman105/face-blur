@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderColors
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -77,12 +79,17 @@ internal val chosenRing: BorderStroke
     @Composable get() = BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
 
 /** The groove segments and tabs sit in: darker than both the panel and its cards. */
-private val trackColor: Color
+internal val trackColor: Color
     @Composable get() = MaterialTheme.colorScheme.let { if (it.isLight) it.outlineVariant else it.background }
 
 /** The fill of the chosen segment or chip. */
-private val raisedColor: Color
+internal val raisedColor: Color
     @Composable get() = MaterialTheme.colorScheme.let { if (it.isLight) it.surfaceContainerLowest else it.outlineVariant }
+
+/** A slider's colors: on a card the default unfilled track is the card's own color, so it takes the groove's. */
+@Composable
+internal fun sliderColors(): SliderColors =
+    if (LocalOnCard.current) SliderDefaults.colors(inactiveTrackColor = trackColor) else SliderDefaults.colors()
 
 // ---------------------------------------------------------------------- choose one, or several
 
@@ -293,6 +300,7 @@ internal fun AmountRow(
             valueRange = range,
             steps = steps,
             enabled = enabled,
+            colors = sliderColors(),
             modifier = sliderModifier.fillMaxWidth().semantics {
                 contentDescription = name
                 stateDescription = value
@@ -356,14 +364,18 @@ internal fun OptionDivider() = HorizontalDivider(color = MaterialTheme.colorSche
 
 /** A button beside something (a value, a title): 40 dp drawn, 48 to touch, with a thin outline. */
 @Composable
-internal fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+internal fun SmallButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
+    /** Its outline and words in this color: something here needs the person (a video to check). */
+    accent: Color? = null,
+) {
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = PanelCorners,
-        border = BorderStroke(1.dp, colors.outline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface),
+        border = BorderStroke(if (accent != null) 1.5.dp else 1.dp, accent ?: colors.outline),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh, contentColor = accent ?: colors.onSurface),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.XS),
         modifier = modifier.heightIn(min = 40.dp),
     ) {

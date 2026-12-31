@@ -717,7 +717,7 @@ internal fun CueField(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radius.Control))
-                .background(background ?: colors.surfaceContainerHigh)
+                .background(background ?: if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh)
                 .onFocusChanged {
                     onFocusState(it.isFocused)
                     if (it.isFocused) onFocus()

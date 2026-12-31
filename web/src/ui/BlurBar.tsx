@@ -35,8 +35,7 @@ export function BlurBar(p: Props) {
   if (p.following !== null) {
     return (
       <div class="ctx-bar" role="toolbar">
-        <span class="ctx-color" />
-        <strong class="small grow">{t('עוקב אחרי %s…', p.label)}</strong>
+        <strong style="color:var(--c-faces)" class="small grow">{t('עוקב אחרי %s…', p.label)}</strong>
         <button class="btn ghost small-btn" onClick={p.onCancelFollow}>{t('ביטול')}</button>
       </div>
     )
@@ -49,8 +48,7 @@ export function BlurBar(p: Props) {
   )
   return (
     <div class="ctx-bar" role="toolbar" aria-label={p.label}>
-      <span class="ctx-color" />
-      <strong class="small ctx-name">{p.label}</strong>
+      <strong style="color:var(--c-faces)" class="small ctx-name">{p.label}</strong>
       <CtxActs>
         {act(p.off ? t('טשטש') : t('הצג'), p.off ? FaceIcon : VisibleIcon, p.onToggle, 'blur-toggle')}
         {act(t('פצל'), CutIcon, p.onSplit, 'blur-split')}

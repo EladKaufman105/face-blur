@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -196,26 +197,26 @@ internal fun CueEditorCard(data: CueEditorData, style: SubtitleStyle, actions: C
         shape = RoundedCornerShape(Radius.Sheet),
         modifier = modifier.widthIn(max = 420.dp).fillMaxWidth().testTag(Tags.CUE_EDITOR),
     ) {
-        Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+        Column(Modifier.padding(horizontal = Space.L, vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.M)) {
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Space.XS), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Text(t("עריכת כתובית"), style = MaterialTheme.typography.titleLarge)
                 // (A range reads from its start to its end, also in a right-to-left language, as in the web app.)
                 Text(data.times, style = MaterialTheme.typography.labelMedium.tnum().copy(textDirection = TextDirection.Ltr), color = colors.onSurfaceVariant)
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                    Text(t("טקסט"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                MenuCard {
+                    Text(t("טקסט"), style = MaterialTheme.typography.titleSmall)
                     DraftField(data.spoken, t("טקסט"), Tags.CUE_TEXT, actions.onSpoken)
                 }
                 if (data.showTranslation) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+                    MenuCard {
                         TranslationLabelRow(data.translate, actions.onTranslate)
                         DraftField(data.translation, t("תרגום"), Tags.CUE_TRANSLATION, actions.onTranslation)
                         data.failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
                         data.hidden?.let { HiddenTranslation(it, actions.onApprove, boxed = true) }
                     }
                 }
-                Speaker(data.speaker, style, actions.onSpeaker)
+                MenuCard { Speaker(data.speaker, style, actions.onSpeaker) }
                 SplitCard(data.spoken, actions.onSplit)
                 data.refused?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary, modifier = Modifier.testTag(Tags.CUE_REFUSED)) }
                 PanelPair(wrap = true) {
@@ -292,7 +293,7 @@ private fun SplitCard(spoken: String, onSplit: (Int) -> Unit) {
     if (words.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val rtl = isRtlByFirstLetter(spoken) ?: (LocalLayoutDirection.current == LayoutDirection.Rtl)
-    Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(Radius.Card), modifier = Modifier.fillMaxWidth().testTag(Tags.CUE_SPLIT)) {
+    Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(Radius.Card), border = if (colors.isLight) BorderStroke(1.dp, colors.outlineVariant) else null, modifier = Modifier.fillMaxWidth().testTag(Tags.CUE_SPLIT)) {
         Column(Modifier.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Text(t("פיצול: הקש על המילה שתתחיל כתובית חדשה"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {

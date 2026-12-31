@@ -66,6 +66,9 @@ type Props = { template: Template; onClose: () => void; /** Saved (or restored t
  * ("include in template") - with the web app's own controls. A built-in look is edited here too
  * (and can be restored); the other templates can be renamed.
  */
+/** The blur area's size as shown: a stored value from outside this slider's range reads as its end (and is not changed). */
+const areaPercent = (padding: number) => Math.min(100, Math.max(0, Math.round((padding - 1.2) / 0.8 * 100)))
+
 export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const [draft, setDraft] = useState<Template>(template)
   const [name, setName] = useState(template.name)
@@ -169,7 +172,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                         <input type="range" class="tpl-strength" min={0} max={1} step={0.01} value={blur.strength ?? 0.6} aria-label={t('עוצמה')} onInput={(e) => patch('blur', { strength: Number((e.currentTarget as HTMLInputElement).value) })} />
                       </AmountRow>
                     )}
-                    <AmountRow label={t('גודל האזור סביב הפנים')} value={<bdi dir="ltr">{Math.round(((blur.padding ?? 1.6) - 1.2) / 0.8 * 100)}%</bdi>}>
+                    <AmountRow label={t('גודל האזור סביב הפנים')} value={<bdi dir="ltr">{areaPercent(blur.padding ?? 1.6)}%</bdi>}>
                       <input type="range" min={1.2} max={2} step={0.01} value={blur.padding ?? 1.6} aria-label={t('גודל האזור סביב הפנים')} onInput={(e) => patch('blur', { padding: Number((e.currentTarget as HTMLInputElement).value) })} />
                     </AmountRow>
                     <DetectControls cls="tpl-detect" value={{ mode: modeOf(!!blur.sensitive, !!blur.fast, !!blur.selfie), sensitivity: blur.sensitivity ?? 0 }} onChange={(d) => d.mode !== modeOf(!!blur.sensitive, !!blur.fast, !!blur.selfie)

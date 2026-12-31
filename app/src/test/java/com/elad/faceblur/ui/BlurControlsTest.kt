@@ -163,7 +163,7 @@ class BlurControlsTest {
     @Test fun theFacesMenuSaysWhereStrengthAndSizeAre() {
         val ctrl = controller()
         show { BlurPanel(ctrl, busy = false) {} }
-        rule.onNodeWithText(t("עיצוב הטשטוש: סגנון, עוצמה וגודל")).assertExists()
+        rule.onNodeWithText(t("עיצוב הטשטוש")).assertExists()
         shot("faces-menu-he-390x844")
         rule.onNodeWithTag(Tags.FACE_LOOK).performScrollTo().performClick()
         rule.waitForIdle()
