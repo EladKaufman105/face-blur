@@ -2303,7 +2303,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .templates-body .tpl-item > .row { flex-wrap: wrap; }
 .templates-body .tpl-item-info { flex: 1 1 8em; min-width: 0; }
 .templates-body .tpl-item-name { white-space: normal; overflow-wrap: anywhere; }
-.templates-body .tpl-acts { margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; }
+.templates-body .tpl-acts { margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .templates-body .tpl-acts .small-btn { min-height: 48px; }
 .templates-body .tpl-new { border-radius: var(--radius-card); }
 .mc .btn.tonal { border: 1px solid var(--outline); }

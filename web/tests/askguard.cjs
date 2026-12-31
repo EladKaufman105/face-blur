@@ -1,7 +1,8 @@
 // A question never takes the second tap of a double tap that opened it (ui/AskSheet.tsx): for its first moments its answers and the
 // backdrop ignore the pointer, so a double tap on a control that asks saves and deletes nothing and leaves the question there to be
-// read. Real touch double taps on "the unmasked SRT", "Save subtitles (SRT)" with the masking off and Models' "Delete all"; then a
-// normal answer works. The keyboard: an answer at once, but not from a key still held down; the focus on the answer that leaves; and
+// read, however long the second finger stays. Real touch double taps on "the unmasked SRT", "Save subtitles (SRT)" with the masking
+// off and Models' "Delete all", and taps whose finger goes down inside the guard and lifts after it (CDP touch events, gaps 150 to
+// 450 ms, holds 40 to 250 ms), or went down before the question was there; then a normal answer works. The keyboard: an answer at once, but not from a key still held down; the focus on the answer that leaves; and
 // the editor's shortcuts are not live under a question.
 // Run: node tests/askguard.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
@@ -14,6 +15,8 @@ const CACHE = 'transformers-cache'
 const HUB = 'https://huggingface.co/onnx-community/whisper-base_timestamped/resolve/main/'
 const FILES = [HUB + 'onnx/encoder_model_q4.onnx', HUB + 'onnx/decoder_model_merged_q4.onnx']
 const GAPS = [90, 150, 220, 280]
+// [ms from the first tap to the second finger going down, ms it stays down]
+const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) => [gap, hold]))
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -29,13 +32,17 @@ const GAPS = [90, 150, 220, 280]
   p.on('download', () => { downloads++ })
   const fail = (m) => { throw new Error(m) }
   const count = (sel) => p.locator(sel).count()
-  // Two taps of a finger on the same spot of [sel], [gap] ms apart, the control at the foot of the screen (where the answers come).
-  const doubleTap = async (sel, gap) => {
+  // A spot of [sel] with the control at the foot of the screen (where the answers come).
+  const spot = async (sel) => {
     const loc = p.locator(sel).first()
     await loc.evaluate((e) => e.scrollIntoView({ block: 'end' }))
     await p.waitForTimeout(300)
     const r = await loc.boundingBox()
-    const x = r.x + r.width * 0.25, y = r.y + r.height / 2
+    return { x: r.x + r.width * 0.25, y: r.y + r.height / 2 }
+  }
+  // Two taps of a finger on it, [gap] ms apart.
+  const doubleTap = async (sel, gap) => {
+    const { x, y } = await spot(sel)
     await p.touchscreen.tap(x, y)
     await p.waitForTimeout(gap)
     await p.touchscreen.tap(x, y)
@@ -46,6 +53,32 @@ const GAPS = [90, 150, 220, 280]
   const acts = async ({ x, y }, what) => {
     const at = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className ?? '', [x, y])
     if (!/\bask-go\b|\bask-back\b/.test(at)) fail(`${what}: the second tap would land on "${at}", which does nothing`)
+  }
+  const cdp = await ctx.newCDPSession(p)
+  const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  // When the question came and when the last finger went down, on the page's clock: a press this run made too slowly to be
+  // inside the guard (a loaded machine) is a real answer and proves nothing.
+  const watch = () => p.evaluate(() => {
+    window.__asked = window.__down = 0
+    if (window.__watching) return
+    window.__watching = true
+    addEventListener('pointerdown', (e) => { window.__down = e.timeStamp }, true)
+    new MutationObserver((list) => { if (list.some((m) => [...m.addedNodes].some((n) => n.classList?.contains('ask-back')))) window.__asked = performance.now() }).observe(document.body, { childList: true })
+  })
+  // A tap, then a second finger down [gap] ms later that stays [hold] ms. Returns where, and whether it went down inside the guard.
+  const tapThenHold = async (sel, gap, hold) => {
+    const { x, y } = await spot(sel)
+    await watch()
+    await finger('touchStart', x, y)
+    await p.waitForTimeout(40)
+    await finger('touchEnd')
+    await p.waitForTimeout(gap)
+    await finger('touchStart', x, y)
+    await p.waitForTimeout(hold)
+    await finger('touchEnd')
+    await p.waitForTimeout(900)
+    const early = await p.evaluate(() => window.__asked > 0 && window.__down - window.__asked < 470)
+    return { x, y, early }
   }
   const answer = async (sel) => { await p.click(sel); await p.waitForSelector('.ask-back', { state: 'detached' }) }
   try {
@@ -94,6 +127,34 @@ const GAPS = [90, 150, 220, 280]
       if (!fs.readFileSync(await d.path(), 'utf8').includes('שלום')) fail(`${what}: the confirmed file lacks the word`)
     }
     await asks('.srt-download', 'the unmasked SRT')
+    let proved = 0
+    for (const [gap, hold] of HOLDS) {
+      const before = downloads
+      const at = await tapThenHold('.srt-download', gap, hold)
+      if (at.early) {
+        if (downloads !== before) fail(`a finger down ${gap} ms after the tap, held ${hold} ms, saved the unmasked SRT`)
+        if ((await count('.srt-ask')) !== 1) fail(`a finger down ${gap} ms after the tap, held ${hold} ms, closed the question`)
+        await acts(at, 'the unmasked SRT, held')
+        proved++
+      }
+      if (await count('.srt-ask')) await answer('.srt-ask-no')
+    }
+    if (proved < 9) fail(`only ${proved} of ${HOLDS.length} held presses went down in time to prove anything`)
+
+    // A finger that was down before the question was there, lifted long after: not an answer either.
+    {
+      const before = downloads
+      const { x, y } = await spot('.srt-download')
+      await finger('touchStart', x, y)
+      await p.locator('.srt-download').focus()
+      await p.keyboard.press('Enter')
+      await p.waitForSelector('.srt-ask')
+      await p.waitForTimeout(700)
+      await finger('touchEnd')
+      await p.waitForTimeout(600)
+      if (downloads !== before || (await count('.srt-ask')) !== 1) fail('a finger down since before the question answered it')
+      await answer('.srt-ask-no')
+    }
 
     // The keyboard answers at once, but a key still held from opening the question does nothing; no shortcut reaches the editor.
     await p.locator('.srt-download').focus()
@@ -140,6 +201,21 @@ const GAPS = [90, 150, 220, 280]
       await acts(at, 'Delete all')
       await answer('.model-confirm-no')
     }
+    let held = 0
+    for (const [gap, hold] of HOLDS) {
+      const at = await tapThenHold('.models-delete-all', gap, hold)
+      if (at.early) {
+        if ((await files()) !== FILES.length) fail(`Delete all: a finger down ${gap} ms after the tap, held ${hold} ms, deleted the models`)
+        if ((await count('.model-confirm')) !== 1) fail(`Delete all: a finger down ${gap} ms after the tap, held ${hold} ms, closed the question`)
+        await acts(at, 'Delete all, held')
+        held++
+      }
+      // (A press too slow for the guard is a real answer: stop rather than go on over deleted files.)
+      if ((await files()) !== FILES.length) break
+      if (await count('.model-confirm')) await answer('.model-confirm-no')
+    }
+    if (held < 9) fail(`Delete all: only ${held} of ${HOLDS.length} held presses went down in time to prove anything`)
+
     await p.click('.models-delete-all')
     await p.click('.model-confirm-yes')
     await p.waitForFunction(() => !document.querySelector('.models-delete-all'))

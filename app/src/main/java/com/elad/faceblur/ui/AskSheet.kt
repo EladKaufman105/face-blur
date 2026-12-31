@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import android.view.MotionEvent
+import android.view.View
+import android.view.Window
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,9 +30,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,6 +42,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -48,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.elad.faceblur.i18n.t
 
 /*
@@ -58,22 +64,56 @@ import com.elad.faceblur.i18n.t
 /** One answer of an [AskSheet]. */
 internal class Answer(val text: String, val tag: String? = null, val enabled: Boolean = true, val onClick: () -> Unit)
 
-/** For this long after a question opens its answers, and a tap outside, do nothing: the second tap of a double tap is not an answer. */
-private const val FRESH_NANOS = 400_000_000L
+/**
+ * For this long after a question opens a press answers nothing: nobody has read it yet, and the second tap of a double tap that
+ * opened it is not an answer. By when the finger went down, however long it then stays.
+ */
+private const val FRESH_NANOS = 500_000_000L
 
 /**
- * False for a question's first moments ([FRESH_NANOS]), counted in frames (a test's clock waits for them as it waits for any
- * frame). Nothing looks different meanwhile.
+ * What a question's answers, its scrim and a swipe ask before they act: [open] is false for the question's first moments
+ * ([FRESH_NANOS]), and for the whole of a press that started in them. Nothing looks different meanwhile.
  */
+internal class Guard {
+    var armed by mutableStateOf(false)
+
+    /** The finger that is down, or was last, went down too early. */
+    var early by mutableStateOf(false)
+    val open get() = armed && !early
+}
+
+/** A new [Guard] for each question, armed by frames (a test's clock waits for them as it waits for any frame). */
 @Composable
-private fun rememberArmed(question: String?): State<Boolean> {
-    val armed = remember(question) { mutableStateOf(false) }
-    LaunchedEffect(question) {
+private fun rememberGuard(question: String?): Guard {
+    val guard = remember(question) { Guard() }
+    LaunchedEffect(guard) {
         val start = withFrameNanos { it }
         while (withFrameNanos { it } - start < FRESH_NANOS) Unit
-        armed.value = true
+        guard.armed = true
     }
-    return armed
+    return guard
+}
+
+/**
+ * Tells [guard] when each finger goes down in the window this is in: everything of a question's own window, its scrim and its drag
+ * handle too. A press that started before the window was there is never delivered to it.
+ */
+@Composable
+private fun WatchPresses(guard: Guard) {
+    val view = LocalView.current
+    DisposableEffect(view, guard) {
+        val window = generateSequence<Any>(view) { (it as? View)?.parent }.filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
+        val under = window?.callback
+        if (window != null && under != null) {
+            window.callback = object : Window.Callback by under {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) guard.early = !guard.armed
+                    return under.dispatchTouchEvent(event)
+                }
+            }
+        }
+        onDispose { if (window != null && under != null) window.callback = under }
+    }
 }
 
 /**
@@ -96,10 +136,10 @@ internal fun AskSheet(
     atOnce: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val armed = rememberArmed(title)
-    val body: @Composable ColumnScope.() -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, armed, content) }
+    val guard = rememberGuard(title)
+    val body: @Composable ColumnScope.() -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, guard, content) }
     if (atOnce || isWide()) {
-        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(dismissOnClickOutside = armed.value)) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(dismissOnClickOutside = guard.open)) {
             Surface(Modifier.widthIn(max = 480.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(top = Space.XL)) { body() }
             }
@@ -107,8 +147,8 @@ internal fun AskSheet(
     } else {
         // In the first moments a tap on the scrim and a swipe down leave the sheet where it is. (One function for the sheet's whole
         // life: a new one would be a new sheet state.)
-        val now = rememberUpdatedState(armed)
-        val mayHide = remember { { value: SheetValue -> value != SheetValue.Hidden || now.value.value } }
+        val now = rememberUpdatedState(guard)
+        val mayHide = remember { { value: SheetValue -> value != SheetValue.Hidden || now.value.open } }
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayHide)
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
             Column(Modifier.navigationBarsPadding().imePadding()) { body() }
@@ -127,7 +167,7 @@ internal fun ColumnScope.AskBody(
     discard: Answer? = null,
     text: String? = null,
     modifier: Modifier = Modifier,
-    armed: State<Boolean> = rememberArmed(title),
+    guard: Guard = rememberGuard(title),
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     // One answer to one tap: a second one before the sheet is gone does nothing. (Answerable again after two frames, for a
@@ -141,11 +181,14 @@ internal fun ColumnScope.AskBody(
         }
     }
     fun once(a: Answer): () -> Unit = {
-        if (armed.value && !answered) {
+        if (guard.open && !answered) {
             answered = true
             a.onClick()
         }
+        // One refusal per early press: a click with no finger (a screen reader's) is not held by it.
+        guard.early = false
     }
+    WatchPresses(guard)
     Column(
         modifier.fillMaxWidth().testTag(Tags.ASK_SHEET).semantics { if (title != null) paneTitle = title }
             .padding(start = Space.L, end = Space.L, bottom = Space.L),
@@ -156,10 +199,13 @@ internal fun ColumnScope.AskBody(
             if (text != null) Text(text, style = dirStyle(MaterialTheme.typography.bodyMedium), color = MaterialTheme.colorScheme.onSurfaceVariant)
             content?.invoke(this)
         }
-        Answers {
-            AnswerButton(leave, once(leave))
-            if (discard != null) AnswerButton(discard, once(discard), words = true)
-            if (go != null) AnswerButton(go, once(go), filled = true, red = danger)
+        // Buttons of this question's own: a finger still down when another takes its place presses nothing.
+        key(title) {
+            Answers {
+                AnswerButton(leave, once(leave))
+                if (discard != null) AnswerButton(discard, once(discard), words = true)
+                if (go != null) AnswerButton(go, once(go), filled = true, red = danger)
+            }
         }
     }
 }

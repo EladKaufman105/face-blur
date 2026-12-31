@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -105,24 +109,96 @@ class AskSheetTest {
         assertEquals(listOf("go", "leave"), answers)
     }
 
-    /** The second tap of a double tap that opened the question comes as its answers appear: nothing answers for the first 400 ms. */
+    /** A finger at [at] in the question's window, as a real one: through the window, which is where the sheet watches them. */
+    private fun finger(action: Int, at: Offset, downTime: Long) {
+        rule.waitForIdle() // (the window laid out; the test's clock does not move)
+        rule.runOnUiThread {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, at.x, at.y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            ShadowDialog.getLatestDialog().window!!.decorView.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        rule.mainClock.advanceTimeByFrame()
+    }
+
+    private fun press(at: Offset, held: Long = 40) {
+        val down = SystemClock.uptimeMillis()
+        finger(MotionEvent.ACTION_DOWN, at, down)
+        rule.mainClock.advanceTimeBy(held)
+        finger(MotionEvent.ACTION_UP, at, down)
+    }
+
+    private fun srtQuestion(atOnce: Boolean) {
+        rule.setContent {
+            Themed(ThemeMode.DARK) {
+                if (open) {
+                    AskSheet(
+                        t("לשמור SRT בלי הסתרה?"),
+                        onDismiss = { answers += "dismiss" },
+                        leave = Answer(t("ביטול")) { answers += "leave" },
+                        go = Answer(t("שמור")) { answers += "go" },
+                        atOnce = atOnce,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * The second tap of a double tap comes as the question appears: a press that goes down in its first 500 ms does nothing, however
+     * late it lifts; one that goes down after them answers.
+     */
+    private fun aHeldPressFromTheFirstMoments(atOnce: Boolean) {
+        // Where the answer is, from a first showing of the question; then it is asked anew.
+        srtQuestion(atOnce)
+        rule.waitForIdle()
+        val go = rule.onNodeWithText("שמור").fetchSemanticsNode().boundsInWindow.center
+        open = false
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        open = true
+        rule.mainClock.advanceTimeBy(350)
+        press(go, held = 400)
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), answers)
+        press(go)
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(listOf("go"), answers)
+    }
+
+    @Test fun aHeldPressFromTheFirstMomentsDoesNotAnswerASheet() = aHeldPressFromTheFirstMoments(atOnce = false)
+
+    @Test fun aHeldPressFromTheFirstMomentsDoesNotAnswerACard() = aHeldPressFromTheFirstMoments(atOnce = true)
+
+    /** The same outside the sheet: a tap on the scrim that started too early leaves the question there. */
+    @Test
+    fun aHeldPressOnTheScrimDoesNotCloseTheSheetEarly() {
+        srtQuestion(atOnce = false)
+        rule.waitForIdle()
+        open = false
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        open = true
+        rule.mainClock.advanceTimeBy(350)
+        val scrim = Offset(20f, 40f)
+        press(scrim, held = 400)
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals(emptyList<String>(), answers)
+        press(scrim)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf("dismiss"), answers)
+    }
+
+    /** An answer with no finger (the semantics' click) is not taken in the first moments either. */
     @Test
     fun anAnswerInTheFirstMomentsDoesNothing() {
         rule.mainClock.autoAdvance = false
-        rule.setContent {
-            Themed(ThemeMode.DARK) {
-                AskSheet(
-                    t("לשמור SRT בלי הסתרה?"),
-                    onDismiss = { answers += "dismiss" },
-                    leave = Answer(t("ביטול")) { answers += "leave" },
-                    go = Answer(t("שמור")) { answers += "go" },
-                )
-            }
-        }
+        srtQuestion(atOnce = false)
         rule.mainClock.advanceTimeBy(100)
         click("שמור")
         click("ביטול")
-        rule.mainClock.advanceTimeBy(200)
+        rule.mainClock.advanceTimeBy(300)
         click("שמור")
         assertEquals(emptyList<String>(), answers)
         rule.mainClock.advanceTimeBy(300)

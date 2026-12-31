@@ -257,7 +257,7 @@ case "${1:?shard}" in
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.
     t srtsave.cjs "$U" $S/speech_two.mp4 $R/srtsave   # 12
     # A question never takes the second tap of the double tap that opened it (real touch taps: the unmasked SRT, SRT with the masking off, Models' "Delete all"); the keyboard answers at once but not from a held key, and no shortcut reaches the editor under a question.
-    t askguard.cjs "$U1" $S/speech_two.mp4 $R/askguard   # ~45
+    t askguard.cjs "$U1" $S/speech_two.mp4 $R/askguard   # ~120
     # The landing page (/home/): it loads whole, its parts work, its links lead to the editor.
     t home.cjs "http://localhost:4173/" $R/home   # 32
     # The watermark's logo kept between visits and a template's logo shown; the template editor asking before it drops changes, and "Edit" for the chosen template (ready screen, batch); the safe zone's switch, chooser and mock (9:16 only, never in the export); the thin scrubber over a phone's panel; the low-confidence rule.
