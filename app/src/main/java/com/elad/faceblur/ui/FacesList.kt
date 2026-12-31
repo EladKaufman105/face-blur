@@ -101,7 +101,7 @@ private fun FacesCards(ctrl: EditorController, addBlur: (@Composable () -> Unit)
         // Where each face is, read here; the pictures are cut on another thread, which stops if this is left.
         val specs = FaceThumbs.specs(ctrl.model, ids)
         val uri = ctrl.session.info.uri
-        value = withContext(Dispatchers.IO) { FaceThumbs.load(context, uri, specs, isActive = { isActive }) }
+        value = withContext(Dispatchers.IO) { FaceThumbs.load(context, uri, specs, isActive = { isActive }, onPass = { if (isActive) value = it }) }
     }
     val people = ctrl.model.people()
     val grouped = people.size < tracks.size

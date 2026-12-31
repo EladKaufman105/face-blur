@@ -40,24 +40,56 @@ object FaceThumbs {
         Spec(id, box, us)
     }
 
-    /** One picture per blur (by id), cut from the video's own frames; a blur whose frame can't be read has none. Stops when [isActive] turns false. */
-    fun load(context: Context, uri: Uri, specs: List<Spec>, size: Int = 160, isActive: () -> Boolean = { true }): Map<Int, Bitmap> {
-        val out = HashMap<Int, Bitmap>()
-        val mmr = MediaMetadataRetriever()
-        try {
-            mmr.setDataSource(context, uri)
-            for (spec in specs) {
-                if (!isActive()) break
-                val frame = mmr.getFrameAtTime(spec.timeUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
-                val c = crop(spec.box, frame.width, frame.height)
-                val cut = Bitmap.createBitmap(frame, c[0], c[1], c[2], c[2])
-                out[spec.id] = if (cut.width > size) Bitmap.createScaledBitmap(cut, size, size, true) else cut
-                if (cut !== frame) frame.recycle()
+    /**
+     * One picture per blur (by id), cut from the video's own frames. Stops when [isActive] turns false. Reading a frame can fail for a
+     * moment, while the preview or a search has the phone's video decoders: those are tried again, a little later, on a reader of their own. [onPass] gets what there is after every try.
+     */
+    fun load(
+        context: Context,
+        uri: Uri,
+        specs: List<Spec>,
+        size: Int = 160,
+        isActive: () -> Boolean = { true },
+        onPass: (Map<Int, Bitmap>) -> Unit = {},
+    ): Map<Int, Bitmap> =
+        withRetries(specs, isActive, onPass = onPass) { left, out ->
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(context, uri)
+                for (spec in left) {
+                    if (!isActive()) break
+                    val frame = mmr.getFrameAtTime(spec.timeUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
+                    val c = crop(spec.box, frame.width, frame.height)
+                    val cut = Bitmap.createBitmap(frame, c[0], c[1], c[2], c[2])
+                    out[spec.id] = if (cut.width > size) Bitmap.createScaledBitmap(cut, size, size, true) else cut
+                    if (cut !== frame) frame.recycle()
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ONIT", "face pictures", e)
+            } finally {
+                runCatching { mmr.release() }
             }
-        } catch (e: Exception) {
-            android.util.Log.w("ONIT", "face pictures", e)
-        } finally {
-            runCatching { mmr.release() }
+        }
+
+    /** Runs [pass] over the blurs that have no picture yet, up to [tries] times, waiting [waitMs], then twice that, in between. */
+    internal fun <T> withRetries(
+        specs: List<Spec>,
+        isActive: () -> Boolean,
+        tries: Int = 4,
+        waitMs: Long = 400,
+        onPass: (Map<Int, T>) -> Unit = {},
+        pass: (left: List<Spec>, out: MutableMap<Int, T>) -> Unit,
+    ): Map<Int, T> {
+        val out = HashMap<Int, T>()
+        for (k in 0 until tries) {
+            val left = specs.filter { it.id !in out }
+            if (left.isEmpty() || !isActive()) break
+            if (k > 0) {
+                Thread.sleep(waitMs shl (k - 1))
+                if (!isActive()) break
+            }
+            pass(left, out)
+            onPass(HashMap(out))
         }
         return out
     }
