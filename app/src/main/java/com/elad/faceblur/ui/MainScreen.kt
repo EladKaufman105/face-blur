@@ -292,7 +292,10 @@ fun MainScreen(vm: MainViewModel) {
     }
     }
     if (showSettings) {
-        SettingsRoute(vm.prefs, onClose = { showSettings = false }, onTemplates = { showTemplates = true })
+        // Five taps on the version open a hidden game over the settings (ui/egg).
+        com.elad.faceblur.ui.egg.EggHost {
+            SettingsRoute(vm.prefs, onClose = { showSettings = false }, onTemplates = { showTemplates = true })
+        }
     }
 }
 

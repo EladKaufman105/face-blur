@@ -229,6 +229,15 @@ object Tags {
     const val DELETE_CONFIRM = "home.delete.yes"
     const val RENAME_FIELD = "home.rename"
     const val SETTINGS_PAGE = "settings.page"
+    const val VERSION_ROW = "settings.version"
+
+    // The hidden game (ui/egg).
+    const val EGG = "egg"
+    const val EGG_PLAY = "egg.play"
+    const val EGG_AGAIN = "egg.again"
+    const val EGG_RESUME = "egg.resume"
+    const val EGG_CLOSE = "egg.close"
+    const val EGG_SCORE = "egg.score"
     const val SETTINGS_BACK = "settings.back"
     const val SETTINGS_TEMPLATES = "settings.templates"
     // Subtitles > Text: the lines, the open line and its words.
