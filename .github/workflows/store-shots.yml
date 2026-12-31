@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [phone, tablet]
-        lang: [HE, EN, AR, RU]
+        device: [tablet]
+        lang: [EN]
     env:
       DEVICE: ${{ matrix.device }}
       STORE_LANG: ${{ matrix.lang }}
