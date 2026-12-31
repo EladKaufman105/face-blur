@@ -5,6 +5,7 @@ const path = require('path')
 const fs = require('fs')
 const ts = require('typescript')
 const cache = new Map()
+globalThis.__CHANNEL__ = 'release' // (the storage keys of the picked language)
 const load = (file) => {
   if (cache.has(file)) return cache.get(file)
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
