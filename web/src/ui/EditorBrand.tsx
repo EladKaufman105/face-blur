@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { BETA } from '../lib/channel'
@@ -11,7 +12,7 @@ import { InfoIcon, LockIcon } from './icons'
  * The bubble takes the focus, closes with Escape (which then goes no further: the editor's selection stays)
  * and when the focus or a tap goes elsewhere.
  */
-export function EditorBrand() {
+export function EditorBrand({ extra }: { extra?: ComponentChildren } = {}) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const pop = useRef<HTMLDivElement>(null)
@@ -43,6 +44,7 @@ export function EditorBrand() {
         <div class="info-pop" role="dialog" aria-label={t('מידע')} tabIndex={-1} ref={pop}>
           <p class="tag"><LockIcon size={14} /> {t('הסרטונים שלך מעובדים על המכשיר ולא עולים לרשת.')}</p>
           {BETA && <BetaNote />}
+          {extra}
         </div>
       )}
     </div>

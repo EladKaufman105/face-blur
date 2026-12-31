@@ -2530,6 +2530,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [safeMenu, safeOn])
+  // The keyboard's shortcuts: under the panel; on a computer in the (i) window, so they take no height.
+  const keysList = (
+        <details class="keys" open={desk || undefined}>
+          <summary>{t('קיצורי מקלדת')}</summary>
+          <dl>
+            <dt><kbd>Space</kbd></dt><dd>{t('ניגון ועצירה')}</dd>
+            <dt dir="ltr"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>{t('אחורה, עצירה, קדימה')}</dd>
+            <dt dir="ltr"><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t('פריים אחורה או קדימה')}</dd>
+            <dt dir="ltr"><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Shift+Z</kbd></dt><dd>{t('בטל ובצע שוב')}</dd>
+            <dt dir="ltr"><kbd>−</kbd> <kbd>+</kbd></dt><dd>{t('זום בציר הזמן')}</dd>
+            <dt dir="ltr"><kbd>1</kbd>–<kbd>5</kbd></dt><dd>{t('קבוצות הכלים')}</dd>
+            <dt><kbd>Delete</kbd></dt><dd>{t('מחיקת הטשטוש או האפקט הנבחר')}</dd>
+            <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
+          </dl>
+        </details>
+  )
   const editTools = (
     <div class="edit-tools">
             {!sideCue && tablet && !panelOpen && cueProps && <button class="btn tonal small-btn props-open" onClick={() => setPanelOpen(true)}><TuneIcon size={18} /> {t('מאפיינים')}</button>}
@@ -3048,7 +3064,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('לדף הבית')}</button>}
           {narrow && !desk && BETA && <span class="beta-mini">BETA</span>}
           {narrow && !desk && editTools}
-          {(compact || desk) && <EditorBrand />}
+          {(compact || desk) && <EditorBrand extra={desk ? keysList : undefined} />}
           {narrow ? <span class="top-title grow"><bdi>{project?.name ?? file.name.replace(/\.[^.]+$/, '')}</bdi></span> : <div class="grow" />}
           <span class="small muted detect-info">{detectInfo}</span>
           {(!narrow || desk) && editTools}
@@ -3255,19 +3271,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             </div>
             <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-tool-${part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
           </div>
-        <details class="keys">
-          <summary>{t('קיצורי מקלדת')}</summary>
-          <dl>
-            <dt><kbd>Space</kbd></dt><dd>{t('ניגון ועצירה')}</dd>
-            <dt dir="ltr"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>{t('אחורה, עצירה, קדימה')}</dd>
-            <dt dir="ltr"><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t('פריים אחורה או קדימה')}</dd>
-            <dt dir="ltr"><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Shift+Z</kbd></dt><dd>{t('בטל ובצע שוב')}</dd>
-            <dt dir="ltr"><kbd>−</kbd> <kbd>+</kbd></dt><dd>{t('זום בציר הזמן')}</dd>
-            <dt dir="ltr"><kbd>1</kbd>–<kbd>5</kbd></dt><dd>{t('קבוצות הכלים')}</dd>
-            <dt><kbd>Delete</kbd></dt><dd>{t('מחיקת הטשטוש או האפקט הנבחר')}</dd>
-            <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
-          </dl>
-        </details>
+        {!desk && keysList}
         {!sheet && lostBleeps > 0 && (
           <div class="lost-bleeps card confirm" role="alert">
             <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>

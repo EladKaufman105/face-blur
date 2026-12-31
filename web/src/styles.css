@@ -2401,7 +2401,7 @@ button.model-main { cursor: pointer; }
   .editor.desk .player > .top-row .export-bar { gap: 8px; }
   .editor.desk .player > .top-row .export-bar .btn.primary { min-width: 160px; padding-inline: 24px; margin: 0; }
   .editor.desk .player > .top-row .export-bar .template-btn { width: auto; min-height: 44px; padding-inline: 14px; }
-  .editor.desk .side > .keys { display: block; order: 4; flex: none; max-height: 45%; overflow: auto; padding-inline: 12px; }
+  .editor.desk .info-pop .keys { display: block; max-height: 60dvh; overflow: auto; }
   /* A mouse has no swipe: the faces wrap into a grid (not the phone's one scrolling row). */
   .editor.desk .panel .faces { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); overflow: visible; }
   .editor.desk .panel .faces .face { width: auto; }
@@ -2418,23 +2418,82 @@ button.model-main { cursor: pointer; }
   /* Rows of choices wrap: nothing to swipe with a mouse. */
   .editor.desk .panel-body :is(.chips, .swatches) { flex-wrap: wrap; overflow: visible; }
 
-  /* A tall (9:16) video: its own column at full height; the panel over the transport and the timeline in the rest. */
-  .editor.desk.vtall.tablet { --video-w: clamp(280px, calc((100dvh - 84px) * 0.5625), 34vw); grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr); }
-  .editor.desk.vtall.tablet::before { content: ''; grid-column: 3 / 5; grid-row: 2; }
+  /* A tall (9:16) video: its own column at full height. In the rest, a low panel (the same height in every group, so nothing
+     jumps) and under it the transport and a timeline that takes all that is left, with taller rows. */
+  .editor.desk.vtall.tablet { --video-w: clamp(280px, calc((100dvh - 84px) * 0.5625), 34vw); --panel-h: clamp(276px, 40dvh, 312px); grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr); grid-template-rows: auto var(--panel-h) repeat(7, auto) minmax(0, 1fr); }
+  .editor.desk.vtall.tablet:not(.panel-shown):not(:has(> .side > .card)) { --panel-h: auto; }
   .editor.desk.vtall.tablet .player > * { grid-column: 3 / 5; }
   .editor.desk.vtall.tablet .player > .top-row { grid-column: 2 / 5; }
   .editor.desk.vtall.tablet .player > .screen { grid-column: 2; grid-row: 2 / span 30; }
-  .editor.desk.vtall.tablet > .side { grid-column: 3 / 5; grid-row: 2; }
+  .editor.desk.vtall.tablet > .side { grid-column: 3 / 5; grid-row: 2; height: calc(100% - 8px); overflow: hidden; }
   .editor.desk.vtall.tablet .player > .transport { grid-column: 3; }
   .editor.desk.vtall.tablet .player > .status-strip { grid-column: 4; align-self: center; }
   .editor.desk.vtall.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: 3 / 5; }
-  .editor.desk.vtall.tablet .player > .tl { max-height: clamp(170px, 34dvh, 380px); }
+  .editor.desk.vtall.tablet .player > .tl { grid-row: 10; max-height: none; height: auto; align-self: stretch; display: flex; flex-direction: column; --strip-h: clamp(32px, calc(30dvh - 150px), 150px); --cue-h: clamp(26px, calc(14dvh - 53px), 84px); --face-h: clamp(18px, calc(14dvh - 62px), 80px); overflow-y: auto; }
+  .editor.desk.vtall .player > .tl > * { flex-shrink: 0; }
+  .editor.desk.vtall .tl .tl-strip, .editor.desk.vtall .tl .tl-thumb { height: var(--strip-h); }
+  .editor.desk.vtall .tl .tl-subs, .editor.desk.vtall .tl .tl-cue, .editor.desk.vtall .tl .tl-cue-text, .editor.desk.vtall .tl .tl-sfx, .editor.desk.vtall .tl .tl-sound { height: var(--cue-h); line-height: var(--cue-h); }
+  .editor.desk.vtall .tl .tl-faces, .editor.desk.vtall .tl .tl-face { height: var(--face-h); line-height: var(--face-h); }
   .editor.desk.vtall:not(.panel-shown) > .side:not(:has(> .card)) { display: none; }
-  .editor.desk.vtall:not(.panel-shown) .player > .tl { max-height: none; align-self: end; }
-  /* The wide panel: its cards side by side; a list of lines stays one column. */
-  .editor.desk.vtall:is([data-tool=faces], [data-tool=picture], [data-tool=edit], [data-tool=sound]) .side > .panel .panel-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 12px; align-content: start; align-items: start; }
-  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body .faces-card { grid-row: span 4; }
-  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body > * { max-width: 720px; width: 100%; margin-inline: auto; }
+
+  /* The wide panel: cards side by side over its whole width. (The group's color bar and name are the tabs' already.) */
+  .editor.desk.vtall .side > .panel .panel-body { align-content: start; }
+  .editor.desk.vtall .side > .panel .panel-body .section-title.keep { display: none; }
+  .editor.desk.vtall .side > .panel .panel-body .seg { max-width: 560px; }
+  /* Faces: the faces, and beside them the look and the other actions. */
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-auto-rows: max-content; gap: 8px 12px; align-items: start; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body > .faces-card { grid-column: 1; grid-row: 1 / span 6; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body > :not(.faces-card) { grid-column: 2; margin: 0; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body > .detect-card { grid-column: 1 / -1; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body .faces-card .mblock { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body .faces-card .mblock > * { grid-column: 1 / -1; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body .faces-card .mblock > .faces-head { grid-column: 1; grid-row: 1; }
+  .editor.desk.vtall[data-tool=faces] .side > .panel .panel-body .faces-card .mblock > .faces-all { grid-column: 2; grid-row: 1; margin: 0; width: 220px; display: flex; flex-direction: row; gap: 8px; }
+  .editor.desk.vtall .faces-card .faces-all > .btn { flex: 1; }
+  /* Cut: the silences on one side, the other ways to cut on the other. */
+  .editor.desk.vtall[data-tool=edit] .side > .panel .panel-body .card.cut { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
+  .editor.desk.vtall[data-tool=edit] .side > .panel .panel-body .card.cut > * { grid-column: 1; }
+  .editor.desk.vtall[data-tool=edit] .side > .panel .panel-body .card.cut > .p-actions { grid-column: 2; grid-row: 1 / span 8; align-self: start; }
+  /* Background: what stays and what is behind, side by side; the button under the card it belongs to. */
+  .editor.desk.vtall[data-tool=picture] .side > .panel .panel-body .card.picture:has(.bg-key) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; grid-auto-flow: row dense; }
+  .editor.desk.vtall[data-tool=picture] .side > .panel .panel-body .card.picture:has(.bg-key) > * { grid-column: 1; }
+  .editor.desk.vtall[data-tool=picture] .side > .panel .panel-body .card.picture:has(.bg-key) > .mcard:has(.bg-fill) { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
+  .editor.desk.vtall[data-tool=picture] .side > .panel .panel-body .card.picture:has(.bg-key) > .p-actions { grid-column: 2; }
+  /* One choice of four (format, steadying): large tiles over the whole card. */
+  .editor.desk.vtall .side > .panel .panel-body :is(.seg.frame-aspect, .seg.stabilize) { max-width: 640px; width: 100%; justify-self: center; }
+  .editor.desk.vtall .side > .panel .panel-body :is(.seg.frame-aspect, .seg.stabilize) button { min-height: clamp(96px, 17dvh, 150px); display: grid; justify-items: center; align-content: center; gap: 10px; font-size: 16px; }
+  .editor.desk.vtall .side > .panel .panel-body :is(.seg.frame-aspect, .seg.stabilize) + p { text-align: center; }
+  .editor.desk.vtall .seg.frame-aspect button::before { content: ''; height: 48px; aspect-ratio: 9 / 16; border: 2px solid currentColor; border-radius: 5px; opacity: 0.8; }
+  .editor.desk.vtall .seg.frame-aspect button:nth-child(3)::before { aspect-ratio: 1; height: 40px; }
+  .editor.desk.vtall .seg.frame-aspect button:nth-child(4)::before { aspect-ratio: 4 / 5; height: 46px; }
+  /* Watermark: what is written and where, beside how it is written. */
+  .editor.desk.vtall[data-tool=picture] .side > .panel .panel-body .card:has(.mark-seg) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .editor.desk.vtall[data-tool=picture] .side > .panel .panel-body .card:has(.mark-seg) > .section-title { position: absolute; }
+  /* Sound, cleaning: each setting is a row, its words at one side and its control at the other. */
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .cleanup .mblock:has(.denoise) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 440px); grid-template-areas: 'name seg' 'text seg'; column-gap: 24px; align-items: center; }
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .cleanup .mblock:has(.denoise) > strong { grid-area: name; }
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .cleanup .mblock:has(.denoise) > .muted { grid-area: text; }
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .cleanup .mblock:has(.denoise) > .seg { grid-area: seg; margin: 0; width: 100%; }
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .cleanup .mblock { min-height: clamp(62px, 9dvh, 88px); align-content: center; }
+  /* Voice: the voices as a grid of tiles. */
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .card:not(.cleanup) .mblock > .chips:has(+ p) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 640px; width: 100%; justify-self: center; }
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .card:not(.cleanup) .mblock > .chips:has(+ p) .chip { min-height: clamp(56px, 9dvh, 84px); font-size: 16px; }
+  .editor.desk.vtall[data-tool=sound] .side > .panel .panel-body .card:not(.cleanup) .mblock > .chips + p { text-align: center; }
+  /* Subtitles. Making them: two columns of cards. */
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .subs-keep:not(:has(> .sub-style)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: start; grid-auto-flow: row dense; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .subs-keep:has(> .cue-list:not([hidden])) { display: block; }
+  /* The list of lines: its tools at one side, the lines at the other. */
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .cue-list:not([hidden]) { display: grid; grid-template-columns: minmax(240px, 0.75fr) minmax(0, 1.5fr); width: 100%; max-width: 1100px; margin-inline: auto; column-gap: 12px; row-gap: 8px; align-content: start; align-items: start; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .cue-list:not([hidden]) > * { grid-column: 1; margin-block: 0; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .cue-list:not([hidden]) > .clips { grid-column: 2; grid-row: 1 / span 12; }
+  /* The lines scroll on their own, so their tools stay beside them. */
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body:has(.cue-list:not([hidden]) > .clips) { display: flex; flex-direction: column; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .subs-keep:has(> .cue-list:not([hidden]) > .clips) { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 0; min-height: 0; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .cue-list:not([hidden]):has(> .clips) { flex: 1 1 0; min-height: 0; grid-template-rows: repeat(8, auto) minmax(0, 1fr); row-gap: 0; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .cue-list:not([hidden]):has(> .clips) > :not(.clips) { margin-block-end: 8px; }
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .cue-list:not([hidden]) > .clips { grid-row: 1 / -1; height: 100%; min-height: 0; overflow-y: auto; align-content: start; }
+  /* Making them, when there are lines already. */
+  .editor.desk.vtall[data-tool=subs] .side > .panel .panel-body .subs-make-more:not([hidden]) { display: contents; }
   /* The selected blur's bar: everything in one row without a swipe (a mouse has none). */
   .editor.desk .ctx-bar .ctx-act { flex: 0 1 auto; min-width: 56px; }
   .editor.desk .ctx-bar .ctx-size { flex: 1 1 90px; min-width: 90px; }
