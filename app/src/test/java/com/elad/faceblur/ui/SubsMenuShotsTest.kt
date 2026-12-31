@@ -60,7 +60,7 @@ class SubsMenuShotsTest {
 
     private enum class Scene { CREATE, MAKE, TEXT, LINE, WORD, HIDDEN }
 
-    private fun controller(cues: Boolean): EditorController {
+    private fun controller(cues: Boolean, untranslated: Boolean = false): EditorController {
         val analysis = AnalysisResult(LongArray(300) { it * 33_333L }, IntArray(0), FloatArray(600), emptyMap(), emptyList(), 1080, 1920, 0, 30f, null)
         val info = VideoInfo(Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 10_000, 8_000_000, false, 30f, null)
         val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), analysis, 0, subtitlesOnly = false)
@@ -72,7 +72,7 @@ class SubsMenuShotsTest {
                         listOf(TimedWord(1000, 1400), TimedWord(1500, 2100), TimedWord(2200, 2500), TimedWord(2600, 3400)),
                     ),
                     NewCue(4000, 6000, "ואז דנה אמרה את הקוד", "Then they said the code", "he", emptyList()),
-                    NewCue(6500, 8400, "תודה ולהתראות", "Thanks, bye", "he", emptyList()),
+                    NewCue(6500, 8400, "תודה ולהתראות", if (untranslated) "" else "Thanks, bye", "he", emptyList()),
                 ),
             )
         }
@@ -82,9 +82,10 @@ class SubsMenuShotsTest {
 
     private fun shoot(scene: Scene, lang: Lang, font: Float = 1f, variant: String) {
         I18n.lang = lang
-        val ctrl = controller(cues = scene != Scene.CREATE)
+        val ctrl = controller(cues = scene != Scene.CREATE, untranslated = scene == Scene.MAKE)
         val making = scene == Scene.CREATE || scene == Scene.MAKE
-        if (making) ctrl.setTranslateTransient(true)
+        // The switch as the person turns it: no language is chosen for them.
+        if (making) ctrl.changeTranslateOnCreate(true)
         val tab = if (making) 0 else 1
         val tabs = tabsOf(ToolGroup.SUBTITLES, hasCues = scene != Scene.CREATE)
         rule.setContent {
