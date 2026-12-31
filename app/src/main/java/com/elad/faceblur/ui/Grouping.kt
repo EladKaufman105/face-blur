@@ -27,10 +27,12 @@ internal fun GroupingWatch(ctrl: EditorController, wanted: Boolean) {
 @Composable
 internal fun IdentitySwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     SwitchRow(
-        t("מיזוג אוטומטי של פנים של אותו אדם"),
+        t("מיזוג אוטומטי"),
         on,
-        t("חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי המיזוג."),
-        modifier.testTag(Tags.IDENTITY_SWITCH),
+        t("חלק מזיהוי הפנים. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי המיזוג."),
+        icon = AppIcons.Person,
+        iconTint = Feature.FACES.tint,
+        modifier = modifier.testTag(Tags.IDENTITY_SWITCH),
         onChange = onChange,
     )
 }

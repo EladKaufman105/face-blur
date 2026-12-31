@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,15 +160,28 @@ class HomeShotsTest {
 
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun deleteSheet() = shot("13-delete-sheet-he-360") {
-        Column(Modifier.padding(Space.XL)) {
-            DeleteSheetBody("למחוק את הפרויקט?", "ראיון ברחוב", "יפונו " + projectSize(3_000_000) + ". הסרטון המקורי לא יימחק.", "אפשר לבטל כמה שניות אחרי המחיקה.", {}, {})
+        Column(Modifier.padding(top = Space.XL)) {
+            AskBody("למחוק את הפרויקט?", {}, Answer("ביטול") {}, Answer("מחק") {}, danger = true) {
+                DeleteWhat("ראיון ברחוב", "יפונו " + projectSize(3_000_000) + ". הסרטון המקורי לא יימחק.", "אפשר לבטל כמה שניות אחרי המחיקה.")
+            }
         }
     }
 
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun renameSheet() = shot("14-rename-sheet-en-360", hebrew = false) {
-        Column(Modifier.padding(Space.XL)) { RenameSheetBody("Project name", "Street interview", {}, {}) }
+        Column(Modifier.padding(top = Space.XL)) {
+            AskBody("Project name", {}, Answer("Cancel") {}, Answer("Save") {}) { OutlinedTextField("Street interview", {}, singleLine = true) }
+        }
     }
+
+    @Config(qualifiers = "w360dp-h860dp-xhdpi")
+    @Test fun settingsFirst() = shot("00-0-0-0-0-0-0-g-settings-he-360") { Settings(true, false) }
+
+    @Config(qualifiers = "w360dp-h1400dp-mdpi")
+    @Test fun settingsLarge() = shot("00-0-0-0-0-0-0-h-settings-he-2x", font = 2f) { Settings(true, false) }
+
+    @Config(qualifiers = "w360dp-h860dp-mdpi")
+    @Test fun settingsLight() = shot("00-0-0-0-0-0-0-i-settings-he-light", light = true) { Settings(true, false) }
 
     @Composable
     private fun Settings(hebrew: Boolean, wide: Boolean) =

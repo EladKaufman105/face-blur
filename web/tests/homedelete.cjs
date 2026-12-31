@@ -54,7 +54,7 @@ const [, , url, out] = process.argv
   const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight } }, sel)
   const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   const ids = (p) => p.$$eval('.project[id^=project-card-]', (e) => e.map((x) => x.id.replace('project-card-', '')))
-  const trash = async (p, id) => { await p.locator(`#project-delete-btn-${id}`).scrollIntoViewIfNeeded(); await p.click(`#project-delete-btn-${id}`); await p.waitForSelector('.delete-sheet'); await p.waitForTimeout(400) }
+  const trash = async (p, id) => { await p.locator(`#project-delete-btn-${id}`).scrollIntoViewIfNeeded(); await p.click(`#project-delete-btn-${id}`); await p.waitForSelector('.delete-sheet'); await p.waitForTimeout(600) } // (a question takes no pointer for its first 500 ms)
 
   try {
     // ---- the question, the fade, the toast, Undo: both phones, both languages

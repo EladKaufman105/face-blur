@@ -3,7 +3,8 @@
 // network / failed with Try again / on device / in use), Download, Delete after a question and its licence; "Download all for
 // offline"; the storage totals; the rule for mobile data; "Ready offline" once the app and the packs for subtitles are kept;
 // Delete all. A model a job is using is not deleted. The downloads are lib/modeldl.ts's (the pipeline a subtitles job opens).
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { AskSheet } from './AskSheet'
+import { useEffect, useState } from 'preact/hooks'
 import { addEnglish, t } from '../i18n'
 import { IDENTITY_BYTES, identityWanted, setIdentityChoice } from '../lib/identity'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
@@ -16,7 +17,7 @@ import { sizeKnown } from '../lib/netrule'
 import { clearSnooze } from '../lib/hebrewoffer'
 import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, rememberGroups, rememberIvrit, shell, watchShell } from '../lib/offline'
 import { loadEntries, type LicenceEntry } from '../lib/licences'
-import { BackIcon, CheckIcon, DeleteIcon, InfoIcon } from './icons'
+import { BackIcon, CheckIcon, ChevronRightIcon, DeleteIcon, InfoIcon, SaveIcon, SubtitlesIcon } from './icons'
 import { Detail } from './LicenceDetail'
 import { fitSeg, SwitchRow } from './controls'
 
@@ -26,6 +27,8 @@ addEnglish({
   'המודלים בדפדפן: %s': 'Models in this browser: %s',
   'האתר שומר בסך הכל %s מתוך %s': 'This site stores %s of %s in all',
   'כתוביות בעברית': 'Hebrew subtitles',
+  'להוריד בלי לשאול, עד': 'Download without asking, up to',
+  'בסלולרי: שואל לפני קובץ גדול יותר.': 'On mobile data: asks before anything larger.',
   'כתוביות בכל שפה': 'Subtitles in any language',
   'בשימוש עכשיו': 'In use now',
   'למחוק את "%s"?': 'Delete "%s"?',
@@ -81,7 +84,6 @@ addEnglish({
   'גם בסלולרי': 'Mobile data too',
   'כל הורדה מחכה ל-Wi-Fi.': 'Every download waits for Wi-Fi.',
   'בסלולרי: שואל לפני כל הורדה.': 'On mobile data: asks before every download.',
-  'בסלולרי: מוריד עד %s בלי לשאול, ושואל לפני קובץ גדול יותר.': 'On mobile data: downloads up to %s without asking, and asks before anything larger.',
   'הדפדפן הזה לא יודע אם החיבור סלולרי, ולכן כל חיבור נחשב Wi-Fi.': 'This browser can\'t tell whether the connection is mobile, so every connection counts as Wi-Fi.',
   'רישיון מודל: %s': 'Model licence: %s',
   'רישיונות מודלים': 'Model licences',
@@ -121,11 +123,12 @@ export function ModelsRow() {
   return (
     <>
       <button class="settings-row models-row" onClick={() => setOpen(true)} aria-haspopup="dialog">
+        <span class="row-ic"><SaveIcon size={24} /></span>
         <span class="grow">
           <strong>{t('מודלים')}</strong>
           <span class="small muted">{t('מודלי הדיבור: הורדה, גם לשימוש בלי חיבור, ומחיקה כדי לפנות מקום.')}</span>
         </span>
-        <span class="muted flip" aria-hidden="true">›</span>
+        <span class="muted flip chev"><ChevronRightIcon /></span>
       </button>
       {open && <ModelsSheet onClose={() => setOpen(false)} />}
     </>
@@ -147,8 +150,8 @@ function nameOf(repo: string) {
 
 export const failText = (r: Fail) => t(r === 'space' ? 'אין מספיק מקום פנוי במכשיר.' : r === 'server' ? 'השרת לא מסר את הקובץ. נסה שוב מאוחר יותר.' : r === 'memory' ? 'אין מספיק זיכרון בדפדפן כדי לסיים את ההורדה. אפשר לנסות שוב.' : 'החיבור נקטע. אפשר לנסות שוב, וההורדה תמשיך מאיפה שעצרה.')
 
-/** The chip of a pack, as the app's ModelChip: its job, else whether it is on the device. */
-function chipText(j: Job | undefined, ready: boolean, used: boolean): string {
+/** The state of a pack in words, as the app's packState: its job, else that it is on the device. Not downloaded has none: its button says so. */
+function stateText(j: Job | undefined, ready: boolean, used: boolean): string | null {
   if (j) {
     switch (j.kind) {
       case 'queued': return t('בתור')
@@ -158,7 +161,7 @@ function chipText(j: Job | undefined, ready: boolean, used: boolean): string {
       case 'failed': return t('ההורדה נכשלה')
     }
   }
-  return ready ? (used ? t('בשימוש עכשיו') : t('במכשיר')) : t('לא הורד')
+  return ready ? (used ? t('בשימוש עכשיו') : t('במכשיר')) : null
 }
 
 /** A bar under a pack that downloads (determinate) or is checked or queued (indeterminate). */
@@ -183,14 +186,17 @@ function NetworkRuleControl() {
         <button role="radio" aria-checked={r.wifiOnly} class={'rule-wifi' + (r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: true })}>{t('רק Wi-Fi')}</button>
         <button role="radio" aria-checked={!r.wifiOnly} class={'rule-mobile' + (!r.wifiOnly ? ' on' : '')} onClick={() => set({ wifiOnly: false })}>{t('גם בסלולרי')}</button>
       </div>
-      <span class="small muted rule-text">
-        {r.wifiOnly ? t('כל הורדה מחכה ל-Wi-Fi.') : r.askOverMb === 0 ? t('בסלולרי: שואל לפני כל הורדה.') : t('בסלולרי: מוריד עד %s בלי לשאול, ושואל לפני קובץ גדול יותר.', ltr(`${r.askOverMb} MB`))}
-      </span>
       {!r.wifiOnly && (
-        <div class="chips">
-          {RULE_CHOICES_MB.map((mb) => <button class={'chip rule-mb' + (r.askOverMb === mb ? ' on' : '')} data-mb={mb} aria-pressed={r.askOverMb === mb} onClick={() => set({ askOverMb: mb })}>{ltr(`${mb} MB`)}</button>)}
-        </div>
+        <>
+          <strong class="small">{t('להוריד בלי לשאול, עד')}</strong>
+          <div ref={fitSeg} class="seg rule-limit" role="radiogroup" aria-label={t('להוריד בלי לשאול, עד')}>
+            {RULE_CHOICES_MB.map((mb) => <button role="radio" aria-checked={r.askOverMb === mb} class={'rule-mb' + (r.askOverMb === mb ? ' on' : '')} data-mb={mb} onClick={() => set({ askOverMb: mb })}>{ltr(`${mb} MB`)}</button>)}
+          </div>
+        </>
       )}
+      <span class="small muted rule-text">
+        {r.wifiOnly ? t('כל הורדה מחכה ל-Wi-Fi.') : r.askOverMb === 0 ? t('בסלולרי: שואל לפני כל הורדה.') : t('בסלולרי: שואל לפני קובץ גדול יותר.')}
+      </span>
       {!canTellMetered() && <span class="small muted">{t('הדפדפן הזה לא יודע אם החיבור סלולרי, ולכן כל חיבור נחשב Wi-Fi.')}</span>}
     </div>
   )
@@ -206,50 +212,43 @@ export function ModelDialogs() {
     if (!c) return
     loadEntries().then((es) => setLicences(Object.fromEntries(c.need.map((k) => [k, es.find((e) => e.id === (k === 'ivrit' ? 'web-ivrit' : 'web-whisper'))]))), () => {})
   }, [c?.need.join()])
-  useLayoutEffect(() => {
-    if (!q && !c) return
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); if (c) declineConsent(); else dismissQuestion() } }
-    addEventListener('keydown', key, true)
-    return () => removeEventListener('keydown', key, true)
-  }, [!!q, !!c])
   if (c) {
     const names = [...new Set(c.need.map((k) => PACK_TERMS[k].licence))].join(', ')
+    const title = c.need.length === 1 ? t('רישיון מודל: %s', ltr(packLabel(c.need[0]))) : t('רישיונות מודלים')
     return (
-      <div class="sheet-back model-consent-back">
-        <div class="sheet model-consent" role="dialog" aria-modal="true" aria-label={c.need.length === 1 ? t('רישיון מודל: %s', ltr(packLabel(c.need[0]))) : t('רישיונות מודלים')}>
-          <h3 class="sheet-title">{c.need.length === 1 ? t('רישיון מודל: %s', ltr(packLabel(c.need[0]))) : t('רישיונות מודלים')}</h3>
-          <div class="sheet-body">
-            <p style="margin:0">{c.need.length === 1 ? t('מודל של צד שלישי, ברישיון %s. הוא רץ על המכשיר שלך, ומסופק כמות שהוא, בלי אחריות מכל סוג.', ltr(names)) : t('מודלים של צד שלישי, כל אחד ברישיון משלו. הם רצים על המכשיר שלך, ומסופקים כמות שהם, בלי אחריות מכל סוג.')}</p>
-            {c.need.map((k) => (
-              <div class="model-consent-terms">
-                {c.need.length > 1 && <strong>{ltr(packLabel(k))}</strong>}
-                {licences[k] ? <Detail e={licences[k]!} /> : <p class="small" style="margin:0"><bdi dir="ltr">{PACK_TERMS[k].licence}</bdi></p>}
-              </div>
-            ))}
+      <AskSheet
+        key="consent"
+        cls="model-consent"
+        backCls="model-consent-back"
+        title={title}
+        text={c.need.length === 1 ? t('מודל של צד שלישי, ברישיון %s. הוא רץ על המכשיר שלך, ומסופק כמות שהוא, בלי אחריות מכל סוג.', ltr(names)) : t('מודלים של צד שלישי, כל אחד ברישיון משלו. הם רצים על המכשיר שלך, ומסופקים כמות שהם, בלי אחריות מכל סוג.')}
+        leave={{ text: t('ביטול'), cls: 'model-decline', onClick: declineConsent }}
+        go={{ text: t('אשר והורד'), cls: 'model-accept', onClick: () => { if (acceptConsent() === 'wait-net') toast.value = { id: Date.now(), text: t('אין חיבור. ההורדה תתחיל כשתהיה רשת.') } } }}
+      >
+        {c.need.map((k) => (
+          <div class="model-consent-terms">
+            {c.need.length > 1 && <strong>{ltr(packLabel(k))}</strong>}
+            {licences[k] ? <Detail e={licences[k]!} /> : <p class="small" style="margin:0"><bdi dir="ltr">{PACK_TERMS[k].licence}</bdi></p>}
           </div>
-          <div class="actions">
-            <button class="btn primary model-accept" onClick={() => { if (acceptConsent() === 'wait-net') toast.value = { id: Date.now(), text: t('אין חיבור. ההורדה תתחיל כשתהיה רשת.') } }}>{t('אשר והורד')}</button>
-            <button class="btn ghost model-decline" onClick={declineConsent}>{t('ביטול')}</button>
-          </div>
-        </div>
-      </div>
+        ))}
+      </AskSheet>
     )
   }
   if (!q) return null
   return (
-    <div class="sheet-back model-question-back">
-      <div class="sheet model-question" role="dialog" aria-modal="true" aria-label={t('להוריד בחבילת הגלישה?')}>
-        <h3 class="sheet-title">{t('להוריד בחבילת הגלישה?')}</h3>
-        <div class="sheet-body">
-          <p class="model-question-text" style="margin:0">{sizeKnown(q.bytes) ? t('ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.', ltr(modelSize(q.bytes))) : t('הגודל עוד לא ידוע. ברשת סלולרית זה עלול לעלות כסף.')}</p>
-          {q.shell && <p class="small muted" style="margin:0">{t('בגודל הזה גם האפליקציה עצמה, כדי שתעבוד בלי חיבור.')}</p>}
-        </div>
-        <div class="actions">
-          <button class="btn primary model-now" onClick={() => answer(true)}>{t('הורד עכשיו')}</button>
-          <button class="btn ghost model-wifi" onClick={() => answer(false)}>{t('חכה ל-Wi-Fi')}</button>
-        </div>
-      </div>
-    </div>
+    <AskSheet
+      key="metered"
+      cls="model-question"
+      backCls="model-question-back"
+      title={t('להוריד בחבילת הגלישה?')}
+      text={<span class="model-question-text">{sizeKnown(q.bytes) ? t('ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.', ltr(modelSize(q.bytes))) : t('הגודל עוד לא ידוע. ברשת סלולרית זה עלול לעלות כסף.')}</span>}
+      // Escape and a tap outside queue nothing, as before.
+      onDismiss={dismissQuestion}
+      leave={{ text: t('חכה ל-Wi-Fi'), cls: 'model-wifi', onClick: () => answer(false) }}
+      go={{ text: t('הורד עכשיו'), cls: 'model-now', onClick: () => answer(true) }}
+    >
+      {q.shell && <p class="small muted" style="margin:0">{t('בגודל הזה גם האפליקציה עצמה, כדי שתעבוד בלי חיבור.')}</p>}
+    </AskSheet>
   )
 }
 
@@ -260,45 +259,44 @@ export function ModelToast() {
   return <div class="toast model-toast" role="status" onClick={dismissToast}>{m.text}</div>
 }
 
-/** One model's row: its name, size and state, and what can be done with it (a component of its own: a row keeps its focus while the sheet redraws). */
+/** One model's row: its name, state and size (a tap: its licence), and the button that says what can be done with it (a component of its own: a row keeps its focus while the sheet redraws). */
 function ModelRow(p: {
   repo: string; title: string; desc?: string; k?: ModelKey; bytes: number; stored: StoredModel | undefined; job: Job | undefined; ready: boolean; inUse: boolean; recommended: boolean; off: boolean
-  asking: string | 'all' | null; setAsking: (v: string | 'all' | null) => void; onDelete: () => void; onLicence: () => void; onGo: () => void
+  onAskDelete: () => void; onLicence: () => void; onGo: () => void
 }) {
-  const { repo, title, k, stored: st, job: j, ready: isReady, inUse, asking, setAsking } = p
+  const { repo, title, k, stored: st, job: j, ready: isReady, inUse } = p
   const running = !!j && j.kind !== 'failed'
+  const state = stateText(j, isReady, inUse)
+  const done = !j && isReady
+  const main = (
+    <>
+      <span class="row-ic"><SubtitlesIcon size={24} /></span>
+      <span class="model-text">
+        <strong class="model-name">{title}{p.recommended && <span class="model-rec small"> · {t('מומלץ')}</span>}</strong>
+        {p.desc && <span class="small muted">{p.desc}</span>}
+        <span class="small muted model-facts">
+          {state && <><span class={'model-state' + (done ? ' done' : '') + (j?.kind === 'failed' ? ' bad' : '')}>{done && <CheckIcon size={14} />}{state}</span> · </>}
+          <bdi dir="ltr" class="model-size">{modelSize(p.bytes)}</bdi>
+          {k && <> · <span class="model-licence-word">{t('רישיון')} <InfoIcon size={14} /></span></>}
+        </span>
+      </span>
+    </>
+  )
   return (
     <div class="model-item" data-repo={repo} data-state={j ? j.kind : isReady ? (inUse ? 'inuse' : 'ready') : 'missing'}>
       <div class="model-line">
-        <span class="grow model-text">
-          <strong class="model-name">{title}{p.recommended && <span class="model-rec small"> · {t('מומלץ')}</span>}</strong>
-          {p.desc && <span class="small muted">{p.desc}</span>}
-          <span class="small"><bdi dir="ltr" class="model-size">{modelSize(p.bytes)}</bdi> · <span class={'model-state' + (inUse ? ' used' : '')}>{chipText(j, isReady, inUse)}</span></span>
-        </span>
-        {k && <button class="icon-btn model-licence" aria-label={`${t('רישיון')}: ${title}`} title={t('רישיון')} onClick={p.onLicence}><InfoIcon size={20} /></button>}
-        {st && !running && <button class="icon-btn danger model-delete" aria-label={t('מחק את %s', title)} title={t('מחק')} aria-expanded={asking === repo} onClick={() => setAsking(asking === repo ? null : repo)}><DeleteIcon size={20} /></button>}
+        {k ? <button type="button" class="model-main model-licence" onClick={p.onLicence}>{main}</button> : <div class="model-main">{main}</div>}
+        <div class="model-actions">
+          {k && j?.kind === 'waiting' && j.wifi && <button class="btn tonal small-btn model-now" onClick={() => downloadNow(k)}>{t('הורד עכשיו')}</button>}
+          {k && running && <button class="btn tonal small-btn model-cancel" onClick={() => cancel(k)}>{t('ביטול')}</button>}
+          {k && !isReady && (!j || j.kind === 'failed') && <button class="btn tonal small-btn model-download" disabled={p.off} onClick={p.onGo}>{j?.kind === 'failed' ? t('נסה שוב') : t('הורד')}</button>}
+          {st && !running && <button class="btn tonal danger small-btn model-delete" aria-label={t('מחק את %s', title)} onClick={p.onAskDelete}><DeleteIcon size={18} /> {t('מחק')}</button>}
+        </div>
       </div>
       {j && <JobBar j={j} />}
       {j?.kind === 'downloading' && <span class="small muted model-progress" dir="auto">{t('%s מתוך %s', ltr(modelSize(j.loaded)), ltr(modelSize(j.total)))}</span>}
       {j?.kind === 'waiting' && <span class="small muted">{j.wifi ? t('ההורדה תתחיל כשתתחבר ל-Wi-Fi.') : t('אין חיבור לאינטרנט. ההורדה תתחיל כשתהיה רשת.')}</span>}
       {j?.kind === 'failed' && <span class="small model-fail" role="alert">{failText(j.reason)}</span>}
-      {k && (
-        <div class="row model-actions" style="gap:8px;flex-wrap:wrap">
-          {(j?.kind === 'queued' || j?.kind === 'downloading' || j?.kind === 'checking' || j?.kind === 'waiting') && <button class="btn ghost small-btn model-cancel" onClick={() => cancel(k)}>{t('ביטול')}</button>}
-          {j?.kind === 'waiting' && j.wifi && <button class="btn tonal small-btn model-now" onClick={() => downloadNow(k)}>{t('הורד עכשיו')}</button>}
-          {!isReady && (!j || j.kind === 'failed') && <button class="btn tonal small-btn model-download" disabled={p.off} onClick={p.onGo}>{j?.kind === 'failed' ? t('נסה שוב') : t('הורד')}</button>}
-        </div>
-      )}
-      {asking === repo && (
-        <div class="confirm model-confirm" role="group" aria-label={t('למחוק את "%s"?', ltr(title))}>
-          <strong>{t('למחוק את "%s"?', ltr(title))}</strong>
-          <span class="small muted">{inUse ? t('המודל בשימוש עכשיו. אפשר למחוק אותו כשהעבודה תסתיים.') : t('יתפנו %s. כדי להשתמש בכלי שוב צריך להוריד את המודל מחדש.', ltr(modelSize(st?.bytes ?? 0)))}</span>
-          <div class="row" style="gap:8px">
-            <button class="btn danger-btn small-btn model-confirm-yes" disabled={inUse} onClick={p.onDelete}>{t('מחק')}</button>
-            <button class="btn ghost small-btn" onClick={() => setAsking(null)}>{t('ביטול')}</button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -386,7 +384,7 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
   // Escape closes this sheet alone (the settings stay), as the licences' does. (A question of a download closes first.)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (question.value || consentAsk.value) return
+      if (question.value || consentAsk.value || document.querySelector('.ask-back')) return
       if (e.key === 'Escape') { e.stopPropagation(); onClose() }
     }
     addEventListener('keydown', key, true)
@@ -395,7 +393,7 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<StoredModel[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [site, setSite] = useState<{ usage: number; quota: number } | null>(null)
-  const [asking, setAsking] = useState<string | 'all' | null>(null)
+  const [asking, setAsking] = useState<{ repo: string; title: string } | 'all' | null>(null)
   const [note, setNote] = useState('')
   const [licence, setLicence] = useState<{ key: ModelKey; entry: LicenceEntry | null } | null>(null)
   const refresh = () => listStoredModels().then((l) => { setList(l); setFailed(false) }, () => { setList([]); setFailed(true) }).then(() => refreshReady()).then(() => siteStorage().then(setSite))
@@ -457,8 +455,8 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
     const running = !!j && j.kind !== 'failed'
     return (
       <ModelRow key={repo} repo={repo} title={title} desc={desc} k={k} bytes={st && st.bytes > 0 ? st.bytes : k ? planOf(k).bytes : 0} stored={st} job={j} ready={isReady}
-        inUse={busy.includes(repo) && !j} recommended={!!k && need.includes(k) && !isReady && !running} off={off} asking={asking} setAsking={setAsking}
-        onDelete={() => del(repo, title)} onLicence={() => k && showLicence(k)} onGo={() => k && go([k])} />
+        inUse={busy.includes(repo) && !j} recommended={!!k && need.includes(k) && !isReady && !running} off={off}
+        onAskDelete={() => setAsking({ repo, title })} onLicence={() => k && showLicence(k)} onGo={() => k && go([k])} />
     )
   }
 
@@ -474,13 +472,14 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
           <div class="page-body sheet-body">{lic.entry ? <Detail e={lic.entry} /> : <p class="small muted">{t('נוסח הרישיון לא נמצא באתר.')}</p>}</div>
         ) : (
           <div class="page-body sheet-body">
+            <div class="mc models-top">
             <div class="models-usage">
               <div class="row" style="gap:8px">
                 <strong class="grow models-total">{t('בשימוש: %s', ltr(modelSize(used)))}</strong>
                 {free !== null && <span class="small muted models-free">{t('פנוי באחסון הדפדפן: %s', ltr(modelSize(free)))}</span>}
               </div>
               <div class="progress models-usebar" aria-hidden="true"><div style={{ width: `${all > 0 ? Math.min(100, (used / all) * 100) : 0}%` }} /></div>
-              <button class="btn tonal models-download-all" disabled={needMissing.length === 0 && shellBytes === 0 || off} onClick={() => { go(needMissing, true); void keepStorage() }}>
+              <button class="btn tonal p-wide models-download-all" disabled={needMissing.length === 0 && shellBytes === 0 || off} onClick={() => { go(needMissing, true); void keepStorage() }}>
                 {needMissing.length === 0 && shellBytes === 0 ? t('כל מה שצריך לשימוש בלי חיבור כבר במכשיר.') : t('הורד הכל לשימוש בלי חיבור · %s', ltr(modelSize(needBytes)))}
               </button>
               <label class="row" style="gap:10px;align-items:center">
@@ -495,29 +494,43 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
                   ? <span class="small muted models-shell-pending">{t('האפליקציה עוד לא נשמרה לשימוש בלי חיבור. אפשר להפעיל את "שמור את האפליקציה לשימוש בלי חיבור".')}</span>
                   : <span class="small muted models-need-more">{t('כדי לעבוד בלי חיבור צריך עוד להוריד את המודלים שמסומנים למעלה. ההורדה ממשיכה כל עוד הדף פתוח.')}</span>}
               <KeepApp />
-              <IdentitySwitch />
             </div>
             <NetworkRuleControl />
+            </div>
+            <section class="set-sec">
+              <h3 class="set-h">{t('פנים')}</h3>
+              <div class="mc"><IdentitySwitch /></div>
+            </section>
             {list === null ? null : GROUPS.map((g) => (
               <div class="model-group" data-group={g.id}>
                 <div class="model-group-head">
-                  <strong>{g.name()}</strong>
+                  <strong class="set-h">{g.name()}</strong>
                   <span class="small muted">{g.desc()}</span>
                   <span class="small muted">{g.enables()}</span>
                 </div>
-                {g.models.map((k) => row(planOf(k).repo, MODELS[k].label, undefined, k))}
+                <div class="mc">{g.models.map((k) => row(planOf(k).repo, MODELS[k].label, undefined, k))}</div>
               </div>
             ))}
-            {others.map((m) => row(m.repo, nameOf(m.repo).title, nameOf(m.repo).desc))}
+            {others.length > 0 && <div class="mc">{others.map((m) => row(m.repo, nameOf(m.repo).title, nameOf(m.repo).desc))}</div>}
             {asking === 'all' && (
-              <div class="confirm model-confirm model-confirm-all" role="group" aria-label={t('למחוק את כל המודלים?')}>
-                <strong>{t('למחוק את כל המודלים?')}</strong>
-                <span class="small muted">{keptBusy ? t('יתפנו %s (המודל שבשימוש יישאר). מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(freed))) : t('יתפנו %s. מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(freed)))}</span>
-                <div class="row" style="gap:8px">
-                  <button class="btn danger-btn small-btn model-confirm-yes" onClick={delAll}>{t('מחק הכל')}</button>
-                  <button class="btn ghost small-btn" onClick={() => setAsking(null)}>{t('ביטול')}</button>
-                </div>
-              </div>
+              <AskSheet
+                cls="model-confirm model-confirm-all"
+                title={t('למחוק את כל המודלים?')}
+                text={keptBusy ? t('יתפנו %s (המודל שבשימוש יישאר). מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(freed))) : t('יתפנו %s. מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(freed)))}
+                leave={{ text: t('ביטול'), cls: 'model-confirm-no', onClick: () => setAsking(null) }}
+                go={{ text: t('מחק הכל'), cls: 'model-confirm-yes', onClick: delAll }}
+                danger
+              />
+            )}
+            {asking && asking !== 'all' && (
+              <AskSheet
+                cls="model-confirm"
+                title={t('למחוק את "%s"?', ltr(asking.title))}
+                text={busy.includes(asking.repo) && !packs.some((x) => x.plan.repo === asking.repo && js[x.key]) ? t('המודל בשימוש עכשיו. אפשר למחוק אותו כשהעבודה תסתיים.') : t('יתפנו %s. כדי להשתמש בכלי שוב צריך להוריד את המודל מחדש.', ltr(modelSize(stored(asking.repo)?.bytes ?? 0)))}
+                leave={{ text: t('ביטול'), cls: 'model-confirm-no', onClick: () => setAsking(null) }}
+                go={{ text: t('מחק'), cls: 'model-confirm-yes', disabled: busy.includes(asking.repo) && !packs.some((x) => x.plan.repo === asking.repo && js[x.key]), onClick: () => { void del(asking.repo, asking.title) } }}
+                danger
+              />
             )}
             {failed && <p class="small muted" style="margin:0">{t('לא הצלחתי לקרוא את המודלים שבדפדפן.')}</p>}
             {note && <p class="small models-note" role="status">{note}</p>}
@@ -525,7 +538,7 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
             <p class="small muted" style="margin:0">{t('מודלי הזיהוי (פנים, סלפי, אנשים, דוברים) באים עם האתר עצמו ואין מה למחוק.')}</p>
             <p class="small muted" style="margin:0">{t('המודלים משותפים לגרסה הרגילה ולגרסת הבטא של האתר, ומחיקה כאן מוחקת גם משם.')}</p>
             {list && list.length > 0 && (
-              <div class="actions"><button class="btn ghost models-delete-all" onClick={() => setAsking(asking === 'all' ? null : 'all')}>{t('מחק הכל')}</button></div>
+              <button class="btn tonal danger p-wide models-delete-all" onClick={() => setAsking('all')}>{t('מחק הכל')}</button>
             )}
           </div>
         )}

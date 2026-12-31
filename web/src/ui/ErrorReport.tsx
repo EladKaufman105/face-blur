@@ -1,10 +1,10 @@
 // A failure's technical details folded under its message, and the dialog for an error nothing caught, as the app's
 // MessageCard details and CrashDialog. The app hands the details to the share sheet; here they are copied, and the
 // page itself sends nothing.
+import { AskSheet } from './AskSheet'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { copyText, crashReport } from '../lib/errors'
-import { CloseIcon } from './icons'
 
 /** "Technical details" to open, with the text (selectable) and a button that copies it. */
 export function ErrorDetails({ details }: { details: string }) {
@@ -24,30 +24,19 @@ export function ErrorDetails({ details }: { details: string }) {
 export function CrashDialog() {
   const report = crashReport.value
   const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    setCopied(false)
-    if (report === null) return
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') crashReport.value = null }
-    addEventListener('keydown', key)
-    return () => removeEventListener('keydown', key)
-  }, [report])
+  useEffect(() => { setCopied(false) }, [report])
   if (report === null) return null
-  const close = () => { crashReport.value = null }
   return (
-    <div class="sheet-back crash-back" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div class="sheet crash-dialog" role="alertdialog" aria-modal="true" aria-label={t('משהו השתבש')}>
-        <div class="row">
-          <h3 class="section-title grow" style="margin:0">{t('משהו השתבש')}</h3>
-          <button class="icon-btn" aria-label={t('סגור')} onClick={close}><CloseIcon size={20} /></button>
-        </div>
-        <p class="small" style="margin:0">{t('האפליקציה נתקלה בשגיאה. העתק את הפרטים ושלח אותם כדי שאפשר יהיה לתקן אותה. שום דבר לא נשלח מכאן בעצמו.')}</p>
-        <pre class="error-details-text crash-text" dir="ltr">{report}</pre>
-        <div class="row" style="gap:8px;justify-content:flex-end">
-          {copied && <span class="small muted grow error-copied" role="status">{t('הפרטים הועתקו')}</span>}
-          <button class="btn ghost crash-close" onClick={close}>{t('סגור')}</button>
-          <button class="btn primary crash-copy" onClick={() => copyText(report).then(() => setCopied(true), () => {})}>{t('העתק את הפרטים')}</button>
-        </div>
-      </div>
-    </div>
+    <AskSheet
+      cls="crash-dialog"
+      backCls="crash-back"
+      title={t('משהו השתבש')}
+      text={t('האפליקציה נתקלה בשגיאה. העתק את הפרטים ושלח אותם כדי שאפשר יהיה לתקן אותה. שום דבר לא נשלח מכאן בעצמו.')}
+      leave={{ text: t('סגור'), cls: 'crash-close', onClick: () => { crashReport.value = null } }}
+      go={{ text: t('העתק את הפרטים'), cls: 'crash-copy', onClick: () => { void copyText(report).then(() => setCopied(true), () => {}) } }}
+    >
+      <pre class="error-details-text crash-text" dir="ltr">{report}</pre>
+      {copied && <span class="small muted error-copied" role="status">{t('הפרטים הועתקו')}</span>}
+    </AskSheet>
   )
 }

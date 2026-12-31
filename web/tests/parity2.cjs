@@ -178,7 +178,7 @@ function png(w, h, [r, g, b, a]) {
       await p.waitForFunction(() => !document.querySelector('.tpl-leave'))
       if (!(await p.$('.tpl-sheet'))) fail('Esc on the question closed the editor')
       // Cancel asks as well, with changes.
-      await p.click('.tpl-sheet .btn.ghost:has-text("ביטול")')
+      await p.click('.tpl-sheet .tpl-cancel')
       await p.waitForSelector('.tpl-leave')
       await p.click('.tpl-leave-keep')
       // "Discard changes" closes and nothing is saved.
@@ -221,6 +221,7 @@ function png(w, h, [r, g, b, a]) {
       await p.goto(url)
       await p.waitForTimeout(800)
       await p.click('.settings-btn')
+      await p.click('.templates-row')
       await p.waitForSelector('.tpl-item[data-tpl="look.clean"]')
       await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
       await p.waitForSelector('.tpl-sheet .tpl-strength')

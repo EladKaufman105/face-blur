@@ -130,7 +130,7 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.folder-rename-in')
       await p.click('.folder-rename')
       await p.click('.folder-delete')
-      await p.click('.folder-confirm .btn.ghost')
+      await p.click('.folder-delete-no')
       if ((await p.getAttribute(toggle, 'aria-expanded')) !== 'true') fail(`${tag}: rename or delete closed the folder`)
       await p.click(toggle)
       await p.waitForFunction(() => !document.querySelector('.folder-items'))

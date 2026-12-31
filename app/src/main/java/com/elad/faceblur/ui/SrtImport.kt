@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,17 +92,14 @@ internal fun rememberSrtImport(ctrl: EditorController): SrtImport {
     // Never over a run that writes the subtitles.
     pending?.takeIf { !ctrl.subsBusy }?.let { list ->
         val bleeps = ctrl.model.bleeps.size
-        AlertDialog(
-            onDismissRequest = { pending = null },
-            title = { Text(t("להחליף את הכתוביות?")) },
-            text = {
-                Text(
-                    if (bleeps > 0) t("הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.").format(bleeps)
-                    else t("הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה."),
-                )
-            },
-            confirmButton = { TextButton(onClick = { pending = null; ctrl.importSubtitles(list) }, modifier = Modifier.testTag(Tags.SRT_IMPORT_YES)) { Text(t("החלף")) } },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text(t("השאר את הקיימות")) } },
+        AskSheet(
+            t("להחליף את הכתוביות?"),
+            onDismiss = { pending = null },
+            leave = Answer(t("השאר את הקיימות")) { pending = null },
+            go = Answer(t("החלף"), Tags.SRT_IMPORT_YES) { pending = null; ctrl.importSubtitles(list) },
+            danger = true,
+            text = if (bleeps > 0) t("הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.").format(bleeps)
+            else t("הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה."),
         )
     }
     val messages: @Composable () -> Unit = {

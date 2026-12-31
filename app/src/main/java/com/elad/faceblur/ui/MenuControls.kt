@@ -167,7 +167,7 @@ private fun <T> SegmentTrack(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = nameStyle, color = if (sel) colors.onSurface else colors.onSurfaceVariant)
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = dirStyle(nameStyle), color = if (sel) colors.onSurface else colors.onSurfaceVariant)
                         if (under != null) {
                             Text(under(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = underStyle, color = colors.onSurfaceVariant, modifier = Modifier.testTag("export.optionSize"))
                         }
@@ -232,7 +232,7 @@ private fun Chip(label: String, on: Boolean, role: Role, onClick: () -> Unit, ti
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val color = if (on) colors.onSurface else colors.onSurfaceVariant
-                Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp), fontWeight = FontWeight.Bold, color = color, textAlign = TextAlign.Center)
+                Text(label, style = dirStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp)), fontWeight = FontWeight.Bold, color = color, textAlign = TextAlign.Center)
                 if (under != null) {
                     Text(under, style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 16.sp).tnum(), color = colors.onSurfaceVariant, modifier = Modifier.testTag("export.optionSize"))
                 }
@@ -320,6 +320,7 @@ internal fun SwitchRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     onChange: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -329,12 +330,12 @@ internal fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = colors.primary, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(Space.M))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface.copy(alpha = alpha))
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant.copy(alpha = alpha))
+            Text(title, style = dirStyle(MaterialTheme.typography.titleSmall), color = colors.onSurface.copy(alpha = alpha))
+            if (subtitle != null) Text(subtitle, style = dirStyle(MaterialTheme.typography.bodySmall), color = colors.onSurfaceVariant.copy(alpha = alpha))
         }
         Spacer(Modifier.width(Space.M))
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
@@ -368,6 +369,8 @@ internal fun SmallButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
     /** Its outline and words in this color: something here needs the person (a video to check). */
     accent: Color? = null,
+    /** Its words in red: it takes something away. */
+    danger: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
@@ -375,7 +378,10 @@ internal fun SmallButton(
         enabled = enabled,
         shape = PanelCorners,
         border = BorderStroke(if (accent != null) 1.5.dp else 1.dp, accent ?: colors.outline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh, contentColor = accent ?: colors.onSurface),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh,
+            contentColor = accent ?: if (danger) colors.error else colors.onSurface,
+        ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.XS),
         modifier = modifier.heightIn(min = 40.dp),
     ) {
@@ -383,7 +389,7 @@ internal fun SmallButton(
             Icon(icon, null, Modifier.size(18.dp))
             Spacer(Modifier.width(Space.XS))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), textAlign = TextAlign.Center)
+        Text(text, style = dirStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)), textAlign = TextAlign.Center)
     }
 }
 

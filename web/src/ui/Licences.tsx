@@ -5,7 +5,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { addEnglish, t } from '../i18n'
 import { loadEntries, type LicenceEntry } from '../lib/licences'
 import { Detail } from './LicenceDetail'
-import { BackIcon, CloseIcon } from './icons'
+import { ArticleIcon, BackIcon, ChevronRightIcon, CloseIcon } from './icons'
 
 addEnglish({
   'רישיונות קוד פתוח': 'Open-source licences',
@@ -21,12 +21,18 @@ function Section({ title, items, onOpen }: { title: string; items: LicenceEntry[
   return (
     <>
       <h4 class="caption">{title}</h4>
-      {items.map((e) => (
-        <button class="licence-row" data-id={e.id} onClick={() => onOpen(e)}>
-          <span class="licence-title">{e.info.title}</span>
-          <bdi dir="ltr" class="small muted">{e.info.licence}</bdi>
-        </button>
-      ))}
+      <div class="mc">
+        {items.map((e) => (
+          <button class="licence-row" data-id={e.id} onClick={() => onOpen(e)}>
+            <span class="row-ic"><ArticleIcon size={24} /></span>
+            <span class="licence-names">
+              <span class="licence-title">{e.info.title}</span>
+              <bdi dir="ltr" class="small muted">{e.info.licence}</bdi>
+            </span>
+            <span class="muted flip chev"><ChevronRightIcon /></span>
+          </button>
+        ))}
+      </div>
     </>
   )
 }

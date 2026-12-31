@@ -5,15 +5,15 @@ import { signal } from '@preact/signals'
 import { t } from '../i18n'
 import { BETA } from './channel'
 import { isMemoryError } from './memerr'
+import { VERSION_LABEL } from './version'
 
-declare const __BUILD__: string
 
-/** "ONIT web (build 412) · <browser> · 2026-11-26 10:00:00": what the details start with, as the app's report header. */
+/** "ONIT web 1.4.0 (412) · <browser> · 2026-11-26 10:00:00": what the details start with, as the app's report header. */
 export function reportHeader(): string {
   const now = new Date()
   const p = (n: number) => String(n).padStart(2, '0')
   const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`
-  return `ONIT${BETA ? ' Beta' : ''} web (build ${__BUILD__}) · ${navigator.userAgent} · ${stamp}`
+  return `ONIT${BETA ? ' Beta' : ''} web ${VERSION_LABEL} · ${navigator.userAgent} · ${stamp}`
 }
 
 /** The technical details of a failure (a worker's code and message, or an error), with the header. */

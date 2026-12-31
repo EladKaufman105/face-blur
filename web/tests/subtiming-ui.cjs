@@ -401,6 +401,7 @@ async function shortPhone(p, at) {
       await q.goto(url)
       await q.waitForTimeout(800)
       await q.click('.settings-btn')
+      await q.click('.templates-row')
       await q.locator('.tpl-edit').first().click()
       await q.waitForSelector('.split-row')
       const w = await q.evaluate(() => {

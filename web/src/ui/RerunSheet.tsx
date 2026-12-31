@@ -1,3 +1,4 @@
+import { AskSheet } from './AskSheet'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { DetectControls, type DetectChoice } from './DetectControls'
@@ -40,30 +41,25 @@ export function RerunSheet({ initial, onRun, onClose }: { initial: DetectChoice;
 export function RerunAsk({ count, onChoose, onCancel }: { count: number; onChoose: (m: RerunMode, remember: boolean) => void; onCancel: () => void }) {
   const [mode, setMode] = useState<RerunMode>('add')
   const [remember, setRemember] = useState(false)
-  useEscape(onCancel)
   return (
-    <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) onCancel() }}>
-      <div class="sheet rerun-ask" role="alertdialog" aria-modal="true" aria-label={t('מה לעשות בטשטושים הקיימים?')}>
-        <h2 class="sheet-title">{t('מה לעשות בטשטושים הקיימים?')}</h2>
-        <div class="sheet-body">
-          <p class="muted" style="margin:0">{t('יש %d טשטושים בסרטון.', count)}</p>
-          <div role="radiogroup" class="opts">
-            <button class={'opt opt-add' + (mode === 'add' ? ' on' : '')} role="radio" aria-checked={mode === 'add'} onClick={() => setMode('add')}>
-              <span class="radio" aria-hidden="true" />
-              <span class="grow"><b>{t('הוסף לטשטושים הקיימים')}<span class="rec">{t('מומלץ')}</span></b><span class="small muted">{t('אף פעם לא פחות טשטושים. עריכות ידניות נשמרות.')}</span></span>
-            </button>
-            <button class={'opt opt-replace' + (mode === 'replace' ? ' on' : '')} role="radio" aria-checked={mode === 'replace'} onClick={() => setMode('replace')}>
-              <span class="radio" aria-hidden="true" />
-              <span class="grow"><b>{t('החלף את הטשטושים הקיימים')}</b><span class="small muted">{t('עריכות ידניות נשמרות.')}</span><WarnBox cls="fast-warning small">{t('שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו.')}</WarnBox></span>
-            </button>
-          </div>
-          <label class="check rerun-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.currentTarget as HTMLInputElement).checked)} /><span>{t('זכור את הבחירה שלי')}</span></label>
-        </div>
-        <div class="actions">
-          <button class="btn ghost rerun-ask-cancel" onClick={onCancel}>{t('ביטול')}</button>
-          <button class="btn primary rerun-ask-go" onClick={() => onChoose(mode, remember)}>{t('המשך')}</button>
-        </div>
+    <AskSheet
+      cls="rerun-ask"
+      title={t('מה לעשות בטשטושים הקיימים?')}
+      leave={{ text: t('ביטול'), cls: 'rerun-ask-cancel', onClick: onCancel }}
+      go={{ text: t('המשך'), cls: 'rerun-ask-go', onClick: () => onChoose(mode, remember) }}
+    >
+      <p class="muted" style="margin:0">{t('יש %d טשטושים בסרטון.', count)}</p>
+      <div role="radiogroup" class="opts">
+        <button class={'opt opt-add' + (mode === 'add' ? ' on' : '')} role="radio" aria-checked={mode === 'add'} onClick={() => setMode('add')}>
+          <span class="radio" aria-hidden="true" />
+          <span class="grow"><b>{t('הוסף לטשטושים הקיימים')}<span class="rec">{t('מומלץ')}</span></b><span class="small muted">{t('אף פעם לא פחות טשטושים. עריכות ידניות נשמרות.')}</span></span>
+        </button>
+        <button class={'opt opt-replace' + (mode === 'replace' ? ' on' : '')} role="radio" aria-checked={mode === 'replace'} onClick={() => setMode('replace')}>
+          <span class="radio" aria-hidden="true" />
+          <span class="grow"><b>{t('החלף את הטשטושים הקיימים')}</b><span class="small muted">{t('עריכות ידניות נשמרות.')}</span><WarnBox cls="fast-warning small">{t('שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו.')}</WarnBox></span>
+        </button>
       </div>
-    </div>
+      <label class="check rerun-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.currentTarget as HTMLInputElement).checked)} /><span>{t('זכור את הבחירה שלי')}</span></label>
+    </AskSheet>
   )
 }
