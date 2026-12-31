@@ -96,14 +96,6 @@ private fun wholePath(text: String) = text.replace("Download/ONIT", "Download/\u
 @Composable
 private fun ControlName(text: String) = Text(text, style = MaterialTheme.typography.titleSmall)
 
-/** One block of a card of this panel. */
-@Composable
-private fun PanelCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = PanelCorners, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = Space.M, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
-    }
-}
-
 /** Said under a subtitle whose translation is hidden in the video because it may carry a bleeped word, with "I checked, show it". */
 @Composable
 internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.edit.Cue) {
@@ -223,7 +215,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     val from = ctrl.spokenLanguage
                     val chosen = ctrl.chosenTarget(from)
                     Box(Modifier.padding(horizontal = Space.L)) {
-                        PanelCard {
+                        MenuCard {
                             TranslateToRow(from, chosen) { if (!busy) ctrl.changeTranslateTo(it) }
                             if (ctrl.hasTranslation) {
                                 Text(
@@ -348,7 +340,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 Text(t("בחר לאיזו שפה לתרגם."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        PanelCard {
+                        MenuCard {
                             SwitchRow(t("הוסף תרגום"), ctrl.translateOnCreate, t("עברית, אנגלית, ערבית ורוסית, במכשיר"), enabled = !busy) { ctrl.changeTranslateOnCreate(it) }
                             if (ctrl.translateOnCreate) TranslateToRow(createFrom, ctrl.chosenTarget(createFrom)) { if (!busy) ctrl.changeTranslateTo(it) }
                         }
@@ -391,7 +383,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 }
             }
 
-            Box(Modifier.padding(horizontal = Space.L)) { PanelCard { SubtitleExportOptions(export, onExportChange, count > 0 && ctrl.hasTranslation) } }
+            Box(Modifier.padding(horizontal = Space.L)) { MenuCard { SubtitleExportOptions(export, onExportChange, count > 0 && ctrl.hasTranslation) } }
         }
       }
     }

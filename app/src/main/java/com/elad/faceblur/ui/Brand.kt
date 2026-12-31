@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,11 +148,10 @@ fun BetaBadge(modifier: Modifier = Modifier) {
     }
 }
 
-/** A card shaped like a clip: rounded, with a bar in its [accent] color along the leading edge. */
+/** A card shaped like a clip: rounded, with a thin outline. */
 @Composable
 fun ClipCard(
     modifier: Modifier = Modifier,
-    accent: Color? = null,
     onClick: (() -> Unit)? = null,
     color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentPadding: Dp = Space.L,
@@ -166,14 +164,6 @@ fun ClipCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .drawBehind {
-                    if (accent != null) {
-                        val w = 5.dp.toPx()
-                        val inset = Space.L.toPx()
-                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
-                        drawRoundRect(accent, Offset(x, inset), Size(w, (size.height - 2 * inset).coerceAtLeast(w)), CornerRadius(w / 2))
-                    }
-                }
                 .padding(contentPadding),
             content = content,
         )

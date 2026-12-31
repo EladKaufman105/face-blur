@@ -5,18 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,11 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -78,7 +71,7 @@ internal fun BleepFold(
         t("%d בלי כתובית").format(orphans.size).takeIf { orphans.isNotEmpty() },
     ).joinToString(" · ")
     Fold(t("צפצוף\u200E"), open, { onOpen(!open) }, modifier.testTag(Tags.BLEEP_FOLD), value = summary.ifEmpty { null },
-        icon = AppIcons.Waveform, iconTint = Feature.SUBTITLES.tint, shape = shape ?: MaterialTheme.shapes.medium) {
+        icon = AppIcons.Waveform, tint = Feature.SUBTITLES.tint, shape = shape) {
         if (hint) {
             Text(
                 t("כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט."),

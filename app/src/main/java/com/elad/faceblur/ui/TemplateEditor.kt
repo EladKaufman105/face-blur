@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -37,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -131,12 +131,9 @@ private fun Template.rememberingPartsOf(o: Template): Template = copy(
 
 @Composable
 private fun CategoryBlock(c: TemplateCategory, included: Boolean, onIncluded: (Boolean) -> Unit, content: @Composable () -> Unit) {
-    val shape = MaterialTheme.shapes.medium
-    Column(
-        Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(Space.M),
-        verticalArrangement = Arrangement.spacedBy(Space.M),
-    ) {
-        SwitchRow(categoryLabel(c), included, modifier = Modifier.testTag(Tags.templateCategory(c)), icon = categoryIcon(c), onChange = onIncluded)
+    // The category's switch in a card of its own, and under it, when on, the cards of what it keeps.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard { SwitchRow(categoryLabel(c), included, modifier = Modifier.testTag(Tags.templateCategory(c)), icon = categoryIcon(c), onChange = onIncluded) }
         if (included) content()
     }
 }
@@ -241,7 +238,9 @@ internal fun TemplateEditorScreen(
                         }
                     }
                 }
-                GradientButton(t("שמור"), save, Modifier.testTag(Tags.TEMPLATE_EDITOR_SAVE), height = 44.dp, enabled = canSave && !saving)
+                Button(onClick = save, shape = PanelCorners, enabled = canSave && !saving, modifier = Modifier.testTag(Tags.TEMPLATE_EDITOR_SAVE).heightIn(min = MinTouch)) {
+                    Text(t("שמור"), style = MaterialTheme.typography.titleSmall)
+                }
                 Spacer(Modifier.width(Space.S))
             }
             saveWhy?.let {
@@ -259,7 +258,7 @@ internal fun TemplateEditorScreen(
                     .padding(horizontal = Space.L)
                     .padding(bottom = Space.L)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(Space.M),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 OutlinedTextField(
                     nameText, { nameText = it }, singleLine = true, label = { Text(t("שם התבנית")) },
@@ -360,16 +359,16 @@ private fun EditorPreview(store: TemplateStore, draft: Template) {
 
 @Composable
 private fun BlurEdit(p: BlurPart, onChange: (BlurPart) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        SwitchRow(t("טשטוש פנים"), p.none != true, t("כבוי: הפנים לא מטושטשות (רק עיבוד אחר)")) { onChange(p.copy(none = !it)) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard { SwitchRow(t("טשטוש פנים"), p.none != true, t("כבוי: הפנים לא מטושטשות (רק עיבוד אחר)")) { onChange(p.copy(none = !it)) } }
         if (p.none != true) {
-            BlurLookControls(
+            MenuCard { BlurLookControls(
                 p.mode ?: BlurMode.BLUR, p.strength ?: 0.6f, p.padding ?: 1.6f,
                 onMode = { onChange(p.copy(mode = it)) },
                 onStrength = { onChange(p.copy(strength = it)) },
                 onPadding = { onChange(p.copy(padding = it)) },
-            )
-            DetectionControls(
+            ) }
+            MenuCard { DetectionControls(
                 p.detect ?: com.elad.faceblur.analysis.DetectMode.NORMAL, p.sensitivity ?: 0f,
                 onDetect = { d ->
                     onChange(
@@ -382,72 +381,80 @@ private fun BlurEdit(p: BlurPart, onChange: (BlurPart) -> Unit) {
                     )
                 },
                 onSensitivity = { onChange(p.copy(sensitivity = it)) },
-            )
+            ) }
         }
     }
 }
 
 @Composable
 private fun SubsEdit(p: SubsPart, lastTarget: String?, onTarget: (String) -> Unit, styleOpen: Boolean, onStyleOpen: (Boolean) -> Unit, onChange: (SubsPart) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        SwitchRow(t("ליצור כתוביות אוטומטית"), p.create ?: false, t("זיהוי הדיבור במכשיר, לכל סרטון")) { onChange(p.copy(create = it)) }
-        if (p.create == true) {
-            Caption(t("מודל זיהוי דיבור"))
-            Segments(
-                listOf(SpeechModel.HEBREW to t("עברית (ivrit.ai)"), SpeechModel.MULTILINGUAL to t("רב-לשוני")),
-                p.model ?: SpeechModel.HEBREW,
-            ) { onChange(p.copy(model = it, language = null)) }
-            Caption(t("שפת הדיבור"))
-            // The Hebrew model speaks Hebrew only: the other languages are for the multilingual one.
-            val languages = listOf<Pair<String?, String>>(null to t("לפי המודל"), "he" to t("עברית")) +
-                (if ((p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW) emptyList<Pair<String?, String>>()
-                else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
-            ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
-            SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {
-                // Switched on here: a language, or "none" until one is picked; never the old automatic.
-                onChange(p.copy(translate = it, translateTo = p.translateTo?.takeIf { to -> to != SubLanguages.NONE } ?: if (it) lastTarget ?: SubLanguages.NONE else p.translateTo))
-            }
-            if (p.translate == true) {
-                // The language of the speech, where the template says it.
-                val from = spokenOf(p)
-                TranslateToRow(
-                    from,
-                    // (A template saved before the target was chosen: what automatic meant.)
-                    p.translateTo ?: SubLanguages.target(from ?: SubLanguages.HEBREW, null),
-                ) {
-                    onTarget(it)
-                    onChange(p.copy(translateTo = it))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
+            SwitchRow(t("ליצור כתוביות אוטומטית"), p.create ?: false, t("זיהוי הדיבור במכשיר, לכל סרטון")) { onChange(p.copy(create = it)) }
+            if (p.create == true) {
+                Caption(t("מודל זיהוי דיבור"))
+                Segments(
+                    listOf(SpeechModel.HEBREW to t("עברית (ivrit.ai)"), SpeechModel.MULTILINGUAL to t("רב-לשוני")),
+                    p.model ?: SpeechModel.HEBREW,
+                ) { onChange(p.copy(model = it, language = null)) }
+                Caption(t("שפת הדיבור"))
+                // The Hebrew model speaks Hebrew only: the other languages are for the multilingual one.
+                val languages = listOf<Pair<String?, String>>(null to t("לפי המודל"), "he" to t("עברית")) +
+                    (if ((p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW) emptyList<Pair<String?, String>>()
+                    else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
+                ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
+                SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {
+                    // Switched on here: a language, or "none" until one is picked; never the old automatic.
+                    onChange(p.copy(translate = it, translateTo = p.translateTo?.takeIf { to -> to != SubLanguages.NONE } ?: if (it) lastTarget ?: SubLanguages.NONE else p.translateTo))
+                }
+                if (p.translate == true) {
+                    // The language of the speech, where the template says it.
+                    val from = spokenOf(p)
+                    TranslateToRow(
+                        from,
+                        // (A template saved before the target was chosen: what automatic meant.)
+                        p.translateTo ?: SubLanguages.target(from ?: SubLanguages.HEBREW, null),
+                    ) {
+                        onTarget(it)
+                        onChange(p.copy(translateTo = it))
+                    }
                 }
             }
         }
         // The same style panel as the editor's: styles, fonts (imported too), colors, effect, size and position.
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = MinTouch).clickable { onStyleOpen(!styleOpen) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(t("עיצוב הכתוביות"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.rotate(if (styleOpen) 180f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        MenuCard {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = MinTouch).clickable { onStyleOpen(!styleOpen) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(t("עיצוב הכתוביות"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.rotate(if (styleOpen) 180f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (styleOpen) {
             Box(Modifier.clip(MaterialTheme.shapes.medium)) {
                 SubtitleStylePanel(p.style ?: SubtitleStyle(), { onChange(p.copy(style = it)) }) { onStyleOpen(false) }
             }
         }
-        SplitControls(SplitRule(p.splitWords ?: 0, p.splitChars ?: 0), endMargin = 0.dp) { r -> onChange(p.copy(splitWords = r.words, splitChars = r.chars)) }
-        NoGapsSwitch(p.noGaps == true) { onChange(p.copy(noGaps = it)) }
-        SubtitleExportOptions(
-            ExportOptions(subs = p.burn ?: SubLang.ORIGINAL, saveSrt = p.saveSrt ?: true),
-            { o -> onChange(p.copy(burn = o.subs, saveSrt = o.saveSrt)) },
-            p.translate == true,
-            showSrt = true,
-        )
+        MenuCard {
+            SplitControls(SplitRule(p.splitWords ?: 0, p.splitChars ?: 0), endMargin = 0.dp) { r -> onChange(p.copy(splitWords = r.words, splitChars = r.chars)) }
+            NoGapsSwitch(p.noGaps == true) { onChange(p.copy(noGaps = it)) }
+        }
+        MenuCard {
+            SubtitleExportOptions(
+                ExportOptions(subs = p.burn ?: SubLang.ORIGINAL, saveSrt = p.saveSrt ?: true),
+                { o -> onChange(p.copy(burn = o.subs, saveSrt = o.saveSrt)) },
+                p.translate == true,
+                showSrt = true,
+            )
+        }
     }
 }
 
 @Composable
 private fun VoiceEdit(p: VoicePart, onChange: (VoicePart) -> Unit) {
     val a = p.audio
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    MenuCard {
         Caption(t("שינוי קול"))
         ChoiceChips(VoiceFx.entries.map { it to voiceLabel(it) }, a.voice) { onChange(VoicePart(a.copy(voice = it))) }
         Caption(t("ניקוי קול"))
@@ -459,7 +466,7 @@ private fun VoiceEdit(p: VoicePart, onChange: (VoicePart) -> Unit) {
 
 @Composable
 private fun CutsEdit(p: CutsPart, onChange: (CutsPart) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    MenuCard {
         SwitchRow(t("הסר שתיקות"), p.silences) { onChange(p.copy(silences = it)) }
         if (p.silences) {
             ChoiceChips(
@@ -481,7 +488,7 @@ private fun BackgroundEdit(b: Background, onChange: (Background) -> Unit) {
             if (path != null) onChange(b.copy(fill = BgFill.IMAGE, image = path))
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    MenuCard {
         Caption(t("מה נשאר בתמונה"))
         Segments(
             listOf(BgKey.PERSON to t("אנשים"), BgKey.GREEN to t("מסך ירוק"), BgKey.BLUE to t("מסך כחול")),
@@ -527,7 +534,7 @@ private fun BackgroundEdit(b: Background, onChange: (Background) -> Unit) {
 
 @Composable
 private fun StabilizeEdit(level: Int, onChange: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    MenuCard {
         Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), level, onChange)
         Text(
             t("קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים."),
@@ -539,29 +546,33 @@ private fun StabilizeEdit(level: Int, onChange: (Int) -> Unit) {
 
 @Composable
 private fun ExportEdit(e: ExportPart, logoStage: java.io.File, onChange: (ExportPart) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        Caption(t("פורמט"))
-        Segments(
-            listOf(ExportAspect.ORIGINAL to t("מקור"), ExportAspect.VERTICAL to "9:16", ExportAspect.SQUARE to "1:1", ExportAspect.PORTRAIT to "4:5"),
-            e.aspect ?: ExportAspect.ORIGINAL,
-        ) { onChange(e.copy(aspect = it)) }
-        Caption(t("רזולוציה"))
-        ChoiceChips(listOf(0 to t("מקור"), 1080 to "1080p", 720 to "720p", 480 to "480p"), e.shortSide ?: 0) { onChange(e.copy(shortSide = it)) }
-        Caption(t("קצב פריימים"))
-        ChoiceChips(listOf(0 to t("מקור"), 60 to ltr("60 fps"), 30 to ltr("30 fps"), 24 to ltr("24 fps")), e.fps ?: 0) { onChange(e.copy(fps = it)) }
-        Caption(t("איכות וגודל קובץ"))
-        Segments(qualityChoices(), e.quality ?: ExportQuality.ORIGINAL) { onChange(e.copy(quality = it)) }
-        val scaled = (e.shortSide ?: 0) > 0 || (e.fps ?: 0) > 0 || (e.aspect ?: ExportAspect.ORIGINAL) != ExportAspect.ORIGINAL
-        val quality = e.quality ?: ExportQuality.ORIGINAL
-        QualityNote(quality, if (scaled && quality == ExportQuality.ORIGINAL) com.elad.faceblur.pipeline.QualityCase.SCALED else com.elad.faceblur.pipeline.QualityCase.PLAIN)
-        Caption(t("קידוד"))
-        Segments(
-            listOf(ExportCodec.SAME to t("כמו המקור"), ExportCodec.H264 to "H.264", ExportCodec.HEVC to "HEVC"),
-            e.codec ?: ExportCodec.SAME,
-        ) { onChange(e.copy(codec = it)) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        MenuCard {
+            Caption(t("פורמט"))
+            Segments(
+                listOf(ExportAspect.ORIGINAL to t("מקור"), ExportAspect.VERTICAL to "9:16", ExportAspect.SQUARE to "1:1", ExportAspect.PORTRAIT to "4:5"),
+                e.aspect ?: ExportAspect.ORIGINAL,
+            ) { onChange(e.copy(aspect = it)) }
+            Caption(t("רזולוציה"))
+            ChoiceChips(listOf(0 to t("מקור"), 1080 to "1080p", 720 to "720p", 480 to "480p"), e.shortSide ?: 0) { onChange(e.copy(shortSide = it)) }
+            Caption(t("קצב פריימים"))
+            ChoiceChips(listOf(0 to t("מקור"), 60 to ltr("60 fps"), 30 to ltr("30 fps"), 24 to ltr("24 fps")), e.fps ?: 0) { onChange(e.copy(fps = it)) }
+        }
+        MenuCard {
+            Caption(t("איכות וגודל קובץ"))
+            Segments(qualityChoices(), e.quality ?: ExportQuality.ORIGINAL) { onChange(e.copy(quality = it)) }
+            val scaled = (e.shortSide ?: 0) > 0 || (e.fps ?: 0) > 0 || (e.aspect ?: ExportAspect.ORIGINAL) != ExportAspect.ORIGINAL
+            val quality = e.quality ?: ExportQuality.ORIGINAL
+            QualityNote(quality, if (scaled && quality == ExportQuality.ORIGINAL) com.elad.faceblur.pipeline.QualityCase.SCALED else com.elad.faceblur.pipeline.QualityCase.PLAIN)
+            Caption(t("קידוד"))
+            Segments(
+                listOf(ExportCodec.SAME to t("כמו המקור"), ExportCodec.H264 to "H.264", ExportCodec.HEVC to "HEVC"),
+                e.codec ?: ExportCodec.SAME,
+            ) { onChange(e.copy(codec = it)) }
+        }
         // The watermark's own controls (the editor's): off leaves the watermark as it is.
         val wm = e.watermark
-        SwitchRow(t("סימן מים"), wm != null, t("כבוי: סימן המים נשאר כמו שהוא")) { onChange(e.copy(watermark = if (it) Watermark() else null)) }
+        MenuCard { SwitchRow(t("סימן מים"), wm != null, t("כבוי: סימן המים נשאר כמו שהוא")) { onChange(e.copy(watermark = if (it) Watermark() else null)) } }
         if (wm != null) WatermarkControls(wm, ownLogo = logoStage) { onChange(e.copy(watermark = it)) }
     }
 }

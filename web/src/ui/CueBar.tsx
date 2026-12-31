@@ -76,6 +76,7 @@ function CueFields(p: FieldsProps & { cls: string; noTimes?: boolean; children?:
   const tokens = tokensOf(c.text)
   return (
     <div class={'cue-props ' + p.cls}>
+      <div class="mcard"><div class="mblock">
       <label class="cue-field">
         <span class="small muted">{t('טקסט')}</span>
         <textarea class="cue-text cue-prop-text" dir="auto" rows={2} value={c.text} onInput={(e) => p.onText((e.currentTarget as HTMLTextAreaElement).value)} />
@@ -88,6 +89,7 @@ function CueFields(p: FieldsProps & { cls: string; noTimes?: boolean; children?:
       )}
       {p.warn && <p class="small cue-mask-warn" role="alert" style="margin:0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>}
       {p.trHidden && <TrHidden boxed kind={p.trHidden} onApprove={p.onApprove} />}
+      </div></div>
       {(p.speakers > 0 || !p.noTimes) && (
         <div class="row cue-prop-row">
           {p.speakers > 0 && (
@@ -173,9 +175,8 @@ export function CueBar(p: Props) {
   return (
     <>
       <div class="ctx-bar cue-bar" role="toolbar" aria-label={t('כתובית')}>
-        <span class="ctx-color" style="background:var(--amber)" />
         <div class="ctx-name cue-name">
-          <strong class="small">{t('כתובית')}</strong>
+          <strong style="color:var(--c-subs)" class="small">{t('כתובית')}</strong>
           <span class="small muted num cue-bar-times" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</span>
         </div>
         <CtxActs>

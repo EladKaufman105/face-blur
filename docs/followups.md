@@ -974,6 +974,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A translation approved while it still has `****` is hidden without a notice when the last bleep is removed. [app]
 - Empty translation fields ("add by hand") deleted while the video is being translated come back with the answer. [web] (`ui/EditorTabs.tsx`, `TranslateCard.go`)
 
+## Menu cards (PR #213)
+
+- The export footer is a little taller with boxed notes, so `FOOTER_SHARE` switches to scrolling the whole sheet slightly sooner on small screens or with large text. [app]
+- The "find faces again" sheet is a little taller as cards. [web]
+- `CardsShotsTest`'s template check compares the visible height of "Apply" with its own height, so a squeezed button would pass: also ask for at least 48 dp. [app]
+- Faces with the detection settings open and selfie chosen without its model: the download card sits between the types and the selfie warning. Put it after the warning, as in "run again". [app]
+- The Russian add-mode hint reads clipped: "Можно и номера машин" is better than "И номера машин". [app, web]
+- The word "כתובית" in the subtitle bar sits about 4 px closer to the edge than the names in the blur and cut bars. [web] (`styles.css`, `.ctx-bar > strong`)
+
 ## Hidden mini game (PR #212, review)
 
 - Keyboard focus can leave the game while it is open. [both] (from #212) — keep focus inside it: a focus trap on the web, and in the app no focus for what is under it.
@@ -983,3 +992,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The iOS app has no hidden game, and seven taps on its version still open the speed test. [ios] (from #212) — port the game, or move the speed test to a long press there too.
 - The game: the browser's Forward button counts as Back (it closes a paused game), and playing after it can leave one extra Back step. [web] (`ui/egg/game.ts`, `pop`)
 - The game: "Another round" may show the pause card for one frame. [app] (`ui/egg/EggScreen.kt`, `carded`)
+
+## Subtitle menus in cards (PR #215)
+
+- "Complete translation" on a video spoken in two languages still sends a line already in the chosen language to the other default (English, or Hebrew for English). [app] (`SubtitleEngine.translateLines` with a target) — leave such a line out.
+- The template editor's subtitle style is opened by a hand-made row, not a `Fold`. [app] (`ui/TemplateEditor.kt`, `SubsEdit`, from #213) — use `Fold`.
+- On a tablet the side panel closes with an X where the phone's sheet says "סיום". [web] — one word for both.

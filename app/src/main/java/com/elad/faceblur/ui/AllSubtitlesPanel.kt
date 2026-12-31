@@ -433,7 +433,7 @@ private fun ListHead(ctrl: EditorController, count: Int, titled: Boolean, findOp
             val rule = ctrl.split
             Fold(
                 t("חלוקה ותזמון"), ctrl.splitFoldOpen, { ctrl.splitFoldOpen = !ctrl.splitFoldOpen }, Modifier.testTag(Tags.SPLIT_FOLD),
-                value = lengthName(rule), icon = AppIcons.Tune, iconTint = Feature.SUBTITLES.tint, shape = RectangleShape,
+                value = lengthName(rule), icon = AppIcons.Tune, tint = Feature.SUBTITLES.tint, shape = RectangleShape,
             ) { SplitControls(ctrl) }
         },
     )
@@ -691,7 +691,7 @@ internal fun CueField(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radius.Control))
-                .background(background ?: colors.surfaceContainerHigh)
+                .background(background ?: if (LocalOnCard.current) raisedColor else colors.surfaceContainerHigh)
                 .onFocusChanged {
                     onFocusState(it.isFocused)
                     if (it.isFocused) onFocus()

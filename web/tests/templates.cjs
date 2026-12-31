@@ -105,6 +105,40 @@ const [, , url, video1, video2, out] = process.argv
     }))
     console.log('stored:', JSON.stringify(stored.json).slice(0, 220))
     if (stored.json.v !== 1 || stored.json.blur.mode !== 'PIXELATE' || stored.json.group !== 'LOOK' || typeof stored.json.subs.style !== 'string' || JSON.parse(stored.json.subs.style).font !== 'HEEBO' || !stored.json.subs.create) fail('the stored template is not in the app shape')
+    // An area size saved from the editor's wider slider reads as 0% to 100%, and the stored number is not touched.
+    const pad = (v) => p.evaluate((v) => new Promise((resolve) => {
+      indexedDB.databases().then((dbs) => {
+        const r = indexedDB.open(dbs.find((x) => x.name.endsWith('-templates')).name)
+        r.onsuccess = () => {
+          const s = r.result.transaction('builtin', 'readwrite').objectStore('builtin')
+          const g = s.get('look.clean')
+          g.onsuccess = () => {
+            if (v === null) return resolve(g.result.json.blur.padding)
+            const was = g.result.json.blur.padding
+            g.result.json.blur.padding = v
+            s.put(g.result, s.keyPath ? undefined : 'look.clean').onsuccess = () => resolve(was)
+          }
+        }
+      })
+    }), v)
+    const was = await pad(null)
+    for (const [v, shown] of [[2.4, '100%'], [1.1, '0%']]) {
+      await pad(v)
+      await p.goto(url)
+      await p.waitForTimeout(600)
+      await p.click('.settings-btn')
+      await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
+      await p.waitForSelector('.tpl-sheet .tpl-strength')
+      const text = await p.$eval('.tpl-sheet input[aria-label="גודל האזור סביב הפנים"]', (e) => e.closest('.slider-row').querySelector('.amount-value').textContent)
+      if (text !== shown) fail(`a stored area of ${v} reads ${text}, not ${shown}`)
+      await p.click('.tpl-save')
+      await p.waitForSelector('.tpl-sheet', { state: 'detached' })
+      await p.waitForTimeout(300)
+      if ((await pad(null)) !== v) fail('saving changed the stored area size')
+    }
+    await pad(was ?? 1.6)
+    await p.goto(url)
+    await p.waitForTimeout(600)
     await p.setInputFiles('.hero input[type=file]', video1)
     await p.waitForSelector('.editor .tabs')
     await F.tapMenu(p, '.template-btn')

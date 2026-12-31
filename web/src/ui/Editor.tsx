@@ -89,7 +89,7 @@ import { killedCount, lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
-import { AmountRow, fitSeg } from './controls'
+import { AmountRow, fitSeg, WarnBox } from './controls'
 
 type Props = {
   file: File
@@ -152,6 +152,20 @@ const hook = (name: string): number | null => (location.hostname === 'localhost'
 /** A test counter on the page (renders of the editor, frames drawn): only on localhost. */
 const count = (name: string) => { if (location.hostname === 'localhost') { const w = window as any; w[name] = (w[name] | 0) + 1 } }
 const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], detectDrawMs: (): number => hook('__onitDetectDrawMs') ?? DETECT_DRAW_MS, failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true }
+
+/** What a tap does while a blur is added by hand. The licence-plate line goes when the hint would take over about a quarter of the video. */
+function AddHint() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!, view = el.closest('.screen')!.querySelector<HTMLElement>('.view')!
+    const fit = () => { el.classList.remove('short'); el.classList.toggle('short', el.scrollHeight > view.clientHeight * 0.27) }
+    const watch = new ResizeObserver(fit)
+    watch.observe(view)
+    fit()
+    return () => watch.disconnect()
+  }, [])
+  return <div class="screen-hint" ref={ref}>{t('הקש על הסרטון במקום שצריך לטשטש')}<small>{t('גם ללוחית רישוי')}</small></div>
+}
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   count('__onitRenderCount')
@@ -2519,42 +2533,54 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {!narrow && tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
           </div>
   )
+  const addBlurBtn = (
+    <button type="button" class={'btn tonal small-btn add-blur' + (adding ? ' on' : '')} title={t('לכל מה שלא נמצא, גם לוחית רישוי')} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }}>
+      {adding ? <CloseIcon size={18} /> : <AddIcon size={18} />} {adding ? t('ביטול') : t('הוסף טשטוש')}
+    </button>
+  )
   const panelBody = (
     <>
         {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
           <section class={'card detect-card' + (rerunProgress !== null ? ' rerun-progress' : '')}>
-            <h3 class="section-title">{t('פנים')}</h3>
+            <h3 class="section-title keep">{t('פנים')}</h3>
             {rerunProgress !== null ? (
               <>
                 <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping).replace('%%', '%') : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
                 <AnalysisStatsPanel open={detDebug && !!detStats} stats={detStats} video={detVideo} percent={Math.min(99, Math.floor(rerunProgress * 100))} elapsed={() => (performance.now() - detStarted.current) / 1000} />
                 <p class="small muted" style="margin:8px 0 0">{t('אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.')}</p>
+                {/* A blur can be placed by hand while the search runs. (With faces on the list, the button is in their card.) */}
+                {!analyzed && tracks.length === 0 && addBlurBtn}
               </>
             ) : (
               <>
-                <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
-                <details class="more detect-opts">
-                  <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
-                  <DetectControls value={detectChoice} onChange={setDetectChoice} />
-                </details>
+                {/* Fast's and selfie's warnings stay in view with the settings folded (open, they show their own): then it is the warning, the button, the words. */}
+                {(detectChoice.mode === 'fast' || detectChoice.mode === 'selfie') && <WarnBox cls="small detect-warn">{detectChoice.mode === 'selfie' ? t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.') : t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.')}</WarnBox>}
+                <div class="mcard detect-words"><div class="mblock"><p class="small muted">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p></div></div>
+                {/* The main button right under the words: in view on a half-open sheet. Adding by hand and the settings come after it. */}
                 <PanelPrimary cls="detect-faces" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</PanelPrimary>
+                {!analyzed && tracks.length === 0 && addBlurBtn}
                 {/* Blur was asked for and never finished: a deliberate way to go on without it (the app's same button). */}
                 {blurWanted && <button type="button" class="btn ghost drop-blur" style="width:100%" onClick={() => { setBlurWanted(false); setDetFail(null) }}>{t('בלי טשטוש פנים')}</button>}
+                <div class="mcard">
+                  <div class="mblock">
+                    <details class="more detect-opts">
+                      <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
+                      <DetectControls value={detectChoice} onChange={setDetectChoice} />
+                    </details>
+                  </div>
+                </div>
               </>
             )}
           </section>
         )}
-        {tab === 'faces' && S('manual') && (
-          <section class="card">
-            <PanelActions>
-              <ActionItem cls={'add-blur' + (adding ? ' on' : '')} icon={adding ? <CloseIcon size={22} /> : <AddIcon size={22} />} label={adding ? t('ביטול') : t('הוסף טשטוש')} note={t('לכל מה שלא נמצא, גם לוחית רישוי')} opens={!adding} disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }} />
-            </PanelActions>
-          </section>
-        )}
         {tab === 'faces' && (analyzed || tracks.length > 0) && (
           <>
-        {S('list') && <section class="card">
-          <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+        {S('list') && <section class="card faces-card">
+          <div class="mcard"><div class="mblock">
+          <div class="faces-head">
+            <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted faces-count">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+            {addBlurBtn}
+          </div>
           {tracks.length === 0 ? (
             <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
           ) : (
@@ -2599,20 +2625,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               )}
             </>
           )}
-          {!mergeMode && (analyzed || canGroup || people.length > 1) && (
-            <PanelActions cls="faces-acts">
-              {tracks.length > 0 && canGroup && (
-                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('מזג פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
-              )}
-              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
-              {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
-            </PanelActions>
-          )}
+          </div></div>
         </section>}
 
         {S('look') && <details class="card more look-fold">
-          {/* The title says what is inside: the strength and the size were not found under "Look" alone. */}
-          <summary><span class="more-title">{look.mode === 'solid' ? t('עיצוב הטשטוש: סגנון וגודל') : t('עיצוב הטשטוש: סגנון, עוצמה וגודל')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
+          <summary><TuneIcon size={20} /><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
@@ -2630,6 +2647,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </AmountRow>
         </details>}
 
+        {S('list') && !mergeMode && (analyzed || canGroup || people.length > 1) && (
+            <PanelActions cls="faces-acts">
+              {tracks.length > 0 && canGroup && (
+                <ActionItem cls="group-people" icon={<PeopleIcon size={22} />} label={<span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('מזג פנים של אותו אדם')}</span>} note={grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>} disabled={grouping !== null} onClick={() => groupNow()} />
+              )}
+              {tracks.length > 0 && people.length > 1 && <ActionItem cls="merge-people" icon={<MergeIcon size={22} />} label={t('מזג')} opens onClick={() => { setMergeMode(true); setMergePick([]) }} />}
+              {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
+            </PanelActions>
+          )}
           </>
         )}
         {tab === 'sound' && S('clean') && (
@@ -2986,7 +3012,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [notYetNow, notYetThen] = t('הפנים עוד לא טושטשו · הטשטוש יופיע בסיום').split(' · ')
   const notYetLabel = <div class="not-yet" role="status">{notYetNow}<span class="more"> · {notYetThen}</span>{playLocked && !playing && <small id="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</small>}</div>
   const safeBar = safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />
-  const addHint = adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>
+  const addHint = adding && <AddHint />
   // (The app's toast, a model ready or failed, over the full-screen preview too: the page's own is outside the full-screen element.)
   const messages = <>{notice && <div class="toast" role="status">{notice}</div>}{fullOpen.value && <ModelToast />}</>
   const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>

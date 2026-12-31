@@ -118,7 +118,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -854,34 +853,35 @@ internal fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit
     var strength by remember(s.strength) { mutableFloatStateOf(s.strength) }
     var padding by remember(s.padding) { mutableFloatStateOf(s.padding) }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-    PanelHeader(t("פנים"), Feature.FACES.tint, onDone) { AddBlurButton(ctrl, busy) }
+    PanelHeader(t("פנים"), Feature.FACES.tint, onDone)
     Column(
         Modifier
             .fillMaxWidth()
             .then(panelBody(372.dp, upTo = true))
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        FacesList(ctrl)
-        var look by rememberSaveable { mutableStateOf(false) }
-        Fold(
-            // The title says what is inside: the strength and the size were not found under "Look" alone.
-            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("עיצוב הטשטוש: סגנון וגודל") else t("עיצוב הטשטוש: סגנון, עוצמה וגודל"),
-            look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
-            value = when (s.mode) {
-                com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
-                com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
-                com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
-            },
-        ) {
-            BlurLookControls(
-                s.mode, strength, padding,
-                onMode = { ctrl.setBlur(mode = it) },
-                onStrength = { strength = it },
-                onPadding = { padding = it },
-                onDone = { ctrl.setBlur(strength = strength, padding = padding) },
-            )
+        FacesList(ctrl, addBlur = { AddBlurButton(ctrl, busy) }) {
+            var look by rememberSaveable { mutableStateOf(false) }
+            Fold(
+                t("עיצוב הטשטוש"),
+                look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
+                value = when (s.mode) {
+                    com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
+                    com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
+                    com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
+                },
+                icon = AppIcons.Tune, tint = Feature.FACES.tint,
+            ) {
+                BlurLookControls(
+                    s.mode, strength, padding,
+                    onMode = { ctrl.setBlur(mode = it) },
+                    onStrength = { strength = it },
+                    onPadding = { padding = it },
+                    onDone = { ctrl.setBlur(strength = strength, padding = padding) },
+                )
+            }
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -2321,15 +2321,17 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     .then(panelBody(300.dp, upTo = true))
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 // The blurs, subtitles and sounds are changed in place: read here too, so every value below is drawn again after a change.
                 @Suppress("UNUSED_VARIABLE") val shown = ctrl.version
                 when {
                     sfx != null -> {
-                        PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
-                        var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
-                        AmountRow(t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it }, onDone = { ctrl.setSelectedSfxGain(g) })
+                        MenuCard {
+                            PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
+                            var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
+                            AmountRow(t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it }, onDone = { ctrl.setSelectedSfxGain(g) })
+                        }
                         PanelPair {
                             PanelButton(t("השמע"), { ctrl.playSelectedSfx() })
                             PanelButton(t("העבר לכאן"), { ctrl.moveSelectedSfxHere() })
@@ -2337,24 +2339,28 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                         }
                     }
                     cue != null -> {
-                        CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
-                        if (ctrl.hasTranslation) {
-                            TranslationLabelRow(ctrl.lineTranslate(cue.id), { ctrl.translateLine(cue.id) })
-                            CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
-                            HiddenTranslationNote(ctrl, cue)
+                        MenuCard {
+                            CueField(cue.srcText, t("טקסט"), rtl = !cue.spokenLtr, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, it, cue.otherText) }
+                            if (ctrl.hasTranslation) {
+                                TranslationLabelRow(ctrl.lineTranslate(cue.id), { ctrl.translateLine(cue.id) })
+                                CueField(cue.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(cue.id, cue.srcText, it) }
+                                HiddenTranslationNote(ctrl, cue)
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(t("דובר"), style = MaterialTheme.typography.labelLarge)
-                            SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
-                        }
-                        val at = ctrl.shown(cue)
-                        PropTimes(
-                            ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
-                            (at.endMs - at.startMs) / 1000f,
-                        )
-                        PanelPair {
-                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
-                            PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
+                        MenuCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("דובר"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                SpeakerButton(cue.speaker, style) { ctrl.setSpeaker(cue.id, it) }
+                            }
+                            val at = ctrl.shown(cue)
+                            PropTimes(
+                                ltr(timecode(ctrl.cueRelUs(at.startMs))) + " – " + ltr(timecode(ctrl.cueRelUs(at.endMs))),
+                                (at.endMs - at.startMs) / 1000f,
+                            )
+                            PanelPair {
+                                PanelButton(t("התחלה כאן"), { ctrl.setSelectedCueEdgeHere(true) })
+                                PanelButton(t("סוף כאן"), { ctrl.setSelectedCueEdgeHere(false) })
+                            }
                         }
                         PanelPair {
                             PanelButton(t("פצל כאן"), { ctrl.pauser(); ctrl.splitSelectedCue() })
@@ -2365,17 +2371,23 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                     sel != null -> {
                         val a = ctrl.timeOf(sel.start)
                         val b = ctrl.timeOf(sel.end) + ctrl.frameUs
-                        PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
-                        PanelPair {
-                            PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
-                            PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
+                        MenuCard {
+                            PropTimes(ltr(timecode(a)) + " – " + ltr(timecode(b)), (b - a) / 1e6f)
+                            PanelPair {
+                                PanelButton(t("התחלה כאן"), { ctrl.setSelectedEdgeHere(true) }, enabled = !busy)
+                                PanelButton(t("סוף כאן"), { ctrl.setSelectedEdgeHere(false) }, enabled = !busy)
+                            }
                         }
-                        SizePanel(ctrl, sel, busy)
-                        StrengthPanel(ctrl, busy)
-                        Caption(t("מעקב אחרי הפנים"))
-                        PanelPair {
-                            PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
-                            PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                        MenuCard {
+                            SizePanel(ctrl, sel, busy)
+                            StrengthPanel(ctrl, busy)
+                        }
+                        MenuCard {
+                            Caption(t("מעקב אחרי הפנים"))
+                            PanelPair {
+                                PanelButton(t("עקוב אחורה"), { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                                PanelButton(t("עקוב קדימה"), { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null)
+                            }
                         }
                         PanelPair {
                             PanelButton(t("פצל כאן"), { ctrl.splitSelected() }, enabled = !busy)

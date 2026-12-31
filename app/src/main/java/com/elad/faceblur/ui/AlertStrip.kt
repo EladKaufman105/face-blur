@@ -365,7 +365,7 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
     fun inline(tag: String, headline: String, label: String, act: () -> Unit) =
         StripAlert(tag, headline, action = label, onAction = act, actionInline = true)
     if (ctrl.addMode) {
-        items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
+        items += inline("alert.add", addBlurHint(), t("ביטול")) { ctrl.addMode = false }
     }
     return items
 }

@@ -147,7 +147,7 @@ internal fun TemplatePicker(
     onEdit: ((Template) -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.L),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.M),
         horizontalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         NoTemplateCard(choice.isEmpty) { onChoose(TemplateChoice()) }
@@ -238,15 +238,15 @@ internal fun TemplatePickerCard(
     onEdit: ((Template) -> Unit)? = null,
     footer: @Composable () -> Unit = {},
 ) {
-    ClipCard(contentPadding = 0.dp, modifier = Modifier.testTag(Tags.TEMPLATE_PICKER)) {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.M), modifier = Modifier.padding(vertical = Space.L)) {
+    PanelActions(Modifier.testTag(Tags.TEMPLATE_PICKER)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.M), modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = Space.M)) {
             val tpl = choice.id?.let { store.find(it) }
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.L), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.M), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(t("תבנית"), Feature.FACES.tint, Modifier.weight(1f))
                 if (tpl != null && onEdit != null) SmallButton(t("ערוך"), { onEdit(tpl) })
             }
             TemplatePicker(store, choice, onChoose, base, frame, sourceAspect, onEdit)
-            Column(Modifier.padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Column(Modifier.padding(horizontal = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
                 Text(
                     if (tpl == null) t("בלי תבנית: ההגדרות נשארות כמו שהן.") else templateSummary(tpl),
                     style = MaterialTheme.typography.bodySmall,
