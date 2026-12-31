@@ -2528,7 +2528,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     <>
         {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
           <section class={'card detect-card' + (rerunProgress !== null ? ' rerun-progress' : '')}>
-            <h3 class="section-title">{t('פנים')}</h3>
+            <h3 class="section-title keep">{t('פנים')}</h3>
             {rerunProgress !== null ? (
               <>
                 <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping).replace('%%', '%') : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>

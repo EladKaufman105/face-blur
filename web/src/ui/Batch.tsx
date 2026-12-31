@@ -231,7 +231,7 @@ export function BatchQueue({ onHome, onCheck }: { onHome: () => void; onCheck: (
         {!b.finished && !confirm && (
           <div class="actions" style="margin-top:10px">
             <button class="btn tonal batch-cancel" onClick={() => setConfirm(true)}>{t('בטל הכל')}</button>
-            <button class="btn tonal" onClick={onHome}>{t('חזרה')}</button>
+            <button class="btn ghost" onClick={onHome}>{t('חזרה')}</button>
           </div>
         )}
         {!b.finished && confirm && (
