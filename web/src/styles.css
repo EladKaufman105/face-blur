@@ -994,7 +994,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 
 /* A group's dot: it is changing the video (as the app's group bar). */
 .tabs button .pill-ic { position: relative; }
-.subs-keep, .panel-flat, .panel-flat > .panel-body { display: contents; }
+/* (.sec wraps one tool: it takes no box, and its title shows, only where the tools are columns, see the computer's layout at the end.) */
+.subs-keep, .panel-flat, .panel-flat > .panel-body, .sec { display: contents; }
+.sec > .sec-title { display: none; }
 .tabs .dot.alert { background: var(--warn); box-shadow: 0 0 0 2px var(--surface); }
 .subs-keep[hidden] { display: none; }
 .tabs .dot.busy { animation: dot-busy 1s ease-in-out infinite alternate; }
@@ -1079,13 +1081,13 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor:not(.tsheet) .panel :is(.subtabs .chip, .panel-title) { min-height: 44px; }
   .editor:not(.tsheet) .panel .subtabs.tight .chip { line-height: 44px; }
   .panel > .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px var(--space-3) 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
-  .panel-body > * { min-width: 0; }
+  .panel-body > *, .panel-body .sec > * { min-width: 0; }
   .panel-body .card, .panel-body .sub-fine { grid-template-columns: minmax(0, 1fr); }
   .panel-body .card > *, .panel-body .sub-fine > * { min-width: 0; }
   .panel-body .card { background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
   .panel-body .card.confirm { padding: 10px 12px; border: 1px solid var(--outline-soft); border-radius: var(--radius-card); }
   /* A card that is the tool's only one is named by its chip: its title stays for screen readers only. */
-  .panel-body > .card:not(:not([hidden]) ~ *):not(:has(~ :not([hidden]))) > .section-title:not(.keep), .panel-body > .subs-keep > .card:not(:not([hidden]) ~ *):not(:has(~ :not([hidden]))) > .section-title:not(.keep) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
+  .panel-body > .sec[data-lone] > .card:not(.card ~ .card):not(:has(~ .card)) > .section-title:not(.keep), .panel-body > .subs-keep > .sec[data-lone] > .card:not(.card ~ .card):not(:has(~ .card)) > .section-title:not(.keep) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
   .panel-body .section-title:not(.keep) { margin: 0 0 6px; font-size: 14px; }
   .panel-body .section-title:not(.keep)::before { display: none; }
   .panel-body .section-title.keep { margin: 0 0 8px; font-size: 14px; }
@@ -1776,6 +1778,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
   .several-short, .several-ic { display: none; }
   .home-empty-title, .home-empty-lead { display: none; }
 }
+/* (A computer, ui/panels.tsx DESK_QUERY: a file can be dragged in there. The rule that hides the hero's text on a phone hid this line everywhere.) */
+@media (min-width: 1101px) and (min-height: 540px) { .hero .drop-hint { display: block; } }
 
 /* The projects: the newest leads as "continue", the rest are a grid; each is its picture with its status (icon and word) on it. */
 .projects { display: grid; gap: var(--space-2); align-content: start; }
@@ -2381,100 +2385,136 @@ button.model-main { cursor: pointer; }
   .panel-body .subs-start .speech-lang .chip { padding-inline: 10px; }
 }
 
-/* A computer (ui/panels.tsx DESK_QUERY): the tablet's layout, as one grid that fits the window. The rail of groups at the start, one
-   top bar over everything else (Export always in its far corner), the panel full height at the end, the video in what is left and the
-   timeline under it. A tall video takes its own column at full height, and the panel and the timeline share the rest (as the app's). */
-@media (min-width: 1101px) and (min-height: 540px) {
-  .app:has(.editor.desk) { max-width: none; padding: 8px 12px 8px; }
-  .editor.desk.tablet, .editor.desk.tablet.panel-shown, .editor.desk.tablet:has(> .side > .card) { --panel-w: clamp(360px, 27vw, 460px); grid-template-columns: 84px minmax(0, 1fr) var(--panel-w); grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; column-gap: 12px; row-gap: 0; }
-  .editor.desk:not(.panel-shown):not(:has(> .side > .card)) { --panel-w: 0px !important; }
-  .editor.desk.tablet > .tabs { grid-column: 1; grid-row: 1 / span 30; }
-  .editor.desk.tablet > .player { display: contents; }
-  .editor.desk.tablet .player > * { grid-column: 2; min-width: 0; margin-top: 8px; }
-  .editor.desk.tablet .player > .top-row { grid-column: 2 / 4; grid-row: 1; margin: 0; height: 52px; min-height: 52px; gap: 8px; }
-  .editor.desk.tablet .player > .screen { grid-row: 2; min-height: 120px; }
-  .editor.desk.tablet > .side { grid-column: 3; grid-row: 2 / span 30; margin-top: 8px; min-height: 0; padding: 0; }
-  .editor.desk.tablet.panel-shown .side > .panel { min-height: 0; }
-  .editor.desk.tablet .player > .tl { height: auto; min-height: 0; max-height: clamp(150px, 30dvh, 340px); overflow: hidden; }
-  .editor.desk .top-row .top-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; margin-inline-end: auto; }
-  .editor.desk .top-row .detect-info { display: none; }
-  .editor.desk .player > .top-row .export-bar { gap: 8px; }
-  .editor.desk .player > .top-row .export-bar .btn.primary { min-width: 160px; padding-inline: 24px; margin: 0; }
-  .editor.desk .player > .top-row .export-bar .template-btn { width: auto; min-height: 44px; padding-inline: 14px; }
-  .editor.desk .info-pop .keys { display: block; max-height: 60dvh; overflow: auto; }
-  /* A mouse has no swipe: the faces wrap into a grid (not the phone's one scrolling row). */
-  .editor.desk .panel .faces { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); overflow: visible; }
-  .editor.desk .panel .faces .face { width: auto; }
-  .editor.desk .side > .panel .panel-body { overscroll-behavior: contain; }
+/* A computer: the editor fits the window and nothing scrolls the page. Which layout it is comes from one place, ui/panels.tsx
+   (DESK_QUERY, deskShape, deskColumns), as classes on the editor: .desk, then .desk-wide or .desk-tall, then .cols2 or .cols3.
+   It is the tablet's layout (rail, one group at a time) on one grid. One top bar, Export in its far corner. */
+.app:has(.editor.desk) { max-width: none; padding: 8px 12px; }
+.editor.desk.tablet { grid-template-rows: auto minmax(0, 1fr) repeat(7, auto); column-gap: 12px; row-gap: 0; }
+.editor.desk.tablet > .tabs { grid-area: rail; }
+/* (The player is no box of its own: each of its parts has a named place in the editor's grid.) */
+.editor.desk.tablet > .player { display: contents; }
+.editor.desk.tablet .player > * { grid-column: tl; min-width: 0; margin-top: 8px; }
+.editor.desk.tablet .player > .top-row { grid-area: top; margin: 0; height: 52px; min-height: 52px; gap: 8px; }
+.editor.desk.tablet .player > .screen { min-height: 120px; }
+.editor.desk.tablet .player > .detect-reduced { grid-row: reduced; }
+.editor.desk.tablet .player > .detect-fast { grid-row: fast; }
+.editor.desk.tablet .player > .detect-selfie { grid-row: selfie; }
+.editor.desk.tablet .player > .transport { grid-area: transport; }
+.editor.desk.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: transport-start / strip-end; }
+.editor.desk.tablet .player > .status-strip { grid-area: strip; align-self: center; }
+.editor.desk.tablet .player > .ctx-bar { grid-row: ctx; }
+.editor.desk.tablet .player > .first-hint { grid-row: hint; }
+.editor.desk.tablet .player > .tl { grid-row: tl; flex: none; height: auto; min-height: 0; overflow-y: auto; }
+.editor.desk .player > .tl > * { flex-shrink: 0; }
+/* The panel's place. A warning card above or below the panel is never cut: the panel gives it room, and both scroll if they must. */
+.editor.desk.tablet > .side { grid-area: side; min-height: 0; margin-top: 8px; padding: 0; overflow-y: auto; }
+.editor.desk.tablet .side > .card { flex: none; }
+.editor.desk.tablet .side > .panel { min-height: 160px; }
+.editor.desk.tablet:not(.panel-shown) > .side:not(:has(> .card)) { display: none; }
 
-  /* The transport and the face strip share a row: the video gets its height, the strip stays where it was, under the video. */
-  .editor.desk.tablet:not(.vtall), .editor.desk.tablet:not(.vtall):has(> .side > .card) { grid-template-columns: 84px max-content minmax(0, 1fr) var(--panel-w); }
-  .editor.desk.tablet:not(.vtall) .player > * { grid-column: 2 / 4; }
-  .editor.desk.tablet:not(.vtall) > .side { grid-column: 4; }
-  .editor.desk.tablet:not(.vtall) .player > .top-row { grid-column: 2 / 5; }
-  .editor.desk.tablet:not(.vtall) .player > .transport { grid-column: 2; }
-  .editor.desk.tablet:not(.vtall) .player > .status-strip { grid-column: 3; align-self: center; }
-  .editor.desk.tablet:not(.vtall) .player:not(:has(> .status-strip)) > .transport { grid-column: 2 / 4; }
-  /* Rows of choices wrap: nothing to swipe with a mouse. */
-  .editor.desk .panel-body :is(.chips, .swatches) { flex-wrap: wrap; overflow: visible; }
-
-  /* A tall (9:16) video: its own column at full height. Beside it the panel, and under the panel the transport and a
-     timeline of its own natural height (the same in every group, so nothing jumps); the panel gets the rest. */
-  .editor.desk.vtall.tablet, .editor.desk.vtall.tablet:has(> .side > .card) { --video-w: clamp(280px, calc((100dvh - 84px) * 0.5625), 34vw); grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) repeat(7, auto) auto; }
-  .editor.desk.vtall.tablet .player > * { grid-column: 3 / 5; }
-  .editor.desk.vtall.tablet .player > .top-row { grid-column: 2 / 5; }
-  .editor.desk.vtall.tablet .player > .screen { grid-column: 2; grid-row: 2 / span 30; }
-  .editor.desk.vtall.tablet > .side { grid-column: 3 / 5; grid-row: 2; height: calc(100% - 8px); overflow: hidden; }
-  .editor.desk.vtall.tablet .player > .transport { grid-column: 3; }
-  .editor.desk.vtall.tablet .player > .status-strip { grid-column: 4; align-self: center; }
-  .editor.desk.vtall.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: 3 / 5; }
-  /* A closed panel keeps its cell (empty), so the timeline stays where it was. */
-  .editor.desk.vtall.tablet:not(.panel-shown) > .side:not(:has(> .card)) { display: flex; visibility: hidden; }
-  .editor.desk.vtall.tablet .player > .tl { grid-row: 10; height: auto; max-height: 36dvh; overflow-y: auto; }
-  .editor.desk.vtall .tl .tl-strip, .editor.desk.vtall .tl .tl-thumb { height: 52px; }
-  .editor.desk.vtall .tl .tl-subs, .editor.desk.vtall .tl .tl-cue, .editor.desk.vtall .tl .tl-cue-text, .editor.desk.vtall .tl .tl-sfx, .editor.desk.vtall .tl .tl-sound { height: 30px; line-height: 30px; }
-  .editor.desk.vtall .tl .tl-faces, .editor.desk.vtall .tl .tl-face { height: 22px; line-height: 22px; }
-
-  /* Tabs (not enough width for two columns): a panel of its natural width, at the start. */
-  .editor.desk.vtall:not(.cols) .side > .panel, .editor.desk.vtall .side > .cue-side { max-width: 460px; }
-
-  /* Each tool's title only where the tools are columns. */
-  .editor.desk .panel-body .sec { display: contents; }
-  .editor.desk .sec > .sec-title { display: none; }
-  /* With tabs the tab is the title (as before the wrappers). */
-  .editor.desk:not(.cols) .panel-body .sec > .sec-title + .card > .section-title:not(.keep) { display: none; }
-
-  /* Columns in place of tabs: each tool in a column of a natural width, with its own title and scroll. */
-  .editor.desk.cols .side > .panel { position: relative; }
-  .editor.desk.cols .side > .panel > .panel-head { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 3; padding: 0; min-height: 0; border: 0; background: none; }
-  .editor.desk.cols .side > .panel .panel-body { --col: minmax(0, 440px); display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: auto minmax(0, 1fr); justify-content: start; align-content: stretch; gap: 8px 16px; overflow: hidden; padding-top: 8px; padding-inline-end: 40px; height: 100%; min-height: 0; }
-  .editor.desk.cols3 .side > .panel .panel-body { grid-template-columns: repeat(3, var(--col)); }
-  .editor.desk.cols .panel-body .sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; grid-row: 1 / -1; border-radius: var(--radius-card); scrollbar-width: thin; }
-  .editor.desk.cols .sec > * { flex: none; margin-block: 0; min-width: 0; }
-  .editor.desk.cols .sec > .sec-title { display: block; position: sticky; top: 0; z-index: 2; margin: 0; padding: 2px 4px 4px; font-size: 14px; font-weight: 700; background: var(--surface); }
-  .editor.desk.cols .sec .section-title, .editor.desk.cols .sec .look-fold > summary { display: none; }
-  .editor.desk.cols .sec.flash { outline: 3px solid currentColor; outline-offset: -3px; }
-  .editor.desk.cols .sec.flash > .sec-title { text-decoration: underline; text-underline-offset: 4px; }
-  /* Two columns: the tool used most has a column of its own; in the other a short tool sits above a long one that scrolls. */
-  .editor.desk.cols2 .sec[data-sec=bg], .editor.desk.cols2 .sec[data-sec=clean] { grid-column: 1; grid-row: 1 / -1; }
-  .editor.desk.cols2 .sec[data-sec=frame], .editor.desk.cols2 .sec[data-sec=voice] { grid-column: 2; grid-row: 1; }
-  .editor.desk.cols2 .sec[data-sec=mark], .editor.desk.cols2 .sec[data-sec=sfx] { grid-column: 2; grid-row: 2; }
-  /* Subtitles: their tools are inside one kept box, which is the grid. */
-  .editor.desk.cols .panel-body > .subs-keep:not([hidden]) { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); justify-content: start; gap: 8px 16px; min-height: 0; }
-  .editor.desk.cols3 .panel-body > .subs-keep:not([hidden]) { grid-template-columns: repeat(3, var(--col)); grid-template-rows: minmax(0, 1fr); }
-  .editor.desk.cols3 .subs-keep .sec { grid-row: 1; }
-  .editor.desk.cols3 .subs-keep .sec[data-sec=make] { grid-column: 1; }
-  .editor.desk.cols3 .subs-keep .sec[data-sec=list] { grid-column: 2; }
-  .editor.desk.cols3 .subs-keep .sec[data-sec=style] { grid-column: 3; }
-  /* Two columns: the text has a column of its own; style, then create, share the other, which scrolls as one. */
-  .editor.desk.cols2 .panel-body > .subs-keep:not([hidden]):has(> .sec[data-sec=list]) { container-type: size; grid-template-rows: none; grid-auto-rows: max-content; align-content: start; overflow-y: auto; scrollbar-width: thin; }
-  .editor.desk.cols2 .subs-keep:has(> .sec[data-sec=list]) .sec { overflow: visible; }
-  .editor.desk.cols2 .subs-keep:has(> .sec[data-sec=list]) .sec > .sec-title { position: static; }
-  .editor.desk.cols2 .subs-keep:has(> .sec[data-sec=list]) .sec[data-sec=list] { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 0; height: 100cqh; overflow-y: auto; }
-  .editor.desk.cols2 .subs-keep:has(> .sec[data-sec=list]) .sec[data-sec=list] > .sec-title { position: sticky; }
-  .editor.desk.cols2 .subs-keep .sec[data-sec=style] { grid-column: 2; grid-row: 1; }
-  .editor.desk.cols2 .subs-keep .sec[data-sec=make] { grid-column: 2; grid-row: 2; }
-  /* Before there are subtitles there is no list: create and style side by side. */
-  .editor.desk.cols2 .subs-keep:not(:has(> .sec[data-sec=list])) .sec[data-sec=make] { grid-column: 1; grid-row: 1 / -1; }
-  .editor.desk.cols2 .subs-keep:not(:has(> .sec[data-sec=list])) .sec[data-sec=style] { grid-column: 2; grid-row: 1 / -1; }
+/* A wide or square video: the video and the timeline, and the panel in a column of its own at the end. */
+.editor.desk.desk-wide.tablet, .editor.desk.desk-wide.tablet:has(> .side > .card) {
+  --panel-w: clamp(360px, 27vw, 460px);
+  grid-template-columns: 84px max-content minmax(0, 1fr) var(--panel-w);
+  grid-template-areas: 'rail top top top' 'rail screen screen side' 'rail reduced reduced side' 'rail fast fast side' 'rail selfie selfie side' 'rail transport strip side' 'rail ctx ctx side' 'rail hint hint side' 'rail tl tl side';
 }
+.editor.desk.desk-wide.tablet:not(.panel-shown):not(:has(> .side > .card)) { --panel-w: 0px; }
+.editor.desk.desk-wide.tablet .player > * { grid-column: transport-start / strip-end; }
+.editor.desk.desk-wide.tablet .player > .top-row { grid-area: top; }
+.editor.desk.desk-wide.tablet .player > .screen { grid-area: screen; }
+.editor.desk.desk-wide.tablet .player > .transport { grid-area: transport; }
+.editor.desk.desk-wide.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: transport-start / strip-end; }
+.editor.desk.desk-wide.tablet .player > .status-strip { grid-area: strip; }
+.editor.desk.desk-wide.tablet .player > .tl { max-height: clamp(150px, 30dvh, 340px); }
+
+/* A tall video: its own column at full height. Beside it the panel, and under the panel the transport and a timeline of its own
+   natural height (the same in every group, so nothing jumps); the panel gets the rest. */
+.editor.desk.desk-tall.tablet, .editor.desk.desk-tall.tablet:has(> .side > .card) {
+  --video-w: clamp(280px, calc((100dvh - 84px) * var(--ratio, 0.5625)), 34vw);
+  grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr);
+  grid-template-areas: 'rail top top top' 'rail screen side side' 'rail screen reduced reduced' 'rail screen fast fast' 'rail screen selfie selfie' 'rail screen transport strip' 'rail screen ctx ctx' 'rail screen hint hint' 'rail screen tl tl';
+  /* The keyboard and a screen reader go as the eye does: the panel before the transport and the timeline under it. */
+  reading-flow: grid-rows;
+}
+.editor.desk.desk-tall.tablet .player > .screen { grid-area: screen; }
+.editor.desk.desk-tall.tablet > .side { grid-column: side; grid-row: side; height: calc(100% - 8px); }
+.editor.desk.desk-tall.tablet .player > .tl { max-height: 36dvh; }
+.editor.desk.desk-tall .tl .tl-strip, .editor.desk.desk-tall .tl .tl-thumb { height: clamp(48px, calc(8dvh - 6px), 52px); }
+.editor.desk.desk-tall .tl .tl-subs, .editor.desk.desk-tall .tl .tl-cue, .editor.desk.desk-tall .tl .tl-cue-text, .editor.desk.desk-tall .tl .tl-sfx, .editor.desk.desk-tall .tl .tl-sound { height: clamp(28px, 4dvh, 30px); line-height: clamp(28px, 4dvh, 30px); }
+.editor.desk.desk-tall .tl .tl-faces, .editor.desk.desk-tall .tl .tl-face { height: clamp(20px, 3dvh, 22px); line-height: clamp(20px, 3dvh, 22px); }
+/* Tabs (not wide enough for two columns): a panel of its natural width, at the start. */
+.editor.desk.desk-tall:not(.cols) .side > .panel, .editor.desk.desk-tall .side > .cue-side { max-width: 460px; }
+
+.editor.desk .top-row .top-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; margin-inline-end: auto; }
+.editor.desk .top-row .detect-info { display: none; }
+.editor.desk .player > .top-row .export-bar { gap: 8px; }
+.editor.desk .player > .top-row .export-bar .btn.primary { min-width: 160px; padding-inline: 24px; margin: 0; }
+.editor.desk .player > .top-row .export-bar .template-btn { width: auto; min-height: 44px; padding-inline: 14px; }
+.editor.desk .info-pop .keys { display: block; max-height: 60dvh; overflow: auto; }
+/* A mouse has no swipe: rows of choices and the faces wrap (not the phone's one scrolling row). */
+.editor.desk .panel-body :is(.chips, .swatches) { flex-wrap: wrap; overflow: visible; }
+.editor.desk .panel .faces { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); overflow: visible; }
+.editor.desk .panel .faces .face { width: auto; }
+.editor.desk .side > .panel .panel-body { overscroll-behavior: contain; }
+
+/* Columns in place of tabs: each tool in a column of a natural width, with its own title and scroll, from the start side. */
+.editor.desk.cols .side > .panel { position: relative; }
+/* (The panel's X sits in the titles' row, at its end.) */
+.editor.desk.cols .side > .panel > .panel-head { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 3; padding: 0; min-height: 0; border: 0; background: none; }
+.editor.desk.cols .side > .panel > .panel-head .panel-close { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
+.editor.desk.cols .side > .panel .panel-body { --col: minmax(0, 440px); display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: auto minmax(0, 1fr); justify-content: start; align-content: stretch; gap: 8px 16px; overflow: hidden; padding-top: 4px; height: 100%; min-height: 0; }
+.editor.desk.cols3 .side > .panel .panel-body { grid-template-columns: repeat(3, var(--col)); }
+/* Two columns: the tool used most has a column of its own; in the other a short tool sits above a long one that scrolls. */
+.editor.desk.cols[data-tool=faces] .side > .panel .panel-body { grid-template-areas: 'list look' 'list look'; }
+.editor.desk.cols[data-tool=edit] .side > .panel .panel-body { grid-template-areas: 'cut steady' 'cut steady'; }
+.editor.desk.cols2[data-tool=picture] .side > .panel .panel-body { grid-template-areas: 'bg frame' 'bg mark'; }
+.editor.desk.cols2[data-tool=sound] .side > .panel .panel-body { grid-template-areas: 'clean voice' 'clean sfx'; }
+.editor.desk.cols3[data-tool=faces] .side > .panel .panel-body { grid-template-areas: 'list look .' 'list look .'; }
+.editor.desk.cols3[data-tool=edit] .side > .panel .panel-body { grid-template-areas: 'cut steady .' 'cut steady .'; }
+.editor.desk.cols3[data-tool=picture] .side > .panel .panel-body { grid-template-areas: 'bg frame mark' 'bg frame mark'; }
+.editor.desk.cols3[data-tool=sound] .side > .panel .panel-body { grid-template-areas: 'clean voice sfx' 'clean voice sfx'; }
+.editor.desk.cols .panel-body .sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-card); scrollbar-width: thin; }
+.editor.desk.cols .sec[data-sec=list] { grid-area: list; }
+.editor.desk.cols .sec[data-sec=look] { grid-area: look; }
+.editor.desk.cols .sec[data-sec=cut] { grid-area: cut; }
+.editor.desk.cols .sec[data-sec=steady] { grid-area: steady; }
+.editor.desk.cols .sec[data-sec=bg] { grid-area: bg; }
+.editor.desk.cols .sec[data-sec=frame] { grid-area: frame; }
+.editor.desk.cols .sec[data-sec=mark] { grid-area: mark; }
+.editor.desk.cols .sec[data-sec=clean] { grid-area: clean; }
+.editor.desk.cols .sec[data-sec=voice] { grid-area: voice; }
+.editor.desk.cols .sec[data-sec=sfx] { grid-area: sfx; }
+.editor.desk.cols .sec[data-sec=make] { grid-area: make; }
+.editor.desk.cols .sec[data-sec=style] { grid-area: style; }
+.editor.desk.cols .sec > * { flex: none; margin-block: 0; min-width: 0; }
+.editor.desk.cols .sec > .sec-title { display: block; flex: none; position: sticky; top: 0; z-index: 2; margin: 0; min-height: 32px; line-height: 32px; padding: 0 4px; font-size: 14px; font-weight: 700; background: var(--surface); }
+/* The title of the column at the panel's end leaves the X its place. */
+.editor.desk.cols2 .sec:is([data-sec=look], [data-sec=steady], [data-sec=frame], [data-sec=voice], [data-sec=style]) > .sec-title, .editor.desk.cols3 .sec:is([data-sec=mark], [data-sec=sfx], [data-sec=style]) > .sec-title { padding-inline-end: 36px; }
+.editor.desk.cols .sec .section-title, .editor.desk.cols .sec .look-fold > summary { display: none; }
+/* A link led here: a frame and an underlined title for a moment (a shape, not a colour alone). */
+.editor.desk.cols .sec.flash { outline: 3px solid currentColor; outline-offset: -3px; }
+.editor.desk.cols .sec.flash > .sec-title { text-decoration: underline; text-underline-offset: 4px; }
+
+/* Subtitles: their tools are inside one kept box, which is the grid. */
+.editor.desk.cols .panel-body > .subs-keep:not([hidden]) { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: minmax(0, 1fr); grid-template-areas: 'make style'; justify-content: start; gap: 8px 16px; min-height: 0; }
+.editor.desk.cols3 .panel-body > .subs-keep:not([hidden]) { grid-template-columns: repeat(3, var(--col)); grid-template-areas: 'make list style'; }
+/* Two columns with a text: the text has a column of its own; style, then create, share the other, which scrolls as one. */
+.editor.desk.cols2 .panel-body > .subs-keep:not([hidden]):has(> .sec[data-sec=list]) { container-type: size; grid-template-rows: max-content max-content; grid-template-areas: 'list style' 'list make'; align-content: start; overflow-y: auto; scrollbar-width: thin; }
+.editor.desk.cols2 .subs-keep:has(> .sec[data-sec=list]) .sec:not([data-sec=list]) { overflow: visible; }
+.editor.desk.cols2 .subs-keep:has(> .sec[data-sec=list]) .sec:not([data-sec=list]) > .sec-title { position: static; }
+.editor.desk.cols2 .subs-keep .sec[data-sec=list] { position: sticky; top: 0; height: 100cqh; }
+/* The open line is kept low, so lines under it are read too: its time and Done beside its text, and less air. */
+.editor.desk.cols .sec[data-sec=list] .cue-list { gap: 8px; }
+.editor.desk.cols .sec[data-sec=list] .clips { gap: 4px; }
+.editor.desk.cols .sec[data-sec=list] .clip.open { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 4px; padding: 6px 8px; align-items: center; }
+.editor.desk.cols .sec[data-sec=list] .clip.open > * { grid-column: 1 / -1; }
+.editor.desk.cols .sec[data-sec=list] .clip.open > .line-ed-head { grid-column: 1; flex-wrap: nowrap; }
+.editor.desk.cols .sec[data-sec=list] .clip.open > .line-box { grid-column: 2; min-width: 0; }
+.editor.desk.cols .sec[data-sec=list] .line-ed-head .line-back { margin-inline-start: 0; }
+.editor.desk.cols .sec[data-sec=list] .word-pick { gap: 4px; }
+/* (A short column gives the words' hint to the lines; it is still read out.) */
+@container (max-height: 320px) { .editor.desk.cols .sec[data-sec=list] .word-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+.editor.desk.cols .sec[data-sec=list] .clip.open .line-input { min-height: 52px; }
+.editor.desk.cols .sec[data-sec=list] .line-bar > button { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 6px; min-height: 44px; }
+/* While a line is open its column gives its title's row to the lines too (the title scrolls away with what is above the line). */
+.editor.desk.cols .sec[data-sec=list]:has(.clip.open) > .sec-title { position: static; }
