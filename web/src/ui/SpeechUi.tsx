@@ -62,7 +62,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
             <span class="qsize" dir="ltr">{have[k] ? t('במכשיר') : `${mbOf(sizes[k])} MB`}</span>
             <span class="qdesc">{t(note(q)!)}</span>
           </button>
-          {plan.quality === q && hebrewChoice && q === 'hebrew' && <p class="small speech-memory qwarn">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
+          {plan.quality === q && hebrewChoice && q === 'hebrew' && <p class="small speech-memory qwarn">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחר "מהיר".')}</p>}
           {plan.quality === q && slow && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
         </>
       ))}
@@ -186,10 +186,10 @@ export function HebrewOfferCard() {
             <summary class="small muted">{t('פרטים')}</summary>
             <p class="small" style="margin:6px 0 0"><strong>{t('מודל העברית מדויק הרבה יותר בעברית')}</strong> {t('לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הקטן שרץ עכשיו.')}</p>
             <p class="small muted hebrew-offer-size" style="margin:4px 0 0">{t('הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.', size)}</p>
-            {d.weak && <p class="small hebrew-offer-memory" style="margin:4px 0 0">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
+            {d.weak && <p class="small hebrew-offer-memory" style="margin:4px 0 0">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחר "מהיר".')}</p>}
             {slow && <p class="small hebrew-offer-slow" style="margin:4px 0 0">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
           </details>
-          {question.value?.keys.includes('ivrit') && <p class="small muted" style="margin:0">{t('בחרו אם להוריד ברשת סלולרית.')}</p>}
+          {question.value?.keys.includes('ivrit') && <p class="small muted" style="margin:0">{t('בחר אם להוריד ברשת סלולרית.')}</p>}
         </>
       )}
       {running && (

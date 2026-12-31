@@ -808,4 +808,4 @@ function transcribeNow(
 }
 
 /** What a job that needs a model that isn't downloaded says when there is no connection. */
-export const offlineModelText = () => t('צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.')
+export const offlineModelText = () => t('צריך מודל שלא הורד. התחבר לאינטרנט או הורד אותו קודם בהגדרות › מודלים.')

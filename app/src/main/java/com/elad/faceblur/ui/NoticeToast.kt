@@ -128,7 +128,7 @@ internal fun NoticeToast(text: String, onUndo: () -> Unit, onDismiss: () -> Unit
             Icon(ToolGroup.FACES.icon, null, tint = tint, modifier = Modifier.size(20.dp))
             Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.NOTICE_UNDO)) {
-                Text(t("בטל"), style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, textDecoration = TextDecoration.Underline)
+                Text(t("בטל פעולה"), style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, textDecoration = TextDecoration.Underline)
             }
             IconButton(onClick = onDismiss, modifier = Modifier.testTag(Tags.NOTICE_CLOSE)) {
                 Box { Icon(Icons.Filled.Close, t("סגור"), Modifier.size(18.dp)) }

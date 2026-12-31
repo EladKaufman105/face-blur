@@ -30,14 +30,12 @@ async function layout(p, at, short) {
     const one = (s) => all(s)[0]
     const body = document.querySelector('.panel-body'), css = getComputedStyle(body), b = body.getBoundingClientRect()
     const reset = document.querySelector('.shift-reset')
-    let words = null
-    if (reset) { const range = document.createRange(); range.selectNodeContents(reset); words = range.getBoundingClientRect() }
     return {
       left: b.left + parseFloat(css.paddingLeft), right: b.right - parseFloat(css.paddingRight), bodyTop: b.top, contentTop: b.top + parseFloat(css.paddingTop), rtl: css.direction === 'rtl',
       head: one('.panel-head'), sheet: !!document.querySelector('.editor.tsheet'),
       tabs: one('.panel-head .subtabs'), done: one('.panel-done'), split: one('.split-cues'), unit: one('.split-unit'), row: one('.split-row'), chips: all('.split-row .chip'),
       noGaps: one('.no-gaps'), shift: one('.sub-shift'), slider: one('.shift-slider'), steps: all('.shift-row .btn'), ends: all('.shift-ends span'),
-      reset: reset && box(reset), words: words && { l: words.left, r: words.right }, sideways: document.documentElement.scrollWidth > innerWidth,
+      reset: reset && box(reset), sideways: document.documentElement.scrollWidth > innerWidth,
     }
   })
   const near = (a, b, what) => { if (Math.abs(a - b) > 1) fail(`${at}: ${what}: ${a} and ${b}`) }
@@ -59,7 +57,8 @@ async function layout(p, at, short) {
   for (const [i, x] of [m.done, m.unit, ...m.chips, ...m.steps, ...(m.reset ? [m.reset] : [])].entries()) if (x.h < 43.5 || x.w < 43.5) fail(`${at}: target ${i} is ${x.w}x${x.h}`)
   // The lengths are one row beside their unit.
   near(m.split.h, 48, 'the length of a subtitle is not one row')
-  if (m.reset) near(m.rtl ? m.words.l : m.words.r, m.rtl ? m.left : m.right, "Reset's words do not end at the margin")
+  // Reset is an outlined button: its outline is what ends at the margin.
+  if (m.reset) near(m.rtl ? m.reset.l : m.reset.r, m.rtl ? m.left : m.right, 'Reset does not end at the margin')
   // The ends' names are under the slider's ends.
   near(m.ends[0].l, m.slider.l, "the left end's name"); near(m.ends[1].r, m.slider.r, "the right end's name")
   if (m.ends.some((e) => e.t < m.slider.b - 1)) fail(`${at}: the ends' names are not under the slider`)
@@ -226,7 +225,7 @@ async function shortPhone(p, at) {
     const drawn = () => p.evaluate(() => { const c = document.querySelectorAll('.view canvas')[2]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n++; return n })
 
     // ---- the shift: buttons, slider, reset
-    if (await value() !== 'ללא שינוי') fail('the readout at first: ' + await value())
+    if (await value() !== 'בלי שינוי') fail('the readout at first: ' + await value())
     if (await p.$('.shift-reset')) fail('a reset with nothing to reset')
     const moved = (list_, by) => list_.every((c, i) => Math.abs(c.start - base[i].start - by) <= 1 && Math.abs(c.end - base[i].end - by) <= 1)
     await p.click('.shift-later'); await p.click('.shift-later')
@@ -244,7 +243,7 @@ async function shortPhone(p, at) {
     s = await srt()
     if (!moved(s, -300)) fail('0.3 s earlier in the SRT: ' + JSON.stringify([base, s]))
     await p.click('.shift-reset')
-    if (await value() !== 'ללא שינוי') fail('after reset: ' + await value())
+    if (await value() !== 'בלי שינוי') fail('after reset: ' + await value())
     if (!moved(await srt(), 0)) fail('reset did not bring the times back')
 
     // ---- no gaps
@@ -344,7 +343,7 @@ async function shortPhone(p, at) {
     await p.click('.timing-reset')
     await p.waitForSelector('.timing-toast', { state: 'detached' })
     await list()
-    if (await value() !== 'ללא שינוי') fail('the message\'s Reset: ' + await value())
+    if (await value() !== 'בלי שינוי') fail('the message\'s Reset: ' + await value())
     if (!(await undoOff())) fail('the Reset made the edit by itself')
     for (const name of Object.keys(acts)) {
       const before = await saved()
@@ -367,7 +366,7 @@ async function shortPhone(p, at) {
     await p.click('.srt-confirm-yes')
     await p.waitForTimeout(1500)
     await list()
-    if (await value() !== 'ללא שינוי') fail('the shift after an import: ' + await value())
+    if (await value() !== 'בלי שינוי') fail('the shift after an import: ' + await value())
     const back = await srt()
     if (JSON.stringify(back.map((c) => [c.start, c.end, c.text])) !== JSON.stringify(imported)) fail('the SRT after an import: ' + JSON.stringify(back))
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail('the panel scrolls sideways')

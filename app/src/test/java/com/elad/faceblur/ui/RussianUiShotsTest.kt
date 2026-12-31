@@ -103,7 +103,7 @@ class RussianUiShotsTest {
 
     @Composable
     private fun SettingsPage(wide: Boolean) = SettingsFrame(t("הגדרות"), wide, onBack = {}) {
-        SettingsBody(SettingsState(Lang.RU, ThemeMode.DARK, t("שואלים בכל פעם"), "2.0"), SettingsActions())
+        SettingsBody(SettingsState(Lang.RU, ThemeMode.DARK, t("שואלים בכל פעם"), "1.4.0"), SettingsActions())
     }
 
     private fun controller(cues: Boolean = true): EditorController {

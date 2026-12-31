@@ -67,7 +67,7 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
               {[...found].sort((a, b) => a - b).map((s) => (
                 <span class="speaker-tag"><span class="speaker-dot" style={{ background: speakerColor(color, s, chosen) }}>{s}</span>{t('דובר %d', s)}</span>
               ))}
-              <button class="btn ghost small-btn" onClick={() => onCues(cues.map(({ speaker, ...c }) => c), true)}>{t('נקה')}</button>
+              <button class="btn tonal small-btn" onClick={() => onCues(cues.map(({ speaker, ...c }) => c), true)}>{t('הסר')}</button>
             </div>
           )}
         </>

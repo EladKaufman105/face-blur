@@ -34,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -87,7 +88,7 @@ fun packName(id: PackId): String = when (id) {
     PackId.SELFIE -> t("מצב סלפי")
     PackId.PEOPLE -> t("הסרת רקע")
     PackId.SPEAKERS -> t("זיהוי דוברים")
-    PackId.IDENTITY -> t("איחוד פנים של אותו אדם")
+    PackId.IDENTITY -> t("מיזוג פנים של אותו אדם")
     PackId.SPEECH_HE -> t("כתוביות בעברית")
     PackId.SPEECH_ANY -> t("כתוביות בכל שפה")
     PackId.SPEECH_HE_Q8 -> t("כתוביות בעברית, מדויק יותר")
@@ -148,7 +149,7 @@ private fun needTitle(id: PackId): String = when (id) {
     PackId.SELFIE -> t("כדי להשתמש במצב סלפי צריך את מודל הסלפי")
     PackId.PEOPLE -> t("כדי להסיר רקע צריך את מודל האנשים")
     PackId.SPEAKERS -> t("כדי למצוא דוברים צריך את מודל הקולות")
-    PackId.IDENTITY -> t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+    PackId.IDENTITY -> t("כדי למזג פנים של אותו אדם צריך את מודל ההשוואה")
     PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL,
     PackId.SPEECH_HE_FAST, PackId.SPEECH_AR_FAST -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
     PackId.TRANSLATE_HE, PackId.TRANSLATE_AR, PackId.TRANSLATE_RU -> t("כדי לתרגם צריך את חבילת התרגום")
@@ -426,7 +427,7 @@ internal fun NetworkRuleControl(rule: NetworkRule, onChange: (NetworkRule) -> Un
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (!rule.wifiOnly) {
-            Chips(NetworkRule.CHOICES_MB.map { it to ltr("$it MB") }, rule.askOverMb) { onChange(rule.copy(askOverMb = it)) }
+            ChoiceChips(NetworkRule.CHOICES_MB.map { it to ltr("$it MB") }, rule.askOverMb) { onChange(rule.copy(askOverMb = it)) }
         }
     }
 }
@@ -562,7 +563,7 @@ internal fun ModelsIntroSheet(onDismiss: () -> Unit) {
                     }
                     val anyBusy = shown.any { statuses[it]?.let { s -> s.busy || s.waiting } == true }
                     if (anyBusy) {
-                        FilledTonalButton(onClick = close, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(t("סגור")) }
+                        FilledTonalButton(onClick = close, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(t("סיום")) }
                     } else {
                         Button(onClick = close, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(t("סיום")) }
                     }
@@ -615,7 +616,7 @@ private fun CheckRow(
             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(meta, style = AppType.Caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled)
+        Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.onSurface, checkmarkColor = MaterialTheme.colorScheme.surface))
     }
 }
 

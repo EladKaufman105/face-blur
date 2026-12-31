@@ -149,7 +149,7 @@ internal fun FacesList(ctrl: EditorController) {
                 PanelButton(t("מזג"), { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() }, enabled = grouping && picked.size == 2)
                 PanelButton(t("הפרד"), { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() }, enabled = grouping && one != null && one.tracks.size > 1)
             }
-            PanelQuiet(t("סיום מיזוג"), { editing = false; picked = emptyList() })
+            PanelQuiet(t("סיום"), { editing = false; picked = emptyList() })
             if (!ctrl.session.subtitlesOnly) ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
         } else {
             PanelPair {
@@ -166,7 +166,7 @@ internal fun FacesList(ctrl: EditorController) {
             if (grouping || !ctrl.session.subtitlesOnly) {
                 PanelActions {
                     if (grouping) {
-                        ActionItem(AppIcons.Person, t("אחד פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
+                        ActionItem(AppIcons.Person, t("מזג פנים של אותו אדם"), ctrl::groupFaces, enabled = ctrl.identityReady, tint = Feature.FACES.tint)
                         ActionItem(AppIcons.MergeDown, t("מזג והפרד ידנית"), { editing = true; picked = emptyList() }, opens = true, tint = Feature.FACES.tint)
                     }
                     if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
@@ -184,7 +184,7 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
             .size(72.dp)
             .clip(RoundedCornerShape(Radius.Control))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.tertiary else if (off) MaterialTheme.colorScheme.outlineVariant else Feature.FACES.tint, RoundedCornerShape(Radius.Control))
+            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.onSurface else if (off) MaterialTheme.colorScheme.outlineVariant else Feature.FACES.tint, RoundedCornerShape(Radius.Control))
             .toggleable(value = !off, role = Role.Checkbox, onValueChange = { onToggle() })
             .semantics { contentDescription = label; stateDescription = state }
             .testTag(Tags.FACE_TILE),

@@ -93,101 +93,8 @@ import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.prefs.Palette
 import com.elad.faceblur.prefs.ThemeMode
 import kotlin.math.roundToInt
-import androidx.compose.material3.Slider
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.TextButton
-
-/**
- * Segmented choice: a track with a marker that slides to the selected option. (Material's
- * SegmentedButton mirrored its rounded ends in some layouts, and its check mark cut labels short.)
- */
-@Composable
-internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = SegmentsOf(options, selected, null, onSelect)
-
-/** [Segments]; [under]: a small second line under each option's name (the export's quality: its estimated size). */
-@Composable
-private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)?, onSelect: (T) -> Unit) {
-    val shape = PanelCorners
-    val idx = options.indexOfFirst { it.first == selected }
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxWidth()
-            // Two lines: as tall as they come out at the phone's font size (no sum of sp: large text doesn't scale evenly).
-            .then(if (under == null) Modifier.height(44.dp) else Modifier.heightIn(min = 52.dp))
-            .clip(shape)
-            .background(colors.surfaceContainerHigh)
-            .padding(Space.XS),
-        propagateMinConstraints = true,
-    ) {
-        if (idx >= 0) {
-            // The chosen one's pill: behind the row, at the size the row gives.
-            BoxWithConstraints(Modifier.matchParentSize()) {
-                val w = maxWidth / options.size.coerceAtLeast(1)
-                val x by animateDpAsState(w * idx, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "segment")
-                // offset() follows the layout direction, like the row's order.
-                Box(
-                    Modifier
-                        .offset(x = x)
-                        .width(w)
-                        .fillMaxHeight()
-                        .clip(PanelInnerCorners)
-                        .background(colors.surfaceContainer)
-                        .border(1.dp, colors.outline, PanelInnerCorners),
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup()) {
-            options.forEach { (v, label) ->
-                val sel = v == selected
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(PanelInnerCorners)
-                        .selectable(selected = sel, role = Role.RadioButton, onClick = { onSelect(v) })
-                        .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = if (sel) colors.onSurface else colors.onSurfaceVariant,
-                        )
-                        if (under != null) {
-                            Text(
-                                under(v),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 16.sp).tnum(),
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.testTag("export.optionSize"),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Choice chips that wrap to more lines instead of running off the screen. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Space.S),
-    ) {
-        for ((v, label) in options) {
-            FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(label) })
-        }
-    }
-}
 
 @Composable
 internal fun Caption(text: String) {
@@ -284,7 +191,7 @@ fun ExportOptionsPanel(
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("רזולוציה"))
-            Chips(
+            ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${short}p"))) + sizes.map { it to ltr("${it}p") },
                 if (options.shortSide in sizes) options.shortSide else 0,
             ) { onChange(options.copy(shortSide = it)) }
@@ -311,7 +218,7 @@ fun ExportOptionsPanel(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קצב פריימים"))
-            Chips(
+            ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${info.fps.roundToInt()} fps"))) + ExportOptions.fpsChoices(info).map { it to ltr("$it fps") },
                 if (options.fps in ExportOptions.fpsChoices(info)) options.fps else 0,
             ) { onChange(options.copy(fps = it)) }
@@ -319,11 +226,12 @@ fun ExportOptionsPanel(
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("איכות וגודל קובץ"))
             val estimates = options.qualityEstimates(info, durationMs)
-            SegmentsOf(
+            Segments(
                 qualityChoices(),
                 options.quality,
+                { onChange(options.copy(quality = it)) },
                 under = { q -> ltr("~" + plainSize(estimates.first { it.quality == q }.bytes)) },
-            ) { onChange(options.copy(quality = it)) }
+            )
             val chosen = estimates.first { it.quality == options.quality }
             Text(
                 qualityLine(info, options, chosen, durationMs),
@@ -377,7 +285,7 @@ fun ExportOptionsPanel(
                         maxLines = 1,
                     )
                 }
-                TextButton(onClick = onEditWatermark) { Text(t("ערוך")) }
+                SmallButton(t("ערוך"), onEditWatermark)
             }
         } else Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("סימן מים"))
@@ -524,7 +432,7 @@ fun ExportSheetBody(
                             fontWeight = if (bleepShown) FontWeight.Bold else null,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onOpenBleeps) { Text(t("הגדרות צפצוף")) }
+                        SmallButton(t("הגדרות צפצוף"), onOpenBleeps)
                     }
                 }
                 if (gated) {
@@ -550,14 +458,14 @@ fun ExportSheetBody(
                 // What a lighter detection may have missed, once more before the video leaves (the web's footer).
                 if (!noBlur && !audioOnly) {
                     if (fast) ExportDetectionNote(t("זיהוי מהיר"), t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."), "export.fastNote")
-                    if (selfie) ExportDetectionNote(t("מצב סלפי"), t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."), "export.selfieNote")
+                    if (selfie) ExportDetectionNote(t("מצב סלפי"), t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים."), "export.selfieNote")
                 }
                 if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.
                 GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
                 if (onSaveTemplate != null) {
-                    TextButton(onClick = onSaveTemplate, modifier = Modifier.fillMaxWidth()) { Text(t("שמור כתבנית")) }
+                    SmallButton(t("שמור כתבנית"), onSaveTemplate, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -601,40 +509,7 @@ internal fun maskWarnText(n: Int, export: Boolean): String = when {
 
 @Composable
 private fun ExportDetectionNote(title: String, text: String, tag: String) {
-    Text(
-        "$title: $text",
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.testTag(tag),
-    )
-}
-
-/** A slider with what its two ends mean under it. */
-@Composable
-internal fun SliderRow(
-    title: String,
-    low: String,
-    high: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onDone: (() -> Unit)? = null,
-    /** The value in words, at the title's end. */
-    valueText: String? = null,
-    onChange: (Float) -> Unit,
-) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (valueText != null) Text(valueText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Slider(value = value, onValueChange = onChange, valueRange = range, onValueChangeFinished = onDone)
-        Row {
-            Text(low, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(high, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    WarnBox("$title: $text", textModifier = Modifier.testTag(tag))
 }
 
 /** The look of every blur: style, strength and the area around the face. */
@@ -662,9 +537,10 @@ internal fun BlurLookControls(
             )
         }
         if (mode != com.elad.faceblur.effects.BlurMode.SOLID) {
-            SliderRow(t("עוצמה"), t("עדין"), t("חזק"), strength, 0f..1f, onDone, onChange = onStrength)
+            AmountRow(t("עוצמה"), ltr("${(strength * 100).roundToInt()}%"), strength, 0f..1f, onStrength, onDone = onDone)
         }
-        SliderRow(t("גודל האזור סביב הפנים"), t("צמוד"), t("רחב"), padding, 1.2f..2.0f, onDone, onChange = onPadding)
+        // Where the area stands between the tightest and the widest.
+        AmountRow(t("גודל האזור סביב הפנים"), ltr("${((padding - 1.2f) / 0.8f * 100).roundToInt()}%"), padding, 1.2f..2.0f, onPadding, onDone = onDone)
     }
 }
 
@@ -712,9 +588,7 @@ internal fun DetectionControls(
         Column(Modifier.testTag(Tags.SENSITIVITY), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
             // Steps of 5%: the same values come back from a template.
             val pct = kotlin.math.round(sensitivity * 100f).toInt()
-            SliderRow(t("מידת זהירות"), t("רגילה"), t("הכי רגישה"), sensitivity, 0f..1f, valueText = if (pct > 0) ltr("$pct%") else t("רגילה")) {
-                onSensitivity(kotlin.math.round(it * 20f) / 20f)
-            }
+            AmountRow(t("מידת זהירות"), if (pct > 0) ltr("$pct%") else t("רגילה"), sensitivity, 0f..1f, { onSensitivity(kotlin.math.round(it * 20f) / 20f) })
             Text(
                 t("זהירות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."),
                 style = MaterialTheme.typography.bodySmall,
@@ -726,40 +600,18 @@ internal fun DetectionControls(
 
 internal fun fastDetectionText(): String = t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.")
 
-internal fun selfieDetectionText(): String = t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.")
+internal fun selfieDetectionText(): String = t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפה בתוצאה לפני שמשתפים.")
 
 /** What fast detection may miss: shown where it is chosen, after the analysis and in the editor. */
 @Composable
 internal fun FastDetectionWarning(modifier: Modifier = Modifier) {
-    Text(
-        fastDetectionText(),
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onTertiaryContainer,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.tertiaryContainer)
-            .padding(horizontal = Space.M, vertical = Space.S)
-            .testTag(Tags.FAST_WARNING),
-    )
+    WarnBox(fastDetectionText(), modifier, textModifier = Modifier.testTag(Tags.FAST_WARNING))
 }
 
 /** What selfie detection may miss: shown where it is chosen, after the analysis and in the editor. */
 @Composable
 internal fun SelfieDetectionWarning(modifier: Modifier = Modifier) {
-    Text(
-        selfieDetectionText(),
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onTertiaryContainer,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.tertiaryContainer)
-            .padding(horizontal = Space.M, vertical = Space.S)
-            .testTag(Tags.SELFIE_WARNING),
-    )
+    WarnBox(selfieDetectionText(), modifier, textModifier = Modifier.testTag(Tags.SELFIE_WARNING))
 }
 
 /** The detection's name for a summary line: "Normal detection", "Fast detection · Sensitivity 40%"... */

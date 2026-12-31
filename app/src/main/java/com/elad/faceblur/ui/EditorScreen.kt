@@ -427,18 +427,11 @@ fun EditorScreen(
         Column(Modifier.animateContentSize(tween(220))) {
             if (sel != null && ctrl.sizePanel) SizePanel(ctrl, sel, busy)
             ctrl.selectedSfx?.takeIf { ctrl.sfxGainPanel }?.let { c ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = Space.L), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("עוצמה"), style = MaterialTheme.typography.labelLarge)
-                    var g by remember(c.id) { mutableFloatStateOf(c.gain) }
-                    Slider(
-                        value = g,
-                        onValueChange = { g = it },
-                        onValueChangeFinished = { ctrl.setSelectedSfxGain(g) },
-                        valueRange = 0f..2f,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    )
-                    Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum())
-                }
+                var g by remember(c.id) { mutableFloatStateOf(c.gain) }
+                AmountRow(
+                    t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it },
+                    Modifier.padding(horizontal = Space.L), onDone = { ctrl.setSelectedSfxGain(g) },
+                )
             }
             if (ctrl.splitPanel && ctrl.model.cues.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -873,7 +866,7 @@ internal fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit
         var look by rememberSaveable { mutableStateOf(false) }
         Fold(
             // The title says what is inside: the strength and the size were not found under "Look" alone.
-            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("מראה: סגנון וגודל") else t("מראה: סגנון, עוצמה וגודל"),
+            if (s.mode == com.elad.faceblur.effects.BlurMode.SOLID) t("עיצוב הטשטוש: סגנון וגודל") else t("עיצוב הטשטוש: סגנון, עוצמה וגודל"),
             look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
             value = when (s.mode) {
                 com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
@@ -2216,7 +2209,7 @@ private fun StrengthPanel(ctrl: EditorController, busy: Boolean) {
     ) { ctrl.setBlur(strength = it) }
 }
 
-/** One slider of the selected blur: its name above, so the sliders of the panel line up. */
+/** One slider of the selected blur. */
 @Composable
 private fun BlurSlider(
     label: String,
@@ -2228,25 +2221,7 @@ private fun BlurSlider(
     onFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Slider(
-                value = value,
-                onValueChange = onChange,
-                onValueChangeFinished = onFinished,
-                valueRange = range,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).padding(end = 10.dp).height(36.dp).testTag(tag),
-            )
-            Text(
-                ltr(shown),
-                style = MaterialTheme.typography.labelMedium.tnum(),
-                modifier = Modifier.widthIn(min = 40.dp),
-                maxLines = 1,
-            )
-        }
-    }
+    AmountRow(label, ltr(shown), value, range, onChange, sliderModifier = Modifier.testTag(tag), enabled = enabled, onDone = onFinished)
 }
 
 // ---------------------------------------------------------------------- icons
@@ -2352,18 +2327,8 @@ internal fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subti
                 when {
                     sfx != null -> {
                         PropTimes(t("מתחיל ב-%s").format(ltr(timecode(ctrl.cueRelUs(sfx.startMs)))), null)
-                        Caption(t("עוצמה"))
                         var g by remember(sfx.id, sfx.gain) { mutableFloatStateOf(sfx.gain) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Slider(
-                                value = g,
-                                onValueChange = { g = it },
-                                onValueChangeFinished = { ctrl.setSelectedSfxGain(g) },
-                                valueRange = 0f..2f,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(ltr("${(g * 100).roundToInt()}%"), style = MaterialTheme.typography.labelMedium.tnum(), modifier = Modifier.width(48.dp))
-                        }
+                        AmountRow(t("עוצמה"), ltr("${(g * 100).roundToInt()}%"), g, 0f..2f, { g = it }, onDone = { ctrl.setSelectedSfxGain(g) })
                         PanelPair {
                             PanelButton(t("השמע"), { ctrl.playSelectedSfx() })
                             PanelButton(t("העבר לכאן"), { ctrl.moveSelectedSfxHere() })

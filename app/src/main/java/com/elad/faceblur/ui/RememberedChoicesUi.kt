@@ -56,7 +56,7 @@ internal fun RememberedChoicesSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                     Text(t("אין בחירות שמורות"), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        t("כשתסמנו \"זכור את הבחירה שלי\" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה."),
+                        t("כשתסמן \"זכור את הבחירה שלי\" בחלון, הבחירה תופיע כאן, ואפשר יהיה להסיר אותה."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -74,11 +74,11 @@ internal fun RememberedChoicesSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
                             Text(label(lang, e.key.he, e.key.en), style = MaterialTheme.typography.titleSmall)
                             Text(label(lang, e.value.he, e.value.en), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                         }
-                        FilledTonalButton(onClick = { prefs.choices.clear(e.key.id) }, modifier = Modifier.testTag(Tags.REMEMBERED_CLEAR)) { Text(t("נקה")) }
+                        SmallButton(t("שאל שוב"), { prefs.choices.clear(e.key.id) }, Modifier.testTag(Tags.REMEMBERED_CLEAR))
                     }
                 }
                 HorizontalDivider()
-                TextButton(onClick = { prefs.choices.clearAll() }, modifier = Modifier.testTag(Tags.REMEMBERED_CLEAR_ALL)) { Text(t("נקה הכל")) }
+                SmallButton(t("שאל שוב על הכל"), { prefs.choices.clearAll() }, Modifier.testTag(Tags.REMEMBERED_CLEAR_ALL))
             }
         }
     }

@@ -4,7 +4,7 @@ import { snapShift, type SubTiming } from '../lib/cueshow'
 import { t } from '../i18n'
 
 /** A shift in words. */
-export const shiftText = (shift: number) => (shift === 0 ? t('ללא שינוי') : t(shift < 0 ? '%s שנ׳ מוקדם יותר' : '%s שנ׳ מאוחר יותר', Math.abs(shift).toFixed(2)))
+export const shiftText = (shift: number) => (shift === 0 ? t('בלי שינוי') : t(shift < 0 ? '%s שנ׳ מוקדם יותר' : '%s שנ׳ מאוחר יותר', Math.abs(shift).toFixed(2)))
 
 /** The slider is laid out left to right in both languages, as the timeline is (earlier on the left); its ends say which is which. */
 export function ShiftControls({ timing, onTiming }: { timing: SubTiming; onTiming: (x: SubTiming) => void }) {
@@ -14,12 +14,10 @@ export function ShiftControls({ timing, onTiming }: { timing: SubTiming; onTimin
   const value = shiftText(shift)
   return (
     <div class="sub-shift">
-      <div class="row">
-        <div class="grow">
-          <span class="small">{t('תזמון הכתוביות')}</span>
-          <div class="small muted shift-value">{value}</div>
-        </div>
-        {shift !== 0 && <button class="btn ghost small-btn shift-reset" onClick={() => set(0)}>{t('איפוס')}</button>}
+      <div class="amount-head shift-head">
+        <span class="amount-name">{t('תזמון הכתוביות')}</span>
+        <span class="amount-value shift-value">{value}</span>
+        {shift !== 0 && <button class="btn tonal small-btn shift-reset" onClick={() => set(0)}>{t('איפוס')}</button>}
       </div>
       <div class="shift-row" dir="ltr">
         <button class="btn tonal shift-earlier" aria-label={t('מוקדם יותר')} disabled={shift <= -max} onClick={() => set(shift - step)}>−</button>

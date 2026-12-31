@@ -122,6 +122,7 @@ The numbers (`H` is the editor's height between the system bars, with the keyboa
 | Feature | App | Web | Status | Note / link |
 |---|---|---|---|---|
 | Buttons in the tool menus | One system (`A/ui/PanelButtons.kt`, `PanelButtonsShotsTest`): at most one filled primary for a menu's main job, equal alternatives side by side (one under the other when a name doesn't fit), every other action a row of one grouped card (a chevron only when it opens something), Segments for up to four choices | The same (`W/ui/PanelButtons.tsx`, `.p-*` in `styles.css`) | same | iOS: partly (below) |
+| Controls and words of the menus | One look per job (`A/ui/MenuControls.kt`, `MenuControlsTest`): segments (chips where a name does not fit), choice chips (a tick only where several can be chosen), an amount with its value on the name's line, a switch row that is one switch, one grouped card of radio options, a small outlined button, one orange warning box; "chosen" is a ring in the text's color. One Hebrew word per action; the watermark's number is transparency | The same (`W/ui/controls.tsx`, the shared part of `styles.css`, `web/tests/controls.cjs`). Differs: the selected blur's and sound's bars keep their compact inline sliders; the area around a face reads as a percent of each platform's own range | same | iOS: not yet (below) |
 | Faces: blur look (style, strength, area) | `A/ui/SettingsPanels.kt:419` | `Editor.tsx:1140` | same | |
 | Faces: size and strength of a selected blur | The blur's Properties has a size slider and, under it, the strength of all the faces with its percent (not with the solid cover); the Faces panel's folded "Look" is titled with what is in it ("Look: style, strength and size") (`A/ui/EditorScreen.kt` `SizePanel`, `StrengthPanel`; `BlurControlsTest`) | The selected blur's bar has the size slider and the same strength slider; the same title (`W/ui/BlurBar.tsx`, `web/tests/bluroff.cjs`) | same | |
 | Faces: manual blur, auto-follow | Yes | Yes | same | |
@@ -363,6 +364,7 @@ The native iPhone/iPad app is a third platform, started in December 2026. It has
 | Feature | iOS | Status | Note |
 |---|---|---|---|
 | Buttons in the tool menus (one primary, equal pairs, one card of action rows) | partly | differs | As the app in the Subtitles, Cut, Properties, Picture, Templates and style menus (`ios/ONIT/UI/PanelButtons.swift`). The Faces panel keeps its own buttons |
+| The menus' shared controls and one word per action | no: iOS keeps its own controls, slider end names and earlier words | gap-ios | App and web: "Controls and words of the menus" |
 | A video shared into the app | partly | gap-ios | ONIT is offered for video files in the share sheet of Files, Mail and messengers ("Copy to ONIT") and opens them in the editor. Sharing from Photos needs a share extension, which is not done |
 | Full screen preview | yes | differs | From the ⋯ menu (no button on the stage yet); an iPhone stays upright |
 | Subtitle timing shift and "no gaps" | no | gap-ios | The app and web move all subtitles by -1 to +1 s and can hold each until the next (display only; templates carry "noGaps", which iOS ignores) |

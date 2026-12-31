@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { DetectControls, type DetectChoice } from './DetectControls'
 import type { RerunMode } from '../lib/rerun'
+import { WarnBox } from './controls'
 
 /** Closes on Escape (as the other sheets). */
 function useEscape(onClose: () => void) {
@@ -25,7 +26,7 @@ export function RerunSheet({ initial, onRun, onClose }: { initial: DetectChoice;
         </div>
         <div class="actions">
           <button class="btn ghost rerun-cancel" onClick={onClose}>{t('ביטול')}</button>
-          <button class="btn primary rerun-run" onClick={() => onRun(choice)}>{t('הרץ')}</button>
+          <button class="btn primary rerun-run" onClick={() => onRun(choice)}>{t('זהה')}</button>
         </div>
       </div>
     </div>
@@ -53,7 +54,7 @@ export function RerunAsk({ count, onChoose, onCancel }: { count: number; onChoos
             </button>
             <button class={'opt opt-replace' + (mode === 'replace' ? ' on' : '')} role="radio" aria-checked={mode === 'replace'} onClick={() => setMode('replace')}>
               <span class="radio" aria-hidden="true" />
-              <span class="grow"><b>{t('החלף את הטשטושים הקיימים')}</b><span class="small muted">{t('עריכות ידניות נשמרות.')}</span><span class="fast-warning small" role="note">{t('שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו.')}</span></span>
+              <span class="grow"><b>{t('החלף את הטשטושים הקיימים')}</b><span class="small muted">{t('עריכות ידניות נשמרות.')}</span><WarnBox cls="fast-warning small">{t('שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו.')}</WarnBox></span>
             </button>
           </div>
           <label class="check rerun-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.currentTarget as HTMLInputElement).checked)} /><span>{t('זכור את הבחירה שלי')}</span></label>

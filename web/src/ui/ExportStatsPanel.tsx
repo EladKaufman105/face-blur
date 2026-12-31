@@ -64,7 +64,7 @@ function value(c: CellId, e: ExportStats, elapsedSec: number, leftSec: number | 
     case 'time': return { num: mmss(elapsedSec), after: leftSec !== null ? t('עוד כ-%s', `\u2066${mmss(leftSec)}\u2069`) : undefined }
     case 'audio': return { num: f.audio.map(audioText).join(' · ') }
     case 'size': return f.srcWidth === f.width && f.srcHeight === f.height
-      ? { num: `${f.width}×${f.height}`, after: t('ללא שינוי') }
+      ? { num: `${f.width}×${f.height}`, after: t('בלי שינוי') }
       : { num: `${f.srcWidth}×${f.srcHeight} → ${f.width}×${f.height}`, unit: 'px' }
     case 'bitrate': return { num: (f.bitrate / 1e6).toFixed(1), unit: 'Mbps' }
   }

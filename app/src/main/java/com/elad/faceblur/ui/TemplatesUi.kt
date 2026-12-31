@@ -120,19 +120,6 @@ internal fun templateSummary(tpl: Template): String =
 internal fun choiceSummary(store: TemplateStore, choice: TemplateChoice): String =
     choice.id?.let { store.find(it) }?.let { templateName(it) } ?: t("בלי תבנית")
 
-@Composable
-internal fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
-    // The whole row is the switch, so it is named by its title.
-    Row(modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(Space.M))
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
 // ---------------------------------------------------------------------- picking a template
 
 /** What the template [id] comes to over [base] (a font that's gone falls back to the default one). */
@@ -184,7 +171,7 @@ private fun CardFrame(selected: Boolean, onClick: () -> Unit, onLongClick: (() -
             .size(CardWidth, CardStage + Space.XS * 2)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .border(if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape)
+            .border(if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape)
             .combinedClickable(role = androidx.compose.ui.semantics.Role.RadioButton, onLongClick = onLongClick, onClick = onClick)
             .padding(Space.XS),
         Alignment.Center,
@@ -192,9 +179,9 @@ private fun CardFrame(selected: Boolean, onClick: () -> Unit, onLongClick: (() -
         content()
         if (selected) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(2.dp).size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                Modifier.align(Alignment.TopEnd).padding(2.dp).size(20.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape),
                 Alignment.Center,
-            ) { Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+            ) { Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.surface) }
         }
     }
 }
@@ -205,7 +192,7 @@ private fun CardName(name: String, selected: Boolean) {
         name,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = Space.XS),
@@ -256,7 +243,7 @@ internal fun TemplatePickerCard(
             val tpl = choice.id?.let { store.find(it) }
             Row(Modifier.fillMaxWidth().padding(horizontal = Space.L), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(t("תבנית"), Feature.FACES.tint, Modifier.weight(1f))
-                if (tpl != null && onEdit != null) TextButton(onClick = { onEdit(tpl) }) { Text(t("ערוך")) }
+                if (tpl != null && onEdit != null) SmallButton(t("ערוך"), { onEdit(tpl) })
             }
             TemplatePicker(store, choice, onChoose, base, frame, sourceAspect, onEdit)
             Column(Modifier.padding(horizontal = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {

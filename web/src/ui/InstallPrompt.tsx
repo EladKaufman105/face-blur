@@ -67,14 +67,14 @@ export function InstallPrompt({ mode, onGone }: { mode: InstallMode; onGone: () 
         </div>
         {mode === 'ios' && (
           <ol class="inst-steps">
-            <li><span class="inst-n">1</span><span>{t('לחצו על כפתור השיתוף')} <Share /></span></li>
-            <li><span class="inst-n">2</span><span>{t('בחרו "הוספה למסך הבית"')} <PlusSquare /></span></li>
+            <li><span class="inst-n">1</span><span>{t('לחץ על כפתור השיתוף')} <Share /></span></li>
+            <li><span class="inst-n">2</span><span>{t('בחר "הוספה למסך הבית"')} <PlusSquare /></span></li>
           </ol>
         )}
         {mode === 'manual' && (
           <ol class="inst-steps">
             <li><span class="inst-n">1</span><span>{t('פתחו את תפריט הדפדפן')} <Dots /></span></li>
-            <li><span class="inst-n">2</span><span>{t('בחרו "הוספה למסך הבית" או "התקנה"')} <PlusSquare /></span></li>
+            <li><span class="inst-n">2</span><span>{t('בחר "הוספה למסך הבית" או "התקנה"')} <PlusSquare /></span></li>
           </ol>
         )}
         <div class="actions inst-actions">

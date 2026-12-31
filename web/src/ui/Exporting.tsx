@@ -137,7 +137,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
           <div class="progress-foot">
             <div class="progress"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
             <div class="row">
-              <div class="small muted grow export-keep">{t('השאירו את הלשונית פתוחה')}</div>
+              <div class="small muted grow export-keep">{t('השאר את הלשונית פתוחה')}</div>
               <button class="btn tonal export-cancel" onClick={onBack}>{t('ביטול')}</button>
             </div>
           </div>

@@ -495,8 +495,8 @@ internal fun ListTop(
             )
             if (bleeped && !shows) {
                 ActionItem(
-                    AppIcons.Download, t("הורד SRT"), saveEditCopy, Modifier.testTag(Tags.SRT_EDIT),
-                    note = t("(בלי הסתרה, לעריכה)"), enabled = !busy, tint = Feature.SUBTITLES.tint,
+                    AppIcons.Download, t("שמור SRT לעריכה, בלי הסתרה"), saveEditCopy, Modifier.testTag(Tags.SRT_EDIT),
+                    enabled = !busy, tint = Feature.SUBTITLES.tint,
                 )
             }
         }

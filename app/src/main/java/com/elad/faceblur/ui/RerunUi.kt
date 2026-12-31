@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -112,7 +114,7 @@ private fun RerunSheet(ctrl: EditorController, onDismiss: () -> Unit, onRun: (De
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text(t("ביטול")) }
                 Spacer(Modifier.width(Space.S))
-                PanelPrimary(t("הרץ"), { onRun(detect, sensitivity) }, Modifier.weight(1f).testTag(Tags.RERUN_RUN), enabled = ready)
+                PanelPrimary(t("זהה"), { onRun(detect, sensitivity) }, Modifier.weight(1f).testTag(Tags.RERUN_RUN), enabled = ready)
             }
         }
     }
@@ -132,7 +134,7 @@ private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, o
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
                 Text(t("יש %d טשטושים בסרטון.").format(count), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                OptionCard(Modifier.selectableGroup()) {
                     AskOption(
                         selected = mode == RerunMode.ADD,
                         title = t("הוסף לטשטושים הקיימים"),
@@ -142,6 +144,7 @@ private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, o
                         onSelect = { mode = RerunMode.ADD },
                         tag = Tags.RERUN_ADD,
                     )
+                    OptionDivider()
                     AskOption(
                         selected = mode == RerunMode.REPLACE,
                         title = t("החלף את הטשטושים הקיימים"),
@@ -156,7 +159,7 @@ private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, o
                     Modifier.fillMaxWidth().selectable(selected = keep, role = Role.Checkbox, onClick = { keep = !keep }).testTag(Tags.RERUN_REMEMBER),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = keep, onCheckedChange = null)
+                    Checkbox(checked = keep, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.onSurface, checkmarkColor = MaterialTheme.colorScheme.surface))
                     Spacer(Modifier.width(Space.M))
                     Text(t("זכור את הבחירה שלי"), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -169,18 +172,15 @@ private fun RerunAskDialog(count: Int, onChoose: (RerunMode, Boolean) -> Unit, o
 
 @Composable
 private fun AskOption(selected: Boolean, title: String, recommended: String?, detail: String, warning: String?, onSelect: () -> Unit, tag: String) {
-    val shape = RoundedCornerShape(Radius.Card)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .padding(Space.M)
             .testTag(tag),
         verticalAlignment = Alignment.Top,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
         Spacer(Modifier.width(Space.M))
         Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -173,7 +173,7 @@ class HomeShotsTest {
     private fun Settings(hebrew: Boolean, wide: Boolean) =
         SettingsFrame(if (hebrew) "הגדרות" else "Settings", wide, onBack = {}) {
             SettingsBody(
-                SettingsState(if (hebrew) Lang.HE else Lang.EN, ThemeMode.DARK, if (hebrew) "שואלים בכל פעם" else "Asked every time", "2.0"),
+                SettingsState(if (hebrew) Lang.HE else Lang.EN, ThemeMode.DARK, if (hebrew) "שואלים בכל פעם" else "Asked every time", "1.4.0"),
                 SettingsActions(),
             )
         }

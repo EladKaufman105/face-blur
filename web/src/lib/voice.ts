@@ -13,7 +13,7 @@ export const VOICES: { id: VoiceFx; label: string; pitch: number; ringHz: number
   { id: 'robot', label: 'רובוט', pitch: 0.94, ringHz: 55, ringMix: 1 },
   // Lower and buzzing: the hardest to recognize.
   { id: 'disguise', label: 'מוסווה', pitch: 0.8, ringHz: 32, ringMix: 0.75 },
-  { id: 'mute', label: 'ללא קול', pitch: 1, ringHz: 0, ringMix: 0 },
+  { id: 'mute', label: 'בלי קול', pitch: 1, ringHz: 0, ringMix: 0 },
 ]
 
 export interface Bleep { start: number; end: number }
