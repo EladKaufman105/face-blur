@@ -343,10 +343,10 @@ class EditorController(
         set(v) = showPanel(EditorPanel.VOICE, v)
     /** The line of the subtitles list that is open for editing (kept here: it stays open over a layout change and a visit elsewhere). */
     var openLineId by mutableStateOf<Int?>(null)
-    /** The bleep settings at the top of the list are open. */
     /** "Split and timing" at the top of the text list is open. */
     var splitFoldOpen by mutableStateOf(false)
 
+    /** The bleep settings at the top of the list are open. */
     var bleepFoldOpen by mutableStateOf(false)
     /** The bleep settings are to be opened and scrolled into view (the list or Subtitles > Create takes it). */
     var bleepReveal by mutableStateOf(false)
@@ -355,6 +355,11 @@ class EditorController(
     /** Counts the requests to scroll the list to the open line (so the same line is scrolled to again). */
     var lineReveal by mutableIntStateOf(0)
         private set
+
+    fun showBleeps() {
+        bleepFoldOpen = true
+        bleepReveal = true
+    }
 
     /** Bleeps and robot sound for the player, rebuilt on changes (read on the audio thread). */
     @Volatile var voiceDsp: VoiceDsp? = null

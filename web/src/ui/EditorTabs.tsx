@@ -740,8 +740,10 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
     <details class="split-set sub-timing" open={splitOpen} onToggle={(e) => setSplitOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <TuneIcon size={18} />
-        <span class="split-title">{t('חלוקה ותזמון')}</span>
-        <span class="split-value">{splitName(split)}</span>
+        <span class="split-head">
+          <span class="split-title">{t('חלוקה ותזמון')}</span>
+          <span class="split-value">{splitName(split)}</span>
+        </span>
       </summary>
       <div class="split-body">
         {words.length > 0 && <SplitLength split={split} onPick={regroup} byChars={byChars} onByChars={setByChars} />}

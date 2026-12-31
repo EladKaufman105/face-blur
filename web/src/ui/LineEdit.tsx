@@ -108,12 +108,12 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
         </>
       )}
       {w ? (
-        <div ref={fitSeg} class="line-bar word-acts" role="group" aria-label={w.text.trim()}>
+        <div ref={fitSeg} data-fit="sum" class="line-bar word-acts" role="group" aria-label={w.text.trim()}>
           <BarAction cls="act-cut" icon={<CutIcon size={20} />} label={isCut ? t('החזר לסרטון') : t('חתוך מילה')} onClick={() => toggleCut(wordSpan(w))} />
           <BarAction cls="act-beep" icon="♪" label={isBeep ? t('בטל צפצוף') : t('צפצף')} pressed={isBeep} onClick={() => beep(k!)} />
         </div>
       ) : (
-        <div ref={fitSeg} class="line-bar cue-acts" role="group" aria-label={t('עריכת שורה')}>
+        <div ref={fitSeg} data-fit="sum" class="line-bar cue-acts" role="group" aria-label={t('עריכת שורה')}>
           <BarAction cls="cue-split" icon={<SplitIcon size={20} />} label={t('פצל כאן')} onClick={onSplit} />
           <BarAction cls="cue-merge" icon={<MergeIcon size={20} />} label={t('מזג עם הבאה')} onClick={onMerge} />
           <BarAction cls="line-cut-all" icon={<CutIcon size={20} />} label={all ? t('החזר שורה') : t('חתוך שורה')} pressed={all} onClick={() => onCuts(all ? uncut(cuts, span[0], span[1]) : addCut(cuts, span[0], span[1], CUT_JOIN))} />

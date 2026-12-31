@@ -19,7 +19,10 @@ export function fitSeg(el: HTMLElement | null) {
     el.setAttribute('data-measure', '')
     const cells = [...el.children] as HTMLElement[]
     const css = getComputedStyle(el)
-    const need = Math.max(0, ...cells.map((c) => c.offsetWidth)) * cells.length + (parseFloat(css.columnGap) || 0) * (cells.length - 1) +
+    // Equal shares; `data-fit="sum"`: each cell as wide as its own name needs.
+    const widths = cells.map((c) => c.offsetWidth)
+    const names = el.dataset.fit === 'sum' ? widths.reduce((a, b) => a + b, 0) : Math.max(0, ...widths) * widths.length
+    const need = names + (parseFloat(css.columnGap) || 0) * (cells.length - 1) +
       (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0)
     el.removeAttribute('data-measure')
     if (need > el.clientWidth + 1) el.setAttribute('data-wrap', '')

@@ -579,7 +579,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .tr-box .tr-approve { min-height: 44px; margin: 0; }
 .word-hint { text-align: start; }
 /* One bar: equal cells with a line between them; two rows of two where the names don't fit. */
-.line-bar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; padding: 1px; background: var(--outline); border-radius: var(--radius-card); overflow: hidden; }
+.line-bar { display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 1px; padding: 1px; background: var(--outline); border-radius: var(--radius-card); overflow: hidden; }
 .line-bar > button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: var(--space-1); border: 0; background: var(--outline-soft); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .line-bar > button.danger { color: var(--danger-text); }
 .line-bar > button[aria-pressed='true'] { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--text); }
@@ -653,8 +653,10 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .split-set > summary { cursor: pointer; min-height: 56px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-weight: 700; list-style: none; color: var(--text); }
 .split-set > summary::-webkit-details-marker { display: none; }
 .split-set > summary svg { flex: none; }
-.split-title { flex: 1; min-width: 0; }
-.split-value { min-width: 0; font-weight: 500; font-size: 0.85em; color: var(--muted); text-align: end; }
+/* With no room beside the name (large text, a longer language) the value goes under it; the two never overlap. */
+.split-head { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 8px; }
+.split-title { min-width: 0; }
+.split-value { min-width: 0; margin-inline-start: auto; font-weight: 500; font-size: 0.85em; color: var(--muted); text-align: end; }
 .split-set > summary::after { content: ''; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; flex: none; }
 .split-set[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
 @media (prefers-reduced-motion: reduce) { .split-set > summary::after { transition: none; } }

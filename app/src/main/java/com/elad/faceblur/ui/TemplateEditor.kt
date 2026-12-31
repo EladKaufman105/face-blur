@@ -152,7 +152,16 @@ private fun CategoryBlock(c: TemplateCategory, included: Boolean, onIncluded: (B
  * saved as it is, and leaving it without changes keeps nothing.
  */
 @Composable
-internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onClose: () -> Unit, onSaved: (Template) -> Unit, isNew: Boolean = false) {
+internal fun TemplateEditorScreen(
+    store: TemplateStore,
+    template: Template,
+    onClose: () -> Unit,
+    onSaved: (Template) -> Unit,
+    isNew: Boolean = false,
+    /** The translation language last chosen anywhere, and remembering a new choice. */
+    lastTarget: String? = null,
+    onTarget: (String) -> Unit = {},
+) {
     val shipped = BuiltInTemplates.byId(template.id)
     var base by remember(template.id) { mutableStateOf(template) }
     var draft by remember(template.id) { mutableStateOf(template) }
@@ -268,7 +277,7 @@ internal fun TemplateEditorScreen(store: TemplateStore, template: Template, onCl
                     ) {
                         when (c) {
                             TemplateCategory.BLUR -> BlurEdit(draft.blur ?: BlurPart()) { draft = draft.copy(blur = it) }
-                            TemplateCategory.SUBTITLES -> SubsEdit(draft.subs ?: SubsPart(), styleOpen, { styleOpen = it }) { draft = draft.copy(subs = it) }
+                            TemplateCategory.SUBTITLES -> SubsEdit(draft.subs ?: SubsPart(), lastTarget, onTarget, styleOpen, { styleOpen = it }) { draft = draft.copy(subs = it) }
                             TemplateCategory.VOICE -> VoiceEdit(draft.voice ?: VoicePart(AudioEdit())) { draft = draft.copy(voice = it) }
                             TemplateCategory.CUTS -> CutsEdit(draft.cuts ?: CutsPart(false, 800L, false)) { draft = draft.copy(cuts = it) }
                             TemplateCategory.BACKGROUND -> BackgroundEdit(draft.background ?: Background()) { draft = draft.copy(background = it) }
@@ -368,7 +377,7 @@ private fun BlurEdit(p: BlurPart, onChange: (BlurPart) -> Unit) {
 }
 
 @Composable
-private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> Unit, onChange: (SubsPart) -> Unit) {
+private fun SubsEdit(p: SubsPart, lastTarget: String?, onTarget: (String) -> Unit, styleOpen: Boolean, onStyleOpen: (Boolean) -> Unit, onChange: (SubsPart) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         SwitchRow(t("ליצור כתוביות אוטומטית"), p.create ?: false, t("זיהוי הדיבור במכשיר, לכל סרטון")) { onChange(p.copy(create = it)) }
         if (p.create == true) {
@@ -383,10 +392,8 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
                 (if ((p.model ?: SpeechModel.HEBREW) == SpeechModel.HEBREW) emptyList<Pair<String?, String>>()
                 else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
             ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val prefs = remember { com.elad.faceblur.models.ModelDownloads.get(context).prefs }
             SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {
-                onChange(p.copy(translate = it, translateTo = p.translateTo ?: if (it) prefs.translateTarget.orEmpty() else null))
+                onChange(p.copy(translate = it, translateTo = p.translateTo ?: if (it) lastTarget.orEmpty() else null))
             }
             if (p.translate == true) {
                 // The language of the speech, where the template says it.
@@ -396,7 +403,7 @@ private fun SubsEdit(p: SubsPart, styleOpen: Boolean, onStyleOpen: (Boolean) -> 
                     // (A template saved before the target was chosen: what automatic meant.)
                     p.translateTo ?: SubLanguages.target(from ?: SubLanguages.HEBREW, null),
                 ) {
-                    prefs.updateTranslateTarget(it)
+                    onTarget(it)
                     onChange(p.copy(translateTo = it))
                 }
             }
