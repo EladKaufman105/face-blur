@@ -685,7 +685,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             createSubs = ctrl.model.cues.isNotEmpty(),
             speechModel = model, language = model.language,
             translate = ctrl.translateOnCreate,
-            translateTo = ctrl.translateTo,
+            translateTo = ctrl.translateTo ?: com.elad.faceblur.subs.SubLanguages.NONE.takeUnless { ctrl.translateAuto },
             subStyle = subtitleStyle,
             split = ctrl.split,
             noGaps = ctrl.subTiming.noGaps,
@@ -712,7 +712,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Saves the editor's choices as the user's template [name], with the [keep] categories (the files are copied off the main thread). */
     fun saveEditorAsTemplate(ctrl: EditorController, name: String, keep: Set<TemplateCategory>) {
         val id = templates.newId()
-        val tpl0 = settingsOf(ctrl).toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
+        var s = settingsOf(ctrl)
+        // A template made now never carries the old automatic: with no language picked it is saved without the translation, and that is said.
+        val noTarget = s.translate && s.translateTo?.let { com.elad.faceblur.subs.SubLanguages.translatable(it) } != true
+        if (noTarget) s = s.copy(translate = false, translateTo = null)
+        val tpl0 = s.toTemplate(id, name.trim().take(60).ifBlank { t("תבנית חדשה") }, keep)
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -723,7 +727,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     tpl
                 }.getOrNull()
             }
-            ctrl.notice = if (saved != null) t("התבנית נשמרה") else t("התבנית לא נשמרה")
+            ctrl.notice = when {
+                saved == null -> t("התבנית לא נשמרה")
+                noTarget && TemplateCategory.SUBTITLES in keep -> t("התבנית נשמרה בלי תרגום: לא נבחרה שפת תרגום")
+                else -> t("התבנית נשמרה")
+            }
         }
     }
 

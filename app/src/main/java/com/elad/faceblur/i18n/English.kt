@@ -313,6 +313,9 @@ internal val English: Map<String, String> = mapOf(
     "תרגום" to "Translation",
     "תרגם את הכתוביות (עברית ↔ אנגלית)" to "Translate the subtitles (Hebrew ↔ English)",
     // UI review
+    "לא נבחרה שפת תרגום" to "No translation language was chosen",
+    "התבנית נשמרה בלי תרגום: לא נבחרה שפת תרגום" to "Template saved without translation: no translation language was chosen",
+    "צריך לבחור שפה אחרת משפת הדיבור." to "Choose a language other than the spoken one.",
     "כתובית אחת עוד בלי תרגום" to "One subtitle still untranslated",
     "%d כתוביות עוד בלי תרגום" to "%d subtitles still untranslated",
     "או כתוב כתוביות בעצמך" to "Or write subtitles yourself",
@@ -1052,7 +1055,7 @@ internal val English: Map<String, String> = mapOf(
     "בלי חבילת התרגום, הסרטונים יישמרו בלי תרגום." to "Without the translation pack, the videos are saved without translation.",
     "בלי חבילת התרגום, לסרטון לא יתווסף תרגום." to "Without the translation pack, no translation is added to the video.",
     "הורד ותרגם" to "Download and translate",
-    "התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\"." to "The translation is not shown in the video: \"None\" is chosen for the subtitles. You can change it in the subtitles panel, under \"Translation\".",
+    "התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"כתוביות בסרטון המיוצא\"." to "The translation is not shown in the video: \"None\" is chosen for the subtitles. You can change it in the subtitles panel, under \"Subtitles in the exported video\".",
     "המודל מוכן: %s" to "Model ready: %s",
     "הורדות ברשת סלולרית" to "Downloads on mobile data",
     "רק Wi-Fi" to "Wi-Fi only",

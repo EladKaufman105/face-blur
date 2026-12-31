@@ -173,10 +173,15 @@ internal fun TemplateEditorScreen(
     var askRestore by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val dirty = draft != base || nameText != baseName
-    // A translation with no language chosen yet, or into the speech's own language, isn't saved.
-    val untargeted = draft.subs?.let {
-        it.create == true && it.translate == true && (it.translateTo == "" || (it.translateTo != null && it.translateTo == spokenOf(it)))
-    } == true
+    // A translation with no language chosen yet, or into the speech's own language, isn't saved (and Save says why).
+    val saveWhy = draft.subs?.takeIf { it.create == true && it.translate == true }?.let {
+        when {
+            it.translateTo == SubLanguages.NONE -> t("בחר לאיזו שפה לתרגם.")
+            it.translateTo != null && it.translateTo == spokenOf(it) -> t("צריך לבחור שפה אחרת משפת הדיבור.")
+            else -> null
+        }
+    }
+    val untargeted = saveWhy != null
     val canSave = (dirty || isNew) && nameText.isNotBlank() && !untargeted
 
     // A built-in keeps its Hebrew name (shown translated) unless the user typed another.
@@ -238,6 +243,12 @@ internal fun TemplateEditorScreen(
                 }
                 GradientButton(t("שמור"), save, Modifier.testTag(Tags.TEMPLATE_EDITOR_SAVE), height = 44.dp, enabled = canSave && !saving)
                 Spacer(Modifier.width(Space.S))
+            }
+            saveWhy?.let {
+                Text(
+                    it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.L).testTag(Tags.TEMPLATE_EDITOR_WHY),
+                )
             }
             EditorPreview(store, draft)
             Column(
@@ -302,7 +313,7 @@ internal fun TemplateEditorScreen(
         AlertDialog(
             onDismissRequest = { askLeave = false },
             title = { Text(t("לשמור את השינויים?")) },
-            text = { Text(t("עשית שינויים בתבנית שלא נשמרו.")) },
+            text = { Text(listOfNotNull(t("עשית שינויים בתבנית שלא נשמרו."), saveWhy).joinToString("\n")) },
             confirmButton = {
                 TextButton(onClick = { askLeave = false; save() }, enabled = nameText.isNotBlank() && !untargeted) { Text(t("שמור")) }
             },
@@ -393,7 +404,8 @@ private fun SubsEdit(p: SubsPart, lastTarget: String?, onTarget: (String) -> Uni
                 else listOf<Pair<String?, String>>("ar" to t("ערבית"), "en" to t("אנגלית"), "ru" to t("רוסית"), "auto" to t("זיהוי אוטומטי")))
             ChoiceChips(languages, p.language) { onChange(p.copy(language = it)) }
             SwitchRow(t("הוסף תרגום"), p.translate ?: false, t("עברית, אנגלית, ערבית ורוסית, במכשיר")) {
-                onChange(p.copy(translate = it, translateTo = p.translateTo ?: if (it) lastTarget.orEmpty() else null))
+                // Switched on here: a language, or "none" until one is picked; never the old automatic.
+                onChange(p.copy(translate = it, translateTo = p.translateTo?.takeIf { to -> to != SubLanguages.NONE } ?: if (it) lastTarget ?: SubLanguages.NONE else p.translateTo))
             }
             if (p.translate == true) {
                 // The language of the speech, where the template says it.

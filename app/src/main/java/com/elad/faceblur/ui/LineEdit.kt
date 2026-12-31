@@ -1,5 +1,10 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.indication
@@ -311,8 +316,16 @@ internal fun OpenLine(data: OpenLineData, actions: LineActions, modifier: Modifi
                 Spacer(Modifier.weight(1f))
                 SmallButton(t("סיום"), actions.onClose, Modifier.testTag(Tags.LINE_CLOSE))
             }
-            // The two texts, one box.
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.Control)).background(colors.surfaceContainerLowest)) {
+            // The two texts, one box. A tap into them lets the chosen word go (seen before the field takes it), so "split here" is there at once.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.Control)).background(colors.surfaceContainerLowest)
+                    .pointerInput(id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (waitForUpOrCancellation(PointerEventPass.Initial) != null) chosen = null
+                        }
+                    },
+            ) {
                 LineField(id, data.spoken, t("טקסט השורה"), Tags.LINE_TEXT, rtl = !data.ltr, onFocus = actions.onTextFocus, onCaret = { caret = it }) {
                     actions.onText(it, data.translation)
                 }

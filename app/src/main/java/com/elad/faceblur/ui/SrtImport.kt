@@ -33,17 +33,8 @@ import kotlinx.coroutines.withContext
 /**
  * "Import an SRT file": a file from the device (the system's picker) replaces the subtitles, as one
  * undoable step. With subtitles (or bleeps, which go with them) already there it asks first.
+ * It is a [row] of a card with other actions; what it has to say ([messages]) goes under the card.
  */
-@Composable
-internal fun SrtImportButton(ctrl: EditorController, modifier: Modifier = Modifier) {
-    val srt = rememberSrtImport(ctrl)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        PanelActions { srt.row() }
-        srt.messages()
-    }
-}
-
-/** The import as a [row] of a card with other actions, and what it has to say ([messages], under the card). */
 internal class SrtImport(val row: @Composable () -> Unit, val messages: @Composable () -> Unit)
 
 @Composable

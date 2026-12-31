@@ -125,4 +125,15 @@ class LineListTest {
         rule.runOnIdle { assertNull(ctrl.openLineId) }
         rule.onNodeWithTag(Tags.LINE_OPEN).assertDoesNotExist()
     }
+
+    @Test fun aTapIntoTheTextLetsTheChosenWordGo() {
+        val ctrl = controller()
+        show(ctrl)
+        tap(Tags.line(ctrl.model.cues.minBy { it.startMs }.id))
+        tap(Tags.word(0))
+        rule.onNodeWithTag(Tags.LINE_SPLIT).assertDoesNotExist()
+        tap(Tags.LINE_TEXT)
+        rule.onNodeWithTag(Tags.LINE_SPLIT).assertExists()
+        rule.onNodeWithTag(Tags.ACT_BEEP).assertDoesNotExist()
+    }
 }

@@ -1,6 +1,10 @@
 package com.elad.faceblur.edit
 
 import android.net.Uri
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import com.elad.faceblur.i18n.t
+import com.elad.faceblur.batch.BatchTranslation
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
@@ -85,5 +89,52 @@ class TranslateTargetTest {
         assertNull(ctrl.chosenTarget(SubLanguages.ENGLISH))
         ctrl.changeTranslateTo(SubLanguages.RUSSIAN)
         assertEquals(SubLanguages.RUSSIAN, ctrl.chosenTarget(SubLanguages.HEBREW))
+    }
+
+    @Test fun whatIsSwitchedOnNowNeverTakesTheOldAutomatic() {
+        val prefs = AppPrefs(ctx)
+        val ctrl = controller(prefs)
+        ctrl.changeTranslateOnCreate(true)
+        assertEquals(SubLanguages.NONE, prefs.translateTarget)
+        assertNull(ctrl.translateTo)
+        val next = controller(prefs)
+        assertNull(next.chosenTarget(SubLanguages.HEBREW))
+        assertEquals("none", next.savedTranslateTo)
+        // Also in a project saved with it, once the switch is turned on again.
+        next.restoreTranslateTo("")
+        next.changeTranslateOnCreate(false)
+        next.changeTranslateOnCreate(true)
+        assertEquals("none", next.savedTranslateTo)
+    }
+
+    @Test fun settingsSwitchedOnByAnOlderVersionKeepTheAutomatic() {
+        val prefs = AppPrefs(ctx).apply { updateSubsTranslate(true) }
+        val ctrl = controller(prefs)
+        assertEquals(SubLanguages.ENGLISH, ctrl.chosenTarget(SubLanguages.HEBREW))
+        assertEquals("", ctrl.savedTranslateTo)
+    }
+
+    @Test fun aTranslationThatCannotBeMadeSaysWhy() {
+        val ctrl = controller(AppPrefs(ctx))
+        ctrl.session.model.setSentences(listOf(NewCue(0, 400, "שלום", "", SubLanguages.HEBREW, emptyList())))
+        ctrl.setTranslateTransient(true, SubLanguages.NONE)
+        assertEquals(t("לא נבחרה שפת תרגום"), ctrl.untranslatable(1))
+        ctrl.setTranslateTransient(true, SubLanguages.HEBREW)
+        assertEquals(t("נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.").format(1), ctrl.untranslatable(1))
+        ctrl.setTranslateTransient(true, SubLanguages.ENGLISH)
+        assertNull(ctrl.untranslatable(1))
+        // An old template's (no target at all) is translated.
+        ctrl.setTranslateTransient(true, null)
+        assertNull(ctrl.untranslatable(1))
+    }
+
+    @Test fun aTemplateWithNoLanguageKeepsSayingSoAndNoPackIsAskedFor() {
+        val saved = Template(id = "t", name = "n", subs = SubsPart(create = true, translate = true, translateTo = SubLanguages.NONE))
+        assertEquals(SubLanguages.NONE, Template.fromJson(saved.toJson())!!.applyTo(TemplateSettings()).translateTo)
+        val s = TemplateSettings(createSubs = true, translate = true, language = SubLanguages.HEBREW)
+        assertTrue(BatchTranslation.packs(s.copy(translateTo = SubLanguages.NONE)).isEmpty())
+        assertTrue(BatchTranslation.packs(s.copy(translateTo = SubLanguages.HEBREW)).isEmpty())
+        assertFalse(BatchTranslation.packs(s.copy(translateTo = SubLanguages.ENGLISH)).isEmpty())
+        assertFalse(BatchTranslation.packs(s).isEmpty())
     }
 }

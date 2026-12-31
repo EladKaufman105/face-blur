@@ -201,7 +201,7 @@ data class Template(
                         // Persian isn't offered any more: a template saved with it detects the language.
                         language = if (s.has("language")) s.optString("language").let { if (it == SubLanguages.OLD_PERSIAN) SubLanguages.AUTO else it } else null,
                         translate = s.boolOrNull("translate"),
-                        translateTo = s.optString("translateTo").takeIf { SubLanguages.translatable(it) },
+                        translateTo = s.optString("translateTo").takeIf { SubLanguages.translatable(it) || it == SubLanguages.NONE },
                         style = if (s.has("style")) SubtitleStyle.fromJson(s.optString("style")) else null,
                         splitWords = s.intOrNull("splitWords"),
                         splitChars = s.intOrNull("splitChars"),
@@ -325,7 +325,7 @@ fun Template.applyTo(base: TemplateSettings): TemplateSettings {
             speechModel = model,
             language = p.language ?: if (p.model != null) model.language else s.language,
             translate = p.translate ?: s.translate,
-            translateTo = if (p.translate != null) p.translateTo?.takeIf { SubLanguages.translatable(it) } else s.translateTo,
+            translateTo = if (p.translate != null) p.translateTo?.takeIf { SubLanguages.translatable(it) || it == SubLanguages.NONE } else s.translateTo,
             subStyle = p.style ?: s.subStyle,
             split = SplitRule(p.splitWords ?: s.split.words, p.splitChars ?: s.split.chars),
             noGaps = p.noGaps ?: s.noGaps,

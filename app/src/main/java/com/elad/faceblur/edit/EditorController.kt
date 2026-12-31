@@ -321,15 +321,18 @@ class EditorController(
     var translateOnCreate by mutableStateOf(prefs?.subsTranslate ?: false)
         private set
 
-    /** What subtitles are translated into: "he", "en", "ar" or "ru"; null: English (Hebrew for English speech). This session only. */
-    var translateTo by mutableStateOf(prefs?.translateTarget)
+    /**
+     * What subtitles are translated into: "he", "en", "ar" or "ru". Null: none is picked, or, with [translateAuto], the old automatic.
+     * Starts with the last pick; a pick is remembered ([changeTranslateTo]), a template's is this session's only.
+     */
+    var translateTo by mutableStateOf(prefs?.translateTarget?.takeIf { SubLanguages.translatable(it) })
         private set
 
     /**
      * A project or a template saved when the target could be left "automatic": it translates as that did (English, and
      * English speech to Hebrew) until a language is chosen.
      */
-    var translateAuto by mutableStateOf(false)
+    var translateAuto by mutableStateOf(prefs?.subsTranslate == true && prefs?.translateTarget == null)
         private set
     private var pendingTextSnapshot = false
     private var subsJob: Job? = null
@@ -995,8 +998,20 @@ class EditorController(
         translateOnCreate = v
         if (v) {
             translateTo = target?.takeIf { SubLanguages.translatable(it) }
-            translateAuto = translateTo == null
+            translateAuto = target.isNullOrEmpty()
+            translationOff = target == SubLanguages.NONE
         }
+    }
+
+    /** A template or a batch that translates with no language picked: it translates nothing, also over translations already there. */
+    private var translationOff = false
+
+    /** Why the [lines] new subtitles that should be translated can't be (null: they can, or none should). */
+    internal fun untranslatable(lines: Int): String? = when {
+        !translateOnCreate || translateAuto -> null
+        translateTo == null -> t("לא נבחרה שפת תרגום")
+        translateTo == spokenLanguage -> t("נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.").format(lines)
+        else -> null
     }
 
     /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
@@ -1118,10 +1133,12 @@ class EditorController(
                 }
                 if (!sidePanels) subsSheet = false
                 // None was picked and the menu showed the old translations' language: the new lines get it (not remembered).
-                if (translateOnCreate && !translateAuto && translateTo == null) translateTo = translatedInto
-                if (translateOnCreate && !translateAuto && (translateTo == null || translateTo == spokenLanguage)) {
-                    // Nothing was chosen that this speech can be translated into.
-                    notice = t("נוצרו %d כתוביות, בלי תרגום: צריך לבחור שפה אחרת משפת הדיבור.").format(r.lines.size)
+                if (translateOnCreate && !translateAuto && !translationOff && translateTo == null) translateTo = translatedInto
+                val why = untranslatable(r.lines.size)
+                if (why != null) {
+                    // The note too: a template's or batch's video gives it as the reason.
+                    translationNote = why
+                    notice = why
                 } else if (translateOnCreate) {
                     notice = t("נוצרו %d כתוביות. מתרגם…").format(r.lines.size)
                     translateMissing()
@@ -1253,7 +1270,7 @@ class EditorController(
         var shown = subsShow ?: baseSubs()
         if (shown == SubLang.ORIGINAL && !subsPicked) shown = SubLang.BOTH
         subsShow = shown
-        if (shown == SubLang.NONE) return t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")
+        if (shown == SubLang.NONE) return t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"כתוביות בסרטון המיוצא\".")
         return null
     }
 
@@ -3072,6 +3089,7 @@ class EditorController(
         if (!SubLanguages.translatable(v)) return
         translateTo = v
         translateAuto = false
+        translationOff = false
         prefs?.updateTranslateTarget(v)
     }
 
@@ -3095,7 +3113,8 @@ class EditorController(
 
     fun restoreTranslateTo(saved: String) {
         translateAuto = saved.isEmpty()
-        translateTo = if (translateAuto) null else saved.takeIf { SubLanguages.translatable(it) } ?: prefs?.translateTarget
+        translationOff = false
+        translateTo = if (translateAuto) null else saved.takeIf { SubLanguages.translatable(it) } ?: prefs?.translateTarget?.takeIf { SubLanguages.translatable(it) }
     }
 
     /** The language most of the subtitles are spoken in (null: there are none). */
@@ -3105,6 +3124,13 @@ class EditorController(
         }.filter { SubLanguages.translatable(it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 
     fun changeTranslateOnCreate(v: Boolean) {
+        if (v && !translateOnCreate) {
+            // Turned on now: never the old automatic. With no pick, that is what is kept, so nothing later reads it as one.
+            if (translateAuto) translateTo = prefs?.translateTarget?.takeIf { SubLanguages.translatable(it) }
+            translateAuto = false
+            if (prefs != null && prefs.translateTarget == null) prefs.updateTranslateTarget(SubLanguages.NONE)
+        }
+        translationOff = false
         translateOnCreate = v
         prefs?.updateSubsTranslate(v)
     }

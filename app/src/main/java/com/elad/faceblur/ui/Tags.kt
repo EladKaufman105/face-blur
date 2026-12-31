@@ -149,6 +149,7 @@ object Tags {
     const val NO_TEMPLATE = "template.none"
     const val TEMPLATE_EDITOR_CLOSE = "templateEditor.close"
     const val TEMPLATE_EDITOR_SAVE = "templateEditor.save"
+    const val TEMPLATE_EDITOR_WHY = "template.editor.why"
     const val TEMPLATE_EDITOR_NAME = "templateEditor.name"
     const val TEMPLATE_NEW = "templates.new"
     const val ADD_BLUR = "tool.addBlur"
