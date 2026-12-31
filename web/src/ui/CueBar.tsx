@@ -87,7 +87,7 @@ function CueFields(p: FieldsProps & { cls: string; noTimes?: boolean; children?:
         </div>
       )}
       {p.warn && <p class="small cue-mask-warn" role="alert" style="margin:0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>}
-      {p.trHidden && <TrHidden kind={p.trHidden} onApprove={p.onApprove} />}
+      {p.trHidden && <TrHidden boxed kind={p.trHidden} onApprove={p.onApprove} />}
       {(p.speakers > 0 || !p.noTimes) && (
         <div class="row cue-prop-row">
           {p.speakers > 0 && (

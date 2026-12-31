@@ -67,7 +67,7 @@ internal fun WorkHeader(icon: ImageVector, tint: Color, title: String, elapsedMs
 internal fun KeepOpenRow(onCancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            t("השאירו את האפליקציה פתוחה"),
+            t("השאר את האפליקציה פתוחה"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).testTag(Tags.WORK_NOTE),

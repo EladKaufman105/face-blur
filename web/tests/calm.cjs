@@ -57,7 +57,7 @@ const fail = (m) => { throw new Error(m) }
       if (w === 360) await p.screenshot({ path: `${out}/detecting_${lang}.png` })
 
       await F.waitDetected(p, 300000)
-      // The snackbar (when faces were found): one line, under the video, "Found N faces" (no "more" after a first run), a one-word Undo of 48 px.
+      // The snackbar (when faces were found): one line, under the video, "Found N faces" (no "more" after a first run), a short Undo of 48 px.
       const sn = await p.waitForSelector('.rerun-toast', { timeout: 5000 }).catch(() => null)
       if (!sn) fail(`${tag}: no snackbar after the first detection`)
       {
@@ -65,7 +65,7 @@ const fail = (m) => { throw new Error(m) }
         console.log(tag, 'snackbar', JSON.stringify(q))
         if (q.top < q.videoBottom - 1 || q.top < q.stripBottom - 1) fail(`${tag}: the snackbar is over the video or the strip: ` + JSON.stringify(q))
         if (q.h > 56 || q.lines !== 1 || q.cut) fail(`${tag}: the snackbar is not one line: ` + JSON.stringify(q))
-        if (q.undoH < 47.5 || q.mid > 1.5 || !/^(בטל|Undo)$/.test(q.undoText)) fail(`${tag}: the Undo: ` + JSON.stringify(q))
+        if (q.undoH < 47.5 || q.mid > 1.5 || !/^(בטל פעולה|Undo)$/.test(q.undoText)) fail(`${tag}: the Undo: ` + JSON.stringify(q))
         if (/נוספים|more/.test(q.text) || !/(נמצא|Found)/.test(q.text)) fail(`${tag}: the first detection's text: ` + q.text)
         if (w === 360) await p.screenshot({ path: `${out}/found_${lang}.png` })
         await p.waitForSelector('.rerun-toast', { state: 'detached', timeout: 12000 }).catch(() => fail(`${tag}: the snackbar stays`))

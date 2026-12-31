@@ -3,7 +3,7 @@ import { t } from '../i18n'
 import { CATEGORIES, templateOf, type Template, type TemplateCategory, type TemplateSettings } from '../lib/template'
 import { newTemplateId, saveTemplate, storeFailed } from '../lib/templatestore'
 import { CloseIcon } from './icons'
-import { SwitchRow } from './EditorTabs'
+import { SwitchRow } from './controls'
 import './templates-en'
 
 const TITLES: Record<TemplateCategory, string> = {

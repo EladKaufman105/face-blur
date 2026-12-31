@@ -84,7 +84,7 @@ class ArabicShotsTest {
 
     @Composable
     private fun SettingsPage(wide: Boolean) = SettingsFrame(t("הגדרות"), wide, onBack = {}) {
-        SettingsBody(SettingsState(Lang.AR, ThemeMode.DARK, t("שואלים בכל פעם"), "2.0"), SettingsActions())
+        SettingsBody(SettingsState(Lang.AR, ThemeMode.DARK, t("שואלים בכל פעם"), "1.4.0"), SettingsActions())
     }
 
     private fun controller(): EditorController {

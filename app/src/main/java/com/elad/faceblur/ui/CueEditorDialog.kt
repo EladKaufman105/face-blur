@@ -212,7 +212,7 @@ internal fun CueEditorCard(data: CueEditorData, style: SubtitleStyle, actions: C
                         TranslationLabelRow(data.translate, actions.onTranslate)
                         DraftField(data.translation, t("תרגום"), Tags.CUE_TRANSLATION, actions.onTranslation)
                         data.failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
-                        data.hidden?.let { HiddenTranslation(it, actions.onApprove) }
+                        data.hidden?.let { HiddenTranslation(it, actions.onApprove, boxed = true) }
                     }
                 }
                 Speaker(data.speaker, style, actions.onSpeaker)
@@ -274,7 +274,7 @@ private fun Speaker(speaker: Int, style: SubtitleStyle, onChange: (Int) -> Unit)
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
-                            Modifier.width(36.dp).height(36.dp).border(if (on) 2.dp else 0.dp, if (on) colors.primary else Color.Transparent, CircleShape),
+                            Modifier.width(36.dp).height(36.dp).border(if (on) 2.dp else 0.dp, if (on) colors.onSurface else Color.Transparent, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) { SpeakerDot(n, style, 26.dp) }
                     }

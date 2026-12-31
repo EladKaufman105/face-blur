@@ -38,32 +38,20 @@ internal fun GroupingWatch(ctrl: EditorController, wanted: Boolean) {
 /** Settings, Models: faces of one person are grouped as part of face detection (on unless turned off). */
 @Composable
 internal fun IdentitySwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
-            .testTag(Tags.IDENTITY_SWITCH),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-            Text(t("איחוד אוטומטי של פנים של אותו אדם"), style = MaterialTheme.typography.titleSmall)
-            Text(
-                t("חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(Space.M))
-        Switch(checked = on, onCheckedChange = null)
-    }
+    SwitchRow(
+        t("מיזוג אוטומטי של פנים של אותו אדם"),
+        on,
+        t("חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי המיזוג."),
+        modifier.testTag(Tags.IDENTITY_SWITCH),
+        onChange = onChange,
+    )
 }
 
 /** In the faces list: grouping is on and its model waits for Wi-Fi. */
 @Composable
 internal fun GroupingWaitsForWifi(modifier: Modifier = Modifier) {
     Text(
-        t("האיחוד לאנשים יופעל כשיהיה Wi-Fi"),
+        t("המיזוג לאנשים יופעל כשיהיה Wi-Fi"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.testTag(Tags.GROUPING_WIFI),

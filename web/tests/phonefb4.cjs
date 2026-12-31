@@ -214,7 +214,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
       if (q.covers) fail(`${tag}: the notice covers a strip, an alert or the picture`)
       if (q.top < 0 || q.bottom > q.vh + 0.5 || q.left < -0.5 || q.right > q.vw + 0.5) fail(`${tag}: the notice is off the screen`)
       if (!q.x || q.x.w < 43.9 || q.x.h < 43.9 || !q.x.label) fail(`${tag}: no 44 px × with a name: ${JSON.stringify(q.x)}`)
-      if (q.undo.h < 43.9 || !/^(בטל|Undo)$/.test(q.undo.text)) fail(`${tag}: the Undo ${JSON.stringify(q.undo)}`)
+      if (q.undo.h < 43.9 || !/^(בטל פעולה|Undo)$/.test(q.undo.text)) fail(`${tag}: the Undo ${JSON.stringify(q.undo)}`)
       if (q.h > 64) fail(`${tag}: the notice is ${q.h}px high`)
       if (lang === 'he') await p.screenshot({ path: `${out}/faces_toast_he_390x844.png` })
       if (mode === 'swipe') {

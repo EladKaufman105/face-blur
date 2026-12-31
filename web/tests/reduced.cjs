@@ -9,7 +9,7 @@ require('./langpatch.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv
-const HE = 'המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.'
+const HE = 'המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עבור על הסרטון ובדוק שכל הפנים מטושטשות.'
 const EN = 'This device is slow, so fewer frames were checked, at a smaller size. Play the video and make sure every face is blurred.'
 
 ;(async () => {

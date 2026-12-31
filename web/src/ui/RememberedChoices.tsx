@@ -48,7 +48,7 @@ function RememberedChoicesSheet({ onClose }: { onClose: () => void }) {
           {list.length === 0 ? (
             <div class="remembered-empty">
               <strong>{t('אין בחירות שמורות')}</strong>
-              <p class="small muted" style="margin:4px 0 0">{t('כשתסמנו "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.')}</p>
+              <p class="small muted" style="margin:4px 0 0">{t('כשתסמן "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה להסיר אותה.')}</p>
             </div>
           ) : (
             <>
@@ -56,14 +56,14 @@ function RememberedChoicesSheet({ onClose }: { onClose: () => void }) {
               {list.map(({ key, value }) => (
                 <div class="remembered-item" data-key={key.id}>
                   <span class="grow"><strong>{label(key)}</strong><span class="small remembered-value">{label(value)}</span></span>
-                  <button class="btn tonal small-btn remembered-clear" onClick={() => clearChoice(key.id)}>{t('נקה')}</button>
+                  <button class="btn tonal small-btn remembered-clear" onClick={() => clearChoice(key.id)}>{t('שאל שוב')}</button>
                 </div>
               ))}
             </>
           )}
         </div>
         {list.length > 0 && (
-          <div class="actions"><button class="btn ghost remembered-clear-all" onClick={clearAllChoices}>{t('נקה הכל')}</button></div>
+          <div class="actions"><button class="btn tonal small-btn remembered-clear-all" onClick={clearAllChoices}>{t('שאל שוב על הכל')}</button></div>
         )}
       </div>
     </div>

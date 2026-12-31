@@ -257,7 +257,7 @@ private fun XTile(cell: XCell, size: CellSize, stats: ExportStats, elapsedMs: Lo
     ) {
         InfoLabel(cell.label(), cell.info())
         BasicText(
-            cell.value(stats, elapsedMs, leftMs, small, t("ללא שינוי")),
+            cell.value(stats, elapsedMs, leftMs, small, t("בלי שינוי")),
             style = style.copy(color = colors.onSurface),
             maxLines = if (cell == XCell.AUDIO) 3 else 1,
             overflow = TextOverflow.Ellipsis,

@@ -46,7 +46,7 @@ export function TemplateSheet({ onApply, onSave, onClose }: { onApply: (tp: Temp
           <div class="tpl-list" role="radiogroup" aria-label={t('תבניות')}>
             <button class={'tpl-opt' + (pick === null ? ' on' : '')} role="radio" aria-checked={pick === null} data-tpl="none" onClick={() => setPick(null)}>
               <span class="radio" aria-hidden="true" />
-              <span class="grow"><b>{t('ללא תבנית')}</b><span class="small muted">{t('בלי שינוי: ההגדרות נשארות כמו שהן')}</span></span>
+              <span class="grow"><b>{t('בלי תבנית')}</b><span class="small muted">{t('בלי שינוי: ההגדרות נשארות כמו שהן')}</span></span>
             </button>
             {list.map((tp) => (
               <button class={'tpl-opt' + (pick === tp.id ? ' on' : '')} role="radio" aria-checked={pick === tp.id} data-tpl={tp.id} onClick={() => setPick(tp.id)}>

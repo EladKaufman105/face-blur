@@ -186,10 +186,9 @@ internal fun SettingsBody(state: SettingsState, actions: SettingsActions) {
         }
     }
     Section(t("תבניות")) {
-        SettingsRow(null, t("מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), Tags.SETTINGS_TEMPLATES, actions.onTemplates)
+        SettingsRow(null, t("עיצוב, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), Tags.SETTINGS_TEMPLATES, actions.onTemplates)
     }
     Section(t("אודות ONIT")) {
-        Note(t("אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה"))
         Column {
             SettingsRow(t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), Tags.LICENCES_SETTINGS, actions.onLicences)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

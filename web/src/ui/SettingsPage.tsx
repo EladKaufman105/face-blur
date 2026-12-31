@@ -10,8 +10,8 @@ import { RememberedChoicesRow } from './RememberedChoices'
 import { ModelsRow } from './Models'
 import { BETA } from '../lib/channel'
 import { BetaAboutRows, ImportFromRelease } from './Beta'
-import { installed } from '../lib/share'
 import './home-en'
+import { fitSeg } from './controls'
 
 declare const __BUILD__: string
 
@@ -48,13 +48,13 @@ export function Settings({ onClose }: { onClose: () => void }) {
           <section class="set-sec" aria-labelledby="set-general">
             <h3 class="set-h" id="set-general">{t('כללי')}</h3>
             <h4 class="caption">{t('שפה')}</h4>
-            <div class="seg lang-seg" role="radiogroup" aria-label={t('שפה')}>
+            <div ref={fitSeg} class="seg lang-seg" role="radiogroup" aria-label={t('שפה')}>
               {(Object.keys(LANGS) as Lang[]).map((l) => (
                 <button class={lang.value === l ? 'on' : ''} role="radio" aria-checked={lang.value === l} lang={l} onClick={() => setLang(l)}>{LANGS[l].name}</button>
               ))}
             </div>
             <h4 class="caption">{t('מצב תצוגה')}</h4>
-            <div class="seg theme-seg" role="radiogroup" aria-label={t('מצב תצוגה')}>
+            <div ref={fitSeg} class="seg theme-seg" role="radiogroup" aria-label={t('מצב תצוגה')}>
               {themes.map(([v, label]) => (
                 <button class={theme.value === v ? 'on' : ''} role="radio" aria-checked={theme.value === v} onClick={() => setTheme(v)}>{label}</button>
               ))}
@@ -80,7 +80,6 @@ export function Settings({ onClose }: { onClose: () => void }) {
           </section>
           <section class="set-sec" aria-labelledby="set-about">
             <h3 class="set-h" id="set-about">{t('אודות ONIT')}</h3>
-            {(installed() || matchMedia('(pointer: coarse)').matches) && <p class="small muted share-hint">{installed() ? t('אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה') : t('אחרי הוספת האתר למסך הבית אפשר לשתף אליו סרטונים ישירות מהגלריה.')}</p>}
             <div class="set-list">
               {BETA && <BetaAboutRows />}
               <button class="settings-row licences-row" onClick={() => { import('./Licences').then((m) => setLicences(() => m.Licences)) }}>

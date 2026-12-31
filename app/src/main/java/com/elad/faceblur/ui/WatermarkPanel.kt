@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -148,11 +147,9 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
 
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Caption(t("גודל"))
-                ValueSlider(w.size, 0.5f..3f) { change(w.copy(size = it)) }
-                Caption(t("שקיפות"))
-                // Shown as opacity: 100% is fully visible.
-                ValueSlider(w.opacity, 0.15f..1f) { change(w.copy(opacity = it)) }
+                ValueSlider(t("גודל"), w.size, 0.5f..3f) { change(w.copy(size = it)) }
+                // Shown as transparency (100% would be fully see-through); kept as opacity, never under 15% of it.
+                ValueSlider(t("שקיפות"), 1f - w.opacity, 0f..0.85f) { change(w.copy(opacity = (1f - it).coerceIn(0.15f, 1f))) }
             }
             Spacer(Modifier.width(14.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -162,7 +159,7 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
         }
 
         if (kind == 1) {
-            Caption(t("פונט"))
+            Caption(t("גופן"))
             FontRow(w.font) { change(w.copy(font = it, weight = 0)) }
             FontAxes(w.font, w.weight, w.round) { wt, r -> change(w.copy(weight = wt, round = r)) }
             Caption(t("צבע"))
@@ -181,25 +178,17 @@ fun WatermarkControls(w: Watermark, ownLogo: java.io.File? = null, onChange: (Wa
     }
 }
 
-/** A slider that reports when let go (the watermark is redrawn per change), with its value in %. */
+/** An [AmountRow] in % that reports when let go (the watermark is redrawn per change). */
 @Composable
-private fun ValueSlider(value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit) {
+private fun ValueSlider(name: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Slider(v, { v = it }, Modifier.weight(1f), valueRange = range, onValueChangeFinished = { onDone(v) })
-        Text(
-            ltr("${(v * 100).roundToInt()}%"),
-            style = MaterialTheme.typography.labelMedium.tnum(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(44.dp).padding(start = 6.dp),
-        )
-    }
+    AmountRow(name, ltr("${(v * 100).roundToInt()}%"), v, range, { v = it }, onDone = { onDone(v) })
 }
 
 /** 3x3 spots on a little frame; left and right as on the video, whatever the UI language. */
 @Composable
 private fun PositionGrid(selected: WatermarkPosition, onPick: (WatermarkPosition) -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.colorScheme.onSurface
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(
             Modifier
@@ -246,7 +235,7 @@ private fun FontRow(selected: SubFont, onPick: (SubFont) -> Unit) {
                 Modifier
                     .width(84.dp)
                     .clip(shape)
-                    .border(if (sel) 2.5.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .border(if (sel) 2.5.dp else 1.dp, if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, shape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable { onPick(f) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
