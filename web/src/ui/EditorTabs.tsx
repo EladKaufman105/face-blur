@@ -175,13 +175,24 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
  * Translating the subtitles on the device (the browser's own translator), and what the video
  * shows: the text, the translation or both.
  */
+/** The language most of the translations are in, of those offered and never [from]; null: there is none. */
+function translationLang(cues: Cue[], from: string): string | null {
+  const n = new Map<string, number>()
+  for (const c of cues) {
+    const lang = c.tr?.trim() ? guessLang(c.tr) : null
+    if (lang && lang !== from && LANG_NAMES.some(([code]) => code === lang)) n.set(lang, (n.get(lang) ?? 0) + 1)
+  }
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
 function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onBusy, onAttention }: { cues: Cue[]; words: Word[]; bleeped: Set<number>; maskOn: boolean; onCues: (c: Cue[], step?: boolean) => void; show: SubShow; onShow: (s: SubShow) => void; onBusy?: (b: boolean) => void; onAttention?: () => void }) {
   const latest = useRef(cues)
   latest.current = cues
   const from = guessLang(cues.map((c) => c.text).join(' '))
-  // What the person picked, last time or now; nothing is picked for them, and the spoken language isn't offered.
+  // What the person picked, last time or now; the spoken language isn't offered. With none picked yet, a video that has
+  // translations goes on in their language (as the app); shown, not remembered.
   const [picked, setPicked] = useState(savedTarget)
-  const to = picked !== from ? picked : null
+  const to = picked === null ? translationLang(cues, from) : picked !== from ? picked : null
   const setTo = (code: string) => { setPicked(code); saveTarget(code) }
   const [run, setRun] = useState<{ stage: 'download' | 'translate'; p: number } | null>(null)
   useTask('translate', run ? { kind: 'translate', label: run.stage === 'download' ? t('מוריד את חבילת השפה…') : t('מתרגם…'), progress: run.p } : null)
@@ -216,7 +227,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
     }
   }
   return (
-    <section class="card translate">
+    <section class="card panel-card translate">
       {!translatableFrom(from) ? (
         <p class="small muted translate-unsupported" style="margin:0">{t('אין תרגום מפרסית. אפשר לכתוב את התרגום כאן ביד.')}</p>
       ) : !canTranslate() ? (
@@ -798,11 +809,13 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
           <h3 class="section-title">{t('כתוביות')}</h3>
           {!busy && (
             <>
-              <p class="small muted" style="margin:0 0 8px">{t('שפת הדיבור')}</p>
-              <div class="chips scroll-row lang-chips">
-                {LANGUAGES.map(([code, label]) => (
-                  <button class={'chip' + (lang === code ? ' on' : '')} aria-pressed={!!(lang === code)} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
-                ))}
+              <div class="panel-card speech-lang">
+                <p class="small muted" style="margin:0">{t('שפת הדיבור')}</p>
+                <div class="chips scroll-row lang-chips">
+                  {LANGUAGES.map(([code, label]) => (
+                    <button class={'chip' + (lang === code ? ' on' : '')} aria-pressed={!!(lang === code)} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
+                  ))}
+                </div>
               </div>
               {bleeped.size > 0 && (
                 <div style="margin:12px 0 0;display:grid;gap:8px">

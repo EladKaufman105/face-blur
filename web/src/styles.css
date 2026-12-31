@@ -561,7 +561,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .word.sel { outline: 2px solid var(--text); outline-offset: 1px; }
 .line-ed-head .btn { min-height: 44px; }
 /* A card has the tone of a tonal button: without a fill and an outline of its own only its words would show, and nothing would look pressable (the app's buttons on a card). */
-:is(.clip, .cue-props, .hebrew-offer) :is(.btn.tonal, .line-back, .time-btn) { background: var(--outline-soft); box-shadow: inset 0 0 0 1px var(--outline); }
+:is(.clip, .cue-props, .hebrew-offer, .panel-card) :is(.btn.tonal, .line-back, .time-btn) { background: var(--outline-soft); box-shadow: inset 0 0 0 1px var(--outline); }
 .line-ed-head .line-back { text-decoration: none; }
 .line-ed-head .time-btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; min-width: 44px; padding-inline: var(--space-2); }
 /* The open line: its two texts in one box, then the words, then one bar of actions. */
@@ -662,6 +662,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 @media (prefers-reduced-motion: reduce) { .split-set > summary::after { transition: none; } }
 .split-body { display: grid; gap: var(--space-3); padding: 0 12px 12px; }
 .list-tools .btn { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* The pair over the lines as in the app: outlined, its icons in the group's color; so are the folds' icons. */
+.list-tools .btn { background: var(--outline-soft); box-shadow: inset 0 0 0 1px var(--outline); }
+.list-tools .btn > svg, .list-folds > .split-set > summary > svg, .list-folds > .bleep-set:not(.has) > summary > svg { color: var(--c-subs); }
 .list-tools .btn.on { box-shadow: inset 0 0 0 2px var(--text); }
 .translate .translate-go { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .orphan-words { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2345,3 +2348,13 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .opts > * + .opt, .tpl-list > * + .tpl-opt, .qlist > * + .chip.qopt { border-top: 1px solid var(--outline-soft); }
 :is(.opts .opt, .tpl-list .tpl-opt, .qlist .chip.qopt):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .qlist .qwarn { padding: 0 12px 10px; }
+
+/* A block of the subtitles' Create tab as one card, also inside a panel, where a plain .card loses its look (as the app's PanelCard). */
+.panel-card, .panel-body .card.panel-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-card); }
+.panel-card > * { min-width: 0; }
+.panel-card .section-title { margin: 0; }
+/* Rows of actions inside it are part of the card: a line above, no card of their own. */
+.panel-card > .p-actions { margin: 0 -12px -10px; border-radius: 0; background: transparent; border-top: 1px solid var(--outline-soft); }
+.panel-card:has(> .p-actions:only-child) > .p-actions { margin-top: -10px; border-top: 0; }
+.editor.tsheet .panel-body .subs-start .speech-lang { margin-bottom: 8px; }
+.editor.tsheet .subs-start .speech-lang > p.small { margin: 0; }

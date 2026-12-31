@@ -47,7 +47,7 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
     w.postMessage(req)
   }
   return (
-    <section class="card speakers">
+    <section class="card panel-card speakers">
       <h3 class="section-title">{t('זיהוי דוברים')}</h3>
       <p class="small muted" style="margin:0">{found.size > 1 ? t('נמצאו %d דוברים. הקש על הנקודה ליד כתובית כדי להחליף דובר.', found.size) : t('כל דובר בצבע משלו, גם ברשימת הכתוביות')}</p>
       {run !== null ? (
