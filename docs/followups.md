@@ -1004,8 +1004,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Shorter export sheet
 
-- The export sheet, its faces line and the name "Balanced" are not in the iOS app yet. [ios] — port them; the faces line must never count more as blurred than the web's.
-- After a split and then a trim of one half, the app's faces line counts both halves visible where the web counts one (safe, but not the same). [app] (`edit/EditModel.kt`, `exportFaces`) — keep where each half was split.
+- The export sheet, its faces line and the name "Balanced" are not in the iOS app yet. [ios] — port them; the faces line says only whether the blur is on, as the app's and the web's.
 - The frame's shape changed in Picture does not reset a chosen smaller resolution, as the sheet's own shape chips did: the chips show "source" and the size stored is ignored when the frame has none that big. [app] [web] — reset it where the shape is chosen.
-- In a right-to-left language the web's fold chevrons point sideways, not down and up (every `.more` fold). [web] (`styles.css`) — turn the chevron for `dir=rtl`.
 

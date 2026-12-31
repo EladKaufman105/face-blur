@@ -63,7 +63,7 @@ case "${1:?shard}" in
     node tests/fusion.cjs   # 1
     # Holes in the blur: a face lost for a moment is bridged, never over a hard cut, out through the edge or into another face; the suspected holes the notice tells; a stage's lights are not a cut (the app's HolesTest and iOS read the same vectors; pure, no browser).
     node tests/holes.cjs   # 1
-    # The export sheet's line about the faces: never more blurred than the video shows (turned off, partly, cut short, split, cut out, by hand; the app's ExportFacesTest; pure, no browser).
+    # The export sheet's line about the faces: on how many the blur is on and off (partly off counts as off, cut out, by hand; the app's ExportFacesTest; pure, no browser).
     node tests/exportfaces.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
     node tests/hybrid.cjs   # 1

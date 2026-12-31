@@ -180,12 +180,21 @@ class ExportSheetFitTest {
             }
         }
         val line = { rule.onNodeWithTag(Tags.EXPORT_FACES) }
-        line().assertIsDisplayed().assertTextContains(tn(5, "פנים אחת מטושטשת", "%d פנים מטושטשות"))
+        line().assertIsDisplayed().assertTextContains(tn(5, "טשטוש פעיל על פנים אחת", "טשטוש פעיל על %d פנים"))
         line().performClick()
         assertEquals(1, opened)
         faces = ExportFaces(4, 1)
         rule.waitForIdle()
-        line().assertTextContains(tn(4, "פנים אחת מטושטשת", "%d פנים מטושטשות") + " · " + tn(1, "1 גלויה", "%d גלויות"))
+        val on = tn(4, "טשטוש פעיל על פנים אחת", "טשטוש פעיל על %d פנים")
+        line().assertTextContains(on + " · " + t("כבוי על %d").format(1))
+        faces = ExportFaces(4, 1, holes = 2)
+        rule.waitForIdle()
+        line().assertTextContains(on + " · " + t("כבוי על %d").format(1) + " · " + tn(2, "מקום אחד לבדיקה", "%d מקומות לבדיקה"))
+        faces = ExportFaces(0, 1, holes = 1)
+        rule.waitForIdle()
+        line().assertTextContains(tn(1, "טשטוש כבוי על פנים אחת", "טשטוש כבוי על %d פנים") + " · " + tn(1, "מקום אחד לבדיקה", "%d מקומות לבדיקה"))
+        faces = ExportFaces(4, 1)
+        rule.waitForIdle()
         val row = line().getBoundsInRoot()
         assertTrue("the row is ${row.bottom - row.top} tall", row.bottom - row.top >= 48.dp)
         assertTrue("the line is above the button", row.bottom <= rule.onNodeWithTag(Tags.EXPORT_GO).getBoundsInRoot().top)

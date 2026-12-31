@@ -80,8 +80,8 @@ class ExportSheetShotsTest {
     }
 
     @Test fun hebrew() = shot("a-he")
-    @Test fun hebrewLarge() = shot("b-he-2x", font = 2f, faces = ExportFaces(4, 1))
-    @Test fun russian() = shot("c-ru", Lang.RU, faces = ExportFaces(4, 1))
+    @Test fun hebrewLarge() = shot("b-he-2x", font = 2f, faces = ExportFaces(4, 1, holes = 2))
+    @Test fun russian() = shot("c-ru", Lang.RU, faces = ExportFaces(4, 1, holes = 2))
     @Test fun light() = shot("d-he-light", light = true, faces = ExportFaces(4, 1))
     @Test fun foldOpen() = shot("e-he-fold", open = true)
     @Test fun mp3() = shot("f-he-mp3", audio = true)

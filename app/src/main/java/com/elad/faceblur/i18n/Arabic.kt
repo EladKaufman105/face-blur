@@ -118,10 +118,13 @@ internal val Arabic: Map<String, String> = mapOf(
     "נשמר בגלריה" to "حُفظ في المعرض",
     "פנים אחת" to "وجه واحد",
     "%d פנים" to "عدد الوجوه: %d",
-    "פנים אחת מטושטשת" to "وجه واحد مموّه",
-    "%d פנים מטושטשות" to "الوجوه المموّهة: %d",
-    "1 גלויה" to "وجه واحد ظاهر",
-    "%d גלויות" to "الوجوه الظاهرة: %d",
+    "טשטוש פעיל על פנים אחת" to "التمويه مفعّل على وجه واحد",
+    "טשטוש פעיל על %d פנים" to "التمويه مفعّل على الوجوه: %d",
+    "כבוי על %d" to "متوقف على %d",
+    "טשטוש כבוי על פנים אחת" to "التمويه متوقف على وجه واحد",
+    "טשטוש כבוי על %d פנים" to "التمويه متوقف على الوجوه: %d",
+    "מקום אחד לבדיקה" to "موضع واحد للمراجعة",
+    "%d מקומות לבדיקה" to "مواضع للمراجعة: %d",
     "כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד." to "يُنصح بمشاهدة الفيديو قبل نشره: قد يفوّت الكشف التلقائي وجوهًا ملتفتة أو محجوبة أو صغيرة جدًا.",
     "שתף" to "مشاركة",
     "פתח" to "فتح",
@@ -1350,8 +1353,8 @@ internal val Arabic: Map<String, String> = mapOf(
 
 /** Counts whose words change with the number, keyed by the Hebrew text given to [tn] as "many". */
 internal val ArabicPlurals: Map<String, Map<Plural, String>> = mapOf(
-    "%d פנים מטושטשות" to mapOf(Plural.TWO to "وجهان مموّهان", Plural.FEW to "%d وجوه مموّهة", Plural.MANY to "%d وجهًا مموّهًا", Plural.OTHER to "%d وجه مموّه"),
-    "%d גלויות" to mapOf(Plural.TWO to "وجهان ظاهران", Plural.FEW to "%d وجوه ظاهرة", Plural.MANY to "%d وجهًا ظاهرًا", Plural.OTHER to "%d وجه ظاهر"),
+    "טשטוש פעיל על %d פנים" to mapOf(Plural.TWO to "التمويه مفعّل على وجهين", Plural.FEW to "التمويه مفعّل على %d وجوه", Plural.MANY to "التمويه مفعّل على %d وجهًا", Plural.OTHER to "التمويه مفعّل على %d وجه"),
+    "טשטוש כבוי על %d פנים" to mapOf(Plural.TWO to "التمويه متوقف على وجهين", Plural.FEW to "التمويه متوقف على %d وجوه", Plural.MANY to "التمويه متوقف على %d وجهًا", Plural.OTHER to "التمويه متوقف على %d وجه"),
     "%d סרטונים" to mapOf(Plural.TWO to "فيديوهان", Plural.FEW to "%d فيديوهات", Plural.MANY to "%d فيديو", Plural.OTHER to "%d فيديو"),
     "%d סרטונים נשמרו" to mapOf(Plural.TWO to "حُفظ فيديوهان", Plural.FEW to "حُفظت %d فيديوهات", Plural.MANY to "حُفظ %d فيديو", Plural.OTHER to "حُفظ %d فيديو"),
     "העיבוד הופסק. %d סרטונים נשמרו." to mapOf(Plural.TWO to "توقفت المعالجة. حُفظ فيديوهان.", Plural.FEW to "توقفت المعالجة. حُفظت %d فيديوهات.", Plural.MANY to "توقفت المعالجة. حُفظ %d فيديو.", Plural.OTHER to "توقفت المعالجة. حُفظ %d فيديو."),

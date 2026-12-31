@@ -1605,7 +1605,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 /* A collapsed section ("more"): a 56 px row with its name, its current value and a chevron; the rest opens under it. */
 .more > summary { list-style: none; min-height: 56px; display: flex; align-items: center; gap: var(--space-3); cursor: pointer; font: var(--text-heading); }
 .more > summary::-webkit-details-marker { display: none; }
-.more > summary::after { content: ''; width: 10px; height: 10px; flex: none; border-inline-end: 1.75px solid var(--text-2); border-bottom: 1.75px solid var(--text-2); transform: rotate(45deg); margin-inline-end: 4px; transition: transform var(--motion-state) var(--ease); }
+.more > summary::after { content: ''; width: 10px; height: 10px; flex: none; /* (The right border in both directions: the chevron points down, and up when open, in Hebrew too.) */ border-right: 1.75px solid var(--text-2); border-bottom: 1.75px solid var(--text-2); transform: rotate(45deg); margin-inline-end: 4px; transition: transform var(--motion-state) var(--ease); }
 .more[open] > summary::after { transform: rotate(-135deg); }
 .more > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: var(--radius-control); }
 .more-title { flex: 1; }

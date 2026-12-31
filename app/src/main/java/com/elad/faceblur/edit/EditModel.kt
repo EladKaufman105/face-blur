@@ -2351,27 +2351,20 @@ class EditModel(
     val peopleOn get() = people().count { it.allOn }
 
     /**
-     * The export sheet's line: the faces list's [people] (the same ones, so a blur added by hand is one of its own), split into those
-     * blurred in the exported video and those visible in it. It may say visible for one that is blurred, never the other way round:
-     * a person is blurred only with every stretch on and every frame it was seen in (its path), outside the parts cut out, covered;
-     * a blur's start or end cut short leaves it visible. A person with a stretch off is visible, cut out or not. One with every frame
-     * of its blurs cut out is not in the video, and is not counted.
+     * The export sheet's line: the faces list's [people] (the same ones, so a blur added by hand is one of its own), by whether the blur
+     * is on. It says nothing of how much of a face the blur covers: a person is "on" with every stretch of theirs that is in the exported
+     * video on, "off" with any of those off. A stretch wholly cut out of the video doesn't count, nor a person with no other.
      */
     fun exportFaces(cut: CutMap = cutMap()): ExportFaces {
-        var blurred = 0
-        var visible = 0
-        fun kept(i: Int) = i in times.indices && !cut.isCut(times[i])
-        // Another blur of the same path there, shown or turned off on that frame: the other half of a split, which answers for it (turned
-        // off, it is counted visible itself).
-        fun othersSide(own: EditTrack, i: Int, b: Box) =
-            tracks.any { o -> o !== own && i in o.start..o.end && o.path[i]?.let { it.cx == b.cx && it.cy == b.cy && it.w == b.w && it.h == b.h } == true }
+        fun inVideo(t: EditTrack) = (t.start..t.end).any { it in times.indices && !cut.isCut(times[it]) }
+        var on = 0
+        var off = 0
         for (p in people()) {
-            when {
-                !p.allOn || p.tracks.any { t -> t.path.any { (i, b) -> kept(i) && i !in t.start..t.end && !othersSide(t, i, b) } } -> visible++
-                p.tracks.any { t -> (t.start..t.end).any { kept(it) && boxAt(t, it) != null } } -> blurred++
-            }
+            val there = p.tracks.filter(::inVideo)
+            if (there.isEmpty()) continue
+            if (there.any { it.off }) off++ else on++
         }
-        return ExportFaces(blurred, visible)
+        return ExportFaces(on, off)
     }
 
     private fun sameTime(a: List<EditTrack>, b: List<EditTrack>) = a.any { x -> b.any { y -> !(x.end < y.start || y.end < x.start) } }

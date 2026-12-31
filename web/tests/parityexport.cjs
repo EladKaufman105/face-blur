@@ -57,16 +57,19 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     // 1b. The line about the faces above the button: the faces list's own count; a tap closes the sheet and opens that list.
     const people = await p.locator('.face').count()
     const line = async () => { await sheet(p); const s = (await p.textContent('.export-faces')).trim(); return s }
-    const all = people === 1 ? 'פנים אחת מטושטשת' : `${people} פנים מטושטשות`
-    check((await line()) === all, `all blurred: ${all}`)
-    check((await p.locator('.export-faces strong').count()) === 0, 'nothing bold when all are blurred')
+    const onFor = (n) => (n === 1 ? 'טשטוש פעיל על פנים אחת' : `טשטוש פעיל על ${n} פנים`)
+    const all = onFor(people)
+    // (Suspected holes not gone to or closed add their own bold part, after.)
+    const holes = / · (מקום אחד|\d+ מקומות) לבדיקה$/
+    check((await line()).replace(holes, '') === all, `all on: ${all}`)
+    check(!(await p.locator('.export-faces strong').allTextContents()).some((s) => s.includes('כבוי')), 'nothing about off when all are on')
     check(await p.$eval('.export-faces', (e) => e.getBoundingClientRect().height >= 48 && e.nextElementSibling.classList.contains('export-go')), 'a 48 px row right above the button')
     await closeSheet(p)
     await p.click('.face >> nth=0')
     await p.click('.tabs button[data-g=edit]')
-    const some = await line()
-    check(some === `${people - 1 === 1 ? 'פנים אחת מטושטשת' : `${people - 1} פנים מטושטשות`} · 1 גלויה`, `one off: ${some}`)
-    check((await p.textContent('.export-faces strong')).trim() === '1 גלויה', 'the visible part is bold')
+    const some = (await line()).replace(holes, '')
+    check(some === `${onFor(people - 1)} · כבוי על 1`, `one off: ${some}`)
+    check((await p.textContent('.export-faces strong >> nth=0')).trim() === 'כבוי על 1', 'the off part is bold')
     await p.screenshot({ path: `${out}/1_faces.png` })
     await p.click('.export-more > summary')
     await p.click('.export-mp3')

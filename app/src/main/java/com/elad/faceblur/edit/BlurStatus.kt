@@ -9,6 +9,18 @@ import kotlin.math.roundToInt
  * as protected where faces were not searched, and face blur that was asked for never turns into "off" by itself.
  */
 
+/** The faces in the exported video, as the export sheet says them (see [EditModel.exportFaces]); [holes]: places still to check. */
+data class ExportFaces(val on: Int, val off: Int, val holes: Int = 0)
+
+/**
+ * [faces] where the export sheet says them, with the suspected holes the strip still says ([BlurFacts.holes]): not before a search
+ * finished or while one runs, not where one of its two warnings about no blur says it ([BlurFacts.warnNoBlur],
+ * [BlurFacts.warnUnsearched]), and not where nothing is counted.
+ */
+fun shownFaces(facts: BlurFacts, faces: () -> ExportFaces): ExportFaces? =
+    if (!facts.searched || facts.detecting != null || facts.warnNoBlur || facts.warnUnsearched) null
+    else faces().takeIf { it.on + it.off > 0 }?.copy(holes = facts.holes)
+
 /**
  * @param searched faces were looked for in this state of the edits (undoing the first detection takes it back).
  * @param wanted face blur was turned on and not turned off on purpose (never in the undo history).
@@ -23,17 +35,6 @@ import kotlin.math.roundToInt
  * @param checkDone the notice of a lighter detection was closed; a new detection takes it back.
  * @param okDone the "protected" line was thrown away; a new detection takes it back. It changes no state: only that one line is not shown.
  */
-/** The faces in the exported video, as the export sheet says them (see [EditModel.exportFaces]). */
-data class ExportFaces(val blurred: Int, val visible: Int)
-
-/**
- * [faces] where the export sheet says them: not before a search finished or while one runs, not where one of its two warnings about
- * no blur says it ([BlurFacts.warnNoBlur], [BlurFacts.warnUnsearched]), and not where nothing is counted.
- */
-fun shownFaces(facts: BlurFacts, faces: () -> ExportFaces): ExportFaces? =
-    if (!facts.searched || facts.detecting != null || facts.warnNoBlur || facts.warnUnsearched) null
-    else faces().takeIf { it.blurred + it.visible > 0 }
-
 data class BlurFacts(
     val searched: Boolean,
     val wanted: Boolean,

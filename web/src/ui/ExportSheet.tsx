@@ -47,7 +47,7 @@ type Props = {
   bleepShown?: boolean
   onOpenBleeps?: () => void
   /** The faces in the exported video (lib/exportfaces.ts) and the way to their list; undefined: no line about them. */
-  faces?: ExportFaces
+  faces?: ExportFaces & { holes: number }
   onOpenFaces?: () => void
   /** Subtitles that may show a bleeped word (its text was edited): exporting asks first. */
   maskWarn?: number
@@ -64,6 +64,24 @@ export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המק
 /** What a quality does, said in the template editor (no video, so no numbers). As the app's `QualityNote`. */
 export function QualityNote({ quality, scaled = false }: { quality: ExportQuality; scaled?: boolean }) {
   return <p class="small muted quality-note" style="margin:0">{qualityNoteText(t, quality, scaled)}</p>
+}
+
+/** On how many faces the blur is on, on how many off and how many places are to check: whether it is on, never that a face is covered. */
+function FacesRow({ faces, onClick }: { faces: ExportFaces & { holes: number }; onClick?: () => void }) {
+  // With every face partly off there is no "on" to say: what is off comes first.
+  const on = faces.on === 0 ? null : faces.on === 1 ? t('טשטוש פעיל על פנים אחת') : t('טשטוש פעיל על %d פנים', faces.on)
+  const off = faces.off === 0 ? null : on ? t('כבוי על %d', faces.off) : faces.off === 1 ? t('טשטוש כבוי על פנים אחת') : t('טשטוש כבוי על %d פנים', faces.off)
+  const holes = faces.holes === 0 ? null : faces.holes === 1 ? t('מקום אחד לבדיקה') : t('%d מקומות לבדיקה', faces.holes)
+  return (
+    <button class="export-faces" onClick={onClick}>
+      <FaceIcon size={20} />
+      <span class="grow">
+        {on}
+        {[off, holes].filter(Boolean).map((part, k) => <>{(on || k > 0) && ' · '}<strong>{part}</strong></>)}
+      </span>
+      <span class="flip"><ChevronRightIcon size={20} /></span>
+    </button>
+  )
 }
 
 /**
@@ -227,17 +245,8 @@ export function ExportSheet(p: Props) {
           {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
           {p.unsearched && !p.noBlur && o.format !== 'mp3' && <p class="small unsearched-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.')}</p>}
           {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <WarnBox cls={'small export-detect-note detect-' + k}>{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</WarnBox>)}
-          {/* Neutral, under the warnings: it says what was found, and replaces none of them. */}
-          {p.faces && !p.noBlur && !p.unsearched && o.format !== 'mp3' && (
-            <button class="export-faces" onClick={p.onOpenFaces}>
-              <FaceIcon size={20} />
-              <span class="grow">
-                {p.faces.blurred === 1 ? t('פנים אחת מטושטשת') : t('%d פנים מטושטשות', p.faces.blurred)}
-                {p.faces.visible > 0 && <> · <strong>{p.faces.visible === 1 ? t('1 גלויה') : t('%d גלויות', p.faces.visible)}</strong></>}
-              </span>
-              <span class="flip"><ChevronRightIcon size={20} /></span>
-            </button>
-          )}
+          {/* Neutral, under the warnings: it says what is on, and replaces none of them. */}
+          {p.faces && !p.noBlur && !p.unsearched && o.format !== 'mp3' && <FacesRow faces={p.faces} onClick={p.onOpenFaces} />}
           <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {mp3 ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
       </div>

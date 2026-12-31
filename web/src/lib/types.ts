@@ -32,8 +32,6 @@ export interface Track {
   scale?: number
   /** An automatic blur the user changed (its start or end, a split, moved or followed again): "Run detection again" with Replace keeps it (lib/rerun.ts). */
   edited?: boolean
-  /** The first and last frame the face was seen in, kept when a blur is first edited by hand (lib/tracks.ts `seenRange`): a start or an end cut short leaves frames of it uncovered. */
-  seen?: [number, number]
   /** The person this face is: tracks with the same value are one person seen in several stretches (lib/reid.ts). Unset: its own person. Only a label: it never changes the frames a blur covers. */
   person?: number
   /**

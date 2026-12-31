@@ -52,6 +52,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import com.elad.faceblur.pipeline.ExportCodec
 import com.elad.faceblur.pipeline.Watermark
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -325,7 +326,11 @@ fun ExportSheetBody(
         val room = constraints.maxHeight
         // The footer's own height, measured where it is: it is the same pinned and in the scroll (the same width), so this does not flip back and forth.
         var footerPx by remember { mutableIntStateOf(0) }
-        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx > room * FOOTER_SHARE
+        // The faces line is left out of that measure: it is no warning, and must not unpin the ones that are.
+        var facesPx by remember { mutableIntStateOf(0) }
+        val shownFaces = faces?.takeIf { !noBlur && !unsearched && !audioOnly }
+        val extraPx = if (shownFaces != null) facesPx + with(LocalDensity.current) { Space.S.roundToPx() } else 0
+        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx - extraPx > room * FOOTER_SHARE
         val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
             if (!audioOnly) {
@@ -384,7 +389,7 @@ fun ExportSheetBody(
                 if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // Neutral, under the warnings: it says what was found, and replaces none of them.
-                if (faces != null && !noBlur && !unsearched && !audioOnly) ExportFacesRow(faces, onOpenFaces)
+                if (shownFaces != null) ExportFacesRow(shownFaces, onOpenFaces, Modifier.onSizeChanged { facesPx = it.height })
                 // The one place the video leaves the editor: the brand's main button.
                 PanelPrimary(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
             }
@@ -417,23 +422,32 @@ fun ExportSheetBody(
     }
 }
 
-/** How many faces are blurred and how many visible, one row that opens the faces list. */
+/**
+ * On how many faces the blur is on, on how many off (bold), and how many places are still to check (bold): one row that opens the
+ * faces list. It says whether the blur is on, never that a face is covered.
+ */
 @Composable
-private fun ExportFacesRow(faces: ExportFaces, onClick: () -> Unit) {
-    val blurred = tn(faces.blurred, "פנים אחת מטושטשת", "%d פנים מטושטשות")
-    val visible = if (faces.visible > 0) tn(faces.visible, "1 גלויה", "%d גלויות") else null
+private fun ExportFacesRow(faces: ExportFaces, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // With every face partly off there is no "on" to say: what is off comes first.
+    val on = if (faces.on > 0) tn(faces.on, "טשטוש פעיל על פנים אחת", "טשטוש פעיל על %d פנים") else null
+    val off = when {
+        faces.off == 0 -> null
+        on != null -> t("כבוי על %d").format(faces.off)
+        else -> tn(faces.off, "טשטוש כבוי על פנים אחת", "טשטוש כבוי על %d פנים")
+    }
+    val holes = if (faces.holes > 0) tn(faces.holes, "מקום אחד לבדיקה", "%d מקומות לבדיקה") else null
     Row(
-        Modifier.fillMaxWidth().heightIn(min = MinTouch).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).testTag(Tags.EXPORT_FACES),
+        modifier.fillMaxWidth().heightIn(min = MinTouch).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).testTag(Tags.EXPORT_FACES),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(AppIcons.Face, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(Space.S))
         Text(
             buildAnnotatedString {
-                append(blurred)
-                if (visible != null) {
-                    append(" · ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(visible) }
+                on?.let { append(it) }
+                for (part in listOfNotNull(off, holes)) {
+                    if (length > 0) append(" · ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part) }
                 }
             },
             style = MaterialTheme.typography.bodyMedium,

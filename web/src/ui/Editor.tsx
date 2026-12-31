@@ -2131,7 +2131,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const unsearched = !analyzed && rerunProgress === null && (unfinished || tracks.length > 0)
   // The export sheet's line about the faces: not before a search finished or while one runs, not where one of its two warnings about no blur says it, not for nothing.
   const faceCount = exportOpen && analyzed && rerunProgress === null && enabled.length > 0 ? exportFaces(people, off, an.times, cutMap) : null
-  const exportFaceCount = faceCount && faceCount.blurred + faceCount.visible > 0 ? faceCount : undefined
+  // (With the places the strip still says are to check.)
+  const exportFaceCount = faceCount && faceCount.on + faceCount.off > 0 ? { ...faceCount, holes: openHoles.length } : undefined
   /** Turn blur on: the faces are looked for, in the background, with the detection chosen in the Faces panel (normal by default). */
   const startDetect = () => { if (following) return; void startRerun(detectChoice, 'add') }
   useWakeLock(rerunProgress !== null)
