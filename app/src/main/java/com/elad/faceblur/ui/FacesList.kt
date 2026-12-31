@@ -187,7 +187,7 @@ private fun FacesCards(ctrl: EditorController, addBlur: (@Composable () -> Unit)
     val identity = downloads.store.statuses[PackId.IDENTITY]
     val needsModel = grouping && !ctrl.identityReady
     val offer = needsModel && identity != null && identity.job == null &&
-        (identity.installed == Installed.NOT_INSTALLED || identity.installed == Installed.NEEDS_UPDATE)
+        (identity.installed == Installed.MISSING || identity.installed == Installed.NEEDS_UPDATE)
     if (needsModel) {
         if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
         // Not this menu's main job: the tonal button.
