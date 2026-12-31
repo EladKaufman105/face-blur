@@ -1013,3 +1013,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - One blur whose frame throws (not just missing) ends the pass, so the blurs after it get no picture either: catch per blur, and log the blurs still missing after the last try. [app] (`FaceThumbs.load`)
 - When the set of blurs changes, all pictures are read again and the first pass replaces those already shown: keep the old ones until there are new. [app] (`FacesList.kt`)
 - The wait between the tries is a `Thread.sleep` (up to 1.6 s on an IO thread after the list was left): a suspending `delay` would end at once, with tests for leaving during the wait. [app] (`FaceThumbs.withRetries`)
+
+## The web's computer layout (#220)
+
+- A screen reader and the Tab key meet the video, the transport and the timeline before the panel also where the panel stands above the timeline (a tall video), as on a tablet: the timeline and the panel are in different boxes, and `reading-flow` does not reorder between them. [web] (`Editor.tsx`)
+- At 1366 x 650 with the reduced-detection notice and recognized words, a long subtitle's open line (two rows of word chips) leaves fewer than two more lines in view. [web] (`styles.css`)

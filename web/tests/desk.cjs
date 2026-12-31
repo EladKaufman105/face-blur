@@ -55,7 +55,7 @@ const GROUPS = Object.keys(TOOLS)
               tl: shown('.tl').every(inView) && shown('.tl').length === 1,
               exp: shown('.export-bar .btn.primary').every(inView) && shown('.export-bar .btn.primary').length === 1,
               status: shown('.status-strip, .dn-card').filter((e) => !inView(e)).map((e) => e.className),
-              cols: new Set(shown('.side .panel-body .sec[role=region]').map((e) => Math.round(e.getBoundingClientRect().left))).size || 1,
+              cols: new Set(shown('.side .panel-body .tool-col[role=region]').map((e) => Math.round(e.getBoundingClientRect().left))).size || 1,
               wideControls: shown('.side :is(button, .chips, .segmented, input, textarea, select, .p-row), .export-bar .btn').map((e) => [e.className, Math.round(e.getBoundingClientRect().width)]).filter(([, x]) => x > 462),
             }
           })
@@ -83,11 +83,11 @@ const GROUPS = Object.keys(TOOLS)
         // A subtitle tapped on the timeline: its line opens in the text column, and the columns stay.
         await F.openTab(p, 'subs')
         await p.locator('.tl-cue').first().click()
-        await p.waitForSelector('.sec[data-sec=list] .clip.open .line-input')
+        await p.waitForSelector('.tool-col[data-sec=list] .clip.open .line-input')
         await p.waitForTimeout(600)
         const t = await p.evaluate(() => {
-          const col = document.querySelector('.sec[data-sec=list]'), c = col.getBoundingClientRect(), o = col.querySelector('.clip.open').getBoundingClientRect()
-          return { regions: document.querySelectorAll('.side .sec[role=region]').length, side: !!document.querySelector('.cue-side'), top: o.top - c.top, value: col.querySelector('.line-input').value,
+          const col = document.querySelector('.tool-col[data-sec=list]'), c = col.getBoundingClientRect(), o = col.querySelector('.clip.open').getBoundingClientRect()
+          return { regions: document.querySelectorAll('.side .tool-col[role=region]').length, side: !!document.querySelector('.cue-side'), top: o.top - c.top, value: col.querySelector('.line-input').value,
             read: [...col.querySelectorAll('.clip.closed')].filter((e) => { const r = e.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom + 1 }).length }
         })
         if (t.side || t.regions < 3 || t.value !== 'שורה מספר 1') fail('a tap on the timeline did not open the line in the text column: ' + JSON.stringify(t))

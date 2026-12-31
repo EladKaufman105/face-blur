@@ -74,8 +74,8 @@ export function subsOf(group: string, c: SubCtx): Sub[] {
  */
 export function Column({ id, title, region, lone, children }: { id: string; title: string; region: boolean; lone?: boolean; children: ComponentChildren }) {
   return (
-    <div class="sec" data-sec={id} data-lone={lone ? '' : undefined} role={region ? 'region' : undefined} aria-labelledby={region ? `col-${id}` : undefined}>
-      <h3 class="sec-title" id={`col-${id}`}>{title}</h3>
+    <div class="tool-col" data-sec={id} data-lone={lone ? '' : undefined} role={region ? 'region' : undefined} aria-labelledby={region ? `col-${id}` : undefined}>
+      <h3 class="tool-title" id={`col-${id}`}>{title}</h3>
       {children}
     </div>
   )

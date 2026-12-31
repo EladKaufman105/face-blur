@@ -147,6 +147,7 @@ const SRT = `1
     await p.click('.project-open')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.tabs button[data-g=subs]')
+    await F.openTool(p, 'list')
     const back = await cues()
     { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     const mark = await p.inputValue('.text-in')

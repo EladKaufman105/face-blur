@@ -2460,7 +2460,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     lastColumns.current = columns
     const el = focused.current
     if (from > 1 && columns === 1) {
-      const id = el?.closest<HTMLElement>('.sec')?.dataset.sec
+      const id = el?.closest<HTMLElement>('.tool-col')?.dataset.sec
       // (Typing in a line of the text column: a picked subtitle is let go, else its own panel would take that line's place.)
       if (id === 'list') setSelectedCue(null)
       if (id && subsOf(tab, { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: true }).some(([x]) => x === id)) setSubTab((s) => ({ ...s, [tab]: id }))
@@ -2472,7 +2472,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }, [layoutKey, subTab])
   useEffect(() => {
     if (!jump || !cols) return
-    const sec = bodyRef.current?.querySelector(`.sec[data-sec="${jump.id}"]`) as HTMLElement | null
+    const sec = bodyRef.current?.querySelector(`.tool-col[data-sec="${jump.id}"]`) as HTMLElement | null
     if (!sec) return
     // (A column that scrolls as one with another: the box scrolls to it. Never scrollIntoView: it would move the page's hidden overflow.)
     sec.scrollTop = 0

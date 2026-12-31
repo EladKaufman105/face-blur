@@ -50,6 +50,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForTimeout(1200)
     await p.click('.tabs button[data-g=subs]')
     console.log(await p.evaluate(() => [!!document.querySelector('.cue-list'), !!document.querySelector('.srt-tools'), !!document.querySelector('.srt-save'), document.querySelectorAll('.tl-cue').length]))
+    await F.openTool(p, 'make')
     await p.waitForSelector('.srt-save')
 
     // The export sheet has no SRT switch.
@@ -76,6 +77,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await F.openBleep(p)
     await p.click('.mask-subs .switch')
     await p.waitForTimeout(300)
+    await F.openTool(p, 'make')
     if (await p.$('.srt-download')) fail('the unmasked choice is offered next to a main action that is unmasked too')
     let early = false
     p.once('download', () => { early = true })

@@ -65,10 +65,12 @@ async function run(b, name, view, phone) {
   // The black around the video.
   await select()
   const s = await rect(p, '.player > .screen'), v3 = await rect(p, '.screen > .view')
-  const side = v3.l - s.l
-  if (side < 8) fail(`${name}: no black beside the video (${JSON.stringify([s, v3])})`)
-  await tap(s.l + side / 2, s.t + s.h / 2)
-  await cleared('on the black beside the video')
+  // Beside it; where the video has its own column at full width (the computer's layout, a tall video), above it.
+  const side = v3.l - s.l, above = v3.t - s.t
+  if (side >= 8) await tap(s.l + side / 2, s.t + s.h / 2)
+  else if (!phone && above >= 4) await tap(s.l + s.w / 2, s.t + above / 2)
+  else fail(`${name}: no black around the video (${JSON.stringify([s, v3])})`)
+  await cleared('on the black around the video')
 
   // Not taps: a drag on the video and a long press.
   await select()

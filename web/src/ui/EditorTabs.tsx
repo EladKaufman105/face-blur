@@ -674,11 +674,11 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   useEffect(() => { if (picked != null && openId !== picked) onPick?.(openId) }, [openId])
   /** Brings [el] into view. In a column only the column scrolls: scrollIntoView would also move the boxes around it (and the other columns). */
   const into = (el: Element, block: 'start' | 'nearest') => {
-    const col = columns ? (el.closest('.sec') as HTMLElement | null) : null
+    const col = columns ? (el.closest('.tool-col') as HTMLElement | null) : null
     if (!col) { el.scrollIntoView({ block }); return }
     const e = el.getBoundingClientRect(), c = col.getBoundingClientRect()
     // (A title that stays at the top covers what is under it.)
-    const title = col.querySelector(':scope > .sec-title') as HTMLElement | null
+    const title = col.querySelector(':scope > .tool-title') as HTMLElement | null
     const top = e.top - c.top - (title && getComputedStyle(title).position === 'sticky' ? title.offsetHeight : 0)
     const under = e.bottom - c.bottom
     col.scrollTop += block === 'start' || top < 0 ? top : under > 0 ? Math.min(top, under) : 0
@@ -992,7 +992,8 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   // The keyboard and a screen reader meet the columns in the order they are seen (three: create, text, style; two: the text,
   // then style over create). One keyed list in every layout: a layout change moves a tool's box, it never makes it anew.
   const files = !columns && !part && cues.length > 0 && srtCard ? <section key="files" class="card subs-files">{srtCard}</section> : null
-  const tools = columns === 3 ? [make, lines, looks] : columns === 2 && lines ? [lines, looks, make] : [make, looks, files, lines]
+  // (Behind tabs, "make" comes last: it keeps the folded tools and their file inputs after what the other tabs show, as before.)
+  const tools = columns === 3 ? [make, lines, looks] : columns === 2 && lines ? [lines, looks, make] : part ? [looks, files, lines, make] : [make, looks, files, lines]
   return (
     <>
       {tools}
