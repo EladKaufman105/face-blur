@@ -2429,7 +2429,7 @@ button.model-main { cursor: pointer; }
   .editor.desk.vtall.tablet .player > .status-strip { grid-column: 4; align-self: center; }
   .editor.desk.vtall.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: 3 / 5; }
   .editor.desk.vtall.tablet .player > .tl { max-height: clamp(170px, 34dvh, 380px); }
-  .editor.desk.vtall:not(.panel-shown) .side { display: none; }
+  .editor.desk.vtall:not(.panel-shown) > .side:not(:has(> .card)) { display: none; }
   .editor.desk.vtall:not(.panel-shown) .player > .tl { max-height: none; align-self: end; }
   /* The wide panel: its cards side by side; a list of lines stays one column. */
   .editor.desk.vtall:is([data-tool=faces], [data-tool=picture], [data-tool=edit], [data-tool=sound]) .side > .panel .panel-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 12px; align-content: start; align-items: start; }
