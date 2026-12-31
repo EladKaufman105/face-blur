@@ -128,12 +128,14 @@ class AskSheetTest {
         finger(MotionEvent.ACTION_UP, at, down)
     }
 
+    private var asked by mutableStateOf("לשמור SRT בלי הסתרה?")
+
     private fun srtQuestion(atOnce: Boolean) {
         rule.setContent {
             Themed(ThemeMode.DARK) {
                 if (open) {
                     AskSheet(
-                        t("לשמור SRT בלי הסתרה?"),
+                        t(asked),
                         onDismiss = { answers += "dismiss" },
                         leave = Answer(t("ביטול")) { answers += "leave" },
                         go = Answer(t("שמור")) { answers += "go" },
@@ -144,21 +146,24 @@ class AskSheetTest {
         }
     }
 
+    /** The question, shown and settled, then another in its place: a new one, with its answers where they were. */
+    private fun askAnotherInPlace(atOnce: Boolean) {
+        srtQuestion(atOnce)
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        asked = "להוריד בחבילת הגלישה?"
+        rule.mainClock.advanceTimeBy(100)
+    }
+
     /**
      * The second tap of a double tap comes as the question appears: a press that goes down in its first 500 ms does nothing, however
      * late it lifts; one that goes down after them answers.
      */
     private fun aHeldPressFromTheFirstMoments(atOnce: Boolean) {
-        // Where the answer is, from a first showing of the question; then it is asked anew.
-        srtQuestion(atOnce)
+        askAnotherInPlace(atOnce)
         rule.waitForIdle()
         val go = rule.onNodeWithText("שמור").fetchSemanticsNode().boundsInWindow.center
-        open = false
-        rule.waitForIdle()
-        rule.mainClock.autoAdvance = false
-        open = true
-        rule.mainClock.advanceTimeBy(350)
-        press(go, held = 400)
+        press(go, held = 600)
         rule.mainClock.advanceTimeBy(100)
         assertEquals(emptyList<String>(), answers)
         press(go)
@@ -173,15 +178,9 @@ class AskSheetTest {
     /** The same outside the sheet: a tap on the scrim that started too early leaves the question there. */
     @Test
     fun aHeldPressOnTheScrimDoesNotCloseTheSheetEarly() {
-        srtQuestion(atOnce = false)
-        rule.waitForIdle()
-        open = false
-        rule.waitForIdle()
-        rule.mainClock.autoAdvance = false
-        open = true
-        rule.mainClock.advanceTimeBy(350)
+        askAnotherInPlace(atOnce = false)
         val scrim = Offset(20f, 40f)
-        press(scrim, held = 400)
+        press(scrim, held = 600)
         rule.mainClock.advanceTimeBy(600)
         assertEquals(emptyList<String>(), answers)
         press(scrim)
