@@ -151,8 +151,16 @@ class AskSheetTest {
         srtQuestion(atOnce)
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
-        asked = "להוריד בחבילת הגלישה?"
-        rule.mainClock.advanceTimeBy(100)
+        changeQuestion(100)
+    }
+
+    /** Another question in the same window, and [then] milliseconds of it. */
+    private fun changeQuestion(then: Long) {
+        val next = "להוריד בחבילת הגלישה?"
+        asked = next
+        rule.waitForIdle() // (the change reaches the composition; the frames that follow draw it)
+        rule.mainClock.advanceTimeBy(then)
+        rule.onNodeWithText(next).assertExists()
     }
 
     /**
@@ -199,8 +207,7 @@ class AskSheetTest {
         val scrim = Offset(20f, 40f)
         val down = SystemClock.uptimeMillis()
         finger(MotionEvent.ACTION_DOWN, scrim, down)
-        asked = "להוריד בחבילת הגלישה?"
-        rule.mainClock.advanceTimeBy(600)
+        changeQuestion(600)
         finger(MotionEvent.ACTION_UP, scrim, down)
         rule.mainClock.advanceTimeBy(600)
         assertEquals(emptyList<String>(), answers)
