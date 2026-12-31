@@ -610,7 +610,7 @@ class TranslationDownloadTest {
             // Kept as this video's choice, as it was.
             assertEquals(choice, ctrl.subsShow)
             // "None": the notice says where to turn it on.
-            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"תרגום\".")))
+            assertEquals(choice == SubLang.NONE, ctrl.notice!!.contains(t("התרגום לא מוצג בסרטון, כי נבחר \"בלי\" כתוביות. אפשר לשנות בלוח הכתוביות, תחת \"כתוביות בסרטון המיוצא\".")))
         }
     }
 
