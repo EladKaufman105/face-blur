@@ -189,6 +189,23 @@ class AskSheetTest {
         assertEquals(listOf("dismiss"), answers)
     }
 
+    /** A finger already down when a question takes another's place answers neither of them. */
+    @Test
+    fun aPressThatStartedOnTheQuestionBeforeDoesNotCount() {
+        srtQuestion(atOnce = false)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.autoAdvance = false
+        val scrim = Offset(20f, 40f)
+        val down = SystemClock.uptimeMillis()
+        finger(MotionEvent.ACTION_DOWN, scrim, down)
+        asked = "להוריד בחבילת הגלישה?"
+        rule.mainClock.advanceTimeBy(600)
+        finger(MotionEvent.ACTION_UP, scrim, down)
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals(emptyList<String>(), answers)
+    }
+
     /** An answer with no finger (the semantics' click) is not taken in the first moments either. */
     @Test
     fun anAnswerInTheFirstMomentsDoesNothing() {

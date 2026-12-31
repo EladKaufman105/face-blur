@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -36,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -52,7 +50,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.elad.faceblur.i18n.t
 
@@ -70,16 +67,9 @@ internal class Answer(val text: String, val tag: String? = null, val enabled: Bo
  */
 private const val FRESH_NANOS = 500_000_000L
 
-/**
- * What a question's answers, its scrim and a swipe ask before they act: [open] is false for the question's first moments
- * ([FRESH_NANOS]), and for the whole of a press that started in them. Nothing looks different meanwhile.
- */
+/** Whether a question is old enough to be answered. Nothing looks different meanwhile. */
 internal class Guard {
     var armed by mutableStateOf(false)
-
-    /** The finger that is down, or was last, went down too early. */
-    var early by mutableStateOf(false)
-    val open get() = armed && !early
 }
 
 /** A new [Guard] for each question, armed by frames (a test's clock waits for them as it waits for any frame). */
@@ -95,8 +85,10 @@ private fun rememberGuard(question: String?): Guard {
 }
 
 /**
- * Tells [guard] when each finger goes down in the window this is in: everything of a question's own window, its scrim and its drag
- * handle too. A press that started before the window was there is never delivered to it.
+ * Keeps from the question's own window every press that started too early: a finger that went down before [guard] was armed, from
+ * its down to its lift, reaches no answer, no scrim and no drag handle. So does a finger that was already down when the question
+ * changed in place. (A press that started before the window was there is never delivered to it.) Keys, Back among them, and a
+ * screen reader's clicks do not come this way.
  */
 @Composable
 private fun WatchPresses(guard: Guard) {
@@ -106,9 +98,11 @@ private fun WatchPresses(guard: Guard) {
         val under = window?.callback
         if (window != null && under != null) {
             window.callback = object : Window.Callback by under {
+                private var drop = true // until a press starts that this question has seen from its down
+
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) guard.early = !guard.armed
-                    return under.dispatchTouchEvent(event)
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) drop = !guard.armed
+                    return drop || under.dispatchTouchEvent(event)
                 }
             }
         }
@@ -139,18 +133,13 @@ internal fun AskSheet(
     val guard = rememberGuard(title)
     val body: @Composable ColumnScope.() -> Unit = { AskBody(title, onDismiss, leave, go, danger, discard, text, modifier, guard, content) }
     if (atOnce || isWide()) {
-        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(dismissOnClickOutside = guard.open)) {
+        Dialog(onDismissRequest = onDismiss) {
             Surface(Modifier.widthIn(max = 480.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(top = Space.XL)) { body() }
             }
         }
     } else {
-        // In the first moments a tap on the scrim and a swipe down leave the sheet where it is. (One function for the sheet's whole
-        // life: a new one would be a new sheet state.)
-        val now = rememberUpdatedState(guard)
-        val mayHide = remember { { value: SheetValue -> value != SheetValue.Hidden || now.value.open } }
-        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayHide)
-        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.navigationBarsPadding().imePadding()) { body() }
         }
     }
@@ -181,12 +170,10 @@ internal fun ColumnScope.AskBody(
         }
     }
     fun once(a: Answer): () -> Unit = {
-        if (guard.open && !answered) {
+        if (guard.armed && !answered) {
             answered = true
             a.onClick()
         }
-        // One refusal per early press: a click with no finger (a screen reader's) is not held by it.
-        guard.early = false
     }
     WatchPresses(guard)
     Column(
