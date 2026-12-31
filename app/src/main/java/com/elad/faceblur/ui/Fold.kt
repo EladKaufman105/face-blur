@@ -58,6 +58,10 @@ internal fun Fold(
     tint: Color = MaterialTheme.colorScheme.primary,
     /** Given: the fold is a row of a card around it, which has the shape and the outline. Null: a card of its own. */
     shape: Shape? = null,
+    /** The content is rows of its own (with their padding and hairlines), not one padded block. */
+    rows: Boolean = false,
+    /** Held open: the header only names it, a tap does nothing. */
+    locked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.STATE), label = "fold")
@@ -71,10 +75,10 @@ internal fun Fold(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onToggle)
-                    .semantics {
+                    .then(if (locked) Modifier else Modifier.clickable(role = Role.Button, onClick = onToggle))
+                    .semantics(mergeDescendants = true) {
                         heading()
-                        if (open) collapse { onToggle(); true } else expand { onToggle(); true }
+                        if (!locked) { if (open) collapse { onToggle(); true } else expand { onToggle(); true } }
                     }
                     .heightIn(min = 52.dp)
                     .padding(horizontal = Space.M, vertical = Space.S),
@@ -86,15 +90,15 @@ internal fun Fold(
                     Spacer(Modifier.width(Space.XS))
                 }
                 FoldHead(title, value.orEmpty(), Modifier.weight(1f))
-                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!locked) Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AnimatedVisibility(open, enter = FoldIn, exit = FoldOut) {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     CompositionLocalProvider(LocalOnCard provides true) {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = Space.M, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(Space.M),
+                            if (rows) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(horizontal = Space.M, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (rows) 0.dp else Space.M),
                             content = content,
                         )
                     }

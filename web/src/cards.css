@@ -69,3 +69,15 @@
 /* (On a phone's sheet the panel's header already says it, and the room is the button's.) */
 .detect-card:has(> .detect-warn) > .section-title { order: -3; }
 .editor.tsheet .detect-card:has(> .detect-warn):not(:has(.detect-opts[open])) > .section-title { display: none !important; }
+
+/* The export sheet's "advanced" fold: rows of one card with hairlines between them. */
+.export-rows { margin: 0 -12px; }
+.export-rows > * + * { border-top: 1px solid var(--outline-soft); }
+.export-more[open] { padding-bottom: 0 !important; }
+.export-more[open] > summary { margin-bottom: 0 !important; }
+.export-more > summary[aria-disabled] { cursor: default; }
+/* The export footer's line about the faces: a plain row that opens the list. */
+.export-faces { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 48px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+.export-faces > svg, .export-faces .flip { flex: none; color: var(--muted); }
+.export-more > summary[aria-disabled]::after { display: none; }
+.export-more > summary[aria-disabled] { cursor: default; }

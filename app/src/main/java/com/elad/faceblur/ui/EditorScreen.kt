@@ -194,6 +194,7 @@ import com.elad.faceblur.edit.EditModel
 import com.elad.faceblur.edit.EditPerson
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.edit.shownFaces
 import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.edit.StabilizeEffect
 import com.elad.faceblur.edit.PreviewSource
@@ -741,8 +742,6 @@ fun EditorScreen(
             onDismiss = { exportSheet = false },
             hasSubs = ctrl.model.cues.isNotEmpty(),
             hasTranslation = ctrl.hasTranslation,
-            onEditWatermark = { exportSheet = false; ctrl.pauser(); ctrl.watermarkPanel = true },
-            onSaveTemplate = onSaveTemplate?.let { save -> { exportSheet = false; save() } },
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
             noBlur = facts.warnNoBlur,
@@ -761,6 +760,12 @@ fun EditorScreen(
                 ctrl.openLineId = null
                 ctrl.showBleeps()
                 if (ctrl.model.cues.isNotEmpty()) ctrl.listEditor = true else ctrl.subsSheet = true
+            },
+            faces = remember(version, facts) { shownFaces(facts) { ctrl.model.exportFaces() } },
+            onOpenFaces = {
+                exportSheet = false
+                ctrl.openLineId = null
+                openGroup(ToolGroup.FACES)
             },
         )
     }

@@ -261,53 +261,6 @@ private fun FontRow(selected: SubFont, onPick: (SubFont) -> Unit) {
     }
 }
 
-/**
- * The watermark as it will be burned in, on a frame of the video cut to the export's shape
- * ([aspect]: width / height), drawn by the same code as the export.
- */
-@Composable
-fun WatermarkPreview(w: Watermark, frame: Bitmap?, aspect: Float, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, w, frame, aspect) {
-        value = withContext(Dispatchers.Default) {
-            val pw: Int
-            val ph: Int
-            if (aspect >= 1f) {
-                pw = 640; ph = (640 / aspect).roundToInt().coerceAtLeast(2)
-            } else {
-                ph = 640; pw = (640 * aspect).roundToInt().coerceAtLeast(2)
-            }
-            val bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            if (frame != null) {
-                // Center crop of the frame to the export's shape.
-                val fa = frame.width.toFloat() / frame.height
-                val src = if (fa > aspect) {
-                    val cw = (frame.height * aspect).roundToInt()
-                    Rect((frame.width - cw) / 2, 0, (frame.width + cw) / 2, frame.height)
-                } else {
-                    val ch = (frame.width / aspect).roundToInt()
-                    Rect(0, (frame.height - ch) / 2, frame.width, (frame.height + ch) / 2)
-                }
-                c.drawBitmap(frame, src, Rect(0, 0, pw, ph), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-            } else {
-                c.drawColor(android.graphics.Color.rgb(40, 44, 70))
-            }
-            if (w.enabled(context)) Watermark.draw(context, w, c, pw, ph)
-            bmp.asImageBitmap()
-        }
-    }
-    Box(
-        modifier
-            .heightIn(max = 240.dp)
-            .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2B2F48), Color(0xFF14172C)))),
-    ) {
-        image?.let { Image(it, t("תצוגה מקדימה של סימן המים"), Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-    }
-}
-
 /** The watermark panel in the editor: the video above shows it live. */
 @Composable
 fun WatermarkPanel(w: Watermark, onChange: (Watermark) -> Unit, onDone: () -> Unit) {

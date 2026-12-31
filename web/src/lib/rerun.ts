@@ -198,7 +198,7 @@ export function resample(t: Track, from: Float64Array, to: Float64Array): Track 
     boxes.set(t.boxes.subarray(k * 4, k * 4 + 4), (j - first) * 4)
   }
   return {
-    ...t, first, boxes, best: Math.min(last, Math.max(first, nearest(to, from[Math.min(from.length - 1, t.best)]))),
+    ...t, ...(t.seen ? { seen: t.seen.map((i) => nearest(to, from[Math.min(from.length - 1, i)])) as [number, number] } : {}), first, boxes, best: Math.min(last, Math.max(first, nearest(to, from[Math.min(from.length - 1, t.best)]))),
     ...(t.guess ? { guess: t.guess.map((r) => resample({ id: t.id, best: r.first, ...r }, from, to)).map((r) => ({ first: r.first, boxes: r.boxes })) } : {}),
   }
 }

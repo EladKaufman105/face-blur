@@ -1001,3 +1001,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The browser's Back button in Settings > Models or Templates, and in most questions, leaves the site: only the project-delete question is closed by it. [web] (from #214) — give the pages and `AskSheet` their own history entry.
 - After a failed release (`build.yml` on `main`) the site, deployed beside it, shows the version that was about to be released until the next deploy. [web] (from #214, `web/scripts/site-version.sh`) — deploy it after the tag exists, or take only released tags.
 - If a question is replaced while a finger is dragging the sheet, the sheet may stay half-dragged until the next touch. [app]
+
+## Shorter export sheet
+
+- The export sheet, its faces line and the name "Balanced" are not in the iOS app yet. [ios] — port them; the faces line must never count more as blurred than the web's.
+- After a split and then a trim of one half, the app's faces line counts both halves visible where the web counts one (safe, but not the same). [app] (`edit/EditModel.kt`, `exportFaces`) — keep where each half was split.
+- The frame's shape changed in Picture does not reset a chosen smaller resolution, as the sheet's own shape chips did: the chips show "source" and the size stored is ignored when the frame has none that big. [app] [web] — reset it where the shape is chosen.
+- In a right-to-left language the web's fold chevrons point sideways, not down and up (every `.more` fold). [web] (`styles.css`) — turn the chevron for `dir=rtl`.
+

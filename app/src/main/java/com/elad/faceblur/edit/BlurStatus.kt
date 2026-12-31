@@ -23,6 +23,17 @@ import kotlin.math.roundToInt
  * @param checkDone the notice of a lighter detection was closed; a new detection takes it back.
  * @param okDone the "protected" line was thrown away; a new detection takes it back. It changes no state: only that one line is not shown.
  */
+/** The faces in the exported video, as the export sheet says them (see [EditModel.exportFaces]). */
+data class ExportFaces(val blurred: Int, val visible: Int)
+
+/**
+ * [faces] where the export sheet says them: not before a search finished or while one runs, not where one of its two warnings about
+ * no blur says it ([BlurFacts.warnNoBlur], [BlurFacts.warnUnsearched]), and not where nothing is counted.
+ */
+fun shownFaces(facts: BlurFacts, faces: () -> ExportFaces): ExportFaces? =
+    if (!facts.searched || facts.detecting != null || facts.warnNoBlur || facts.warnUnsearched) null
+    else faces().takeIf { it.blurred + it.visible > 0 }
+
 data class BlurFacts(
     val searched: Boolean,
     val wanted: Boolean,

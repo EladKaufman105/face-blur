@@ -35,6 +35,7 @@ import { CutTab, wordSpan } from './CutTab'
 import { addCuts, CutMap, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
 import { isFiller } from '../lib/silence'
 import { freshTrackId, idMarkOf } from '../lib/ids'
+import { exportFaces } from '../lib/exportfaces'
 import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { SfxScheduler, type SfxClip } from '../lib/sfx'
@@ -2128,6 +2129,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     : { kind: 'ok', blurred: peopleBlurred.length, total: people.length }
   /** Only blurs by hand, faces never searched for (and nothing failed): said in the strip and the export sheet, the Detect button is the fix. */
   const unsearched = !analyzed && rerunProgress === null && (unfinished || tracks.length > 0)
+  // The export sheet's line about the faces: not before a search finished or while one runs, not where one of its two warnings about no blur says it, not for nothing.
+  const faceCount = exportOpen && analyzed && rerunProgress === null && enabled.length > 0 ? exportFaces(people, off, an.times, cutMap) : null
+  const exportFaceCount = faceCount && faceCount.blurred + faceCount.visible > 0 ? faceCount : undefined
   /** Turn blur on: the faces are looked for, in the background, with the detection chosen in the Faces panel (normal by default). */
   const startDetect = () => { if (following) return; void startRerun(detectChoice, 'add') }
   useWakeLock(rerunProgress !== null)
@@ -3322,6 +3326,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}
+        faces={exportFaceCount}
+        onOpenFaces={() => {
+          video.current?.pause()
+          setExportOpen(false)
+          setSubTab({ ...subTab, faces: 'list' })
+          pickGroup('faces', true)
+        }}
         reducedBy={an.reducedBy}
         lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
         hdr={srcInfo?.hdr ?? null}

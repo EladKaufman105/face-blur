@@ -188,7 +188,8 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
     // ---- an MP3 has no text: it does not wait
     await slowBleep(0)
     await p.click('button:has(.exp-label)')
-    await p.click('.export-sheet [role=radio]:has-text("MP3")')
+    await p.click('.export-sheet .export-more > summary')
+    await p.click('.export-sheet .export-mp3')
     // (A translation that takes longer than the wait for it: the MP3 is there all the same.)
     await p.evaluate(() => { localStorage.slow = '120000' })
     await p.click('.export-go')

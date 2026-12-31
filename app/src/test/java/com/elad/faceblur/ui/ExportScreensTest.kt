@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.net.Uri
@@ -119,7 +120,7 @@ class ExportScreensTest {
     }
 
     @Test
-    fun theSheetsLineAndSizesFollowTheChosenQuality() {
+    fun theSheetsSizesFollowTheChosenQualityAndResolution() {
         var options by mutableStateOf(ExportOptions())
         var info by mutableStateOf(video(20_000_000))
         scene = Scene(360.dp, 800.dp, false)
@@ -127,54 +128,49 @@ class ExportScreensTest {
             androidx.compose.runtime.key(info) {
                 ExportSheetBody(
                     info, options, { options = it }, onExport = {}, hasSubs = false, hasTranslation = false, action = "Export",
-                    onEditWatermark = {}, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = false,
+                    audioOnly = false, onAudioOnly = null, noBlur = false,
                 )
             }
         }
-        val line = { rule.onNodeWithTag(Tags.EXPORT_ESTIMATE) }
-        line().performScrollTo()
-        // 4K at 20 Mbps is below the recommended rate: High changes nothing, and says so.
-        line().assertTextContains("${ltr("2160p")} as the source", substring = true)
-        line().assertTextContains("20.0 Mbps", substring = true)
-        line().assertTextContains("123 MB", substring = true)
-        assertEquals(3, rule.onAllNodesWithTag("export.optionSize", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // The size under each of the three names, as the number of MB it says.
+        fun sizes(): List<Int> = rule.onAllNodesWithTag("export.optionSize", useUnmergedTree = true).fetchSemanticsNodes().map { n ->
+            val text = n.config[SemanticsProperties.Text].joinToString { it.text }
+            Regex("(\\d+) MB").find(text)!!.groupValues[1].toInt()
+        }
+        // 4K at 20 Mbps is below the recommended rate: Balanced changes nothing, and says so.
+        assertEquals(listOf(123, 123, 62), sizes())
         rule.onNodeWithTag(Tags.EXPORT_SAME).assertDoesNotExist()
-        rule.onNodeWithText("High").performScrollTo().performClick()
+        rule.onNodeWithText("Balanced").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.EXPORT_SAME).assertExists()
-        line().assertTextContains("20.0 Mbps", substring = true)
         rule.onNodeWithText("Saver").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.EXPORT_SAME).assertDoesNotExist()
-        line().assertTextContains("${ltr("2160p")} as the source", substring = true)
-        line().assertTextContains("10.0 Mbps", substring = true)
-        line().assertTextContains("62 MB", substring = true)
-        line().assertTextContains("half the original", substring = true)
-        // A lower resolution is the chips' alone, and the line says it.
+        // A lower resolution is the chips' alone, and the sizes follow it.
         rule.onNodeWithText(ltr("1080p")).performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(1080, options.shortSide)
         assertEquals(ExportQuality.SAVER, options.quality)
-        line().assertTextContains("(source ", substring = true)
-        line().assertTextContains("of \"Original\"", substring = true)
+        assertTrue("sizes at 1080p: ${sizes()}", sizes()[2] < 62)
         rule.runOnIdle { options = ExportOptions(); info = video(20_000_000, 1080, 1920) }
         for (he in listOf(true, false)) {
             for (size in listOf(360.dp to 640.dp, 412.dp to 915.dp, 360.dp to 800.dp)) {
                 for (font in listOf(1f, 1.3f)) {
                     show(Scene(size.first, size.second, he, font))
-                    rule.onNodeWithTag(Tags.EXPORT_ESTIMATE).performScrollTo()
-                    val sizes = rule.onAllNodesWithTag("export.optionSize", useUnmergedTree = true)
-                    for (i in 0..2) assertTrue("an option's size is cut at ${size.first} font $font he=$he", !sizes[i].overflows())
+                    val under = rule.onAllNodesWithTag("export.optionSize", useUnmergedTree = true)
+                    for (i in 0..2) {
+                        under[i].performScrollTo()
+                        assertTrue("an option's size is cut at ${size.first} font $font he=$he", !under[i].overflows())
+                    }
                 }
             }
         }
         for ((name, s) in listOf("he-360" to Scene(360.dp, 640.dp, true), "en-360" to Scene(360.dp, 640.dp, false), "he-412" to Scene(412.dp, 915.dp, true), "he-360-font13" to Scene(360.dp, 800.dp, true, 1.3f))) {
             show(s)
             rule.runOnIdle { options = ExportOptions(quality = ExportQuality.SAVER) }
-            rule.onNodeWithTag(Tags.EXPORT_QUALITY_NOTE).performScrollTo()
             shot("sheet-saver-$name")
             rule.runOnIdle { options = ExportOptions(quality = ExportQuality.HIGH); info = video(3_000_000, 1080, 1920) }
-            rule.onNodeWithTag(Tags.EXPORT_QUALITY_NOTE).performScrollTo()
+            rule.onNodeWithTag(Tags.EXPORT_SAME).performScrollTo()
             shot("sheet-same-$name")
             rule.runOnIdle { info = video(20_000_000, 1080, 1920) }
         }
