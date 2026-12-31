@@ -41,6 +41,9 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Random
     var opened by mutableStateOf(egg.open >= 1f)
         private set
 
+    /** The end card is up (a moment after the last life). */
+    var carded by mutableStateOf(false)
+
     /** Read by the canvas: a new value draws it again. */
     var frame by mutableIntStateOf(0)
         private set
@@ -234,8 +237,9 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Random
             canvas.drawBitmap(page, null, dst, bitmapPaint)
             bitmapPaint.alpha = 255
         }
-        val dim = if (page == null && !soft) (if (light) 0.86f else 0.8f) else (if (light) 0.6f else 0.12f)
-        rect.color = INK or ((dim * seen * 255).toInt() shl 24)
+        // In the light theme the veil is the app's deep indigo (Night), so the game looks as it does in the dark one.
+        val dim = if (page == null && !soft) (if (light) 0.94f else 0.8f) else (if (light) 0.88f else 0.12f)
+        rect.color = (if (light) NIGHT else INK) and 0xFFFFFF or ((dim * seen * 255).toInt() shl 24)
         canvas.drawRect(-20f, -20f, w + 20f, h + 20f, rect)
         if (art != null) drawThings(canvas, art)
         for (i in bits.indices) {
@@ -330,6 +334,8 @@ internal class EggStage(val egg: Egg, private val random: () -> Float = { Random
     }
 
     private companion object {
+        /** The app's Night (ui/Theme.kt). */
+        val NIGHT = Color.rgb(0x2B, 0x1E, 0x66)
         val AMBER = Color.rgb(0xFF, 0xC5, 0x3D)
         val CYAN = Color.rgb(0x3D, 0xDC, 0xFF)
         val PINK = Color.rgb(0xFF, 0xD9, 0xE1)

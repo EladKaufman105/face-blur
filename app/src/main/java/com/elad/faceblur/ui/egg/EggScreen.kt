@@ -206,8 +206,14 @@ internal fun EggHost(content: @Composable () -> Unit) {
             }
             val art by produceState<EggArt?>(null) { value = withContext(Dispatchers.IO) { runCatching { EggArt.load(context) }.getOrNull() } }
             val pool = remember { sound().also { it.preload() } }
-            // Back is also a swipe from the edge: in a round it only pauses, and the next one closes.
-            BackHandler { if (stage.mode == Mode.PLAY) stage.pause() else close() }
+            // Back is also a swipe from the edge: in a round it only pauses, and the next one closes. Between the last life and
+            // the end card it does nothing (the swipe that was meant for a face).
+            BackHandler {
+                when {
+                    stage.mode == Mode.PLAY -> stage.pause()
+                    !stage.ending -> close()
+                }
+            }
             EggScreen(stage, art, pool, page, onClose = { close() }, soft = soft)
         }
     }
@@ -243,7 +249,6 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
     var best by remember { mutableStateOf(prefs.getInt(EggSounds.BEST, 0)) }
     var muted by remember { mutableStateOf(sounds?.muted ?: false) }
     var newBest by remember { mutableStateOf(false) }
-    var over by remember { mutableStateOf(false) }
 
     stage.onSound = { sounds?.play(it) }
     stage.onBrush = { sounds?.brush() }
@@ -269,7 +274,7 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
     }
     LaunchedEffect(stage.mode) {
         if (stage.mode != Mode.OVER) {
-            over = false
+            stage.carded = false
             return@LaunchedEffect
         }
         newBest = stage.score > best && stage.egg.wall.size > 5
@@ -278,7 +283,7 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
             prefs.edit().putInt(EggSounds.BEST, best).apply()
         }
         if (!stage.egg.calm) delay(700)
-        over = true
+        stage.carded = true
     }
 
     val direction = if (I18n.lang.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -292,7 +297,7 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
                     .fillMaxSize()
                     .onSizeChanged { stage.resize(it.width / density, it.height / density) }
                     // In a round a stroke from the edge is the game's, as far as Android allows (Back still pauses).
-                    .then(if (stage.mode == Mode.PLAY) Modifier.systemGestureExclusion() else Modifier)
+                    .then(if (stage.mode == Mode.PLAY || stage.ending) Modifier.systemGestureExclusion() else Modifier)
                     .semantics { contentDescription = field }
                     .pointerInput(stage, art) {
                         awaitEachGesture {
@@ -331,7 +336,7 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
                 }
             }
 
-            val panel = stage.mode == Mode.START || stage.mode == Mode.PAUSE || over
+            val panel = stage.mode == Mode.START || stage.mode == Mode.PAUSE || stage.carded
             if (panel) {
                 val shown by animateFloatAsState(if (stage.mode != Mode.START || stage.opened) 1f else 0f, tween(350), label = "panel")
                 Column(
@@ -380,7 +385,7 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
             }
 
             // The top bar: the score and the lives during a round; the X is always there.
-            val playing = stage.mode == Mode.PLAY || stage.mode == Mode.PAUSE || (stage.mode == Mode.OVER && !over)
+            val playing = stage.mode == Mode.PLAY || stage.mode == Mode.PAUSE || stage.ending
             Row(
                 Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = maxOf(16.dp, width * 0.05f), vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -417,6 +422,9 @@ internal fun EggScreen(stage: EggStage, art: EggArt?, sounds: EggSounds?, page: 
         }
     }
 }
+
+/** The round is over and its end card is not up yet. */
+private val EggStage.ending get() = mode == Mode.OVER && !carded
 
 /** The faces that stand for the three lives. */
 private val LIFE_FACES = intArrayOf(3, 1, 6)

@@ -37,7 +37,7 @@ export type Ev =
 export const radius = (w: number, h: number) => Math.max(38, Math.min(72, Math.min(w, h) * 0.142))
 export const gravity = (h: number) => h * 1.25
 export const startsEasy = (wave: number) => wave <= 3
-/** The most things one wave throws. */
+/** The curve of a wave's size: it throws up to this many things, or one more while the curve is between two whole numbers. */
 export const waveMax = (clock: number) => Math.min(4, Math.floor(1.6 + clock / 13))
 /** The chance that a thing is a dog or a cat. */
 export const animalChance = (clock: number) => Math.min(0.24, 0.1 + clock / 500)

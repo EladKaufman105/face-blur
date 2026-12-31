@@ -1,7 +1,7 @@
 /* The hidden game (ui/egg/game.ts): its own dark colours in both themes, over the blurred settings page. */
 .egg-under { filter: blur(16px) saturate(1.4) brightness(1.9); transform: scale(1.08); background: var(--bg) !important; transition: filter 0.6s ease-out; pointer-events: none; }
-/* The dark theme's brightening would wash a light page out: there the game darkens it instead (game.ts's ink veil). */
-:root[data-theme='light'] .egg-under { filter: blur(16px) saturate(1.4); }
+/* The dark theme's brightening would wash a light page out: there the game darkens it instead (game.ts's indigo veil). */
+.egg-under.egg-light { filter: blur(16px) saturate(1.4); }
 .egg { --egg-ink: #0B0D1C; --egg-coral: #FF4D6D; --egg-cyan: #3DDCFF; position: fixed; inset: 0; z-index: 1000; overflow: hidden; color: #EEF0FF; -webkit-user-select: none; user-select: none; touch-action: none; overscroll-behavior: none; }
 .egg [hidden] { display: none !important; }
 .egg canvas { display: block; }

@@ -37,7 +37,7 @@ internal object EggRules {
     fun gravity(h: Float) = h * 1.25f
     fun startsEasy(wave: Int) = wave <= 3
 
-    /** The most things one wave throws. */
+    /** The curve of a wave's size: it throws up to this many things, or one more while the curve is between two whole numbers. */
     fun waveMax(clock: Float) = min(4, (1.6f + clock / 13f).toInt())
 
     /** The chance that a thing is a dog or a cat. */
@@ -193,7 +193,7 @@ internal class Egg(private val rand: () -> Float = { Random.nextFloat() }, val c
         waves++
         val t = clock
         val easy = EggRules.startsEasy(waves)
-        val n = if (easy) 1 else 1 + (rand() * min(4f, 1.6f + t / 13f)).toInt().coerceAtMost(EggRules.waveMax(t) - 1)
+        val n = if (easy) 1 else 1 + (rand() * min(4f, 1.6f + t / 13f)).toInt().coerceAtMost(3)
         repeat(n) {
             val p = rand()
             val bad = if (easy) 0f else EggRules.animalChance(t)

@@ -134,6 +134,19 @@ class EggLogicTest {
         assertEquals(a.things.map { Triple(it.kind, it.x, it.y) }, b.things.map { Triple(it.kind, it.x, it.y) })
     }
 
+    /** The same numbers as in web/tests/egg.cjs. */
+    @Test fun theWavesAreAsBigAsOnTheWeb() {
+        val g = game(seed = 5)
+        val sizes = StringBuilder()
+        repeat(60) {
+            g.next = 0f
+            g.step(0.25f)
+            sizes.append(g.things.size)
+            g.things.clear()
+        }
+        assertEquals("111112111221122221222212121221211132132212231111211212231333", sizes.toString())
+    }
+
     @Test fun behindTheStartCardOnlyFacesFlyAndNothingIsLost() {
         val g = Egg(seeded(1))
         g.resize(390f, 800f)

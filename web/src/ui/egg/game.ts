@@ -79,6 +79,26 @@ const PAGE = `<canvas class="egg-stage"></canvas>
 
 let isOpen = false
 
+/** The Escape that closed the game is still held: its repeats are not the page's (Settings would close too). */
+function swallowHeldEscape() {
+  const down = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    if (!e.repeat) return done()
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  const up = (e: KeyboardEvent) => { if (e.key === 'Escape') done() }
+  const done = () => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true) }
+  addEventListener('keydown', down, true)
+  addEventListener('keyup', up, true)
+}
+
+/** The theme as it is seen: "system" on a light device is light. */
+const lightTheme = () => {
+  const set = document.documentElement.dataset.theme
+  return set === 'light' || (set === 'system' && matchMedia('(prefers-color-scheme: light)').matches)
+}
+
 /** The game over [under] (the settings page, blurred while it is there). X, Escape or Back close it (in a round, Escape and Back pause first). */
 export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under: HTMLElement | null; onClose?: () => void }) {
   if (isOpen) return () => {}
@@ -105,7 +125,8 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   $('.egg-close').setAttribute('aria-label', t('סגור'))
   $('.egg-mute').setAttribute('aria-label', t('צליל'))
   document.body.append(root)
-  under?.classList.add('egg-under')
+  const light = lightTheme()
+  under?.classList.add('egg-under', ...(light ? ['egg-light'] : []))
   if (under) under.inert = true
 
   const egg = new Egg(Math.random, calm)
@@ -228,6 +249,7 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   const begin = () => {
     if (!faces.length) return
     wake()
+    guard()
     clearTimeout(overTimer)
     bits = []; words = []; trail = []
     egg.begin()
@@ -236,7 +258,7 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
     delete $('.egg-lives').dataset.lives
     hud()
   }
-  const resume = () => { wake(); egg.resume(); $('.egg-paused').hidden = true }
+  const resume = () => { wake(); guard(); egg.resume(); $('.egg-paused').hidden = true }
   function showPaused() {
     down = null
     $('.egg-paused').hidden = false
@@ -277,7 +299,8 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, (e) => { if ((e as PointerEvent).isPrimary) down = null })
 
   // ---------- the frame ----------
-  const dim = document.documentElement.dataset.theme === 'light' ? 0.6 : 0.12
+  // In the light theme the veil is the app's deep indigo (Night), so the game looks as it does in the dark one.
+  const [veil, dim] = light ? ['43,30,102', 0.88] : ['11,13,28', 0.12]
   function step(dt: number) {
     for (const p of trail) p.t += dt
     while (trail.length && (trail[0].t > 0.26 || trail.length > 260)) trail.shift()
@@ -292,7 +315,7 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   function draw() {
     g.setTransform(D, 0, 0, D, 0, 0)
     g.clearRect(0, 0, W, H)
-    g.fillStyle = `rgba(11,13,28,${dim * Math.max(0, Math.min(1, egg.open))})`
+    g.fillStyle = `rgba(${veil},${dim * Math.max(0, Math.min(1, egg.open))})`
     g.fillRect(0, 0, W, H)
     const s = egg.shake > 0 ? egg.shake * 26 : 0
     g.save()
@@ -348,8 +371,15 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
   })
 
   // ---------- leaving: everything is let go ----------
-  let pushed = false
-  function close(popped = false) {
+  // Back is a step in the browser's history. The game has one from the tap that opened it, and a second from the press of
+  // Play or Resume: Back takes the second to pause and the first to close. Steps are only added inside a press: one added
+  // without it (from popstate, say) makes Chrome skip the page's own step, and the next Back would leave the site.
+  const depth = () => Number((history.state as { onitEgg?: number } | null)?.onitEgg) || 0
+  const addStep = (n: number) => { try { history.pushState({ onitEgg: n }, '') } catch {} }
+  function guard() { if (depth() === 1) addStep(2) }
+  /** The round is over and its end card is not up yet. */
+  const ending = () => egg.mode === 'over' && $('.egg-over').hidden
+  function close() {
     if (closed) return
     closed = true
     isOpen = false
@@ -360,35 +390,38 @@ export function openEgg({ ac, under, onClose }: { ac: AudioContext | null; under
     removeEventListener('popstate', pop, true)
     document.removeEventListener('visibilitychange', hidden)
     root.remove()
-    under?.classList.remove('egg-under')
+    under?.classList.remove('egg-under', 'egg-light')
     if (under) under.inert = false
     ac?.close().catch(() => {})
     faces = []
     animals = []
     if (from instanceof HTMLElement && from.isConnected) { try { from.focus({ preventScroll: true }) } catch {} }
     onClose?.()
-    // The step added for Back is taken off again.
-    if (pushed && !popped) { try { history.back() } catch {} }
+    // The steps added for Back that are still there are taken off.
+    const left = depth()
+    if (left) { try { history.go(-left) } catch {} }
   }
   // Every key is the game's while it is open (the page under it has its own shortcuts and its own Escape).
   function key(e: KeyboardEvent) {
     e.stopPropagation()
     if (e.key !== 'Escape') return
     e.preventDefault()
-    // In a round the first one only pauses.
-    if (e.repeat) return
-    if (egg.mode === 'play') pause()
-    else close()
+    // In a round the first one only pauses; between the last life and the end card it does nothing.
+    if (e.repeat || ending()) return
+    if (egg.mode === 'play') return pause()
+    close()
+    swallowHeldEscape()
   }
-  // Back the same way (on a phone it is also a swipe from the edge): the step it took is put back.
+  // Back the same way (on a phone it is also a swipe from the edge).
   const pop = () => {
-    if (egg.mode !== 'play') return close(true)
-    pause()
-    try { history.pushState({ onitEgg: 1 }, '') } catch { pushed = false }
+    // The game's first step is gone too: nothing left to stand on.
+    if (!depth()) return close()
+    if (egg.mode === 'play') return pause()
+    if (!ending()) close()
   }
   addEventListener('keydown', key, true)
   addEventListener('popstate', pop, true)
-  try { history.pushState({ onitEgg: 1 }, ''); pushed = true } catch {}
+  addStep(1)
   $('.egg-close').onclick = () => close()
   $('.egg-play').focus({ preventScroll: true })
   return () => close()

@@ -56,6 +56,11 @@ const run = (g, s, dt = 1 / 60) => { const out = []; for (let t = 0; t < s; t +=
   ok(first.length === 3 && first.every((o) => o.kind === 'face'), 'the easy start')
   const a = game(false, 3), b = game(false, 3); run(a, 8); run(b, 8); ok(JSON.stringify(a.things) === JSON.stringify(b.things), 'not seeded')
 }
+{ // the waves' sizes for one seed: the app's test has the same numbers
+  const g = game(false, 5), sizes = []
+  while (sizes.length < 60) { g.next = 0; g.step(0.25); sizes.push(g.things.length); g.things = [] }
+  ok(sizes.join('') === '111112111221122221222212121221211132132212231111211212231333', 'wave sizes ' + sizes.join(''))
+}
 { // the attract mode behind the start card: faces only, nothing to lose
   const g = new E.Egg(E.seeded(1)); g.resize(390, 800); const ev = run(g, 6)
   ok(g.mode === 'start' && g.things.length > 0 && g.things.every((o) => o.kind === 'face') && ev.length === 0 && g.lives === 3, 'attract mode')

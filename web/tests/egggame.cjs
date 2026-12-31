@@ -1,6 +1,8 @@
 // The hidden game in the browser: five taps on the version in Settings open it (its files are not asked for before), a round is
 // played and lost, and Escape, X and Back close it, leaving Settings exactly as it was. Hebrew on a phone, English on a wide screen
-// with less motion (in the light theme). In a round Escape and Back pause first, and a new size pauses. Run: node tests/egggame.cjs <url> <out dir>
+// with less motion (in the light theme). In a round Escape and Back pause first, and a new size pauses.
+// History: a step is never added from popstate (Chrome would then skip the page's own step, and Back would leave the site; Playwright's
+// Back never skips, so only that is asked), and none is left behind. Run: node tests/egggame.cjs <url> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
 const [, , url, out] = process.argv
@@ -22,6 +24,8 @@ const [, , url, out] = process.argv
       p.on('pageerror', (e) => errors.push(e.message))
       p.on('request', (r) => asked.push(r.url()))
       await p.addInitScript(([theme, lang]) => { window.__eggTest = (e) => { window.__egg = e }; try { localStorage.setItem('onit.theme', theme); localStorage.setItem('onit.lang', lang) } catch {} }, [run.ctx.colorScheme, run.name])
+      // Steps added while Back is being handled.
+      await p.addInitScript(() => { const push = history.pushState; window.__pushedInPop = 0; history.pushState = function (...a) { if (window.event?.type === 'popstate') window.__pushedInPop++; return push.apply(this, a) } })
       await p.goto(url)
       await p.click('.settings-btn')
       await p.waitForSelector('.settings-sheet')
@@ -55,7 +59,15 @@ const [, , url, out] = process.argv
       for (const end = Date.now() + 90000; Date.now() < end; ) {
         const s = await state()
         flashed ||= s.flash > 0
-        if (s.mode !== 'play') break
+        if (s.mode !== 'play') {
+          // Between the last life and the end card Back does nothing.
+          if (run.name === 'he' && s.mode === 'over' && await p.$('.egg-over[hidden]')) {
+            await p.goBack()
+            await p.waitForTimeout(150)
+            check(await p.$('.egg'), 'Back before the end card closed the game')
+          }
+          break
+        }
         if (s.score < 6 && s.faces.length) {
           const f = s.faces[0]
           await p.mouse.move(f.x - 60, f.y - 30)
@@ -123,10 +135,34 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.egg-paused:not([hidden])')
       await p.keyboard.press('Escape')
       await closed('Escape twice')
+      // A held Escape closes the game, never Settings after it.
+      await open()
+      await p.keyboard.down('Escape')
+      for (let i = 0; i < 3; i++) await p.keyboard.down('Escape')
+      await p.keyboard.up('Escape')
+      await closed('a held Escape')
+      check(await p.$('.settings-sheet'), 'a held Escape closed Settings too')
+      check(!(await p.evaluate(() => window.__pushedInPop)), 'a step was added from popstate')
+      check(!(await p.evaluate(() => history.state?.onitEgg)), 'a step of the game was left in the history')
       // And Settings works as before.
       await p.keyboard.press('Escape')
       await p.waitForSelector('.settings-sheet', { state: 'detached' })
       check(!errors.length, 'page errors: ' + errors.join(' | '))
+      await ctx.close()
+    }
+    // "By the device" on a light device is the light theme.
+    {
+      const ctx = await b.newContext({ viewport: { width: 390, height: 800 }, locale: 'en-US', colorScheme: 'light' })
+      const p = await ctx.newPage()
+      await p.addInitScript(() => { try { localStorage.setItem('onit.theme', 'system'); localStorage.setItem('onit.lang', 'en') } catch {} })
+      await p.goto(url)
+      await p.click('.settings-btn')
+      await p.locator('.about-version').scrollIntoViewIfNeeded()
+      for (let i = 0; i < 5; i++) await p.click('.about-version')
+      await p.waitForSelector('.egg-start.in')
+      await p.waitForTimeout(1200)
+      await p.screenshot({ path: `${out}/system_light_1_start.png` })
+      check(await p.evaluate(() => document.querySelector('.settings-back').classList.contains('egg-light')), 'the light device got the dark treatment')
       await ctx.close()
     }
     console.log('PASS')

@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -209,6 +210,46 @@ class EggShotsTest {
         frames(10)
         rule.onNodeWithTag(Tags.EGG).assertDoesNotExist()
         rule.onNodeWithTag(Tags.VERSION_ROW).assertExists()
+    }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun backBetweenTheLastLifeAndTheEndCardDoesNothing() {
+        var back: OnBackPressedDispatcher? = null
+        show(true) {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            EggHost {
+                val tap = LocalEggTap.current
+                SettingsFrame("הגדרות", false, onBack = {}) {
+                    SettingsBody(SettingsState(Lang.HE, ThemeMode.DARK, "שואלים בכל פעם", "2.0"), SettingsActions(onVersionTap = tap))
+                }
+            }
+        }
+        rule.onNodeWithTag(Tags.VERSION_ROW).performScrollTo()
+        frames()
+        repeat(5) {
+            rule.onNodeWithTag(Tags.VERSION_ROW).performClick()
+            frames(4)
+        }
+        repeat(40) {
+            Thread.sleep(50)
+            frames(3)
+        }
+        rule.onNodeWithTag(Tags.EGG_PLAY).performClick()
+        frames(4)
+        // Nothing is swiped: the faces fall until no life is left.
+        fun lost() = rule.onAllNodes(hasContentDescription("חיים: 0")).fetchSemanticsNodes().isNotEmpty()
+        var steps = 0
+        while (!lost() && steps++ < 3000) frames(2)
+        assertTrue(lost())
+        rule.onNodeWithTag(Tags.EGG_AGAIN).assertDoesNotExist()
+        rule.runOnUiThread { back!!.onBackPressed() }
+        frames(2)
+        rule.onNodeWithTag(Tags.EGG).assertExists()
+        frames(90)
+        rule.onNodeWithTag(Tags.EGG_AGAIN).assertExists()
+        rule.runOnUiThread { back!!.onBackPressed() }
+        frames(10)
+        rule.onNodeWithTag(Tags.EGG).assertDoesNotExist()
     }
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
