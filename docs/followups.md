@@ -978,6 +978,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - The export footer is a little taller with boxed notes, so `FOOTER_SHARE` switches to scrolling the whole sheet slightly sooner on small screens or with large text. [app]
 - The "find faces again" sheet is a little taller as cards. [web]
+- `CardsShotsTest`'s template check compares the visible height of "Apply" with its own height, so a squeezed button would pass: also ask for at least 48 dp. [app]
+- Faces with the detection settings open and selfie chosen without its model: the download card sits between the types and the selfie warning. Put it after the warning, as in "run again". [app]
+- The Russian add-mode hint reads clipped: "Можно и номера машин" is better than "И номера машин". [app, web]
+- The word "כתובית" in the subtitle bar sits about 4 px closer to the edge than the names in the blur and cut bars. [web] (`styles.css`, `.ctx-bar > strong`)
 
 ## Hidden mini game (PR #212, review)
 
