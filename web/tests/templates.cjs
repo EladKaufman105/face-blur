@@ -128,6 +128,7 @@ const [, , url, video1, video2, out] = process.argv
       await p.goto(url)
       await p.waitForTimeout(600)
       await p.click('.settings-btn')
+      await p.click('.templates-row')
       await p.click('.tpl-item[data-tpl="look.clean"] .tpl-edit')
       await p.waitForSelector('.tpl-sheet .tpl-strength')
       const text = await p.$eval('.tpl-sheet input[aria-label="גודל האזור סביב הפנים"]', (e) => e.closest('.slider-row').querySelector('.amount-value').textContent)

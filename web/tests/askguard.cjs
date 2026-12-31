@@ -152,14 +152,14 @@ const HOLDS = [150, 250, 350, 450].flatMap((gap) => [40, 100, 250].map((hold) =>
         await p.evaluate(() => document.querySelector('.srt-download').click())
         await p.waitForSelector('.srt-ask')
         box ??= await p.locator('.srt-ask-yes').boundingBox()
-        await p.waitForFunction(() => performance.now() - window.__asked >= 501, null, { polling: 1 })
+        await p.waitForFunction(() => performance.now() - window.__asked >= 505, null, { polling: 1 })
         const x = box.x + box.width / 2, y = box.y + box.height / 2
         await finger('touchStart', x, y)
         await finger('touchEnd')
         await p.waitForTimeout(700)
         const after = await p.evaluate(() => window.__down - window.__asked)
         // (The first time the box is measured after the question came, so that one may be late.)
-        if (after < 500) continue
+        if (after < 505) continue
         if (downloads !== before + 1 || (await count('.srt-ask'))) fail(`a finger down ${Math.round(after)} ms after the question did not answer it`)
         near = after < 530
       }

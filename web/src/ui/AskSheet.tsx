@@ -2,7 +2,7 @@
 // text and real buttons. The answer that leaves is at the start and gets the focus; Escape and a tap outside are that answer too.
 import type { ComponentChildren } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 /**
  * For this long after a question opens a press answers nothing: nobody has read it yet, and the second tap of a double tap that opened
@@ -52,9 +52,10 @@ export function AskSheet(p: {
   // A double tap answers once: the same answer again before the sheet is gone does nothing. (Another answer works at once:
   // some leave the sheet open, as copying the crash report does.)
   // The first moments of a question ([FRESH_MS]): no press that starts then, or started before the question was there, answers it or
-  // closes it from outside. By the clock alone, so there is one limit: a pointer's click counts if this sheet saw it go down late
-  // enough; one with no pointerdown (some assistive tools) if the question is old enough and opened with no finger down. Nothing looks
-  // different meanwhile. The keyboard (a click with no pointer: detail 0) answers at once.
+  // closes it from outside. One limit, FRESH_MS: a pointer's click counts if this sheet saw it go down late
+  // enough; one with no pointerdown (some assistive tools) if the question is old enough and opened with no finger down. Meanwhile the sheet also takes
+  // no pointer by the CSS (.ask-fresh; nothing looks different). The keyboard (a click with no pointer: detail 0) answers at once.
+  const [fresh, setFresh] = useState(true)
   const opened = useRef(0)
   const down = useRef<number | null>(null)
   const held = useRef(false)
@@ -62,6 +63,9 @@ export function AskSheet(p: {
     opened.current = performance.now()
     down.current = null
     held.current = fingers.size > 0
+    setFresh(true)
+    const h = setTimeout(() => setFresh(false), FRESH_MS)
+    return () => clearTimeout(h)
   }, [p.cls, p.title])
   const tooSoon = (e?: Event) => {
     if (!e || !((e as MouseEvent).detail > 0)) return false
@@ -121,6 +125,11 @@ export function AskSheet(p: {
     vv.addEventListener('scroll', place)
     return () => { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place) }
   }, [])
+  // A click on the backdrop that is inside the sheet's box was aimed at the sheet, while it took no pointer: not a way out.
+  const outside = (e: MouseEvent) => {
+    const r = box.current!.getBoundingClientRect()
+    return !(e.detail > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)
+  }
   const button = (a: Answer, cls: string) =>
     a.href !== undefined ? (
       <a class={`btn ${cls} ${a.cls ?? ''}`} href={a.href} download={a.download} onClick={once(cls, a.onClick)}>{a.text}</a>
@@ -128,12 +137,8 @@ export function AskSheet(p: {
       <button type="button" class={`btn ${cls} ${a.cls ?? ''}`} disabled={a.disabled} onClick={once(cls, a.onClick)}>{a.text}</button>
     )
   return createPortal(
-    <div class={'sheet-back ask-back ' + (p.backCls ?? '')} ref={back} onPointerDownCapture={(e) => { if (e.isPrimary) down.current = e.timeStamp }} onClick={(e) => { if (e.target === e.currentTarget) once('dismiss', () => dismiss.current())(e) }}>
-      <div
-        // An early press does nothing anywhere in the sheet (a checkbox of its content too), and leaves the focus where it was.
-        onClickCapture={(e) => { if (tooSoon(e)) { e.preventDefault(); e.stopPropagation() } }}
-        onMouseDownCapture={(e) => { if (down.current !== null && down.current - opened.current < FRESH_MS) e.preventDefault() }}
-        class={'sheet ask ' + (p.cls ?? '')} ref={box} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
+    <div class={'sheet-back ask-back ' + (fresh ? 'ask-fresh ' : '') + (p.backCls ?? '')} ref={back} onPointerDownCapture={(e) => { if (e.isPrimary) down.current = e.timeStamp }} onClick={(e) => { if (e.target === e.currentTarget && outside(e)) once('dismiss', () => dismiss.current())(e) }}>
+      <div class={'sheet ask ' + (p.cls ?? '')} ref={box} role="alertdialog" aria-modal="true" aria-labelledby={p.title ? id + 't' : undefined} aria-label={p.title ? undefined : p.label} aria-describedby={p.text ? id + 'x' : undefined}>
         {p.title && <h2 class="sheet-title" id={id + 't'}>{p.title}</h2>}
         <div class="sheet-body">
           {p.text && <p class="ask-text" id={id + 'x'}>{p.text}</p>}
