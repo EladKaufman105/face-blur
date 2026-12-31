@@ -9,6 +9,7 @@ addEnglish({
   'זיהוי האנשים נכשל, אז הרקע לא הוחלף': 'Finding the people failed, so the background wasn’t replaced',
   // Templates
   'תבנית': 'Template',
+  'עדיין אין תבניות. בעורך: תבנית, ואז "שמור את ההגדרות כתבנית".': 'No templates yet. In the editor: Template, then "Save the settings as a template".',
   'תבניות': 'Templates',
   'התבניות שלי': 'My templates',
   'מובנות': 'Built-in',
@@ -36,7 +37,6 @@ addEnglish({
   'מה ייכנס לתבנית: הבחירות של הסרטון הזה, לפי הקטגוריות שנבחרו. מה שלא נכנס לא ישתנה כשמחילים אותה.': 'What goes into the template: this video’s choices, by the categories chosen. What isn’t in it won’t change when it’s applied.',
   'קטגוריה שכבויה לא משנה כלום: ההגדרות הנוכחיות נשארות.': 'A category that’s switched off changes nothing: the current settings stay.',
   'עיצוב ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.': 'Look and processing for videos: subtitles, blur, voice, cuts and export. Pick a template on the video screen and when processing several videos.',
-  'עדיין אין תבניות. בעורך: ייצוא, ואז "שמור כתבנית".': 'No templates yet. In the editor: "Save as template".',
   'התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.': 'The template "%s" will be deleted. Videos already processed won’t change.',
   'שחזר מקור': 'Restore original',
   'שכפל': 'Duplicate',

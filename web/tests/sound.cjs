@@ -60,7 +60,8 @@ const lufs = (f) => {
 
     // Only the sound, as MP3.
     await p.click('.export-bar .btn.primary')
-    await p.click('.export-format button >> nth=1')
+    await p.click('.export-more > summary')
+    await p.click('.export-mp3')
     await p.screenshot({ path: `${out}/2_sheet_mp3.png` })
     await p.click('.export-go')
     const mp3 = await save('sound.mp3')
@@ -75,7 +76,9 @@ const lufs = (f) => {
     // Back, a video at 24 fps.
     await p.click('text=חזרה לעריכה')
     await p.click('.export-bar .btn.primary')
-    await p.click('.export-format button >> nth=0')
+    // (The sheet opens on the video again, not on the MP3 of the last time.)
+    if ((await p.textContent('.export-go')).includes('MP3')) throw new Error('the sheet reopened on MP3')
+    await p.click('.export-more > summary')
     await p.waitForSelector('.export-fps', { timeout: 10000 })
     await p.click('.export-fps .chip >> text=24 fps')
     await p.click('.export-go')
@@ -90,6 +93,7 @@ const lufs = (f) => {
     await p.waitForTimeout(800)
     await p.click('.export-bar .btn.primary')
     // (The frame rates offered once the video's own is known: 60, 50, 30, 25, 24.)
+    await p.click('.export-more > summary')
     await p.waitForSelector('.export-fps .chip >> text=50 fps', { timeout: 10000 })
     await p.click('.export-size .chip >> text=720p')
     await p.click('.export-fps .chip >> nth=2')

@@ -303,7 +303,7 @@ internal fun TemplateManagerSheet(store: TemplateStore, onEdit: (Template) -> Un
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (store.user.isEmpty()) {
-            Text(t("עדיין אין תבניות. בעורך: ייצוא, ואז \"שמור כתבנית\"."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t("עדיין אין תבניות. בעורך: תבנית, ואז \"שמור את ההגדרות כתבנית\"."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             CardSection(t("התבניות שלי")) {
                 store.user.forEachIndexed { i, tpl ->

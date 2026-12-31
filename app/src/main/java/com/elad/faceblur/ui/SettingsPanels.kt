@@ -35,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -43,6 +44,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.i18n.tn
+import com.elad.faceblur.edit.ExportFaces
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import com.elad.faceblur.pipeline.ExportCodec
 import com.elad.faceblur.pipeline.Watermark
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,15 +70,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.elad.faceblur.edit.ExportAspect
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
-import com.elad.faceblur.pipeline.QualityCase
-import com.elad.faceblur.pipeline.QualityEstimate
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.prefs.Palette
@@ -90,117 +96,57 @@ internal fun plainSize(bytes: Long): String = when {
 
 internal fun qualityChoices() = listOf(
     ExportQuality.ORIGINAL to t("כמו המקור"),
-    ExportQuality.HIGH to t("גבוהה"),
+    ExportQuality.HIGH to t("מאוזנת"),
     ExportQuality.SAVER to t("חיסכון"),
 )
 
-/** What a quality does, in words that are true for the video at hand (the template editor shows the same, with no numbers). */
-internal fun qualityNoteText(quality: ExportQuality, case: QualityCase, /** It comes out as the original: what it would do is not said. */ same: Boolean): String {
+/** What a quality does, said in the template editor (it has no video, so no numbers). [scaled]: "as the original" with a smaller picture, fewer frames or another shape. */
+internal fun qualityNoteText(quality: ExportQuality, scaled: Boolean = false): String {
     val what = when {
-        same -> null
-        case == QualityCase.FLOOR -> t("זה הקצב הנמוך ביותר שמקודדים בו.")
-        case == QualityCase.UNKNOWN && quality == ExportQuality.ORIGINAL -> t("קצב המקור לא ידוע, אז נבחר קצב גבוה.")
-        case == QualityCase.UNKNOWN -> t("קצב המקור לא ידוע, אז נבחר קצב מומלץ.")
-        case == QualityCase.SCALED -> t("קצב המקור, מוקטן לפי הגודל ומספר הפריימים.")
-        case == QualityCase.OTHER_CODEC -> t("דוחס בקצב של המקור.")
+        quality == ExportQuality.ORIGINAL && scaled -> t("קצב המקור, מוקטן לפי הגודל ומספר הפריימים.")
         quality == ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
         quality == ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
-        else -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
+        else -> t("חצי מהקצב של \"מאוזנת\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
     }
-    return listOfNotNull(what, t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה.")).joinToString(" ")
+    return what + " " + t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה.")
 }
 
 @Composable
-internal fun QualityNote(quality: ExportQuality, case: QualityCase = QualityCase.PLAIN, same: Boolean = false) {
+internal fun QualityNote(quality: ExportQuality, scaled: Boolean = false) {
     Text(
-        qualityNoteText(quality, case, same),
+        qualityNoteText(quality, scaled),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag(Tags.EXPORT_QUALITY_NOTE),
     )
 }
 
-/** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". */
-internal fun qualityLine(info: VideoInfo, options: ExportOptions, chosen: QualityEstimate, durationMs: Long = info.durationMs): String {
-    val (w, h) = options.outputSize(info)
-    val short = minOf(w, h)
-    val source = minOf(info.displayWidth, info.displayHeight)
-    val fps = options.outputFps(info)
-    val size = t("בערך %s").format(ltr(plainSize(chosen.bytes)))
-    val half = chosen.percentOfOriginal in 45..55
-    // "The original" is said only of the source's own file: else it is the "as the original" option, by its name.
-    val ofSource = options.comparesWithSource(info, durationMs)
-    val compared = when {
-        chosen.quality == ExportQuality.ORIGINAL || chosen.sameAsOriginal -> null
-        half -> if (ofSource) t("חצי מהמקור") else t("חצי מ\"כמו המקור\"")
-        else -> (if (ofSource) t("%d%% מהמקור") else t("%d%% מ\"כמו המקור\"")).format(chosen.percentOfOriginal)
-    }
-    return listOfNotNull(
-        when {
-            short < source - 1 -> t("%s (במקור %s)").format(ltr("${short}p"), ltr("${source}p"))
-            // Cropped with the short side kept: not the source's picture.
-            options.aspect != ExportAspect.ORIGINAL && (w < info.displayWidth - 1 || h < info.displayHeight - 1) -> ltr("${short}p")
-            else -> t("%s כמו במקור").format(ltr("${short}p"))
-        },
-        if (fps < info.fps - 0.5f) ltr("${fps.roundToInt()} fps") else null,
-        ltr(String.format(java.util.Locale.US, "%.1f Mbps", chosen.bitrate / 1e6)),
-        // The percentage stays with its next word when the line wraps.
-        if (compared != null) "$size (${compared.replace("% ", "%\u00A0")})" else size,
-    ).joinToString(" · ")
-}
-
 /** Said when a quality comes out as "as the original" does. */
 internal fun sameText(info: VideoInfo, options: ExportOptions, durationMs: Long = info.durationMs): String =
     if (options.comparesWithSource(info, durationMs)) t("הסרטון כבר דחוס, אז אין הבדל מהמקור") else t("הסרטון כבר דחוס, אז אין הבדל מ\"כמו המקור\"")
 
-/** Resolution, frame rate, quality / compression and codec of the exported video. */
+/** The export sheet's first card: the resolution, then the quality with its sizes, and under it only what changes the result. */
 @Composable
-fun ExportOptionsPanel(
+private fun ExportVideoCard(
     info: VideoInfo,
     options: ExportOptions,
     onChange: (ExportOptions) -> Unit,
-    /** In the editor: the watermark is edited in its own panel, opened from here. */
-    onEditWatermark: (() -> Unit)? = null,
     /** How long the exported video is (the source less the cuts): the sizes' estimate. */
-    durationMs: Long = info.durationMs,
+    durationMs: Long,
 ) {
     // What "as the source" gives in the frame's shape, and the smaller sizes on offer.
     val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
     val short = minOf(fullW, fullH)
     val sizes = ExportOptions.resolutionChoices(info, options.aspect)
-    // A card for the picture's shape, one for the file's size, one for its coding, and the watermark's.
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        MenuCard {
+    PanelActions {
+        CardBlock {
             Caption(t("רזולוציה"))
             ChoiceChips(
                 listOf(0 to t("מקור (%s)").format(ltr("${short}p"))) + sizes.map { it to ltr("${it}p") },
                 if (options.shortSide in sizes) options.shortSide else 0,
             ) { onChange(options.copy(shortSide = it)) }
-            Caption(t("פורמט"))
-            Segments(
-                listOf(
-                    ExportAspect.ORIGINAL to t("מקור"),
-                    ExportAspect.VERTICAL to "9:16",
-                    ExportAspect.SQUARE to "1:1",
-                    ExportAspect.PORTRAIT to "4:5",
-                ),
-                options.aspect,
-            // Another shape has its own sizes: back to "as the source" (as the web's).
-            ) { onChange(if (it == options.aspect) options else options.copy(aspect = it, shortSide = 0)) }
-            if (options.aspect != ExportAspect.ORIGINAL) {
-                Text(
-                    t("המסגרת עוקבת אחרי הפנים, כמו צלם. אפשר לראות אותה בעריכה."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Caption(t("קצב פריימים"))
-            ChoiceChips(
-                listOf(0 to t("מקור (%s)").format(ltr("${info.fps.roundToInt()} fps"))) + ExportOptions.fpsChoices(info).map { it to ltr("$it fps") },
-                if (options.fps in ExportOptions.fpsChoices(info)) options.fps else 0,
-            ) { onChange(options.copy(fps = it)) }
         }
-        MenuCard {
+        CardBlock {
             Caption(t("איכות וגודל קובץ"))
             val estimates = options.qualityEstimates(info, durationMs)
             Segments(
@@ -209,70 +155,77 @@ fun ExportOptionsPanel(
                 { onChange(options.copy(quality = it)) },
                 under = { q -> ltr("~" + plainSize(estimates.first { it.quality == q }.bytes)) },
             )
-            val chosen = estimates.first { it.quality == options.quality }
-            Text(
-                qualityLine(info, options, chosen, durationMs),
-                style = MaterialTheme.typography.labelLarge.tnum(),
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag(Tags.EXPORT_ESTIMATE).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
-            )
-            if (chosen.sameAsOriginal) {
+            if (estimates.first { it.quality == options.quality }.sameAsOriginal) {
                 Text(
                     sameText(info, options, durationMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag(Tags.EXPORT_SAME),
+                    modifier = Modifier.testTag(Tags.EXPORT_SAME).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
                 )
             }
-            QualityNote(options.quality, options.qualityCase(info), chosen.sameAsOriginal)
-        }
-        MenuCard {
-            Caption(t("קידוד"))
-            Segments(
-                listOf(
-                    ExportCodec.SAME to t("כמו המקור"),
-                    ExportCodec.H264 to "H.264",
-                    ExportCodec.HEVC to "HEVC",
-                ),
-                options.codec,
-            ) { onChange(options.copy(codec = it)) }
-            Text(
-                when (options.codec) {
-                    ExportCodec.SAME -> t("אותו פורמט כמו הסרטון המקורי (%s).").format(if (info.isHevc) "HEVC" else "H.264")
-                    ExportCodec.H264 -> t("נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.")
-                    ExportCodec.HEVC -> t("קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (onEditWatermark != null) {
-            val wm = options.watermark
-            MenuCard { Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Caption(t("סימן מים"))
-                    Text(
-                        when {
-                            !wm.enabled(LocalContext.current) -> t("בלי")
-                            wm.image -> t("לוגו")
-                            else -> wm.text
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-                SmallButton(t("ערוך"), onEditWatermark)
-            } }
-        } else Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            Caption(t("סימן מים"))
-            if (options.watermark.enabled(LocalContext.current)) {
-                val aspect = if (options.aspect == ExportAspect.ORIGINAL) info.displayWidth.toFloat() / info.displayHeight.coerceAtLeast(1) else options.aspect.ratio
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    WatermarkPreview(options.watermark, info.thumbnail, aspect)
-                }
+            if (info.isHdr && !options.canKeepHdr(info)) {
+                Text(
+                    t("סרטון HDR יומר לצבעים רגילים."),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag(Tags.EXPORT_HDR),
+                )
             }
-            WatermarkControls(options.watermark) { onChange(options.copy(watermark = it)) }
+        }
+    }
+}
+
+/**
+ * The fold "advanced": the frame rate, the codec and "only the sound". With MP3 on it stays open with the switch alone (there is no
+ * picture to set up, and the switch that says so is never folded away).
+ */
+@Composable
+private fun ExportMoreFold(
+    info: VideoInfo,
+    options: ExportOptions,
+    onChange: (ExportOptions) -> Unit,
+    open: Boolean,
+    onToggle: () -> Unit,
+    audioOnly: Boolean,
+    onAudioOnly: ((Boolean) -> Unit)?,
+) {
+    val rates = ExportOptions.fpsChoices(info)
+    // What the export will have: the frame rate, and the codec when it isn't the source's.
+    val value = listOfNotNull(
+        ltr("${options.outputFps(info).roundToInt()} fps"),
+        when (options.codec) {
+            ExportCodec.SAME -> null
+            ExportCodec.H264 -> "H.264"
+            ExportCodec.HEVC -> "HEVC"
+        },
+    ).joinToString(" · ")
+    Fold(
+        t("מתקדם"), open || audioOnly, onToggle, Modifier.testTag(Tags.EXPORT_MORE), value = value.takeUnless { audioOnly },
+        icon = AppIcons.Tune, tint = MaterialTheme.colorScheme.onSurfaceVariant, rows = true, locked = audioOnly,
+    ) {
+        if (!audioOnly) {
+            CardBlock {
+                Caption(t("קצב פריימים"))
+                ChoiceChips(
+                    listOf(0 to t("מקור (%s)").format(ltr("${info.fps.roundToInt()} fps"))) + rates.map { it to ltr("$it fps") },
+                    if (options.fps in rates) options.fps else 0,
+                ) { onChange(options.copy(fps = it)) }
+            }
+            OptionDivider()
+            CardBlock {
+                Caption(t("קידוד"))
+                Segments(
+                    listOf(ExportCodec.SAME to t("כמו המקור"), ExportCodec.H264 to "H.264", ExportCodec.HEVC to "HEVC"),
+                    options.codec,
+                ) { onChange(options.copy(codec = it)) }
+            }
+        }
+        if (onAudioOnly != null) {
+            if (!audioOnly) OptionDivider()
+            SwitchRow(
+                t("סאונד בלבד (MP3)"), audioOnly, if (audioOnly) t("הסרטון לא יישמר, רק הסאונד שלו.") else null,
+                Modifier.testTag(Tags.EXPORT_MP3).padding(horizontal = Space.M, vertical = Space.XS), onChange = onAudioOnly,
+            )
         }
     }
 }
@@ -292,9 +245,6 @@ fun ExportSheet(
     hasTranslation: Boolean = false,
     /** What the button says. */
     action: String = t("ייצא"),
-    onEditWatermark: (() -> Unit)? = null,
-    /** In the editor: save what's set here (and in the editor) as a template. */
-    onSaveTemplate: (() -> Unit)? = null,
     /** In the editor: the sound alone as an MP3, with the same edits as the video. Null: no such choice. */
     audioOnly: Boolean = false,
     onAudioOnly: ((Boolean) -> Unit)? = null,
@@ -318,18 +268,25 @@ fun ExportSheet(
     onOpenBleeps: (() -> Unit)? = null,
     /** How long the exported video is (less the cuts). */
     durationMs: Long = info.durationMs,
+    /** In the editor: the faces in the exported video, and the way to their list; null: no line about them. */
+    faces: ExportFaces? = null,
+    onOpenFaces: () -> Unit = {},
 ) {
+    // The sheet always opens on the video: an MP3 chosen last time must not be saved by surprise.
+    LaunchedEffect(Unit) { onAudioOnly?.invoke(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
-            info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
+            info, options, onChange, onExport, hasSubs, hasTranslation, action,
             audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie, unsearched = unsearched,
-            bleeped = bleeped, bleepShown = bleepShown, onOpenBleeps = onOpenBleeps, durationMs = durationMs,
+            bleeped = bleeped, bleepShown = bleepShown, onOpenBleeps = onOpenBleeps, durationMs = durationMs, faces = faces, onOpenFaces = onOpenFaces,
         )
     }
 }
 
 /**
- * The export sheet's content: the options scroll; the privacy warnings and the button are pinned under them (as the web's export
+ * The export sheet's content: resolution and quality, the subtitles (where there are any) and a closed "advanced" fold (frame rate,
+ * codec, only the sound). The frame's shape and the watermark are the Picture group's, "save as a template" the template sheet's.
+ * The options scroll; the privacy warnings and the button are pinned under them (as the web's export
  * sheet), so they are in view on every phone, with subtitles and a watermark set. The footer holds the mask gate (the full text of what
  * may show, and the box that must be ticked before the video exports) and the no-blur warning. When the footer would take more than
  * [FOOTER_SHARE] of the sheet's height (a large font), nothing is pinned: the sheet scrolls as a whole, footer last.
@@ -343,8 +300,6 @@ fun ExportSheetBody(
     hasSubs: Boolean,
     hasTranslation: Boolean,
     action: String,
-    onEditWatermark: (() -> Unit)?,
-    onSaveTemplate: (() -> Unit)?,
     audioOnly: Boolean,
     onAudioOnly: ((Boolean) -> Unit)?,
     noBlur: Boolean,
@@ -359,38 +314,31 @@ fun ExportSheetBody(
     bleepShown: Boolean = false,
     onOpenBleeps: (() -> Unit)? = null,
     durationMs: Long = info.durationMs,
+    /** The faces in the exported video, for the line above the button; null: no line. */
+    faces: ExportFaces? = null,
+    onOpenFaces: () -> Unit = {},
 ) {
     var maskOk by remember { mutableStateOf(false) }
+    // Closed when the sheet opens. Kept here: the content is composed anew when the footer moves into or out of the scroll.
+    var more by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val room = constraints.maxHeight
         // The footer's own height, measured where it is: it is the same pinned and in the scroll (the same width), so this does not flip back and forth.
         var footerPx by remember { mutableIntStateOf(0) }
-        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx > room * FOOTER_SHARE
+        // The faces line is left out of that measure: it is no warning, and must not unpin the ones that are.
+        var facesPx by remember { mutableIntStateOf(0) }
+        val shownFaces = faces?.takeIf { !noBlur && !unsearched && !audioOnly }
+        val extraPx = if (shownFaces != null) facesPx + with(LocalDensity.current) { Space.S.roundToPx() } else 0
+        // With the line the footer still has to fit: the button is its last thing, and would be the one squeezed out.
+        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && (footerPx - extraPx > room * FOOTER_SHARE || footerPx > room * FOOTER_SHARE_WHOLE)
         val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
-            if (onAudioOnly != null || audioOnly) MenuCard {
-                if (onAudioOnly != null) {
-                    Segments(
-                        listOf(false to t("סרטון"), true to t("סאונד בלבד (MP3)")),
-                        audioOnly,
-                        onAudioOnly,
-                    )
-                }
-                if (audioOnly) {
-                    Text(
-                        t("הסאונד נשמר כקובץ MP3, עם אותן עריכות כמו בסרטון: שינוי קול, חיתוכים, ביפים, אפקטים וניקוי."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             if (!audioOnly) {
-                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
-                if (hasSubs) MenuCard { SubtitleExportOptions(options, onChange, hasTranslation) }
+                ExportVideoCard(info, options, onChange, durationMs)
+                if (hasSubs) MenuCard { SubtitleExportOptions(options, onChange, hasTranslation, caption = t("כתוביות בסרטון"), note = false) }
             }
-            // Not the sheet's action: in the scroll, so the export button stays the last thing pinned.
-            if (onSaveTemplate != null) PanelActions { ActionItem(AppIcons.Template, t("שמור כתבנית"), onSaveTemplate) }
+            ExportMoreFold(info, options, onChange, more, { more = !more }, audioOnly, onAudioOnly)
         }
         val footer: @Composable () -> Unit = {
             Column(
@@ -441,13 +389,15 @@ fun ExportSheetBody(
                 }
                 if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
+                // Neutral, under the warnings: it says what was found, and replaces none of them.
+                if (shownFaces != null) ExportFacesRow(shownFaces, onOpenFaces, Modifier.onSizeChanged { facesPx = it.height })
                 // The one place the video leaves the editor: the brand's main button.
                 PanelPrimary(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
             }
         }
         if (scrollsAll) {
             // A footer too tall to pin: the sheet scrolls as a whole, so the options are never squeezed out of view.
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().testTag(Tags.EXPORT_SCROLL).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Space.L).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S), content = optionsBody)
                 HorizontalDivider()
                 footer()
@@ -458,6 +408,7 @@ fun ExportSheetBody(
                     Modifier
                         .weight(1f, fill = false)
                         .fillMaxWidth()
+                        .testTag(Tags.EXPORT_SCROLL)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = Space.L)
                         .padding(bottom = Space.M),
@@ -472,8 +423,46 @@ fun ExportSheetBody(
     }
 }
 
+/**
+ * On how many faces the blur is on, on how many off (bold), and how many places are still to check (bold): one row that opens the
+ * faces list. It says whether the blur is on, never that a face is covered.
+ */
+@Composable
+private fun ExportFacesRow(faces: ExportFaces, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // With every face partly off there is no "on" to say: what is off comes first.
+    val on = if (faces.on > 0) tn(faces.on, "טשטוש פעיל על פנים אחת", "טשטוש פעיל על %d פנים") else null
+    val off = when {
+        faces.off == 0 -> null
+        on != null -> t("כבוי על %d").format(faces.off)
+        else -> tn(faces.off, "טשטוש כבוי על פנים אחת", "טשטוש כבוי על %d פנים")
+    }
+    val holes = if (faces.holes > 0) tn(faces.holes, "מקום אחד לבדיקה", "%d מקומות לבדיקה") else null
+    Row(
+        modifier.fillMaxWidth().heightIn(min = MinTouch).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).testTag(Tags.EXPORT_FACES),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(AppIcons.Face, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(Space.S))
+        Text(
+            buildAnnotatedString {
+                on?.let { append(it) }
+                for (part in listOfNotNull(off, holes)) {
+                    if (length > 0) append(" · ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part) }
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** The share of the export sheet's height the pinned footer may take; with more, the whole sheet scrolls. */
 internal const val FOOTER_SHARE = 0.6f
+
+/** The same for the footer with the faces line in it. */
+private const val FOOTER_SHARE_WHOLE = 0.8f
 
 /** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
 internal fun maskWarnText(n: Int, export: Boolean): String = when {

@@ -420,10 +420,15 @@ private fun SpeakersRow(ctrl: EditorController, busy: Boolean) {
  * is an action of the subtitles panel and of the done screen).
  */
 @Composable
-fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions) -> Unit, translated: Boolean, showSrt: Boolean = false) {
+fun SubtitleExportOptions(
+    export: ExportOptions, onExportChange: (ExportOptions) -> Unit, translated: Boolean, showSrt: Boolean = false,
+    caption: String = t("כתוביות בסרטון המיוצא"),
+    /** The line that says what the choice does (the export sheet goes without). */
+    note: Boolean = true,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Caption(t("כתוביות בסרטון המיוצא"))
+            Caption(caption)
             if (translated) {
                 Segments(
                     listOf(
@@ -440,7 +445,7 @@ fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions)
                     if (export.subs == SubLang.NONE) SubLang.NONE else SubLang.ORIGINAL,
                 ) { onExportChange(export.copy(subs = it)) }
             }
-            Text(
+            if (note) Text(
                 if (export.subs == SubLang.NONE) t("הכתוביות לא ייצרבו בסרטון.") else t("הכתוביות ייצרבו בתמונה ויופיעו בכל נגן."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

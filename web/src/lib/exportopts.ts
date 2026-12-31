@@ -104,8 +104,8 @@ export function estimatedBytes(o: ExportOptions, srcW: number, srcH: number, src
 /** A file size as the app's export sheet says it: GB with one decimal from 1 GB, whole MB from 10, else one decimal. */
 export const sizeText = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 9.95e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(0.1, bytes / 1e6).toFixed(1)} MB`)
 
-/** One quality's result: the video bitrate asked for, the estimated size, that size as a percentage of "as the original"'s, and whether it comes out the same as it (the source is already compressed below the recommended rate). The app's `QualityEstimate`. */
-export type QualityEstimate = { quality: ExportQuality; bitrate: number; bytes: number; percentOfOriginal: number; sameAsOriginal: boolean }
+/** One quality's result: the video bitrate asked for, the estimated size, and whether it comes out the same as it (the source is already compressed below the recommended rate). The app's `QualityEstimate`. */
+export type QualityEstimate = { quality: ExportQuality; bitrate: number; bytes: number; sameAsOriginal: boolean }
 
 /** Within a few percent of "as the original": no smaller file is promised. */
 export const SAME_RATE = 0.97
@@ -123,13 +123,11 @@ export const wantedCodec = (codec: ExportCodec, sourceHevc: boolean): 'avc' | 'h
 export function qualityEstimates(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean, seconds: number, audioBitrate = AUDIO_BITRATE): QualityEstimate[] {
   const at = (quality: ExportQuality) => ({ ...o, quality })
   const originalRate = videoBitrate(at('original'), srcW, srcH, srcFps, srcBitrate, hevc)
-  const originalBytes = estimatedBytes(at('original'), srcW, srcH, srcFps, srcBitrate, hevc, seconds, audioBitrate)
   return (['original', 'high', 'saver'] as ExportQuality[]).map((quality) => {
     const bitrate = videoBitrate(at(quality), srcW, srcH, srcFps, srcBitrate, hevc)
     const bytes = estimatedBytes(at(quality), srcW, srcH, srcFps, srcBitrate, hevc, seconds, audioBitrate)
     return {
       quality, bitrate, bytes,
-      percentOfOriginal: originalBytes > 0 ? Math.round((bytes * 100) / originalBytes) : 100,
       sameAsOriginal: quality !== 'original' && bitrate >= originalRate * SAME_RATE,
     }
   })

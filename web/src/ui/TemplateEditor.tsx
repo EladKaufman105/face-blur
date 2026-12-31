@@ -283,7 +283,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                     <button class={(exp.quality ?? 'original') === q ? 'on' : ''} role="radio" aria-checked={(exp.quality ?? 'original') === q} onClick={() => patch('export', { quality: q })}>{t(label)}</button>
                   ))}
                 </div>
-                <QualityNote quality={exp.quality ?? 'original'} kind={(exp.quality ?? 'original') === 'original' && ((exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original') ? 'scaled' : 'plain'} />
+                <QualityNote quality={exp.quality ?? 'original'} scaled={(exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original'} />
                 <h4 class="caption">{t('קידוד')}</h4>
                 <div ref={fitSeg} class="seg" role="radiogroup">
                   {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
@@ -376,7 +376,7 @@ export function TemplatesManager() {
       <p class="small muted" style="margin:0">{t('עיצוב ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>
       {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
       <h4 class="caption">{t('התבניות שלי')}</h4>
-      {users.length === 0 ? <p class="small muted" style="margin:0">{t('עדיין אין תבניות. בעורך: ייצוא, ואז "שמור כתבנית".')}</p> : <div class="tpl-list">{users.map(row)}</div>}
+      {users.length === 0 ? <p class="small muted" style="margin:0">{t('עדיין אין תבניות. בעורך: תבנית, ואז "שמור את ההגדרות כתבנית".')}</p> : <div class="tpl-list">{users.map(row)}</div>}
       <h4 class="caption">{t('מובנות')}</h4>
       <div class="tpl-list">{looks.map(row)}</div>
       <button class="btn tonal p-wide tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>

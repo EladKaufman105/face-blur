@@ -208,7 +208,7 @@ class LineEditShotsTest {
                     ExportSheetBody(
                         info = VideoInfo(Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 23_000, 8_000_000, false, 30f, null),
                         options = ExportOptions(), onChange = {}, onExport = {}, hasSubs = true, hasTranslation = true,
-                        action = t("ייצוא"), onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = false,
+                        action = t("ייצוא"), audioOnly = false, onAudioOnly = null, noBlur = false,
                         bleeped = 2, bleepShown = false, onOpenBleeps = {},
                     )
                 }

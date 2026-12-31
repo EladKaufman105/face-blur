@@ -3,7 +3,7 @@
 // - a tablet's side panel showing the selected subtitle's properties (text, times, start / end here, split, merge, delete),
 //   "Properties" in the top bar when the panel is closed, and the tool panel back when nothing is selected;
 // - the blur view: the real blur or outlines only (the blur gone from the picture, an outline drawn), back again;
-// - the export sheet's line of the chosen quality and the size under each of the three, smaller for a lower resolution, not for MP3
+// - the export sheet's size under each of the three qualities, not bigger for a lower resolution, not for MP3
 //   (classroom.mp4, beside the video given, for a quality that really is smaller);
 // - a failed export: a message to act on, its technical details folded under it, copied to the clipboard;
 // - an error nothing caught: the report dialog with its details, Copy, Close (a cancelled job's AbortError never shows it).
@@ -72,68 +72,66 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.keyboard.press('Escape')
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-sheet')
-    await p.waitForSelector('.export-estimate', { timeout: 20000 })
-    // The chosen quality's line and the size under each of the three names.
-    const est = async () => {
-      const s = clean(await p.textContent('.export-estimate'))
-      const m = s.match(/^(\d+)p (?:as the source|\(source (\d+)p\)) · (?:(\d+) fps · )?(\d+\.\d) Mbps · about (\d+(?:\.\d)?) (MB|GB)(?: \((.+)\))?$/)
-      if (!m) fail('the estimate reads: ' + s)
-      return { short: +m[1], mbps: +m[4], mb: +m[5] * (m[6] === 'GB' ? 1000 : 1), size: `${m[5]} ${m[6]}`, compared: m[7], s }
+    await p.waitForSelector('.export-quality .seg-under', { timeout: 20000 })
+    // The size under each of the three names, in MB.
+    const under = async (page = p) => (await page.locator('.export-quality .seg-under').allTextContents()).map(clean)
+    const mb = (s) => {
+      const m = String(s).match(/^~(\d+(?:\.\d)?) (MB|GB)$/)
+      if (!m) fail('a size under a quality reads: ' + s)
+      return +m[1] * (m[2] === 'GB' ? 1000 : 1)
     }
-    const under = async () => (await p.locator('.export-quality .seg-under').allTextContents()).map(clean)
     const quality = p.locator('.export-quality button')
-    const first = await est()
-    console.log('estimate:', first.s, await under())
+    console.log('sizes:', await under())
     await quality.nth(0).click()
-    const eo = await est()
+    const eo = await under()
     // As the source (its own bitrate over its length): about the file's size.
     const srcMb = fs.statSync(video).size / 1e6
-    if (eo.mb < srcMb * 0.4 || eo.mb > srcMb * 2.5 + 1) fail(`the estimate as the original (${eo.mb} MB) is far from the source (${srcMb.toFixed(1)} MB)`)
-    if (eo.compared) fail('"as the original" is compared with itself: ' + eo.s)
+    if (mb(eo[0]) < srcMb * 0.4 || mb(eo[0]) > srcMb * 2.5 + 1) fail(`the size as the original (${eo[0]}) is far from the source (${srcMb.toFixed(1)} MB)`)
     // This clip is compressed past what any quality would go under: the three are one, and the sheet says so instead of promising less.
     await quality.nth(2).click()
-    const es = await est()
-    if (es.short !== eo.short) fail('saver changed the resolution: ' + es.s)
-    if (es.mbps !== eo.mbps || es.compared || !(await p.$('.export-same'))) fail('no difference is not said: ' + es.s)
-    const sizes = await under()
-    if (sizes.length !== 3 || sizes[0] !== `~${eo.size}` || sizes[2] !== `~${es.size}`) fail(`the sizes under the names: ${sizes}`)
-    if (!/resolution doesn't change/.test(await p.textContent('.quality-note'))) fail('the note does not say the resolution stays')
+    const es = await under()
+    if (es.length !== 3 || es[0] !== es[2] || es[2] !== eo[2] || !(await p.isVisible('.export-same'))) fail(`no difference is not said: ${es}`)
     const lower = p.locator('.export-size .chip >> nth=1')
     if (await lower.count()) {
       await lower.click()
-      const el = await est()
-      if (!(el.short < es.short) || !(el.mb <= es.mb)) fail('a lower resolution: ' + el.s + ' after ' + es.s)
+      const el = await under()
+      if (!(mb(el[2]) <= mb(es[2])) || !(await lower.getAttribute('aria-pressed') === 'true')) fail(`a lower resolution: ${el} after ${es}`)
     }
-    await p.click('.export-format button >> nth=1')
+    // Only the sound: no sizes, no "no difference".
+    await p.click('.export-more > summary')
+    await p.click('.export-mp3')
     await p.waitForTimeout(200)
-    if (await p.$('.export-estimate')) fail('the estimate shows for an MP3')
-    await p.click('.export-format button >> nth=0')
+    if (await p.$('.export-quality, .export-size, .export-same')) fail('the video choices show for an MP3')
+    await p.click('.export-mp3')
+    await p.waitForSelector('.export-quality .seg-under')
     await p.screenshot({ path: `${out}/2_estimate.png` })
     await p.keyboard.press('Escape')
 
-    // ---- a video with room to compress: the line follows the chosen quality
+    // ---- a video with room to compress: the sizes follow the quality
     const rich = video.replace(/[^/]+$/, 'classroom.mp4')
     const q = await open({ width: 390, height: 844 }, 1, rich)
     await q.click('.export-bar .btn.primary')
-    await q.waitForSelector('.export-estimate', { timeout: 60000 })
-    const line = async (i) => {
-      await q.locator('.export-quality button').nth(i).click()
-      return clean(await q.textContent('.export-estimate'))
-    }
-    const full = await line(0), saver = await line(2)
-    if (!/^1080p as the source · \d+\.\d Mbps · about [\d.]+ MB$/.test(full)) fail('as the original: ' + full)
-    if (!/^1080p as the source · .* \(half the original\)$/.test(saver)) fail('saver: ' + saver)
+    await q.waitForSelector('.export-quality .seg-under', { timeout: 60000 })
+    await q.locator('.export-quality button').nth(2).click()
+    const rs = await under(q)
+    console.log('rich sizes:', rs)
+    if (!(mb(rs[2]) < mb(rs[0]) * 0.6 && mb(rs[2]) > mb(rs[0]) * 0.4)) fail('saver is not about half the original: ' + rs)
     if (await q.$('.export-same')) fail('"no difference" on a video saver does make smaller')
     await q.screenshot({ path: `${out}/3_saver.png` })
-    // HEVC asked for: where this browser can't encode it, the sheet says so and counts the H.264 that will be written.
-    const codec = q.locator('.export-sheet .seg:has(+ .codec-note) button')
+    // HEVC asked for: where this browser can't encode it, the sheet says so (fold closed too) and counts the H.264 that will be written.
+    await q.click('.export-more > summary')
+    const codec = q.locator('.export-codec button')
     await codec.nth(2).click()
-    await q.waitForSelector('.export-estimate')
     const able = await q.evaluate(async () => !!(await VideoEncoder.isConfigSupported({ codec: 'hvc1.1.6.L153.B0', width: 1920, height: 1080, bitrate: 2e6 })).supported)
-    const asked = clean(await q.textContent('.export-estimate')), note = clean(await q.textContent('.codec-note'))
+    if (!able) await q.waitForSelector('.codec-note')
+    await q.waitForSelector('.export-quality .seg-under')
+    await q.click('.export-more > summary')
+    const asked = await under(q), note = (await q.$('.codec-note')) ? clean(await q.textContent('.codec-note')) : ''
     console.log('HEVC encodable', able, '·', asked, '·', note)
     if (able === /isn't available/.test(note)) fail(`the HEVC note (encodable ${able}): ${note}`)
-    if (!able && asked !== saver) fail(`HEVC that can't be encoded is counted: ${asked}, H.264 gives ${saver}`)
+    if (!able && !(await q.isVisible('.codec-note'))) fail('the HEVC note is hidden with the fold closed')
+    if (!able && asked.join() !== rs.join()) fail(`HEVC that can't be encoded is counted: ${asked}, H.264 gives ${rs}`)
+    await q.click('.export-more > summary')
     await codec.nth(0).click()
     await q.context().close()
 

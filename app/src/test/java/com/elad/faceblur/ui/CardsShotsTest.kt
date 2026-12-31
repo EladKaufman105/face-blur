@@ -141,7 +141,7 @@ class CardsShotsTest {
     private fun export(name: String, lang: Lang, light: Boolean = false) = shot(name, lang, light) {
         ExportSheetBody(
             info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצא"),
-            onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = true,
+            audioOnly = false, onAudioOnly = {}, noBlur = true,
         )
     }
 

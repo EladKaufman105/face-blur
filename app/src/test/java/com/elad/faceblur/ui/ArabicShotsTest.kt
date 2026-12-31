@@ -138,7 +138,7 @@ class ArabicShotsTest {
         shot("ar-06-export-warnings-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = true, hasTranslation = true, action = t("ייצוא"),
-                onEditWatermark = {}, onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = false,
+                audioOnly = false, onAudioOnly = {}, noBlur = false,
                 fast = true, maskWarn = 2,
             )
         }
@@ -149,7 +149,7 @@ class ArabicShotsTest {
         shot("ar-07-export-no-blur-360") {
             ExportSheetBody(
                 info, ExportOptions(), {}, onExport = {}, hasSubs = false, hasTranslation = false, action = t("ייצוא"),
-                onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = true,
+                audioOnly = false, onAudioOnly = null, noBlur = true,
             )
         }
     }

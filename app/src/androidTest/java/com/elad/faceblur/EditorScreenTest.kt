@@ -670,8 +670,7 @@ class EditorScreenTest {
                         Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
                             ExportSheetBody(
                                 info, ExportOptions(watermark = Watermark(text = "@onit", position = WatermarkPosition.CENTER, size = 1.6f)), {},
-                                onExport = {}, hasSubs = true, hasTranslation = true, action = "export", onEditWatermark = {},
-                                onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = true,
+                                onExport = {}, hasSubs = true, hasTranslation = true, action = "export", audioOnly = false, onAudioOnly = {}, noBlur = true,
                             )
                         }
                     }
@@ -709,7 +708,7 @@ class EditorScreenTest {
                     Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
                         ExportSheetBody(
                             info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = false, action = "export",
-                            onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = false, maskWarn = 2,
+                            audioOnly = false, onAudioOnly = null, noBlur = false, maskWarn = 2,
                         )
                     }
                 }
@@ -1005,7 +1004,7 @@ class EditorScreenTest {
                     Box(Modifier.size(360.dp, 560.dp).testTag("sheetRoom")) {
                         ExportSheetBody(
                             info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = true, action = "export",
-                            onEditWatermark = null, onSaveTemplate = {}, audioOnly = false, onAudioOnly = null, noBlur = true, maskWarn = 3,
+                            audioOnly = false, onAudioOnly = null, noBlur = true, maskWarn = 3,
                         )
                     }
                 }

@@ -556,7 +556,7 @@ private fun ExportEdit(e: ExportPart, logoStage: java.io.File, onChange: (Export
             Segments(qualityChoices(), e.quality ?: ExportQuality.ORIGINAL) { onChange(e.copy(quality = it)) }
             val scaled = (e.shortSide ?: 0) > 0 || (e.fps ?: 0) > 0 || (e.aspect ?: ExportAspect.ORIGINAL) != ExportAspect.ORIGINAL
             val quality = e.quality ?: ExportQuality.ORIGINAL
-            QualityNote(quality, if (scaled && quality == ExportQuality.ORIGINAL) com.elad.faceblur.pipeline.QualityCase.SCALED else com.elad.faceblur.pipeline.QualityCase.PLAIN)
+            QualityNote(quality, scaled)
             Caption(t("קידוד"))
             Segments(
                 listOf(ExportCodec.SAME to t("כמו המקור"), ExportCodec.H264 to "H.264", ExportCodec.HEVC to "HEVC"),

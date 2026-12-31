@@ -2350,6 +2350,23 @@ class EditModel(
     /** How many people are blurred (every stretch on): the count the faces list shows. */
     val peopleOn get() = people().count { it.allOn }
 
+    /**
+     * The export sheet's line: the faces list's [people] (the same ones, so a blur added by hand is one of its own), by whether the blur
+     * is on. It says nothing of how much of a face the blur covers: a person is "on" with every stretch of theirs that is in the exported
+     * video on, "off" with any of those off. A stretch wholly cut out of the video doesn't count, nor a person with no other.
+     */
+    fun exportFaces(cut: CutMap = cutMap()): ExportFaces {
+        fun inVideo(t: EditTrack) = (t.start..t.end).any { it in times.indices && !cut.isCut(times[it]) }
+        var on = 0
+        var off = 0
+        for (p in people()) {
+            val there = p.tracks.filter(::inVideo)
+            if (there.isEmpty()) continue
+            if (there.any { it.off }) off++ else on++
+        }
+        return ExportFaces(on, off)
+    }
+
     private fun sameTime(a: List<EditTrack>, b: List<EditTrack>) = a.any { x -> b.any { y -> !(x.end < y.start || y.end < x.start) } }
 
     /**
