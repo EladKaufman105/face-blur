@@ -994,7 +994,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 
 /* A group's dot: it is changing the video (as the app's group bar). */
 .tabs button .pill-ic { position: relative; }
-.subs-keep, .panel-flat, .panel-flat > .panel-body { display: contents; }
+/* (.tool-col wraps one tool: it takes no box, and its title shows, only where the tools are columns, see the computer's layout at the end.) */
+.subs-keep, .panel-flat, .panel-flat > .panel-body, .tool-col { display: contents; }
+.tool-col > .tool-title { display: none; }
 .tabs .dot.alert { background: var(--warn); box-shadow: 0 0 0 2px var(--surface); }
 .subs-keep[hidden] { display: none; }
 .tabs .dot.busy { animation: dot-busy 1s ease-in-out infinite alternate; }
@@ -1008,7 +1010,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .subtabs { display: flex; gap: 6px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
 .subtabs::-webkit-scrollbar { display: none; }
 .subtabs .chip { flex: none; }
-@media (max-width: 600px), (min-width: 601px) and (max-width: 839px) and (orientation: portrait), (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape) {
+@media (max-width: 600px), (min-width: 601px) and (max-width: 839px) and (orientation: portrait), (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape), (min-width: 1101px) and (min-height: 540px) {
   /* (A phone, a tablet held upright under 840 px, and a tablet: the one-panel-at-a-time editor, see panels.tsx.) The editor fits the screen, as the app's: one top bar, the video, the transport, then the
      timeline or (in its place) the open group's panel, and the bar of groups at the foot. The site
      header is gone here (the bar has the settings button and the BETA mark). */
@@ -1079,13 +1081,13 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor:not(.tsheet) .panel :is(.subtabs .chip, .panel-title) { min-height: 44px; }
   .editor:not(.tsheet) .panel .subtabs.tight .chip { line-height: 44px; }
   .panel > .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px var(--space-3) 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
-  .panel-body > * { min-width: 0; }
+  .panel-body > *, .panel-body .tool-col > * { min-width: 0; }
   .panel-body .card, .panel-body .sub-fine { grid-template-columns: minmax(0, 1fr); }
   .panel-body .card > *, .panel-body .sub-fine > * { min-width: 0; }
   .panel-body .card { background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
   .panel-body .card.confirm { padding: 10px 12px; border: 1px solid var(--outline-soft); border-radius: var(--radius-card); }
   /* A card that is the tool's only one is named by its chip: its title stays for screen readers only. */
-  .panel-body > .card:not(:not([hidden]) ~ *):not(:has(~ :not([hidden]))) > .section-title:not(.keep), .panel-body > .subs-keep > .card:not(:not([hidden]) ~ *):not(:has(~ :not([hidden]))) > .section-title:not(.keep) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
+  .panel-body > .tool-col[data-lone] > .card:not(.card ~ .card):not(:has(~ .card)) > .section-title:not(.keep), .panel-body > .subs-keep > .tool-col[data-lone] > .card:not(.card ~ .card):not(:has(~ .card)) > .section-title:not(.keep) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
   .panel-body .section-title:not(.keep) { margin: 0 0 6px; font-size: 14px; }
   .panel-body .section-title:not(.keep)::before { display: none; }
   .panel-body .section-title.keep { margin: 0 0 8px; font-size: 14px; }
@@ -1141,7 +1143,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 /* A tablet, as the app's wide layout: a rail of groups at the start, the video with its transport and
    timeline in the middle, the open group's panel at the end (always open until its X; any group opens it
    again). The panel's own look is the phone's (one tool at a time, its tools as chips). */
-@media (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape) {
+@media (min-width: 840px) and (max-width: 1100px) and (min-height: 600px), (min-width: 601px) and (max-width: 839px) and (min-height: 600px) and (orientation: landscape), (min-width: 1101px) and (min-height: 540px) {
   .app:has(.editor.tablet) { padding-inline: 8px; }
   .editor.tablet { --slot-h: clamp(180px, 34dvh, 340px); display: grid; grid-template-columns: 84px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; align-items: stretch; }
   .editor.tablet.panel-shown, .editor.tablet:has(> .side > .card) { grid-template-columns: 84px minmax(0, 1fr) clamp(320px, 34vw, 400px); }
@@ -1776,6 +1778,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
   .several-short, .several-ic { display: none; }
   .home-empty-title, .home-empty-lead { display: none; }
 }
+/* (A computer, ui/panels.tsx DESK_QUERY: a file can be dragged in there. The rule that hides the hero's text on a phone hid this line everywhere.) */
+@media (min-width: 1101px) and (min-height: 540px) { .hero .drop-hint { display: block; } }
 
 /* The projects: the newest leads as "continue", the rest are a grid; each is its picture with its status (icon and word) on it. */
 .projects { display: grid; gap: var(--space-2); align-content: start; }
@@ -2380,3 +2384,195 @@ button.model-main { cursor: pointer; }
   .panel-body .subs-start .speech-lang .mblock { padding-inline: 8px; }
   .panel-body .subs-start .speech-lang .chip { padding-inline: 10px; }
 }
+
+/* A computer: the editor fits the window and nothing scrolls the page. Which layout it is comes from one place, ui/panels.tsx
+   (DESK_QUERY, deskShape, deskColumns), as classes on the editor: .desk, then .desk-wide or .desk-tall, then .cols2 or .cols3.
+   It is the tablet's layout (rail, one group at a time) on one grid. One top bar, Export in its far corner. */
+.app:has(.editor.desk) { max-width: none; padding: 8px 12px; }
+/* Every part has a cell of its own and stays inside it. The rows are as tall as what is in them; the row that takes what is left (the video's, or beside a
+   tall video the panel's) keeps at least --fill-min, and what is missing then comes off the timeline, which scrolls, never off a warning. (max-content,
+   not auto: a part with a least height of its own would otherwise be squeezed to it, its text and buttons painted over the next.) */
+.editor.desk.tablet { --desk-gap: 8px; --fill-min: clamp(80px, calc(100dvh - 420px), 120px); grid-template-rows: auto minmax(var(--fill-min), 1fr) repeat(7, max-content) auto; column-gap: 12px; row-gap: 0; }
+/* (A short window, or two status lines: closer together.) */
+@media (max-height: 720px) { .editor.desk.tablet { --desk-gap: 3px; } }
+.editor.desk.tablet:has(.player > .status-strip ~ .status-strip) { --desk-gap: 3px; }
+.editor.desk.tablet > .tabs { grid-area: rail; }
+/* (The player is no box of its own: each of its parts has a named place in the editor's grid.) */
+.editor.desk.tablet > .player { display: contents; }
+.editor.desk.tablet .player > * { grid-column: tl; min-width: 0; margin-top: var(--desk-gap); }
+.editor.desk.tablet .player > .top-row { grid-area: top; margin: 0; height: 48px; min-height: 48px; padding-block: 2px; gap: 8px; }
+/* (The video is sized by its cell, never the other way: no minimum of its own, which would paint it over the lines under it.) */
+.editor.desk.tablet .player > .screen { min-height: 0 !important; overflow: hidden; }
+.editor.desk.tablet .player > .detect-reduced { grid-row: reduced; }
+.editor.desk.tablet .player > .detect-fast { grid-row: fast; }
+.editor.desk.tablet .player > .detect-selfie { grid-row: selfie; }
+.editor.desk.tablet .player > .transport { grid-area: transport; }
+.editor.desk.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: transport-start / strip-end; }
+.editor.desk.tablet .player > .status-strip { grid-area: strip; align-self: center; }
+/* (A task's line and the state's warning together: the warning has a row of its own under the transport, never under the task.) */
+.editor.desk.tablet .player > .status-strip ~ .status-strip { grid-area: warn; }
+.editor.desk.tablet .player > .ctx-bar, .editor.desk.tablet .player > .sel-sfx { grid-row: ctx; }
+.editor.desk .player > .sel-sfx { flex-wrap: wrap; min-height: 46px; }
+.editor.desk .player > .sel-sfx strong { flex: 1; min-width: 0; }
+.editor.desk.tablet .player > .tl { grid-row: tl; flex: none; height: auto; min-height: 0; overflow-y: auto; }
+.editor.desk .player > .tl > * { flex-shrink: 0; }
+/* The panel's place. A warning card above or below the panel is never cut: the panel gives it room, and both scroll if they must. */
+.editor.desk.tablet > .side { grid-area: side; min-height: 0; margin-top: var(--desk-gap); padding: 0; overflow-y: auto; }
+.editor.desk.tablet:not(.panel-shown) > .side:not(:has(> .card, > .desk-alerts)) { display: none; }
+/* (The tablet's rule above hides a side with no card of its own: the alerts are inside their box.) */
+.editor.desk.tablet:not(.panel-shown) > .side:has(> .desk-alerts) { display: flex; }
+/* Privacy alerts are pinned at the top of the side, and nothing of the side scrolls as a whole: under them the panel, or a selected
+   subtitle's properties, takes all the height that is left and scrolls inside itself. */
+.editor.desk.tablet > .side { display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.editor.desk.tablet > .side > :is(.panel, .cue-side) { order: 2; flex: 1 1 0 !important; min-height: 0 !important; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+.editor.desk .desk-alerts { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.editor.desk .desk-alerts > .card { flex: none; margin: 0; padding: 8px 12px; gap: 6px; }
+.editor.desk .desk-alerts > .card p { font-size: 13px; line-height: 18px; }
+/* Low rows (more than one alert, or a short side): as the detection notices; two in a line where there is width for them. */
+.editor.desk .desk-alerts.low { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.editor.desk .desk-alerts.low > .dn-card { flex: 1 1 290px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; padding: 2px 4px 2px 0; padding-inline: 10px 4px; min-height: 36px; }
+.editor.desk .desk-alerts.low > .dn-card > svg { margin: 0; }
+.editor.desk .desk-alerts.low .dn-body { flex: 1 1 140px; min-width: 0; padding: 0; min-height: 32px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.editor.desk .desk-alerts.low .dn-title { display: inline; }
+.editor.desk .desk-alerts.low .btn { flex: none; min-height: 32px; padding-block: 0; margin: 0; }
+.editor.desk .desk-alerts.low .dn-close { width: 32px; height: 32px; margin: 0; }
+.editor.desk .desk-alerts.low .dn-more { flex: 1 0 100%; padding-block: 2px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.editor.desk .desk-alerts.low .dn-more .dn-text { flex: 1 1 100%; max-height: 54px; overflow-y: auto; }
+.editor.desk .desk-more { position: sticky; bottom: 0; flex: 1 0 100%; min-height: 24px; border: 0; border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+/* With alerts up a detection's notice is one line (as on a short screen); pressed, its sentence opens, in a box that scrolls past three lines. */
+.editor.desk .player > .dn-card.dn-line:not(.dn-open) :is(.dn-title, .dn-text) { display: none; }
+.editor.desk .player > .dn-card.dn-line:not(.dn-open) .dn-short { display: inline; }
+.editor.desk .player > .dn-card.dn-line .dn-body { cursor: pointer; }
+.editor.desk .player > .dn-card.dn-open .dn-body { max-height: 60px; overflow-y: auto; }
+/* Beside a tall video, in a short window, the rows give up their air for the alerts, the panel and the properties, and under
+   alerts the timeline gives some of its height too. */
+/* A wide or square video: the video and the timeline, and the panel in a column of its own at the end. */
+.editor.desk.desk-wide.tablet, .editor.desk.desk-wide.tablet:has(> .side > :is(.card, .desk-alerts)) {
+  --panel-w: clamp(360px, 27vw, 460px);
+  grid-template-columns: 84px max-content minmax(0, 1fr) var(--panel-w);
+  grid-template-areas: 'rail top top top' 'rail screen screen side' 'rail reduced reduced side' 'rail fast fast side' 'rail selfie selfie side' 'rail transport strip side' 'rail warn warn side' 'rail ctx ctx side' 'rail hint hint side' 'rail tl tl side';
+}
+.editor.desk.desk-wide.tablet:not(.panel-shown):not(:has(> .side > .card, > .side > .desk-alerts)) { --panel-w: 0px; }
+.editor.desk.desk-wide.tablet .player > * { grid-column: transport-start / strip-end; }
+.editor.desk.desk-wide.tablet .player > .top-row { grid-area: top; }
+.editor.desk.desk-wide.tablet .player > .screen { grid-area: screen; }
+.editor.desk.desk-wide.tablet .player > .transport { grid-area: transport; }
+.editor.desk.desk-wide.tablet .player:not(:has(> .status-strip)) > .transport { grid-column: transport-start / strip-end; }
+.editor.desk.desk-wide.tablet .player > .status-strip { grid-area: strip; }
+.editor.desk.desk-wide.tablet .player > .status-strip ~ .status-strip { grid-area: warn; }
+.editor.desk.desk-wide.tablet .player > .tl { max-height: clamp(150px, 30dvh, 340px); }
+
+/* A tall video: its own column at full height. Beside it the panel, and under the panel the transport and a timeline of its own
+   natural height (the same in every group, so nothing jumps); the panel gets the rest. */
+.editor.desk.desk-tall.tablet, .editor.desk.desk-tall.tablet:has(> .side > :is(.card, .desk-alerts)) {
+  --video-w: clamp(280px, calc((100dvh - 84px) * var(--ratio, 0.5625)), 34vw);
+  grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr);
+  grid-template-areas: 'rail top top top' 'rail screen side side' 'rail screen reduced reduced' 'rail screen fast fast' 'rail screen selfie selfie' 'rail screen transport strip' 'rail screen warn warn' 'rail screen ctx ctx' 'rail screen hint hint' 'rail screen tl tl';
+}
+.editor.desk.desk-tall.tablet .player > .screen { grid-area: screen; }
+.editor.desk.desk-tall.tablet > .side { grid-column: side; grid-row: side; height: calc(100% - var(--desk-gap)); }
+/* (Beside a tall video the row that keeps its room is the panel's, and more of it with alerts up.) */
+.editor.desk.desk-tall.tablet { --fill-min: 120px; }
+.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) { --fill-min: clamp(150px, calc(100dvh - 430px), 310px); }
+/* (And the timeline does not grow into the room the alerts and the panel need: a preference, not a floor.) */
+.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) .player > .tl { max-height: clamp(88px, calc(100dvh - 500px), 30dvh); }
+.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts):has(.player > .status-strip ~ .status-strip) .player > .tl { max-height: clamp(72px, calc(100dvh - 590px), 30dvh); }
+.editor.desk.desk-tall.tablet .player > .tl { max-height: clamp(150px, 30dvh, 340px); }
+.editor.desk.desk-tall .tl .tl-strip, .editor.desk.desk-tall .tl .tl-thumb { height: clamp(48px, calc(8dvh - 6px), 52px); }
+.editor.desk.desk-tall .tl .tl-subs, .editor.desk.desk-tall .tl .tl-cue, .editor.desk.desk-tall .tl .tl-cue-text, .editor.desk.desk-tall .tl .tl-sfx, .editor.desk.desk-tall .tl .tl-sound { height: clamp(28px, 4dvh, 30px); line-height: clamp(28px, 4dvh, 30px); }
+.editor.desk.desk-tall .tl .tl-faces, .editor.desk.desk-tall .tl .tl-face { height: clamp(20px, 3dvh, 22px); line-height: clamp(20px, 3dvh, 22px); }
+/* Tabs (not wide enough for two columns): a panel of its natural width, at the start. */
+.editor.desk.desk-tall:not(.cols) .side > .panel, .editor.desk.desk-tall .side > .cue-side { max-width: 460px; }
+
+.editor.desk .top-row .top-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; margin-inline-end: auto; }
+.editor.desk .top-row .detect-info { display: none; }
+.editor.desk .player > .top-row .export-bar { gap: 8px; }
+.editor.desk .player > .top-row .export-bar .btn.primary { min-width: 160px; padding-inline: 24px; margin: 0; }
+.editor.desk .player > .top-row .export-bar .template-btn { width: auto; min-height: 44px; padding-inline: 14px; }
+/* A mouse's bar of actions is one low row (icon beside its name, still a 44 px target): the room goes to the panel above. */
+.editor.desk .player > .ctx-bar { min-height: 46px; padding-block: 0; flex-wrap: wrap; column-gap: 4px; row-gap: 0; }
+/* (A mouse needs no oversized targets: each line's buttons stay within their line, not over the next one.) */
+.editor.desk .player > .dn-card .dn-close { width: 36px; height: 28px; margin-block: 0; }
+.editor.desk .player > .status-strip :is(.ss-btn, .ss-close) { min-height: 36px; margin-block: 0; }
+/* The chosen item's bar on a computer: every control in view, on more lines where one is too narrow (a mouse has no easy way to scroll sideways). */
+.editor.desk .player > .ctx-bar .ctx-acts { display: contents; }
+.editor.desk .player > .ctx-bar > .icon-btn:last-child { margin-inline-start: auto; }
+.editor.desk .player > .ctx-bar .ctx-act { flex: 0 0 auto; min-width: 0; padding-inline: 8px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
+/* (Beside a tall video in a very short window the bar's buttons are their icons, named in their tooltips: fewer lines, and the height is the alerts' and the panel's.) */
+@media (max-height: 600px) {
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-act { width: 36px; padding: 0; gap: 0; }
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-act > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-size input[type='range'] { width: 72px; }
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-size { padding-inline: 4px; }
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-strength > span { max-width: 96px; white-space: normal; text-align: center; line-height: 11px; font-size: 10px; }
+  .editor.desk.desk-tall .player > .ctx-bar > .icon-btn { width: 36px; }
+  .editor.desk.desk-tall .player > .ctx-bar > .ctx-name { white-space: nowrap; }
+}
+.editor.desk .info-pop .keys { display: block; max-height: 60dvh; overflow: auto; }
+/* A mouse has no swipe: rows of choices and the faces wrap (not the phone's one scrolling row). */
+.editor.desk .panel-body :is(.chips, .swatches) { flex-wrap: wrap; overflow: visible; }
+.editor.desk .panel .faces { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); overflow: visible; }
+.editor.desk .panel .faces .face { width: auto; }
+.editor.desk .side > .panel .panel-body { overscroll-behavior: contain; }
+
+/* Columns in place of tabs: each tool in a column of a natural width, with its own title and scroll, from the start side. */
+.editor.desk.cols .side > .panel { position: relative; }
+/* (The panel's X sits in the titles' row, at its end.) */
+.editor.desk.cols .side > .panel > .panel-head { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 3; padding: 0; min-height: 0; border: 0; background: none; }
+.editor.desk.cols .side > .panel > .panel-head .panel-close { width: 32px; height: 32px; min-width: 32px; min-height: 32px; background: var(--surface); }
+.editor.desk.cols .side > .panel .panel-body { --col: minmax(0, 440px); display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: auto minmax(0, 1fr); justify-content: start; align-content: stretch; gap: 8px 16px; overflow: hidden; padding-block: 4px; height: 100%; min-height: 0; }
+.editor.desk.cols3 .side > .panel .panel-body { grid-template-columns: repeat(3, var(--col)); }
+/* Two columns: the tool used most has a column of its own; in the other a short tool sits above a long one that scrolls. */
+.editor.desk.cols[data-tool=faces] .side > .panel .panel-body { grid-template-areas: 'list look' 'list look'; }
+.editor.desk.cols[data-tool=edit] .side > .panel .panel-body { grid-template-areas: 'cut steady' 'cut steady'; }
+.editor.desk.cols2[data-tool=picture] .side > .panel .panel-body { grid-template-areas: 'bg frame' 'bg mark'; }
+.editor.desk.cols2[data-tool=sound] .side > .panel .panel-body { grid-template-areas: 'clean voice' 'clean sfx'; }
+.editor.desk.cols3[data-tool=faces] .side > .panel .panel-body { grid-template-areas: 'list look .' 'list look .'; }
+.editor.desk.cols3[data-tool=edit] .side > .panel .panel-body { grid-template-areas: 'cut steady .' 'cut steady .'; }
+.editor.desk.cols3[data-tool=picture] .side > .panel .panel-body { grid-template-areas: 'bg frame mark' 'bg frame mark'; }
+.editor.desk.cols3[data-tool=sound] .side > .panel .panel-body { grid-template-areas: 'clean voice sfx' 'clean voice sfx'; }
+.editor.desk.cols .panel-body .tool-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-card); scrollbar-width: thin; }
+.editor.desk.cols .tool-col[data-sec=list] { grid-area: list; }
+.editor.desk.cols .tool-col[data-sec=look] { grid-area: look; }
+.editor.desk.cols .tool-col[data-sec=cut] { grid-area: cut; }
+.editor.desk.cols .tool-col[data-sec=steady] { grid-area: steady; }
+.editor.desk.cols .tool-col[data-sec=bg] { grid-area: bg; }
+.editor.desk.cols .tool-col[data-sec=frame] { grid-area: frame; }
+.editor.desk.cols .tool-col[data-sec=mark] { grid-area: mark; }
+.editor.desk.cols .tool-col[data-sec=clean] { grid-area: clean; }
+.editor.desk.cols .tool-col[data-sec=voice] { grid-area: voice; }
+.editor.desk.cols .tool-col[data-sec=sfx] { grid-area: sfx; }
+.editor.desk.cols .tool-col[data-sec=make] { grid-area: make; }
+.editor.desk.cols .tool-col[data-sec=style] { grid-area: style; }
+.editor.desk.cols .tool-col > * { flex: none; margin-block: 0; min-width: 0; }
+.editor.desk.cols .tool-col > .tool-title { display: block; flex: none; position: sticky; top: 0; z-index: 2; margin: 0; min-height: 32px; line-height: 32px; padding: 0 4px; font-size: 14px; font-weight: 700; background: var(--surface); }
+/* The title of the column at the panel's end leaves the X its place. */
+.editor.desk.cols2 .tool-col:is([data-sec=look], [data-sec=steady], [data-sec=frame], [data-sec=voice], [data-sec=style]) > .tool-title, .editor.desk.cols3 .tool-col:is([data-sec=mark], [data-sec=sfx], [data-sec=style]) > .tool-title { padding-inline-end: 36px; }
+.editor.desk.cols .tool-col .section-title, .editor.desk.cols .tool-col .look-fold > summary { display: none; }
+/* A link led here: a frame and an underlined title for a moment (a shape, not a colour alone). */
+.editor.desk.cols .tool-col.flash { outline: 3px solid currentColor; outline-offset: -3px; }
+.editor.desk.cols .tool-col.flash > .tool-title { text-decoration: underline; text-underline-offset: 4px; }
+
+/* Subtitles: their tools are inside one kept box, which is the grid. */
+.editor.desk.cols .panel-body > .subs-keep:not([hidden]) { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: minmax(0, 1fr); grid-template-areas: 'make style'; justify-content: start; gap: 8px 16px; min-height: 0; }
+.editor.desk.cols3 .panel-body > .subs-keep:not([hidden]) { grid-template-columns: repeat(3, var(--col)); grid-template-areas: 'make list style'; }
+/* Two columns with a text: the text has a column of its own; style, then create, share the other, which scrolls as one. */
+.editor.desk.cols2 .panel-body > .subs-keep:not([hidden]):has(> .tool-col[data-sec=list]) { container-type: size; grid-template-rows: max-content max-content; grid-template-areas: 'list style' 'list make'; align-content: start; overflow-y: auto; scrollbar-width: thin; }
+.editor.desk.cols2 .subs-keep:has(> .tool-col[data-sec=list]) .tool-col:not([data-sec=list]) { overflow: visible; }
+.editor.desk.cols2 .subs-keep:has(> .tool-col[data-sec=list]) .tool-col:not([data-sec=list]) > .tool-title { position: static; }
+.editor.desk.cols2 .subs-keep .tool-col[data-sec=list] { position: sticky; top: 0; height: 100cqh; }
+/* The open line is kept low, so lines under it are read too: its time and Done beside its text, and less air. */
+.editor.desk.cols .tool-col[data-sec=list] .cue-list { gap: 8px; }
+.editor.desk.cols .tool-col[data-sec=list] .clips { gap: 4px; }
+.editor.desk.cols .tool-col[data-sec=list] .clip.open { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 4px; padding: 6px 8px; align-items: center; }
+.editor.desk.cols .tool-col[data-sec=list] .clip.open > * { grid-column: 1 / -1; }
+.editor.desk.cols .tool-col[data-sec=list] .clip.open > .line-ed-head { grid-column: 1; flex-wrap: nowrap; }
+.editor.desk.cols .tool-col[data-sec=list] .clip.open > .line-box { grid-column: 2; min-width: 0; }
+.editor.desk.cols .tool-col[data-sec=list] .line-ed-head .line-back { margin-inline-start: 0; }
+.editor.desk.cols .tool-col[data-sec=list] .word-pick { gap: 4px; }
+/* (A short column gives the words' hint to the lines; it is still read out.) */
+@container (max-height: 320px) { .editor.desk.cols .tool-col[data-sec=list] :is(.word-hint, .no-words) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+.editor.desk.cols .tool-col[data-sec=list] .clip.open .line-input { min-height: 52px; }
+.editor.desk.cols .tool-col[data-sec=list] .line-bar > button { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 6px; min-height: 44px; }
+/* While a line is open its column gives its title's row to the lines too (the title scrolls away with what is above the line). */
+.editor.desk.cols .tool-col[data-sec=list]:has(.clip.open) > .tool-title { position: static; }

@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact'
+import { Column } from './panels'
 import { AskSheet } from './AskSheet'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SubTiming } from '../lib/cueshow'
@@ -79,7 +81,7 @@ export function reserveClipIds(clips: SfxClip[]) {
 }
 
 /** The sound effects: pick a group, ▶ to hear, tap to add at the playhead; the added ones below. */
-export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceBusy, part }: { part?: 'voice' | 'sfx'; clips: SfxClip[]; time: number; onChange: (c: SfxClip[]) => void; onSeek: (at: number) => void; voice: VoiceFx; onVoice: (v: VoiceFx) => void; voiceBusy: boolean }) {
+export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceBusy, part, columns }: { part?: 'voice' | 'sfx'; /** A computer: voice and effects are columns of their own. */ columns?: boolean; clips: SfxClip[]; time: number; onChange: (c: SfxClip[]) => void; onSeek: (at: number) => void; voice: VoiceFx; onVoice: (v: VoiceFx) => void; voiceBusy: boolean }) {
   const [group, setGroup] = useState(0)
   // The sounds imported from the device ("mine", the last group), kept in the browser.
   const MINE = SFX_GROUPS.length
@@ -107,8 +109,10 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
   }
   const add = (sound: string) => onChange([...clips, { id: nextClip++, sound, at: time, gain: 1 }].sort((a, b) => a.at - b.at))
   const update = (id: number, patch: Partial<SfxClip>) => onChange(clips.map((c) => (c.id === id ? { ...c, ...patch } : c)).sort((a, b) => a.at - b.at))
+  const sec = (id: string, title: string, body: ComponentChildren) => <Column key={id} id={id} title={t(title)} region={!!columns} lone={!!part}>{body}</Column>
   return (
     <>
+      {sec('voice', 'קול', <>
       {(!part || part === 'voice') && <section class="card">
         <h3 class="section-title">{t('שינוי קול')}</h3>
         <div class="mcard"><div class="mblock">
@@ -120,6 +124,8 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
         <p class="small muted" style="margin:10px 0 0">{voiceBusy ? t('מעבד את הקול…') : t('שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.')}</p>
         </div></div>
       </section>}
+      </>)}
+      {sec('sfx', 'אפקטים', <>
       {(!part || part === 'sfx') && <section class="card">
         <h3 class="section-title">{t('אפקטים קוליים')}</h3>
         <div class="mcard"><div class="mblock">
@@ -182,6 +188,7 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
           </div>
         </section>
       )}
+      </>)}
     </>
   )
 }
@@ -422,7 +429,7 @@ export interface Showing { at: (c: Cue) => Cue; point: (t: number) => number }
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCues, onSrtWait, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, onPlay, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
+export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCues, onSrtWait, onLost, onAttention, onBusy, hidden, part, onPart, columns, picked, onPick, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, onPlay, videoLength, timing, onTiming, showing, handTimes, line, onApprove }: {
   /** "Translate" for one subtitle, and approving a hidden translation (both kept by the editor). */
   line: LineTranslate; onApprove: (id: number) => void
   /** The shift of all the subtitles and "no gaps". */
@@ -441,6 +448,10 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   openFold?: number
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'; the bleep settings are a section of the list); on a wide screen all of them. */
   part?: 'make' | 'list' | 'style'; onPart?: (p: 'list') => void
+  /** A computer: how many columns the tools show in, side by side; undefined: one tool at a time (or the wide page). */
+  columns?: 2 | 3
+  /** With columns: the subtitle selected on the timeline, opened in the list; opening another line there moves the selection. */
+  picked?: number | null; onPick?: (id: number | null) => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
   file: File; cues: Cue[]; onCues: (c: Cue[], step?: boolean) => void; words: Word[]
   /** The subtitles, their words and the bleeped words replaced together, as one undo step. */
@@ -469,7 +480,7 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   styleNow.current = style
   const [kids, setKids] = useState({ spk: false, tr: false })
   const setKid = (k: 'spk' | 'tr', b: boolean) => setKids((o) => (o[k] === b ? o : { ...o, [k]: b }))
-  const show = (k: 'make' | 'list' | 'style') => !part || part === k
+  const show = (k: 'make' | 'list' | 'style') => !!columns || !part || part === k
   const [findOpen, setFindOpen] = useState(false)
   const [find, setFind] = useState('')
   const [repl, setRepl] = useState('')
@@ -648,10 +659,31 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   warnAtOpen.current = openWarned
   useEffect(() => {
     if (openId === null) return
-    listRef.current?.querySelector('.clip.open')?.scrollIntoView({ block: warnAtOpen.current ? 'start' : 'nearest' })
+    const open = listRef.current?.querySelector('.clip.open')
+    // (In a column the open line goes to the top, so the lines after it are read under it.)
+    if (open) into(open, columns || warnAtOpen.current ? 'start' : 'nearest')
   }, [openId])
   const listRef = useRef<HTMLElement>(null)
-  useEffect(() => { if (focusList > 0) listRef.current?.scrollIntoView({ block: 'start' }) }, [focusList])
+  // The line picked on the timeline opens here; a line opened here while one is picked takes the selection with it.
+  useEffect(() => {
+    if (picked == null) return
+    setOpenId(picked)
+    const f = requestAnimationFrame(() => { const el = listRef.current?.querySelector('.clip.open'); if (el) into(el, 'start') })
+    return () => cancelAnimationFrame(f)
+  }, [picked])
+  useEffect(() => { if (picked != null && openId !== picked) onPick?.(openId) }, [openId])
+  /** Brings [el] into view. In a column only the column scrolls: scrollIntoView would also move the boxes around it (and the other columns). */
+  const into = (el: Element, block: 'start' | 'nearest') => {
+    const col = columns ? (el.closest('.tool-col') as HTMLElement | null) : null
+    if (!col) { el.scrollIntoView({ block }); return }
+    const e = el.getBoundingClientRect(), c = col.getBoundingClientRect()
+    // (A title that stays at the top covers what is under it.)
+    const title = col.querySelector(':scope > .tool-title') as HTMLElement | null
+    const top = e.top - c.top - (title && getComputedStyle(title).position === 'sticky' ? title.offsetHeight : 0)
+    const under = e.bottom - c.bottom
+    col.scrollTop += block === 'start' || top < 0 ? top : under > 0 ? Math.min(top, under) : 0
+  }
+  useEffect(() => { if (focusList > 0 && listRef.current) into(listRef.current, 'start') }, [focusList])
   const [warnFull, setWarnFull] = useState(false)
   // A line that opens starts with its warning short (an expanded one is taller than a short body with the keyboard up).
   useEffect(() => { setWarnFull(false) }, [openId])
@@ -728,7 +760,7 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   const [bleepOpen, setBleepOpen] = useState(false)
   const foldRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => { if (orphans.length > 0) setBleepOpen(true) }, [orphans.length > 0])
-  useEffect(() => { if (openFold > 0) { setBleepOpen(true); setTimeout(() => foldRef.current?.scrollIntoView({ block: 'start' }), 50) } }, [openFold])
+  useEffect(() => { if (openFold > 0) { setBleepOpen(true); setTimeout(() => foldRef.current && into(foldRef.current, 'start'), 50) } }, [openFold])
   const bleepCount = bleeped.size === 1 ? t('מילה אחת') : bleeped.size > 1 ? t('%d מילים', bleeped.size) : ''
   const bleepSet = (words.length > 0 || bleeped.size > 0) && (
     <details ref={foldRef} class={'bleep-set' + (bleeped.size > 0 ? ' has' : '')} open={bleepOpen} onToggle={(e) => setBleepOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -815,9 +847,9 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
   )
   const more = part ? (
     <>
-      {part === 'make' && cues.length === 0 && makeBlock && <section class="card subs-make-more">{makeBlock}</section>}
+      {(columns || part === 'make') && cues.length === 0 && makeBlock && <section class="card subs-make-more">{makeBlock}</section>}
       {/* Kept (hidden) while another tool is open: a running translation or speaker search goes on. */}
-      {cues.length > 0 && <div class="subs-make-more" hidden={part !== 'make'}>{makeBlock}</div>}
+      {cues.length > 0 && <div class="subs-make-more" hidden={!columns && part !== 'make'}>{makeBlock}</div>}
     </>
   ) : (cues.length > 0 || makeBlock) ? (
     <details class="card subs-more">
@@ -825,8 +857,8 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
       <div class="subs-more-body">{makeBlock}</div>
     </details>
   ) : null
-  return (
-    <>
+  const sec = (id: string, title: string, body: ComponentChildren) => <Column key={id} id={id} title={t(title)} region={!!columns} lone={!!part && !columns}>{body}</Column>
+  const make = sec('make', 'יצירה', <>
       {show('make') && cues.length === 0 && (
         <section class="card subs-start">
           <h3 class="section-title">{t('כתוביות')}</h3>
@@ -862,9 +894,13 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
         </section>
       )}
       {show('make') && cues.length > 0 && busy && run && <section class="card"><TaskPointer cls="speech-pointer" /></section>}
+      {part && more}
+  </>)
+  const looks = sec('style', 'עיצוב', <>
       {/* The looks, with a sample of each, show at once (also before the subtitles are made). */}
       {show('style') && <SubStyleCard file={file} style={style} onStyle={onStyle} />}
-      {!part && cues.length > 0 && srtCard && <section class="card subs-files">{srtCard}</section>}
+  </>)
+  const lines = cues.length > 0 && sec('list', 'טקסט', <>
       {show('list') && cues.length > 0 && (
         <section class="card cue-list" ref={listRef} data-cut={cutTotal(cuts).toFixed(3)}>
           <h3 class="section-title keep">{t('הטקסט')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{cues.length}</span></h3>
@@ -952,7 +988,16 @@ export function SubtitlesTab({ focusList = 0, openFold = 0, cuts, onCuts, srtCue
           </div>
         </section>
       )}
-      {more}
+  </>)
+  // The keyboard and a screen reader meet the columns in the order they are seen (three: create, text, style; two: the text,
+  // then style over create). One keyed list in every layout: a layout change moves a tool's box, it never makes it anew.
+  const files = !columns && !part && cues.length > 0 && srtCard ? <section key="files" class="card subs-files">{srtCard}</section> : null
+  // (Behind tabs, "make" comes last: it keeps the folded tools and their file inputs after what the other tabs show, as before.)
+  const tools = columns === 3 ? [make, lines, looks] : columns === 2 && lines ? [lines, looks, make] : part ? [looks, files, lines, make] : [make, looks, files, lines]
+  return (
+    <>
+      {tools}
+      {!part && more}
     </>
   )
 }

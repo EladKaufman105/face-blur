@@ -194,7 +194,7 @@ The numbers (`H` is the editor's height between the system bars, with the keyboa
 
 | Feature | App | Web | Status | Note / link |
 |---|---|---|---|---|
-| Layout rule | `isWide()` (`A/ui/Adaptive.kt:49`) | Media queries for 601-1100 px; desktop layout above | exception | Desktop layout is web only |
+| Layout rule | `isWide()` (`A/ui/Adaptive.kt:49`) | Media queries for 601-1100 px; from 1101 x 540 the computer's layout (`desk`, `W/ui/panels.tsx`): the tablet's layout on one grid; a tall video has its own column at full height, and where there is room (820 / 1200 px) a group's tools stand side by side instead of behind tabs (`web/tests/desk.cjs`) | exception | The computer's layout is web only |
 | Side rail, panel beside video, panel hide | Yes | Yes (`web/tests/parity.cjs`) | same | |
 | Properties panel for selected clip | The side panel shows the selected blur's, subtitle's or sound's properties; "Properties" in the top bar when the panel is closed (`A/ui/EditorScreen.kt:1733` `PropertiesPanel`) | Subtitle: the same, in the side panel (text, translation, speaker, times, start / end here, split at the playhead or before a tapped word, merge with the previous or next, delete; `W/ui/CueBar.tsx` `CueSidePanel`, `web/tests/parity3.cjs`). Blur and sound: their bars (`W/ui/BlurBar.tsx`, the transport row) | differs | Web: blur and sound properties in the side panel too. The web shows a speaker only once speakers were found |
 
@@ -429,7 +429,7 @@ Differences that are allowed. Add a row here, with a reason, before marking anyt
 | Web batches run only while the tab is open | A browser tab cannot run a foreground service. The web app keeps a Wake Lock and warns. |
 | Web stores each project's video in IndexedDB; the app keeps a URI permission | A browser has no persistent file access. Quota and storage-full warnings cover the cost. |
 | Web batch results are kept as blobs, with per-file download and "Save all" | No shared storage folder in a browser. |
-| Drag and drop, file handler, keyboard shortcuts, desktop layout above 1100 px | Web platform only. |
+| Drag and drop, file handler, keyboard shortcuts, the computer's layout (from 1101 x 540: tools side by side) | Web platform only. |
 | Palette from wallpaper | Android 12+ only. |
 | Output location, "Open" on result screen, share-target type | Platform file handling. |
 | Footer, About, unsupported-browser notice, slow-device notice, beta project import | Web only. |

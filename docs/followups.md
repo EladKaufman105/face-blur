@@ -1013,3 +1013,19 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - One blur whose frame throws (not just missing) ends the pass, so the blurs after it get no picture either: catch per blur, and log the blurs still missing after the last try. [app] (`FaceThumbs.load`)
 - When the set of blurs changes, all pictures are read again and the first pass replaces those already shown: keep the old ones until there are new. [app] (`FacesList.kt`)
 - The wait between the tries is a `Thread.sleep` (up to 1.6 s on an IO thread after the list was left): a suspending `delay` would end at once, with tests for leaving during the wait. [app] (`FaceThumbs.withRetries`)
+
+## The web's computer layout (#220)
+
+- A screen reader and the Tab key meet the video, the transport and the timeline before the panel also where the panel stands above the timeline (a tall video), as on a tablet: the timeline and the panel are in different boxes, and `reading-flow` does not reorder between them. [web] (`Editor.tsx`)
+- At 1366 x 650 with the reduced-detection notice and recognized words, a long subtitle's open line (two rows of word chips) leaves fewer than two more lines in view. [web] (`styles.css`)
+- The column a link led to (`jump`) is never cleared and is scrolled to again on a resize.
+- A resize gives focus back to a text box that was deliberately blurred, so Space types instead of playing.
+- With columns, `.panel-body` is a tabpanel labelled by tabs that are not rendered, and `col-list` is a duplicate id when Faces opens after Subtitles.
+- "Merge with the previous", split by tapping a word and adding a missing translation are only in the subtitle's properties, so they are missing while the text column is open.
+- In a short window (1280x600) the sound effects' column is very low (58 px) under the voice presets.
+- Resizing from 1366 to 1101 px while typing in a subtitle's text can lose the focus.
+- At 1101x540 with a tall video, four alerts, three notices, a task and the warning at once, the panel or the properties keep only about 55 px, and an opened alert row leaves some of the alerts under "More" (the export-blocking one stays first).
+- In a wide or square video the video shrinks before the timeline does (round 5): with a warning and a chosen blur at 1280x585 the video is 215x121 and the timeline stays at 168 px. [web] — let the timeline shrink first.
+- Beside a tall video the timeline gets low (72 px at 1366x650, 10 px at worst) while the side has empty room, when an alert is up and the panel is closed (round 5). [web] — use the larger `--fill-min` only with `.panel-shown`.
+- `deskfit.cjs` runs 0 and 4 alerts in CI, not 1 and 3 as its header says, and never an opened alert row or the "More" button (round 5). [web] — add both at two or three sizes.
+- The focus of a text box is lost when the window's height crosses 540 px at 1101 px and wider (round 5). [web]

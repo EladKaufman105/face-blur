@@ -105,8 +105,11 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.srt-ask', { state: 'detached', timeout: 3000 })
     if (downloads.length) fail('a file was saved after "no": ' + downloads)
     // Fixed back: the warning goes, and the file is saved at once, with no question.
+    // (The computer's and the tablet's layout: opening the Subtitles group put its tools where the line's properties were.)
+    if (!(await p.$('.cue-props'))) await select(0)
     await p.fill('.cue-props .cue-prop-text', 'שלום לכולם')
     await p.waitForFunction(() => !document.querySelector('.mask-warn'))
+    await tap('.tabs button[data-g=subs]')
     await p.click('.srt-save')
     for (let i = 0; i < 20 && !downloads.length; i++) await p.waitForTimeout(100)
     if (!downloads.some((n) => /\.srt$/.test(n))) fail('the SRT was not saved after the text was fixed')

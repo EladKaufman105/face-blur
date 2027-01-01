@@ -54,6 +54,7 @@ const layer = () => {
     await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/in.srt`)
+    await F.openTool(p, 'style')
     await p.waitForSelector('.sub-style')
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
 
@@ -184,6 +185,7 @@ const layer = () => {
     await p.click('.project-open')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.tabs button[data-g=subs]')
+    await F.openTool(p, 'style')
     await p.waitForSelector('.sub-style')
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
     const kept = { font: await on('.sub-style .custom-font.on .font-name'), effect: await on('.sub-style .effects .chip.on'), box: await p.isChecked('.sub-style .box-check') }

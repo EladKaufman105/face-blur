@@ -30,6 +30,7 @@ const level = (f, a, b) => {
     await p.waitForTimeout(800)
     await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    await F.openTool(p, 'sfx')
     await p.click('.mine-chip')
   }
   const mine = () => p.evaluate(() => [...document.querySelectorAll('.sound.mine .name')].map((e) => e.textContent))

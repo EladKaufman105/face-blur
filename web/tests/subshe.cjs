@@ -50,6 +50,8 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     await p.click('text=צור כתוביות')
     let last = ''
     while (Date.now() - t0 < 45 * 60000) {
+      // (The group has tabs here: the lines are on "list", which is offered once there are any.)
+      await F.openTool(p, 'list')
       if (await p.$('.cue-list .line-row')) break
       const err = await p.evaluate(() => document.querySelector('.card p[style*="primary"]')?.textContent)
       if (err) fail(err)

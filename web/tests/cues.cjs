@@ -76,7 +76,9 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.cue-bar')
     const t1 = await p.evaluate(() => document.querySelector('video').currentTime)
     if (!near(t1, 1.01, 0.1)) fail('did not go to the subtitle: ' + t1)
-    for (const k of ['cue-start', 'cue-end', 'cue-split', 'cue-merge', 'cue-edit', 'cue-delete']) if (!(await p.$('.cue-bar .' + k))) fail('no ' + k + ' in the bar')
+    // On a computer the properties are beside the video (as a tablet's), so the bar has no "Edit text" of its own.
+    for (const k of ['cue-start', 'cue-end', 'cue-split', 'cue-merge', 'cue-delete']) if (!(await p.$('.cue-bar .' + k))) fail('no ' + k + ' in the bar')
+    if (PHONE ? !(await p.$('.cue-bar .cue-edit')) : !(await p.$('.cue-side')) || !!(await p.$('.cue-bar .cue-edit'))) fail(PHONE ? 'no cue-edit in the bar' : 'the properties are not beside the video, or the bar has a second way to them')
     if ((await p.$$('.tl-cue.on .tl-handle')).length !== 2) fail('no handles on the selected subtitle')
     if (PHONE && (await sideways()) > 1) fail('the page is sideways with the bar: ' + (await sideways()))
     await p.screenshot({ path: `${out}/1_selected.png` })
@@ -170,7 +172,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     // A wide screen shows the properties at once; on a phone "Edit text" opens them in a sheet (and a second tap closes them).
     if (PHONE) await tap('.cue-edit')
     else if (!(await p.$('.cue-props'))) fail('no properties under the bar on a wide screen')
-    else { await tap('.cue-edit'); if (await p.$('.cue-props')) fail('Edit text did not close the properties'); await tap('.cue-edit') }
+    else { await tap('.cue-side .icon-btn'); if (await p.$('.cue-props')) fail('closing did not close the properties'); await select(1) }
     await p.waitForSelector(PHONE ? '.cue-sheet .cue-prop-text' : '.cue-props .cue-prop-text')
     const ta = PHONE ? '.cue-sheet .cue-prop-text' : '.cue-props .cue-prop-text'
     if ((await p.inputValue(ta)) !== 'היום נדבר') fail('the text field has the wrong text')

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t, lang } from '../i18n'
 
@@ -26,6 +27,19 @@ function useMedia(query: string): boolean {
   return on
 }
 
+/*
+ * A computer (and a large tablet held sideways): the tablet's layout with more room, never scrolling the page. The editor's
+ * layouts are decided here and nowhere else:
+ * - DESK_QUERY says it is a computer's screen (styles.css repeats it only where the tablet's own rules are shared);
+ * - deskShape says where the panel goes: over the timeline beside a tall video, or in its own column beside a wide or square one;
+ * - deskColumns says how many of a group's tools sit side by side in the panel (1: tabs, as on a tablet).
+ */
+export const DESK_QUERY = '(min-width: 1101px) and (min-height: 540px)'
+export const useDesk = () => useMedia(DESK_QUERY)
+export const deskShape = (videoW: number, videoH: number): 'tall' | 'wide' => (videoH > 0 && videoW / videoH < 0.9 ? 'tall' : 'wide')
+/** [panel]: the panel's width in CSS px. A column reads well from about 400 px and is at most 440 px (styles.css). */
+export const deskColumns = (panel: number): 1 | 2 | 3 => (panel >= 1200 ? 3 : panel >= 820 ? 2 : 1)
+
 /** The phone layout (see above). */
 export const useNarrow = () => useMedia(PHONE_QUERY)
 /** The tablet layout: a rail of groups, the panel beside the video. */
@@ -52,6 +66,19 @@ export function subsOf(group: string, c: SubCtx): Sub[] {
     case 'sound': return [['clean', 'ניקוי'], ['voice', 'קול'], ['sfx', 'אפקטים']]
     default: return []
   }
+}
+
+/**
+ * One tool of a group. With columns ([region]) it is a column of its own: a region named by its title, with its own scroll.
+ * Otherwise it takes no box at all (styles.css), and [lone] says its card is the only one shown (its title is for screen readers).
+ */
+export function Column({ id, title, region, lone, children }: { id: string; title: string; region: boolean; lone?: boolean; children: ComponentChildren }) {
+  return (
+    <div class="tool-col" data-sec={id} data-lone={lone ? '' : undefined} role={region ? 'region' : undefined} aria-labelledby={region ? `col-${id}` : undefined}>
+      <h3 class="tool-title" id={`col-${id}`}>{title}</h3>
+      {children}
+    </div>
+  )
 }
 
 /** The id of the panel body the chips control. */

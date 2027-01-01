@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The web app's tests. Usage: ci/web-tests.sh <unit|1-10|subs>.
+# The web app's tests. Usage: ci/web-tests.sh <unit|1-11|subs>.
 #   unit  the pure tests (no browser, no server, no media; a few seconds): run them first, so a failure shows fast.
-#   1-10  the Chromium tests, in shards that take about the same time each. A shard's own header gives its job time in seconds (set-up
+#   1-11  the Chromium tests, in shards that take about the same time each. A shard's own header gives its job time in seconds (set-up
 #         included) as measured on CI run 46289665733, or as estimated after a rebalance; the number after each test is the test's own
 #         seconds (measured on CI, [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
 #         (vite preview) and the test-media clips in /tmp/samples.
@@ -160,6 +160,8 @@ case "${1:?shard}" in
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
     # The video plays as usual while the faces are searched for (on a phone too): Play is on, the picture is the video's own frame (paused, playing, after a seek, full screen) under the label that the faces are not blurred yet, which is never absent until a frame is drawn with what was found; a hand blur added meanwhile is kept, the export waits, the video plays on when the search ends and the blur is the one of a run with no playback; a stopped search takes the label away.
     t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
+    # The same, part 2: alerts that arrive while something is scrolled or typed, "Go to the subtitle", the export sheet's "Bleep settings".
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts2 2   # ~390 (measured locally)
     ;;
   2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
     # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
@@ -198,6 +200,8 @@ case "${1:?shard}" in
       # Face detection, the editor and the export on a tablet.
       t e2e.cjs "$U" $S/walk.mp4 $R/tablet tablet   # 34
     fi
+    # The same, part 3: a running task beside the warning, a chosen sound, everything at once in longer languages.
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts3 3   # ~200 (measured locally)
     ;;
   3) # about 575 s (236 + the alert strip at its cap, ~70, + the new-alert screens ~60, the subtitle's bar ~50 and the pills in the strip ~40: estimated; + statusdismiss.cjs ~120)
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
@@ -352,6 +356,8 @@ case "${1:?shard}" in
     # The bleep fold's polish: bleeps with no subtitles stay reachable (Create tool), "shown in subtitles" in the closed fold when hiding is off, the export sheet's link opens the fold.
     t bleepfold.cjs "$U0" $S/speech_two.mp4 $R/bleepfold0   # ~30, estimated
     t bleepfold.cjs "$U1" $S/speech_two.mp4 $R/bleepfold1   # ~30, estimated
+    # The computer layout's privacy alerts stay whole and reachable (1101x540 up, panel open or closed, a subtitle, face or sound selected), and "Bleep settings" shows them.
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts 1   # ~200 (measured locally): the window sizes
     ;;
   8) # about 620 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~180 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
@@ -365,6 +371,7 @@ case "${1:?shard}" in
     t homelist.cjs "$U" $R/homelist   # ~40, estimated
     # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
     t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
+    t desk.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/desk   # ~150, estimated: the computer layout
     ;;
   9) # about 830 s (with tasks.cjs ~425; 320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
@@ -413,6 +420,12 @@ case "${1:?shard}" in
     if [ -n "$HE" ]; then
       t subshe.cjs "http://localhost:4173/?backend=wasm" $HE "תל אביב|ישראל" $R/subshe   # model download + two CPU runs, minutes
     fi
+    ;;
+  11) # about 12 min (measured locally, about 4 min a shape)
+    # The computer layout's fit: no part overlaps another or leaves its cell, every warning is reachable, over window sizes and states.
+    t deskfit.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskfit-tall tall
+    t deskfit.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskfit-wide wide
+    t deskfit.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskfit-square square
     ;;
   *) echo "unknown shard: $1" >&2; exit 2 ;;
 esac

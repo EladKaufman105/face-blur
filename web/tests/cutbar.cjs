@@ -93,7 +93,9 @@ async function run(b, name, view, sheet) {
   }
   await p.click('.tl-cut'); await p.waitForSelector('.cut-bar')
   // Tapping elsewhere dismisses it (the video, then the timeline's ruler).
-  await p.mouse.click(view.width / 2, 40 + (await rect(p, '.player > .screen')).t)
+  // (The video's own middle: on a computer a tall video has its column at the side, not in the window's middle.)
+  const at = await rect(p, '.player > .screen')
+  await p.mouse.click(at.l + at.w / 2, at.t + 40)
   await p.waitForTimeout(300)
   if (await p.$('.cut-bar')) fail(`${name}: the cut bar stayed after a tap elsewhere`)
   // Again, and closed with its own button.

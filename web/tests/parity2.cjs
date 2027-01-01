@@ -257,6 +257,7 @@ function png(w, h, [r, g, b, a]) {
       if (await p.$('.safe-float')) fail('the chooser is there on a landscape video')
       // A vertical export (9:16 in the Picture group) brings it.
       await p.click('.tabs button[data-g=picture]')
+      await F.openTool(p, 'frame')
       await p.click('.frame-aspect button >> nth=1')
       await p.waitForSelector('.safe-toggle')
       await p.click('.frame-aspect button >> nth=2')

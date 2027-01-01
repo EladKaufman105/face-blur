@@ -641,18 +641,22 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
       if (!(await w.textContent('.info-pop .tag')).includes('המכשיר')) fail('the privacy line is not in the (i)')
       await w.keyboard.press('Escape')
       await w.waitForSelector('.info-pop', { state: 'detached' })
+      // The computer's layout: not the phone's sheet. A wide video keeps the panel at the side with the group's tools in tabs, and each
+      // tool holds what the group has (this took the place of the one long page of cards, and its "more options" folds).
       await w.click('.tabs button[data-g=subs]')
       const wide = async (label) => {
         const n = await w.evaluate(() => [...document.querySelectorAll('.subs-more')].map((d) => d.querySelector('.subs-more-body')?.textContent.trim().length ?? 0))
         console.log('wide', label, JSON.stringify(n))
         if (n.some((x) => x === 0)) fail('wide ' + label + ': "more options" is empty')
-        if (await w.$('.panel:not([hidden])')) fail('the phone panel on a wide screen')
+        if (await w.$('.editor.tsheet')) fail('the phone panel on a wide screen')
+        if (!(await w.$('.editor.desk .panel:not([hidden]) .panel-head [data-sub=make]'))) fail('wide ' + label + ': no panel with the group\'s tools')
       }
       await wide('no subtitles')
-      await w.setInputFiles('.srt-import input', `${out}/in.srt`).catch(async () => { await w.click('.subs-more > summary'); await w.setInputFiles('.srt-import input', `${out}/in.srt`) })
+      await w.setInputFiles('.srt-import input', `${out}/in.srt`)
+      await F.openTool(w, 'list')
       await w.waitForSelector('.cue-list .clip')
-      await w.click('.subs-more > summary')
-      await w.waitForSelector('.subs-more-body .translate-go, .subs-more-body .translate-unsupported', { state: 'visible' })
+      await F.openTool(w, 'make')
+      await w.waitForSelector('.panel-body .translate-go, .panel-body .translate-unsupported', { state: 'visible' })
       await wide('with subtitles')
       await w.screenshot({ path: `${out}/wide_subs.png` })
     }

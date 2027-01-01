@@ -18,7 +18,7 @@ const DEVICES = {
   const ctx = await b.newContext({ ...(DEVICES[device] ?? { viewport: { width: 1366, height: 860 } }), locale: 'he-IL' })
   const p = await ctx.newPage()
   // On a phone a group's tools are tabs of its panel (as the app's): open one before using its controls.
-  const sub = async (id) => { if (device === 'phone') await p.click(`.panel-head [data-sub=${id}]`) }
+  const sub = (id) => F.openTool(p, id)
   // On a phone a group's button opens its panel in the timeline's place, and a second tap closes it: an open group is left as it is.
   const group = async (g) => { const s = `.tabs button[data-g=${g}]`; if (device === 'phone' && (await p.getAttribute(s, 'aria-selected')) === 'true') return; await p.click(s) }
   const logs = []

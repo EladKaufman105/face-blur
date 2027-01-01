@@ -162,6 +162,7 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     await p.waitForTimeout(800)
     await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    await F.openTool(p, 'style')
     await p.click('.sub-style .preset >> nth=1')
     await p.waitForTimeout(300)
     await F.tapMenu(p, '.template-btn')

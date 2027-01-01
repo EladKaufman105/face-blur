@@ -25,6 +25,7 @@ const [, , url, video, out] = process.argv
     const paused = await p.evaluate(() => document.querySelector('video').paused)
     console.log('space plays', playing, 'k pauses', paused)
     if (!playing || !paused) throw new Error('play / pause keys')
+    await F.openTool(p, 'sfx')
     await p.click('.sound .name >> nth=0')
     await p.waitForSelector('.tl-sound', { timeout: 5000 })
     await p.mouse.click(5, 5)

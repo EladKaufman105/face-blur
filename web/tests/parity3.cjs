@@ -214,6 +214,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     if ((await p.getAttribute('.blur-view', 'aria-pressed')) !== 'true') fail('the blur view is not back on')
     // A phone with the safe zone's switch too (a 9:16 frame): the top bar still fits (Export keeps its word, the quiet actions are in the ⋮ menu).
     await p.click('.tabs button[data-g=picture]')
+    await F.openTool(p, 'frame')
     await p.click('.frame-aspect button >> nth=1')
     await p.waitForSelector('.safe-toggle')
     await p.setViewportSize({ width: 393, height: 852 })
@@ -228,6 +229,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.setViewportSize({ width: 1366, height: 860 })
     await p.waitForTimeout(400)
     await p.click('.tabs button[data-g=picture]')
+    await F.openTool(p, 'frame')
     await p.click('.frame-aspect button >> nth=0')
 
     // ---- a failed export: the message, its details folded, copied

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { releaseMedia } from '../lib/mediarelease'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { BETA, storageKey } from '../lib/channel'
@@ -15,7 +16,8 @@ import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } from '../lib/identity'
 import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
 import { giveUpHebrew } from '../lib/hebrewoffer'
-import { useTask } from '../lib/tasks'
+import { tasks, useTask } from '../lib/tasks'
+import { useComputed } from '@preact/signals'
 import { hiddenKind } from '../lib/linetranslate'
 import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
 import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
@@ -24,6 +26,7 @@ import { useLineTranslate, TargetAsk } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
+import { DeskAlerts, type DeskAlert } from './DeskAlerts'
 import { CutBar } from './CutBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { NoticeToast } from './NoticeToast'
@@ -53,7 +56,7 @@ import { reserveClipIds } from './EditorTabs'
 import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
-import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
+import { Column, ChipTabs, PANEL_ID, subsOf, useDesk, deskColumns, deskShape, useNarrow, useTablet, useWideScreen } from './panels'
 import { cueShow, handTimesAllowed, timingOf, type SubTiming } from '../lib/cueshow'
 import { atShownTimes } from '../lib/shownexport'
 import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansKey, orphansOf, retimeCue, setWordCuts, shownText, splitCue, splitCueAtTime, approvalStamp, approved, typedTr, type Cue, type SubStyle, type Word } from '../lib/subtitles'
@@ -73,7 +76,7 @@ import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote, canTranslate } from '../lib/translate'
 import { releaseSpeechForExport, speechEnvelope } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
+import { DetectionNotice, NoticeWhy, noticeLine, useShortScreen, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { useSqueeze } from '../lib/squeeze'
 import { previewSide } from '../lib/previewsize'
@@ -402,7 +405,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [tab, setTab] = useState<EditorTab>(initialTab)
   // On a phone the timeline and a group's panel share one place (as in the app): the timeline shows, and a group opens its panel in its place (a tool picked from the home screen opens its panel).
   // On a tablet a panel is always open beside the video (until its X); on a phone it opens in the timeline's place.
-  const tabletNow = useTablet()
+  const tabletMq = useTablet(), deskNow = useDesk()
+  const tabletNow = tabletMq || deskNow
   const [panelOpenState, setPanelOpenState] = useState(initTab !== undefined || tabletNow)
   /** Speech, speakers or translation is running in the subtitles tab: it stays mounted (hidden) when another group is open, so the job goes on. */
   const [subsBusy, setSubsBusy] = useState(false)
@@ -415,7 +419,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const subsTime = useRef(0)
   // A phone shows one sub-tool of the open group at a time (as the app does); a wide screen shows them all.
   const phone = useNarrow()
-  const tablet = useTablet()
+  const desk = deskNow
+  // (A computer's detection notices are one line each in a short window, with a task's line up, or with alerts up.)
+  const deskShort = useShortScreen(720)
+  const anyTask = useComputed(() => tasks.value.length > 0)
+  const tablet = tabletNow
   const wideScreen = useWideScreen()
   /** One group's panel at a time, its tools as chips, one top bar: a phone and a tablet (the page as before on a wider screen). */
   const narrow = phone || tablet
@@ -444,6 +452,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const [subTab, setSubTab] = useState<Record<string, string>>({})
   const bodyRef = useRef<HTMLDivElement>(null)
+  // A computer with a tall video has a wide, low panel: the group's tools sit side by side as columns (2 or 3) in place of tabs.
+  const [columns, setColumns] = useState<1 | 2 | 3>(1)
+  // A link into one tool ("words to check", Edit > By text...): with columns, that column is brought into view and marked.
+  const [jump, setJump] = useState<{ id: string } | null>(null)
+  const jumpTo = (id: string) => setJump({ id })
   const [cues, setCues] = useState<Cue[]>(() => migrateCues(saved?.cues ?? [], saved?.words ?? []))
   const [words, setWords] = useState<Word[]>(saved?.words ?? [])
   const [bleeped, setBleeped] = useState<Set<number>>(() => new Set(saved?.bleeped ?? []))
@@ -2054,6 +2067,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const selCue = cues.find((c) => c.id === selectedCue) ?? null
   const cueAtIdx = selCue ? sortedCues.findIndex((c) => c.id === selCue.id) : -1
   const selectCue = (id: number | null) => { setSelectedCue(id); if (id !== null) { setSelected(null); setSelectedSfx(null); setCueOpen(!phone) } }
+  /** A link into one line ("Go to the subtitle"): with columns, the text column is where it opens. */
+  const goToLine = (id: number) => {
+    if (columns > 1) { setTab('subs'); setPanelOpen(true); jumpTo('list') }
+    selectCue(id)
+  }
   /** The selected subtitle now starts (or ends) at the playhead: the video's words stay where they were said. */
   const cueEdgeHere = (start: boolean) => {
     if (!selCue || !handTimes()) return
@@ -2416,7 +2434,92 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     onSpeaker: (sp: number) => patchCue({ speaker: sp }),
     onClose: () => setSelectedCue(null),
   } : null
-  const sideCue = !!cueProps && tablet && panelOpen
+  // With the text in a column of its own, a tapped subtitle opens there and the columns stay.
+  const textShowing = columns > 1 && panelOpen && tab === 'subs' && cues.length > 0
+  // (On a computer also with the panel closed: properties under the video's bar would take the side's height, and with it its alerts.)
+  const sideCue = !!cueProps && tablet && (panelOpen || desk) && !textShowing
+  // Where the panel goes on a computer, and how many tools sit side by side in it (panels.tsx decides both). Read before paint, so no frame is laid out twice.
+  const shape = desk && !hidden ? deskShape(W, H) : null
+  useLayoutEffect(() => {
+    const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+    if (shape !== 'tall' || !side) { setColumns(1); return }
+    const fit = () => { if (side.clientWidth > 0) setColumns(deskColumns(side.clientWidth)) }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(side)
+    return () => ro.disconnect()
+  }, [shape])
+  const cols = columns > 1
+  // A computer's side: its height decides how the alerts look, and the text being typed in stays in view as the panel gets lower.
+  const [sideH, setSideH] = useState(0)
+  const [showBox, setShowBox] = useState(0)
+  useLayoutEffect(() => {
+    const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+    if (!desk || hidden || !side) return
+    const typed = () => {
+      const el = document.activeElement as HTMLElement | null
+      if (el && side.contains(el) && el.matches('textarea, input')) keepInView(el, side)
+    }
+    const ro = new ResizeObserver(() => { setSideH(side.clientHeight); typed() })
+    const watch = () => { ro.observe(side); for (const el of side.children) ro.observe(el) }
+    watch()
+    const mo = new MutationObserver(watch)
+    mo.observe(side, { childList: true })
+    return () => { ro.disconnect(); mo.disconnect() }
+  }, [desk, hidden])
+  // "Go to the subtitle": its text box is in view once its line is open.
+  useEffect(() => {
+    if (!showBox || !desk) return
+    const done = setTimeout(() => {
+      const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+      const el = side?.querySelector('.clip.open .line-input, .cue-side .cue-prop-text') as HTMLElement | null
+      if (side && el) keepInView(el, side)
+    }, 120)
+    return () => clearTimeout(done)
+  }, [showBox])
+  // A window resized over a threshold: the control that had the focus keeps it (columns closing into tabs open its tool's tab first).
+  const focused = useRef<HTMLElement | null>(null)
+  const layoutKey = `${desk}|${shape}|${columns}`
+  useEffect(() => {
+    const root = edRef.current
+    if (!root) return
+    const note = (e: Event) => { focused.current = e.target as HTMLElement }
+    root.addEventListener('focusin', note)
+    return () => root.removeEventListener('focusin', note)
+  }, [])
+  const lastColumns = useRef(columns)
+  useLayoutEffect(() => {
+    const from = lastColumns.current
+    lastColumns.current = columns
+    const el = focused.current
+    if (from > 1 && columns === 1) {
+      const id = el?.closest<HTMLElement>('.tool-col')?.dataset.sec
+      // (Typing in a line of the text column: a picked subtitle is let go, else its own panel would take that line's place.)
+      if (id === 'list') setSelectedCue(null)
+      if (id && subsOf(tab, { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: true }).some(([x]) => x === id)) setSubTab((s) => ({ ...s, [tab]: id }))
+    }
+  }, [layoutKey])
+  useEffect(() => {
+    let el = focused.current
+    // (A subtitle's text with the panel closed is at the side on a computer and under the bar otherwise: another box, the same field.)
+    if (el && !el.isConnected && el.classList.contains('cue-prop-text')) el = edRef.current?.querySelector<HTMLElement>('.cue-prop-text') ?? null
+    if (el?.isConnected && el !== document.activeElement && (!document.activeElement || document.activeElement === document.body) && el.offsetParent) el.focus({ preventScroll: true })
+  }, [layoutKey, subTab])
+  useEffect(() => {
+    if (!jump || !cols) return
+    const sec = bodyRef.current?.querySelector(`.tool-col[data-sec="${jump.id}"]`) as HTMLElement | null
+    if (!sec) return
+    // (A column that scrolls as one with another: the box scrolls to it. Never scrollIntoView: it would move the page's hidden overflow.)
+    sec.scrollTop = 0
+    const box = sec.closest('.subs-keep') as HTMLElement | null
+    if (box && box.scrollHeight > box.clientHeight + 2) box.scrollTop = jump.id === 'make' ? box.scrollTop + sec.getBoundingClientRect().top - box.getBoundingClientRect().top : 0
+    sec.classList.add('flash')
+    const done = setTimeout(() => sec.classList.remove('flash'), 1800)
+    return () => { clearTimeout(done); sec.classList.remove('flash') }
+  }, [jump, cols])
+  /** One tool of a group as a titled column; with tabs, just the tool. */
+  // (The wrapper is there on every screen, so a tool keeps what it holds when the layout changes; without columns it takes no box.)
+  const sec = (id: string, title: string, body: ComponentChildren) => <Column key={'sec-' + id} id={id} title={t(title)} region={cols} lone={!cols && narrow}>{body}</Column>
 
   const subList = subsOf(tab, { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: analyzed || tracks.length > 0 })
   const part = (subTab[tab] && subList.some(([id]) => id === subTab[tab]) ? subTab[tab] : subList[0]?.[0]) ?? ''
@@ -2429,7 +2532,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // One panel body serves every group and tool: each opens at its top.
   useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0) }, [tab, part])
   /** Whether a sub-tool's controls show: all of them on a wide screen, the open one on a phone. */
-  const S = (k: string) => !narrow || subList.length === 0 || part === k
+  const S = (k: string) => !narrow || subList.length === 0 || part === k || cols
   /** The group is changing the video now: a dot on its button (as in the app). */
   const groupOn = (g: EditorTab) => g === 'edit' ? cuts.length > 0 || steadyLevel > 0
     : g === 'picture' ? background.fill !== 'none' || exportOpts.aspect !== 'original' || watermarkOn(mark)
@@ -2528,14 +2631,30 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [safeMenu, safeOn])
+  // The keyboard's shortcuts: under the panel; on a computer in the (i) window, so they take no height.
+  const keysList = (
+        <details class="keys" open={desk || undefined}>
+          <summary>{t('קיצורי מקלדת')}</summary>
+          <dl>
+            <dt><kbd>Space</kbd></dt><dd>{t('ניגון ועצירה')}</dd>
+            <dt dir="ltr"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>{t('אחורה, עצירה, קדימה')}</dd>
+            <dt dir="ltr"><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t('פריים אחורה או קדימה')}</dd>
+            <dt dir="ltr"><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Shift+Z</kbd></dt><dd>{t('בטל ובצע שוב')}</dd>
+            <dt dir="ltr"><kbd>−</kbd> <kbd>+</kbd></dt><dd>{t('זום בציר הזמן')}</dd>
+            <dt dir="ltr"><kbd>1</kbd>–<kbd>5</kbd></dt><dd>{t('קבוצות הכלים')}</dd>
+            <dt><kbd>Delete</kbd></dt><dd>{t('מחיקת הטשטוש או האפקט הנבחר')}</dd>
+            <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
+          </dl>
+        </details>
+  )
   const editTools = (
     <div class="edit-tools">
             {!sideCue && tablet && !panelOpen && cueProps && <button class="btn tonal small-btn props-open" onClick={() => setPanelOpen(true)}><TuneIcon size={18} /> {t('מאפיינים')}</button>}
-            {!narrow && safeAvailable && <button class={'icon-btn safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} aria-label={t('אזור בטוח')} title={t('אזור בטוח')} onClick={toggleGuides}><SafeAreaIcon /></button>}
+            {(!narrow || desk) && safeAvailable && <button class={'icon-btn safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} aria-label={t('אזור בטוח')} title={t('אזור בטוח')} onClick={toggleGuides}><SafeAreaIcon /></button>}
             <button class="icon-btn undo-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל פעולה')} title={t('בטל פעולה') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
             <button class="icon-btn redo-btn" disabled={future.current.length === 0 || !!following} aria-label={t('בצע שוב')} title={t('בצע שוב') + ' (Ctrl+Shift+Z)'} onClick={redo}><span class="flip"><RedoIcon /></span></button>
             {/* (After undo and redo: the tests find those by place. Only with blurs to show either way.) */}
-            {!narrow && tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
+            {(!narrow || desk) && tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
           </div>
   )
   const addBlurBtn = (
@@ -2545,6 +2664,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   )
   const panelBody = (
     <>
+        {tab === 'faces' && (S('list') || S('look')) && (() => {
+          const has = analyzed || tracks.length > 0
+          const people_ = <>
         {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
           <section class={'card detect-card' + (rerunProgress !== null ? ' rerun-progress' : '')}>
             <h3 class="section-title keep">{t('פנים')}</h3>
@@ -2578,8 +2700,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             )}
           </section>
         )}
-        {tab === 'faces' && (analyzed || tracks.length > 0) && (
-          <>
+        {has && <>
         {S('list') && <section class="card faces-card">
           <div class="mcard"><div class="mblock">
           <div class="faces-head">
@@ -2633,7 +2754,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </div></div>
         </section>}
 
-        {S('look') && <details class="card more look-fold">
+        </>}
+          </>
+          const look_ = has ? <>
+        {S('look') && <details class="card more look-fold" open={cols || undefined}>
           <summary><TuneIcon size={20} /><span class="more-title">{t('עיצוב הטשטוש')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div ref={fitSeg} class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
@@ -2661,9 +2785,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               {analyzed && <ActionItem cls="rerun-open" icon={<RefreshIcon size={22} />} label={t('זהה פנים שוב')} opens disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }} />}
             </PanelActions>
           )}
-          </>
-        )}
-        {tab === 'sound' && S('clean') && (
+          </> : null
+          return <>{(!has || S('list')) && sec('list', 'פנים', people_)}{has && sec('look', 'עיצוב הטשטוש', look_)}</>
+        })()}
+        {tab === 'sound' && S('clean') && sec('clean', 'ניקוי', (
           <CleanupCard
             clean={clean}
             onClean={(c) => { setDenoise(c.denoise); setEnhance(c.enhance) }}
@@ -2671,10 +2796,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             loudBusy={loudOn && voiceBusy}
             onLoud={(on) => { setLoudOn(on); if (!on) setLoudGain(null) }}
           />
-        )}
-        {tab === 'sound' && !(narrow && part === 'clean') && (
+        ))}
+        {tab === 'sound' && !(narrow && !cols && part === 'clean') && (
           <SoundTab
-            part={narrow ? (part as 'voice' | 'sfx') : undefined}
+            columns={cols}
+            part={narrow && !cols ? (part as 'voice' | 'sfx') : undefined}
             voice={voice}
             onVoice={setVoice}
             voiceBusy={voiceBusy}
@@ -2684,7 +2810,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />
         )}
-        {tab === 'edit' && S('cut') && (
+        {tab === 'edit' && S('cut') && sec('cut', 'חיתוך', (
           <CutTab
             cuts={cuts}
             onCuts={setCutsH}
@@ -2693,22 +2819,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
-            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setListFocus((n) => n + 1) }}
+            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setListFocus((n) => n + 1); jumpTo('list') }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}
             onSilences={cutSilences}
             onFillers={cutFillers}
-            onMakeSubtitles={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'make' }) }}
+            onMakeSubtitles={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'make' }); jumpTo('make') }}
             onPause={() => video.current?.pause()}
           />
-        )}
-        {tab === 'edit' && S('steady') && <StabilizeCard level={steadyLevel} onLevel={chooseSteady} busy={picBusy} zoom={steadied ? Math.round((steadied.zoom - 1) * 100) : null} onCancel={() => { cancelPicture(); if (!picture) setSteadyLevel(0) }} />}
+        ))}
+        {tab === 'edit' && S('steady') && sec('steady', 'ייצוב', <StabilizeCard level={steadyLevel} onLevel={chooseSteady} busy={picBusy} zoom={steadied ? Math.round((steadied.zoom - 1) * 100) : null} onCancel={() => { cancelPicture(); if (!picture) setSteadyLevel(0) }} />)}
         {tab === 'picture' && (
           <>
-            {S('bg') && <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />}
-            {S('frame') && <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />}
-            {S('mark') && <WatermarkTab mark={mark} onChange={setMark} />}
+            {S('bg') && sec('bg', 'רקע\u200E', <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />)}
+            {S('frame') && sec('frame', 'פורמט', <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />)}
+            {S('mark') && sec('mark', 'סימן מים', <WatermarkTab mark={mark} onChange={setMark} />)}
           </>
         )}
 
@@ -2728,10 +2854,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               setWaitingExport(false)
               if (left > 0) setNotice(left === 1 ? t('התרגום של משפט אחד לא היה מוכן, ולכן הוא לא נכלל.') : t('התרגום של %d משפטים לא היה מוכן, ולכן הוא לא נכלל.', left))
             }}
-            onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
+            onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })); jumpTo('make') }}
             hidden={tab !== 'subs'}
             part={narrow ? subsPart : undefined}
-            onPart={(p) => setSubTab((s) => ({ ...s, subs: p }))}
+            columns={cols ? columns as 2 | 3 : undefined}
+            picked={textShowing ? selectedCue : null}
+            onPick={(id) => { setSelectedCue(id) }}
+            onPart={(p) => { setSubTab((s) => ({ ...s, subs: p })); jumpTo(p) }}
             file={file}
             cues={cues}
             onCues={setCuesH}
@@ -2781,7 +2910,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       body: (
         <>
           <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
-          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(atShown(c).start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; goToLine(c.id); seek(atShown(c).start + 0.01) }}>{t('עבור לכתובית')}</button></div>
         </>
       ),
     }] : []),
@@ -2845,6 +2974,66 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }] : []),
   ]
   const hasAlert = alertItems.length > 0
+  // The same alerts as cards (the old phone and tablet layouts, and a computer with one alert and room for it) and, on a computer, as low rows.
+  const goWarned = () => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; goToLine(c.id); seek(atShown(c).start + 0.01); setShowBox((n) => n + 1) }
+  const tplCard = tplRun && (tplBusy || tplRun.notes.length > 0) ? (
+    <section class="card tpl-run" role="status">
+      <div class="row">
+        <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
+        {!tplBusy && <button class="icon-btn" aria-label={t('סגור')} onClick={() => setTplRun(null)}><CloseIcon size={18} /></button>}
+      </div>
+      {tplBusy && (
+        <>
+          <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+        </>
+      )}
+      {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+    </section>
+  ) : null
+  const lostCard = lostBleeps > 0 ? (
+    <div class="lost-bleeps card confirm" role="alert">
+      <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
+      <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
+    </div>
+  ) : null
+  const maskCard = maskWarned.length > 0 ? (
+    <div class="mask-warn card confirm" role="alert">
+      <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+      <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={goWarned}>{t('עבור לכתובית')}</button></div>
+    </div>
+  ) : null
+  const soundCard = soundFail ? (
+    <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
+      <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
+        {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
+        {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
+      </div>
+    </div>
+  ) : null
+  // The order they are shown in: what holds the export first, then the other privacy alerts, then the template's notice.
+  const soundItem = (hard: boolean): DeskAlert[] => [
+    ...(soundCard && soundFail && soundFail.hard === hard ? [{ id: 'sound-error', card: soundCard, title: soundFail.hard ? t('שינוי הקול נכשל: אי אפשר לייצא') : t('עיבוד הסאונד נכשל'), text: soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי'), action: { label: t('נסה שוב'), cls: 'sound-retry', run: retrySound }, more: soundFail.hard ? { label: voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים'), cls: 'sound-drop', run: voice !== 'none' ? dropVoice : dropBleeps } : undefined, onClose: soundFail.hard ? undefined : () => setSoundFail(null) }] : []),
+  ]
+  const deskAlerts: DeskAlert[] = !desk ? [] : [
+    ...soundItem(true),
+    ...(lostCard ? [{ id: 'lost-bleeps', card: lostCard, title: lostBleeps === 1 ? t('מילה מצופצפת אחת אבדה') : t('%d מילים מצופצפות אבדו', lostBleeps), text: lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps), action: { label: t('הבנתי'), run: () => setLost(null) } }] : []),
+    ...(maskCard ? [{ id: 'mask-warn', card: maskCard, title: t('מילה מצופצפת עלולה להיראות בכתוביות'), text: maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length), action: { label: t('עבור לכתובית'), cls: 'mask-warn-go', run: goWarned } }] : []),
+    ...soundItem(false),
+    ...(tplCard && tplRun ? [{ id: 'tpl-run', card: tplCard, title: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'), text: [tplBusy ? tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '') : '', ...tplRun.notes].filter(Boolean).join(' '), onClose: tplBusy ? undefined : () => setTplRun(null) }] : []),
+  ]
+  const alertsUp = desk && !hidden ? deskAlerts.map((a) => a.id).join() : ''
+  // (An alert that arrives can bring a warning of its own into the line being typed, with nothing resized: the text box is kept in view then too.)
+  useEffect(() => {
+    if (!alertsUp) return
+    const frame = requestAnimationFrame(() => {
+      const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+      const el = document.activeElement as HTMLElement | null
+      if (side && el && side.contains(el) && el.matches('textarea, input')) keepInView(el, side)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [alertsUp])
   /** Alert cards are up (the mask warning, lost bleeps, a failed sound step, the people block, a template running): a quiet strip (off, protected) gives its room to them on a short phone; a strip with something to look at never does. */
   const cardsUp = maskWarned.length > 0 || lostBleeps > 0 || !!soundFail || peopleBlocked || !!(tplRun && (tplBusy || tplRun.notes.length > 0))
   const alertKey = alertItems.map((a) => a.id).join()
@@ -2912,7 +3101,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
   }, [sheet])
   // (The status strip under the video takes its room with the selected blur's bar: none where it has nothing to say.)
-  const hintShown = hint && narrow && !panelOpen && innerHeight >= 640
+  /** The chosen sound effect's controls. */
+  const selSfx = selectedClip && (
+    <div class="sel-sfx">
+      <strong>{sfxName(selectedClip.sound)}</strong>
+      <input type="range" min={0} max={2} step={0.05} value={selectedClip.gain} aria-label={t('עוצמה')} onInput={(e) => updateSfx(selectedClip.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
+      <span class="muted small" dir="ltr">{Math.round(selectedClip.gain * 100)}%</span>
+      <button class="btn tonal small-btn" onClick={() => updateSfx(selectedClip.id, { at: video.current?.currentTime ?? time })}>{t('העבר לכאן')}</button>
+      <button class="icon-btn" aria-label={t('מחק')} onClick={() => { setSfxH(sfx.filter((c) => c.id !== selectedClip.id)); setSelectedSfx(null) }}><CloseIcon size={18} /></button>
+    </div>
+  )
+  // (Not on a computer: the tools are in the rail at the side, named, and "below" would be wrong.)
+  const hintShown = hint && narrow && !desk && !panelOpen && innerHeight >= 640
   const ctxTot = (ctxH > 0 ? ctxH + SHEET.gap : 0) + stripH + (hintShown ? hintH + SHEET.gap : 0)
   const extraH = (hasAlert ? alertH + SHEET.gap : 0) + ctxTot + (stripH > 0 ? SHEET.gap : 0)
   const faceRowCount = useMemo(() => packFaceRows(tracks, times).length, [tracks, times])
@@ -3037,21 +3237,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-blur={blurStatus.kind} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+    <main ref={edRef} data-blur={blurStatus.kind} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (desk && !hidden ? ' desk desk-' + shape + (cols ? ' cols cols' + columns : '') : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : shape === 'tall' ? ({ '--ratio': (W / H).toFixed(4) } as any) : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
-          {narrow
+          {narrow && !desk
             ? <button class="icon-btn back-btn" onClick={onClose} aria-label={t('חזרה לדף הבית')} title={t('חזרה לדף הבית')}><span class="flip"><BackIcon /></span></button>
             : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('לדף הבית')}</button>}
-          {narrow && BETA && <span class="beta-mini">BETA</span>}
-          {narrow && editTools}
-          {compact && <EditorBrand />}
+          {narrow && !desk && BETA && <span class="beta-mini">BETA</span>}
+          {narrow && !desk && editTools}
+          {(compact || desk) && <EditorBrand extra={desk ? keysList : undefined} />}
           {narrow ? <span class="top-title grow"><bdi>{project?.name ?? file.name.replace(/\.[^.]+$/, '')}</bdi></span> : <div class="grow" />}
           <span class="small muted detect-info">{detectInfo}</span>
-          {!narrow && editTools}
+          {(!narrow || desk) && editTools}
           {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
-          {narrow && <div class="export-bar"><button ref={moreBtn} class={'icon-btn top-more' + (moreDot ? ' dot' : '')} aria-haspopup="true" aria-expanded={moreOpen} aria-label={t('עוד')} title={t('עוד')} onClick={() => (moreOpen ? closeMore() : openMore())}><MoreIcon size={22} /></button>{exportBtn}</div>}
+          {desk && <div class="export-bar">{tplBtn}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
+          {narrow && !desk && <div class="export-bar"><button ref={moreBtn} class={'icon-btn top-more' + (moreDot ? ' dot' : '')} aria-haspopup="true" aria-expanded={moreOpen} aria-label={t('עוד')} title={t('עוד')} onClick={() => (moreOpen ? closeMore() : openMore())}><MoreIcon size={22} /></button>{exportBtn}</div>}
         </div>
         {moreMenu}
         {an.reduced && !narrow && <DetectionNotice by={an.reducedBy} closed={closedNotes} onToggle={toggleNote} />}
@@ -3099,7 +3300,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {!noted && messages}
         </div>
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
-        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}
+        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} line={desk && (deskShort || anyTask.value || deskAlerts.length > 0)} />}
         <div class="transport" onPointerDown={onRowDown} onPointerUp={onRowUp}>
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
@@ -3109,16 +3310,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <span class="time">{duration(time)} / {duration(dur)}</span>
           <div class="grow" />
           <button class="icon-btn fs-open" onClick={openFull} aria-label={t('מסך מלא')} title={t('מסך מלא')}><FullscreenIcon size={24} /></button>
-          {selectedClip && (
-            <div class="sel-sfx">
-              <strong>{sfxName(selectedClip.sound)}</strong>
-              <input type="range" min={0} max={2} step={0.05} value={selectedClip.gain} aria-label={t('עוצמה')} onInput={(e) => updateSfx(selectedClip.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
-              <span class="muted small" dir="ltr">{Math.round(selectedClip.gain * 100)}%</span>
-              <button class="btn tonal small-btn" onClick={() => updateSfx(selectedClip.id, { at: video.current?.currentTime ?? time })}>{t('העבר לכאן')}</button>
-              <button class="icon-btn" aria-label={t('מחק')} onClick={() => { setSfxH(sfx.filter((c) => c.id !== selectedClip.id)); setSelectedSfx(null) }}><CloseIcon size={18} /></button>
-            </div>
-          )}
+          {!desk && selSfx}
         </div>
+        {/* (A computer: the chosen sound's controls are a row of their own. Inside the transport they widen its column, and what is beside it,
+            the warning and the export among them, is pushed out of the window.) */}
+        {desk && !cutBar && selSfx}
         {cutBar && (
           <CutBar
             onRestore={() => { setCutsH(uncut(cuts, cutBar[0], cutBar[1])); setCutSel(null) }}
@@ -3203,28 +3399,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           controls={timelineControls}
         />
         {/* (After the timeline, so the timeline does not move when a subtitle is selected on a wide screen; on a phone and a tablet the layout orders it.) */}
-        {cueProps && <CueBar {...cueProps} open={cueOpen && !sideCue} noEdit={sideCue} />}
+        {cueProps && <CueBar {...cueProps} open={cueOpen && !sideCue && !textShowing} noEdit={sideCue || textShowing} />}
       </div>
 
       {sheet && hasAlert && <AlertStrip items={alertItems} innerRef={alertRef} kb={kbMode} />}
       <aside class="side">
         {sheetHandle}
-        {!sheet && tplRun && (tplBusy || tplRun.notes.length > 0) && (
-          <section class="card tpl-run" role="status">
-            <div class="row">
-              <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
-              {!tplBusy && <button class="icon-btn" aria-label={t('סגור')} onClick={() => setTplRun(null)}><CloseIcon size={18} /></button>}
-            </div>
-            {tplBusy && (
-              <>
-                <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
-              </>
-            )}
-            {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
-          </section>
-        )}
+        {!desk && !sheet && tplCard}
         {!tablet && (sheet ? <div class="ts-groups" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>{groupBar}</div> : groupBar)}
         {/* One tree on every screen size (a phone turned past 600 px keeps a running job): the phone's panel, or on a wide screen a wrapper that is not there to the layout. */}
+          {/* (A computer: the alerts come first and stay, whatever the panel or the properties under them scroll to.) */}
+          {desk && !hidden && deskAlerts.length > 0 && <DeskAlerts items={deskAlerts} low={deskAlerts.length > 1 || (sideH > 0 && sideH < 260)} />}
           {sideCue && <CueSidePanel {...cueProps!} />}
           <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
             {/* A phone's panel takes the timeline's place: this thin scrubber stays over it (as the app's MiniScrubber), so moving through the video never means closing the panel. */}
@@ -3243,7 +3428,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               />
             )}
             <div class="panel-head" hidden={!narrow}>
-              {!narrow ? null : subList.length > 0
+              {!narrow || cols ? null : subList.length > 0
                 ? <ChipTabs items={subList} value={part} onPick={(id) => setSubTab({ ...subTab, [tab]: id })} label={t(groupName)} />
                 : <h2 class="panel-title">{t(groupName)}</h2>}
               {narrow && (sheet
@@ -3252,41 +3437,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             </div>
             <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-tool-${part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
           </div>
-        <details class="keys">
-          <summary>{t('קיצורי מקלדת')}</summary>
-          <dl>
-            <dt><kbd>Space</kbd></dt><dd>{t('ניגון ועצירה')}</dd>
-            <dt dir="ltr"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>{t('אחורה, עצירה, קדימה')}</dd>
-            <dt dir="ltr"><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t('פריים אחורה או קדימה')}</dd>
-            <dt dir="ltr"><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Shift+Z</kbd></dt><dd>{t('בטל ובצע שוב')}</dd>
-            <dt dir="ltr"><kbd>−</kbd> <kbd>+</kbd></dt><dd>{t('זום בציר הזמן')}</dd>
-            <dt dir="ltr"><kbd>1</kbd>–<kbd>5</kbd></dt><dd>{t('קבוצות הכלים')}</dd>
-            <dt><kbd>Delete</kbd></dt><dd>{t('מחיקת הטשטוש או האפקט הנבחר')}</dd>
-            <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
-          </dl>
-        </details>
-        {!sheet && lostBleeps > 0 && (
-          <div class="lost-bleeps card confirm" role="alert">
-            <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
-            <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
-          </div>
-        )}
-        {!sheet && maskWarned.length > 0 && (
-          <div class="mask-warn card confirm" role="alert">
-            <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
-            <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(atShown(c).start + 0.01) }}>{t('עבור לכתובית')}</button></div>
-          </div>
-        )}
-        {!sheet && soundFail && (
-          <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
-            <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
-            <div class="row" style="gap:8px;flex-wrap:wrap">
-              <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
-              {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
-              {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
-            </div>
-          </div>
-        )}
+        {!desk && keysList}
+        {!desk && !sheet && lostCard}
+        {!desk && !sheet && maskCard}
+        {!desk && !sheet && soundCard}
         {!narrow && <div class="export-bar">
           {exportBtn}
           {tplBtn}
@@ -3333,6 +3487,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           setExportOpen(false)
           setSubTab({ ...subTab, faces: 'list' })
           pickGroup('faces', true)
+          jumpTo('list')
         }}
         reducedBy={an.reducedBy}
         lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
@@ -3343,7 +3498,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         lostBleeps={lostBleeps}
         bleepN={bleeped.size}
         bleepShown={subStyle.maskBleeped === false}
-        onOpenBleeps={() => { setExportOpen(false); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1) }}
+        onOpenBleeps={() => { setExportOpen(false); if (tablet) setSelectedCue(null); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1); jumpTo(cues.length > 0 ? 'list' : 'make') }}
         maskWarn={maskWarned.length}
         options={exportOpts}
         onChange={setExportOpts}
@@ -3353,4 +3508,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     )}
     </>
   )
+}
+
+/** Scrolls what scrolls between an element and `top` until the element is in view. Never scrollIntoView: it would move the page's hidden overflow. */
+function keepInView(el: HTMLElement, top: HTMLElement) {
+  for (let a = el.parentElement; a && a !== top; a = a.parentElement) {
+    if (a.scrollHeight <= a.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(a).overflowY)) continue
+    // (A column's title stays at its top, over what scrolls under it.)
+    const title = a.querySelector(':scope > .tool-title')
+    const box = a.getBoundingClientRect(), r = el.getBoundingClientRect()
+    const from = box.top + (title && getComputedStyle(title).position === 'sticky' ? title.getBoundingClientRect().height : 0)
+    if (r.bottom > box.bottom) a.scrollTop += Math.min(r.bottom - box.bottom, r.top - from)
+    else if (r.top < from) a.scrollTop -= from - r.top
+  }
 }

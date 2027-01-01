@@ -27,18 +27,18 @@ function words(k: NoticeKind, by?: ReducedBy): { title: string; text: string } {
  * sentence and a close button. Closed with its button, it is gone from the editor (no chip). The export sheet's footer repeats it (ExportSheet `lighter`), whether the card was closed or not.
  * [reduced] (by default, unless [fast] or [selfie]): detection ran lighter.
  */
-export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, by, closed = [], onToggle }: { fast?: boolean; selfie?: boolean; reduced?: boolean; by?: ReducedBy; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void }) {
+export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, by, closed = [], onToggle, line }: { fast?: boolean; selfie?: boolean; reduced?: boolean; by?: ReducedBy; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void; /** One line each whatever the screen's height (a computer that is short of room). */ line?: boolean }) {
   const kinds: NoticeKind[] = [...(reduced ? ['reduced' as const] : []), ...(fast ? ['fast' as const] : []), ...(selfie ? ['selfie' as const] : [])]
   return (
     <>
-      {kinds.map((k) => <Notice kind={k} by={by} closed={closed.includes(k)} onToggle={onToggle} />)}
+      {kinds.map((k) => <Notice kind={k} by={by} closed={closed.includes(k)} onToggle={onToggle} line={line} />)}
     </>
   )
 }
 
 /** A short screen (the same query as styles.css's): the card is one line then, and a tap opens it. */
-function useShortScreen(): boolean {
-  const q = typeof matchMedia === 'function' ? matchMedia('(max-height: 600px)') : null
+export function useShortScreen(height = 600): boolean {
+  const q = typeof matchMedia === 'function' ? matchMedia(`(max-height: ${height}px)`) : null
   const [short, setShort] = useState(!!q?.matches)
   useEffect(() => {
     if (!q) return
@@ -50,15 +50,15 @@ function useShortScreen(): boolean {
   return short
 }
 
-function Notice({ kind, by, closed, onToggle }: { kind: NoticeKind; by?: ReducedBy; closed: boolean; onToggle?: (k: NoticeKind, close: boolean) => void }) {
+function Notice({ kind, by, closed, onToggle, line }: { kind: NoticeKind; by?: ReducedBy; closed: boolean; onToggle?: (k: NoticeKind, close: boolean) => void; line?: boolean }) {
   const { title, text } = words(kind, by)
   // On a short screen (see styles.css) the card shows the one short line; a tap on it opens the whole sentence (never cut: it is either whole or one tap away).
   const [open, setOpen] = useState(false)
-  const short = useShortScreen()
+  const short = useShortScreen() || !!line
   // Closed: nothing stays in the editor (the person has read it); the export sheet's footer still says it before the export.
   if (closed) return null
   return (
-    <div class={'dn-card detect-' + kind + (open ? ' dn-open' : '')} role="status">
+    <div class={'dn-card detect-' + kind + (open ? ' dn-open' : '') + (line ? ' dn-line' : '')} role="status">
       <WarnLineIcon size={20} />
       <span class="dn-body" {...(short ? { role: 'button', tabIndex: 0, 'aria-expanded': open, onClick: () => setOpen(!open), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open) } } } : {})}>
         <strong class="dn-title">{title}</strong> <span class="dn-text">{text.startsWith(title) ? <><span class="dn-dup" aria-hidden="true">{title}</span>{text.slice(title.length)}</> : text}</span><span class="dn-short">{noticeLine(kind)}</span>

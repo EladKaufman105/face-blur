@@ -22,6 +22,8 @@ const [, , url, video, out] = process.argv
     await p.click('text=צור כתוביות')
     let last = ''
     while (Date.now() - t0 < 40 * 60000) {
+      // (The group has tabs here: the lines are on "list", which is offered once there are any.)
+      await F.openTool(p, 'list')
       if (await p.$('.cue-list .line-row')) break
       const err = await p.evaluate(() => document.querySelector('.card p[style*="primary"]')?.textContent)
       if (err) throw new Error(err)
