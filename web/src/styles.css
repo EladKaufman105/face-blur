@@ -2503,6 +2503,8 @@ button.model-main { cursor: pointer; }
   .editor.desk.desk-tall .player > .ctx-bar .ctx-act { width: 36px; padding: 0; gap: 0; }
   .editor.desk.desk-tall .player > .ctx-bar .ctx-act > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .editor.desk.desk-tall .player > .ctx-bar .ctx-size input[type='range'] { width: 72px; }
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-size { padding-inline: 4px; }
+  .editor.desk.desk-tall .player > .ctx-bar .ctx-strength > span { max-width: 96px; white-space: normal; text-align: center; line-height: 11px; font-size: 10px; }
   .editor.desk.desk-tall .player > .ctx-bar > .icon-btn { width: 36px; }
   .editor.desk.desk-tall .player > .ctx-bar > .ctx-name { white-space: nowrap; }
 }
