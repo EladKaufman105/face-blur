@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The web app's tests. Usage: ci/web-tests.sh <unit|1-10|subs>.
+# The web app's tests. Usage: ci/web-tests.sh <unit|1-11|subs>.
 #   unit  the pure tests (no browser, no server, no media; a few seconds): run them first, so a failure shows fast.
-#   1-10  the Chromium tests, in shards that take about the same time each. A shard's own header gives its job time in seconds (set-up
+#   1-11  the Chromium tests, in shards that take about the same time each. A shard's own header gives its job time in seconds (set-up
 #         included) as measured on CI run 46289665733, or as estimated after a rebalance; the number after each test is the test's own
 #         seconds (measured on CI, [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
 #         (vite preview) and the test-media clips in /tmp/samples.
