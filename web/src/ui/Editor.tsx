@@ -25,6 +25,7 @@ import { useLineTranslate, TargetAsk } from './LineTranslate'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
+import { DeskAlerts, type DeskAlert } from './DeskAlerts'
 import { CutBar } from './CutBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { NoticeToast } from './NoticeToast'
@@ -2445,6 +2446,33 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => ro.disconnect()
   }, [shape])
   const cols = columns > 1
+  // A computer's side: its height decides how the alerts look, and the text being typed in stays in view as the panel gets lower.
+  const [sideH, setSideH] = useState(0)
+  const [showBox, setShowBox] = useState(0)
+  useLayoutEffect(() => {
+    const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+    if (!desk || hidden || !side) return
+    const typed = () => {
+      const el = document.activeElement as HTMLElement | null
+      if (el && side.contains(el) && el.matches('textarea, input')) keepInView(el, side)
+    }
+    const ro = new ResizeObserver(() => { setSideH(side.clientHeight); typed() })
+    const watch = () => { ro.observe(side); for (const el of side.children) ro.observe(el) }
+    watch()
+    const mo = new MutationObserver(watch)
+    mo.observe(side, { childList: true })
+    return () => { ro.disconnect(); mo.disconnect() }
+  }, [desk, hidden])
+  // "Go to the subtitle": its text box is in view once its line is open.
+  useEffect(() => {
+    if (!showBox || !desk) return
+    const done = setTimeout(() => {
+      const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+      const el = side?.querySelector('.clip.open .line-input, .cue-side .cue-prop-text') as HTMLElement | null
+      if (side && el) keepInView(el, side)
+    }, 120)
+    return () => clearTimeout(done)
+  }, [showBox])
   // A window resized over a threshold: the control that had the focus keeps it (columns closing into tabs open its tool's tab first).
   const focused = useRef<HTMLElement | null>(null)
   const layoutKey = `${desk}|${shape}|${columns}`
@@ -2942,6 +2970,61 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }] : []),
   ]
   const hasAlert = alertItems.length > 0
+  // The same alerts as cards (the old phone and tablet layouts, and a computer with one alert and room for it) and, on a computer, as low rows.
+  const goWarned = () => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; goToLine(c.id); seek(atShown(c).start + 0.01); setShowBox((n) => n + 1) }
+  const tplCard = tplRun && (tplBusy || tplRun.notes.length > 0) ? (
+    <section class="card tpl-run" role="status">
+      <div class="row">
+        <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
+        {!tplBusy && <button class="icon-btn" aria-label={t('סגור')} onClick={() => setTplRun(null)}><CloseIcon size={18} /></button>}
+      </div>
+      {tplBusy && (
+        <>
+          <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+        </>
+      )}
+      {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+    </section>
+  ) : null
+  const lostCard = lostBleeps > 0 ? (
+    <div class="lost-bleeps card confirm" role="alert">
+      <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
+      <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
+    </div>
+  ) : null
+  const maskCard = maskWarned.length > 0 ? (
+    <div class="mask-warn card confirm" role="alert">
+      <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+      <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={goWarned}>{t('עבור לכתובית')}</button></div>
+    </div>
+  ) : null
+  const soundCard = soundFail ? (
+    <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
+      <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
+        {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
+        {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
+      </div>
+    </div>
+  ) : null
+  const deskAlerts: DeskAlert[] = !desk ? [] : [
+    ...(tplCard && tplRun ? [{ id: 'tpl-run', card: tplCard, title: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'), text: [tplBusy ? tplRun.step ?? '' : '', ...tplRun.notes].filter(Boolean).join(' '), onClose: tplBusy ? undefined : () => setTplRun(null) }] : []),
+    ...(lostCard ? [{ id: 'lost-bleeps', card: lostCard, title: lostBleeps === 1 ? t('מילה מצופצפת אחת אבדה') : t('%d מילים מצופצפות אבדו', lostBleeps), text: lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps), action: { label: t('הבנתי'), run: () => setLost(null) } }] : []),
+    ...(maskCard ? [{ id: 'mask-warn', card: maskCard, title: t('מילה מצופצפת עלולה להיראות בכתוביות'), text: maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length), action: { label: t('עבור לכתובית'), cls: 'mask-warn-go', run: goWarned } }] : []),
+    ...(soundCard && soundFail ? [{ id: 'sound-error', card: soundCard, title: soundFail.hard ? t('שינוי הקול נכשל: אי אפשר לייצא') : t('עיבוד הסאונד נכשל'), text: soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי'), action: { label: t('נסה שוב'), cls: 'sound-retry', run: retrySound }, more: soundFail.hard ? { label: voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים'), cls: 'sound-drop', run: voice !== 'none' ? dropVoice : dropBleeps } : undefined, onClose: soundFail.hard ? undefined : () => setSoundFail(null) }] : []),
+  ]
+  const alertsUp = desk && !hidden ? deskAlerts.map((a) => a.id).join() : ''
+  // (An alert that arrives can bring a warning of its own into the line being typed, with nothing resized: the text box is kept in view then too.)
+  useEffect(() => {
+    if (!alertsUp) return
+    const frame = requestAnimationFrame(() => {
+      const side = edRef.current?.querySelector(':scope > .side') as HTMLElement | null
+      const el = document.activeElement as HTMLElement | null
+      if (side && el && side.contains(el) && el.matches('textarea, input')) keepInView(el, side)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [alertsUp])
   /** Alert cards are up (the mask warning, lost bleeps, a failed sound step, the people block, a template running): a quiet strip (off, protected) gives its room to them on a short phone; a strip with something to look at never does. */
   const cardsUp = maskWarned.length > 0 || lostBleeps > 0 || !!soundFail || peopleBlocked || !!(tplRun && (tplBusy || tplRun.notes.length > 0))
   const alertKey = alertItems.map((a) => a.id).join()
@@ -3307,22 +3390,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       {sheet && hasAlert && <AlertStrip items={alertItems} innerRef={alertRef} kb={kbMode} />}
       <aside class="side">
         {sheetHandle}
-        {!sheet && tplRun && (tplBusy || tplRun.notes.length > 0) && (
-          <section class="card tpl-run" role="status">
-            <div class="row">
-              <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
-              {!tplBusy && <button class="icon-btn" aria-label={t('סגור')} onClick={() => setTplRun(null)}><CloseIcon size={18} /></button>}
-            </div>
-            {tplBusy && (
-              <>
-                <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
-              </>
-            )}
-            {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
-          </section>
-        )}
+        {!desk && !sheet && tplCard}
         {!tablet && (sheet ? <div class="ts-groups" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>{groupBar}</div> : groupBar)}
         {/* One tree on every screen size (a phone turned past 600 px keeps a running job): the phone's panel, or on a wide screen a wrapper that is not there to the layout. */}
+          {/* (A computer: the alerts come first and stay, whatever the panel or the properties under them scroll to.) */}
+          {desk && !hidden && deskAlerts.length > 0 && <DeskAlerts items={deskAlerts} low={deskAlerts.length > 1 || (sideH > 0 && sideH < 260)} />}
           {sideCue && <CueSidePanel {...cueProps!} />}
           <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
             {/* A phone's panel takes the timeline's place: this thin scrubber stays over it (as the app's MiniScrubber), so moving through the video never means closing the panel. */}
@@ -3351,28 +3423,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-tool-${part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
           </div>
         {!desk && keysList}
-        {!sheet && lostBleeps > 0 && (
-          <div class="lost-bleeps card confirm" role="alert">
-            <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
-            <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
-          </div>
-        )}
-        {!sheet && maskWarned.length > 0 && (
-          <div class="mask-warn card confirm" role="alert">
-            <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
-            <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; goToLine(c.id); seek(atShown(c).start + 0.01) }}>{t('עבור לכתובית')}</button></div>
-          </div>
-        )}
-        {!sheet && soundFail && (
-          <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
-            <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
-            <div class="row" style="gap:8px;flex-wrap:wrap">
-              <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
-              {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
-              {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
-            </div>
-          </div>
-        )}
+        {!desk && !sheet && lostCard}
+        {!desk && !sheet && maskCard}
+        {!desk && !sheet && soundCard}
         {!narrow && <div class="export-bar">
           {exportBtn}
           {tplBtn}
@@ -3440,4 +3493,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     )}
     </>
   )
+}
+
+/** Scrolls what scrolls between an element and `top` until the element is in view. Never scrollIntoView: it would move the page's hidden overflow. */
+function keepInView(el: HTMLElement, top: HTMLElement) {
+  for (let a = el.parentElement; a && a !== top; a = a.parentElement) {
+    if (a.scrollHeight <= a.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(a).overflowY)) continue
+    // (A column's title stays at its top, over what scrolls under it.)
+    const title = a.querySelector(':scope > .tool-title')
+    const box = a.getBoundingClientRect(), r = el.getBoundingClientRect()
+    const from = box.top + (title && getComputedStyle(title).position === 'sticky' ? title.getBoundingClientRect().height : 0)
+    if (r.bottom > box.bottom) a.scrollTop += Math.min(r.bottom - box.bottom, r.top - from)
+    else if (r.top < from) a.scrollTop -= from - r.top
+  }
 }

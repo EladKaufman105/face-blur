@@ -2408,28 +2408,41 @@ button.model-main { cursor: pointer; }
 .editor.desk .player > .tl > * { flex-shrink: 0; }
 /* The panel's place. A warning card above or below the panel is never cut: the panel gives it room, and both scroll if they must. */
 .editor.desk.tablet > .side { grid-area: side; min-height: 0; margin-top: 8px; padding: 0; overflow-y: auto; }
-.editor.desk.tablet .side > .card { flex: none; }
-.editor.desk.tablet .side > .panel { min-height: 160px; }
-.editor.desk.tablet:not(.panel-shown) > .side:not(:has(> .card)) { display: none; }
-/* Privacy alerts come first: at the top of the side, above a selected subtitle's properties and the panel. The side keeps the whole
-   height of its place (the phone's caps on it, for a screen where the page is one column, are not for here). */
-.editor.desk.tablet > .side > .cue-side { order: 2; }
-.editor.desk.tablet.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) > .side { max-height: none !important; }
-/* Each alert is whole, its buttons too (never squeezed to scroll inside itself): the side scrolls. In a short window beside a
-   tall video the timeline gives them some of its height. */
-.editor.desk.tablet.narrow > .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { flex: none !important; max-height: none !important; overflow: visible !important; }
-.editor.desk.desk-tall.tablet.narrow:has(> .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .tl { max-height: clamp(104px, calc(100dvh - 450px), 30dvh) !important; }
-/* Under alerts the panel keeps a height a tool can be used in: the side scrolls to it. */
-.editor.desk.tablet.narrow > .side:has(> :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) > .panel { min-height: 240px !important; }
-.editor.desk.tablet.narrow.cols > .side:has(> :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) > .panel { min-height: 320px !important; }
+.editor.desk.tablet:not(.panel-shown) > .side:not(:has(> .card, > .desk-alerts)) { display: none; }
+/* (The tablet's rule above hides a side with no card of its own: the alerts are inside their box.) */
+.editor.desk.tablet:not(.panel-shown) > .side:has(> .desk-alerts) { display: flex; }
+/* Privacy alerts are pinned at the top of the side, and nothing of the side scrolls as a whole: under them the panel, or a selected
+   subtitle's properties, takes all the height that is left and scrolls inside itself. */
+.editor.desk.tablet > .side { display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.editor.desk.tablet > .side > :is(.panel, .cue-side) { order: 0; flex: 1 1 0 !important; min-height: 0 !important; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+.editor.desk .desk-alerts { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.editor.desk .desk-alerts > .card { flex: none; margin: 0; padding: 8px 12px; gap: 6px; }
+.editor.desk .desk-alerts > .card p { font-size: 13px; line-height: 18px; }
+/* Low rows (more than one alert, or a short side): as the detection notices; two in a line where there is width for them. */
+.editor.desk .desk-alerts.low { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.editor.desk .desk-alerts.low > .dn-card { flex: 1 1 330px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; padding: 2px 4px 2px 0; padding-inline: 10px 4px; min-height: 36px; }
+.editor.desk .desk-alerts.low > .dn-card > svg { margin: 0; }
+.editor.desk .desk-alerts.low .dn-body { flex: 1 1 140px; min-width: 0; padding: 0; min-height: 32px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.editor.desk .desk-alerts.low .dn-title { display: inline; }
+.editor.desk .desk-alerts.low .btn { flex: none; min-height: 32px; padding-block: 0; margin: 0; }
+.editor.desk .desk-alerts.low .dn-close { width: 32px; height: 32px; margin: 0; }
+.editor.desk .desk-alerts.low .dn-more { flex: 1 0 100%; max-height: 72px; overflow-y: auto; padding-block: 2px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* Beside a tall video, in a short window, the rows give up their air for the alerts, the panel and the properties, and under
+   alerts the timeline gives some of its height too. */
+.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) .player > .tl { max-height: clamp(88px, calc(100dvh - 466px), 30dvh); }
+.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) .player > :is(.detect-reduced, .detect-fast, .detect-selfie) { margin-top: 2px; }
+@media (max-height: 600px) {
+  .editor.desk.desk-tall.tablet:has(> .side > .desk-alerts, > .player > .dn-card) .player > :is(.screen, .detect-reduced, .detect-fast, .detect-selfie, .transport, .status-strip, .ctx-bar, .first-hint, .tl) { margin-top: 2px; }
+  .editor.desk.desk-tall.tablet:has(> .side > .desk-alerts, > .player > .dn-card) > .side { margin-top: 2px; height: calc(100% - 2px); }
+}
 
 /* A wide or square video: the video and the timeline, and the panel in a column of its own at the end. */
-.editor.desk.desk-wide.tablet, .editor.desk.desk-wide.tablet:has(> .side > .card) {
+.editor.desk.desk-wide.tablet, .editor.desk.desk-wide.tablet:has(> .side > :is(.card, .desk-alerts)) {
   --panel-w: clamp(360px, 27vw, 460px);
   grid-template-columns: 84px max-content minmax(0, 1fr) var(--panel-w);
   grid-template-areas: 'rail top top top' 'rail screen screen side' 'rail reduced reduced side' 'rail fast fast side' 'rail selfie selfie side' 'rail transport strip side' 'rail ctx ctx side' 'rail hint hint side' 'rail tl tl side';
 }
-.editor.desk.desk-wide.tablet:not(.panel-shown):not(:has(> .side > .card)) { --panel-w: 0px; }
+.editor.desk.desk-wide.tablet:not(.panel-shown):not(:has(> .side > .card, > .side > .desk-alerts)) { --panel-w: 0px; }
 .editor.desk.desk-wide.tablet .player > * { grid-column: transport-start / strip-end; }
 .editor.desk.desk-wide.tablet .player > .top-row { grid-area: top; }
 .editor.desk.desk-wide.tablet .player > .screen { grid-area: screen; }
@@ -2440,7 +2453,7 @@ button.model-main { cursor: pointer; }
 
 /* A tall video: its own column at full height. Beside it the panel, and under the panel the transport and a timeline of its own
    natural height (the same in every group, so nothing jumps); the panel gets the rest. */
-.editor.desk.desk-tall.tablet, .editor.desk.desk-tall.tablet:has(> .side > .card) {
+.editor.desk.desk-tall.tablet, .editor.desk.desk-tall.tablet:has(> .side > :is(.card, .desk-alerts)) {
   --video-w: clamp(280px, calc((100dvh - 84px) * var(--ratio, 0.5625)), 34vw);
   grid-template-columns: 84px var(--video-w) max-content minmax(0, 1fr);
   grid-template-areas: 'rail top top top' 'rail screen side side' 'rail screen reduced reduced' 'rail screen fast fast' 'rail screen selfie selfie' 'rail screen transport strip' 'rail screen ctx ctx' 'rail screen hint hint' 'rail screen tl tl';

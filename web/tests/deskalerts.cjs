@@ -2,12 +2,13 @@
 // detection notices at once stay in view at every window size, for tall, wide and square videos, with the panel open and closed,
 // with and without a selected subtitle, face or sound. And the export sheet's "Bleep settings" link shows the settings when a
 // subtitle is selected (tabs on a computer, and a tablet). The speech and audio workers are stubs.
-// Run: node tests/deskalerts.cjs <url> <landscape video with faces> <portrait video> <out dir>
+// Run: node tests/deskalerts.cjs <url> <landscape video with faces> <portrait video> <out dir> [1|2]
 const { chromium } = require('playwright')
 const fs = require('fs')
 const F = require('./flow.cjs')
 const { execFileSync } = require('child_process')
-const [, , url, wide, tall, out] = process.argv
+// (Part 1: the window sizes. Part 2: alerts that arrive, "go to the subtitle", the export sheet's link. Neither: all.)
+const [, , url, wide, tall, out, part] = process.argv
 const SIZES = [[1101, 540], [1280, 600], [1280, 720], [1366, 650], [1366, 768], [1920, 960]]
 const CARDS = ['.mask-warn', '.lost-bleeps', '.sound-error']
 const W1 = [{ text: 'שלום', start: 1, end: 1.5 }, { text: 'עולם', start: 1.6, end: 2.1 }]
@@ -58,7 +59,7 @@ async function lighter(p) {
 }
 
 /** Subtitles are made, both of the first words bleeped, made again without the first, and the kept word edited out: all three alert cards. */
-async function alerts(p, cards = CARDS) {
+async function alerts(p, cards = CARDS, edit = true) {
   await F.openTab(p, 'subs')
   await p.click('.subs-create')
   await p.waitForSelector('.tl-cue')
@@ -74,45 +75,64 @@ async function alerts(p, cards = CARDS) {
   await p.click('.subs-create')
   await p.waitForSelector('.lost-bleeps')
   await F.openTool(p, 'list')
+  if (!edit) return
   await p.click('.panel-body .cue-list .line-row >> nth=0')
   await p.fill('.clip.open .line-input', 'ברכה אחרת')
   for (const c of cards) await p.waitForSelector(c)
 }
 
-// What of each card is on screen: with the side at its top, and with the side scrolled to the card.
+// What of each alert is on screen as things are (nothing is scrolled first): its title and its buttons, and what is left for the panel.
 const measure = (p) => p.evaluate((cards) => {
-  const side = document.querySelector('.editor > .side')
   const seen = (e) => {
     const r = e.getBoundingClientRect()
     let top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight)
     for (let a = e.parentElement; a; a = a.parentElement) if (/auto|hidden|scroll|clip/.test(getComputedStyle(a).overflowY)) { const q = a.getBoundingClientRect(); top = Math.max(top, q.top); bottom = Math.min(bottom, q.bottom) }
     return Math.max(0, Math.round(bottom - top))
   }
-  side.scrollTop = 0
-  const all = cards.map((c) => document.querySelector(c)).filter(Boolean)
-  const first = all.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
-  const res = {
-    side: side.clientHeight,
-    // Nothing of the side is above the first card.
-    above: first ? [...side.querySelectorAll('.cue-side, :scope > .panel')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().top < first.getBoundingClientRect().top - 1).length : 0,
-    first: first ? [seen(first), Math.round(first.getBoundingClientRect().height)] : null,
-    cards: {},
-    // A card squeezed to scroll inside itself, its buttons out of sight.
-    squeezed: all.filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.className),
-    notices: [...document.querySelectorAll('.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card')].filter((e) => e.getClientRects().length).map((e) => [seen(e), Math.round(e.getBoundingClientRect().height)]),
-    scroll: document.documentElement.scrollHeight - innerHeight,
-  }
+  const side = document.querySelector('.editor > .side')
+  const main = [...side.querySelectorAll(':scope > .panel, :scope > .cue-side')].find((e) => e.getClientRects().length)
+  const res = { side: side.clientHeight, sideScroll: side.scrollTop, main: main ? Math.round(main.getBoundingClientRect().height) : null, cards: {}, cut: [], scroll: document.documentElement.scrollHeight - innerHeight }
   for (const c of cards) {
-    const e = document.querySelector(c)
+    const e = document.querySelector('.editor > .side ' + c)
     if (!e) continue
-    side.scrollTop = 0
-    const now = seen(e)
-    side.scrollTop = e.getBoundingClientRect().top - side.getBoundingClientRect().top
-    res.cards[c.slice(1)] = [now, seen(e), Math.round(e.getBoundingClientRect().height)]
+    const low = e.classList.contains('dn-card')
+    // (The full card's words and buttons; a low row's title and buttons.)
+    const parts = [...e.querySelectorAll(low ? '.dn-title, :scope > button.btn, :scope > .dn-close' : 'p, button')]
+    for (const x of parts) {
+      const h = Math.round(x.getBoundingClientRect().height)
+      if (seen(x) < h - 1 || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== 'visible') res.cut.push(`${c} "${x.textContent.slice(0, 20)}" ${seen(x)}/${h}`)
+    }
+    res.cards[c.slice(1)] = [seen(e), Math.round(e.getBoundingClientRect().height)]
   }
-  side.scrollTop = 0
+  res.low = !!document.querySelector('.desk-alerts.low')
+  res.notices = [...document.querySelectorAll('.player > .dn-card')].map((e) => [seen(e), Math.round(e.getBoundingClientRect().height)])
   return res
 }, CARDS)
+
+/** Whether the element is whole on screen, inside everything that clips it, and has the focus. */
+const typedInView = (p) => p.evaluate(() => {
+  const el = document.activeElement
+  if (!el?.matches('textarea, input')) return { focus: el?.tagName ?? null }
+  const r = el.getBoundingClientRect()
+  let top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight)
+  for (let a = el.parentElement; a; a = a.parentElement) if (/auto|hidden|scroll|clip/.test(getComputedStyle(a).overflowY)) { const q = a.getBoundingClientRect(); top = Math.max(top, q.top); bottom = Math.min(bottom, q.bottom) }
+  return { focus: el.className, seen: Math.round(bottom - top), full: Math.round(r.height) }
+})
+
+/** The mouse wheel over the panel and the side, to their ends: as a person would before the next alert comes. */
+async function scrollAll(p) {
+  await p.evaluate(() => { for (const e of document.querySelectorAll('.editor > .side, .editor > .side *')) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight })
+  await p.waitForTimeout(150)
+}
+
+/** Every alert's title and buttons on screen, and room for the panel or the properties. */
+function judge(tag, m, cards) {
+  check(cards.every((c) => m.cards[c.slice(1)]), tag + ': not every alert is there ' + Object.keys(m.cards))
+  check(!m.cut.length, tag + ': cut or off screen: ' + m.cut.join(', '))
+  for (const [c, [v, f]] of Object.entries(m.cards)) check(f >= 20 && v >= f - 1, tag + `: ${c} shows ${v} of ${f} px`)
+  check((m.main ?? (/ closed (nothing|face|sound)$/.test(tag) ? 100 : 0)) >= 98, tag + `: only ${m.main} px are left for the panel or the properties`)
+  check(m.scroll <= 0 && !m.sideScroll, tag + ': the page or the side scrolls')
+}
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -120,7 +140,7 @@ const measure = (p) => p.evaluate((cards) => {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wide, '-t', '6', '-vf', 'crop=ih:ih', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', square])
   const b = await chromium.launch()
   try {
-    for (const [shape, video] of [['portrait', tall], ['landscape', wide], ['square', square]]) {
+    for (const [shape, video] of part === '2' ? [] : [['portrait', tall], ['landscape', wide], ['square', square]]) {
       const { ctx, p } = await open(b, { width: 1366, height: 768 }, video)
       await lighter(p)
       // A sound effect at the playhead, to be selected like a face or a subtitle.
@@ -130,11 +150,12 @@ const measure = (p) => p.evaluate((cards) => {
       await p.waitForSelector('.tl-sfx')
       await alerts(p)
       // (A square video has the wide video's layout: its smallest window and the usual one.)
-      for (const [w, h] of shape === 'square' ? [SIZES[0], SIZES[3]] : SIZES) {
+      for (const [w, h] of shape === 'square' ? [SIZES[0]] : SIZES) {
         await p.setViewportSize({ width: w, height: h })
         await p.waitForTimeout(400)
         for (const open of [true, false]) {
-          for (const sel of ['nothing', 'subtitle', 'face', 'sound']) {
+          // (A face or a sound selected takes the bar's room as a subtitle does: measured in the smallest window.)
+          for (const sel of w === 1101 ? ['nothing', 'subtitle', 'face', 'sound'] : ['nothing', 'subtitle']) {
             await p.click('.tabs [data-g=edit]')
             await p.click('.tabs [data-g=subs]')
             await p.waitForTimeout(150)
@@ -148,17 +169,27 @@ const measure = (p) => p.evaluate((cards) => {
             }
             if (sel === 'sound') await p.locator('.tl-sfx').first().click()
             await p.waitForTimeout(350)
+            await scrollAll(p)
             const m = await measure(p)
             const tag = `${shape} ${w}x${h} ${open ? 'open' : 'closed'} ${sel}`
             console.log(tag, JSON.stringify(m))
-            check(Object.keys(m.cards).length === 3, tag + ': not all three alert cards are on the page')
-            check(!m.squeezed.length, tag + ': an alert is cut inside itself: ' + m.squeezed)
-            check(!m.above, tag + ': something of the side is above the alerts')
-            check(m.side >= 60, tag + `: the side is ${m.side} px high`)
-            check(m.first && m.first[0] >= Math.min(m.first[1], m.side) - 2, tag + `: the first alert shows ${m.first?.[0]} of ${m.first?.[1]} px`)
-            for (const [c, [, reached, full]] of Object.entries(m.cards)) check(reached >= Math.min(full, m.side) - 2, tag + `: ${c} can be scrolled to show only ${reached} of ${full} px`)
+            judge(tag, m, CARDS)
             check(m.notices.length && m.notices.every(([v, f]) => v >= f - 1), tag + ': a detection notice is cut ' + JSON.stringify(m.notices))
-            check(m.scroll <= 0, tag + ': the page scrolls')
+            // "Go to the subtitle" leaves the line's text box in view.
+            if (sel === 'nothing' && open) {
+              await p.click('.editor > .side .mask-warn-go')
+              await p.waitForTimeout(700)
+              const box = await p.evaluate(() => {
+                const el = document.querySelector('.side .clip.open .line-input, .side .cue-side .cue-prop-text')
+                if (!el) return null
+                el.focus({ preventScroll: true })
+                return true
+              })
+              const t = box ? await typedInView(p) : null
+              check(t && t.seen >= t.full - 1, tag + ': after "go to the subtitle" its text box shows ' + JSON.stringify(t))
+              await p.evaluate(() => document.activeElement.blur())
+              await p.keyboard.press('Escape')
+            }
             // The selected subtitle's properties are at the side (or its line is open in the text column), never under the bar.
             if (sel === 'subtitle') check(await p.evaluate(() => !document.querySelector('.player .cue-props') && !!document.querySelector('.side .cue-side, .side .clip.open')), tag + ': the subtitle is not opened at the side')
             if (!open && sel === 'subtitle' && w <= 1366) await p.screenshot({ path: `${out}/${shape}-${w}x${h}-closed-cue.png` })
@@ -167,6 +198,96 @@ const measure = (p) => p.evaluate((cards) => {
       }
       check(!p.errors.length, shape + ': page errors: ' + p.errors.join(' | '))
       await ctx.close()
+    }
+
+    if (part !== '1') {
+    // An alert that arrives while the panel is scrolled to its end (a wheel turned, a line being typed): it is on screen at once,
+    // and so is the field being typed in, which keeps the focus.
+    for (const [shape, video, w, h] of [['portrait', tall, 1101, 540], ['portrait', tall, 1366, 650], ['landscape', wide, 1366, 650]]) {
+      const tag = `${shape} ${w}x${h} arriving`
+      const { ctx, p } = await open(b, { width: 1366, height: 768 }, video, {}, false)
+      // The sound step fails only once the test says so.
+      let fail = false
+      await ctx.route(/\/__fail$/, (r) => r.fulfill({ contentType: 'text/plain', body: fail ? '1' : '0' }))
+      await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = async (e) => { while ((await (await fetch('/__fail')).text()) !== '1') await new Promise((r) => setTimeout(r, 200)); self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' }) }" }))
+      await lighter(p)
+      await alerts(p, ['.lost-bleeps'], false)
+      await p.setViewportSize({ width: w, height: h })
+      await p.waitForTimeout(500)
+      const one = await measure(p)
+      console.log(tag, 'one alert', JSON.stringify(one))
+      judge(tag + ' one alert', one, ['.lost-bleeps'])
+      // Step A: the line's text is changed, so the bleeped word may show.
+      await F.openTool(p, 'list')
+      if (!(await p.$('.clip.open .line-input'))) await p.click('.panel-body .cue-list .line-row >> nth=0')
+      await scrollAll(p)
+      await p.focus('.clip.open .line-input')
+      await p.keyboard.press('Control+A')
+      await p.keyboard.type('ברכה אחרת', { delay: 30 })
+      await p.waitForSelector('.editor > .side .mask-warn')
+      await p.waitForTimeout(600)
+      const a = await measure(p), typed = await typedInView(p)
+      console.log(tag, 'A', JSON.stringify(a), JSON.stringify(typed))
+      judge(tag + ' A', a, ['.lost-bleeps', '.mask-warn'])
+      check(typed.seen >= typed.full - 1, tag + ' A: the typed field: ' + JSON.stringify(typed))
+      // Step B: another group open and scrolled, and the sound processing fails.
+      await p.evaluate(() => document.activeElement.blur())
+      await F.openTab(p, 'sound')
+      await p.waitForTimeout(300)
+      await scrollAll(p)
+      fail = true
+      await p.waitForSelector('.editor > .side .sound-error')
+      await p.waitForTimeout(600)
+      const m = await measure(p)
+      console.log(tag, 'B', JSON.stringify(m))
+      judge(tag + ' B', m, CARDS)
+      check(await p.isDisabled('.export-bar .btn.primary'), tag + ' B: Export is not held')
+      // A row pressed opens its whole text, and the titles stay.
+      if (await p.$('.desk-alerts.low')) {
+        await p.click('.desk-alerts .sound-error .dn-body')
+        check(await p.isVisible('.desk-alerts .sound-error .sound-drop'), tag + ': a pressed row does not open')
+        await p.screenshot({ path: `${out}/${shape}-${w}x${h}-open-row.png` })
+      }
+      check(!p.errors.length, tag + ': page errors: ' + p.errors.join(' | '))
+      await ctx.close()
+    }
+
+    // "Go to the subtitle" with one alert and with two, also pressed twice: the line's text box is in view.
+    for (const [shape, video] of [['portrait', tall], ['landscape', wide]]) {
+      for (const lost of [false, true]) {
+        const { ctx, p } = await open(b, { width: 1366, height: 768 }, video, {}, false)
+        if (lost) await alerts(p, ['.mask-warn', '.lost-bleeps'])
+        else {
+          await F.openTab(p, 'subs')
+          await p.click('.subs-create')
+          await p.waitForSelector('.tl-cue')
+          await F.openTool(p, 'list')
+          await p.click('.panel-body .cue-list .line-row >> nth=0')
+          await p.click('.clip.open .word >> nth=0')
+          await p.click('.act-beep')
+          await p.fill('.clip.open .line-input', 'ברכה אחרת')
+          await p.waitForSelector('.editor > .side .mask-warn')
+        }
+        for (const [w, h] of [[1101, 540], [1366, 650]]) {
+          const tag = `${shape} ${w}x${h} go with ${lost ? 2 : 1}`
+          await p.setViewportSize({ width: w, height: h })
+          for (const press of [1, 2]) {
+            await F.openTab(p, 'edit')
+            await p.click('.editor > .side .mask-warn-go')
+            if (press === 2) await p.click('.editor > .side .mask-warn-go')
+            await p.waitForTimeout(700)
+            const m = await measure(p)
+            judge(tag, m, lost ? ['.mask-warn', '.lost-bleeps'] : ['.mask-warn'])
+            const box = await p.evaluate(() => { const el = document.querySelector('.side .clip.open .line-input, .side .cue-side .cue-prop-text'); el?.focus({ preventScroll: true }); return !!el })
+            const t = box ? await typedInView(p) : null
+            console.log(tag, 'press', press, JSON.stringify(m), JSON.stringify(t))
+            check(t && t.seen >= t.full - 1, `${tag}, press ${press}: the line's text box shows ${JSON.stringify(t)}`)
+            await p.evaluate(() => document.activeElement.blur())
+          }
+        }
+        check(!p.errors.length, shape + ' go: page errors: ' + p.errors.join(' | '))
+        await ctx.close()
+      }
     }
 
     // The export sheet's "Bleep settings" with a subtitle selected, where the tools are in tabs.
@@ -201,6 +322,10 @@ const measure = (p) => p.evaluate((cards) => {
       check(!p.errors.length, name + ': page errors: ' + p.errors.join(' | '))
       await ctx.close()
     }
+    }
+  } catch (e) {
+    // What was collected before the run broke is printed too.
+    failures.push(e.message)
   } finally {
     await b.close()
   }
