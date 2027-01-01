@@ -54,14 +54,19 @@ export function DeskAlerts({ items, low }: { items: DeskAlert[]; low: boolean })
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    // (Only the alerts count: the "More" line itself is not something out of view.)
+    const over = () => {
+      const last = [...el.children].filter((c) => !c.classList.contains('desk-more')).pop()
+      return last ? last.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom : 0
+    }
     const fit = () => {
       const text = el.querySelector<HTMLElement>('.dn-more .dn-text')
       if (text) {
         text.style.maxHeight = ''
-        const over = el.scrollHeight - el.clientHeight
-        if (over > 0) text.style.maxHeight = Math.max(18, text.clientHeight - over) + 'px'
+        const by = over() + el.scrollTop
+        if (by > 0) text.style.maxHeight = Math.max(18, text.clientHeight - by) + 'px'
       }
-      setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 2)
+      setMore(over() > 2)
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -70,6 +75,15 @@ export function DeskAlerts({ items, low }: { items: DeskAlert[]; low: boolean })
     el.addEventListener('scroll', fit)
     return () => { ro.disconnect(); el.removeEventListener('scroll', fit) }
   }, [low, ids, open])
+  // "More": the first alert that is not whole takes the focus, which brings it into view (the line itself may go then, and would take the focus with it).
+  const next = () => {
+    const el = box.current
+    if (!el) return
+    const end = el.getBoundingClientRect().bottom
+    const cut = [...el.children].find((c) => !c.classList.contains('desk-more') && c.getBoundingClientRect().bottom > end - 24)
+    cut?.scrollIntoView({ block: 'nearest' })
+    cut?.querySelector<HTMLElement>('button.btn, button')?.focus({ preventScroll: true })
+  }
   return (
     <div class={'desk-alerts' + (low ? ' low' : '')} ref={box}>
       {items.map((a) => !low ? a.card : (
@@ -87,7 +101,7 @@ export function DeskAlerts({ items, low }: { items: DeskAlert[]; low: boolean })
           </div>
         </div>
       ))}
-      {more && <button class="desk-more" onClick={() => box.current?.scrollBy({ top: box.current.clientHeight })}>{t('עוד')} ↓</button>}
+      {more && <button class="desk-more" onClick={next}>{t('עוד')} ↓</button>}
     </div>
   )
 }

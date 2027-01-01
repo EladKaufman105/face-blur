@@ -27,7 +27,7 @@ function words(k: NoticeKind, by?: ReducedBy): { title: string; text: string } {
  * sentence and a close button. Closed with its button, it is gone from the editor (no chip). The export sheet's footer repeats it (ExportSheet `lighter`), whether the card was closed or not.
  * [reduced] (by default, unless [fast] or [selfie]): detection ran lighter.
  */
-export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, by, closed = [], onToggle, line }: { fast?: boolean; selfie?: boolean; reduced?: boolean; by?: ReducedBy; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void; /** One line each whatever the screen's height (a computer with alerts up). */ line?: boolean }) {
+export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, by, closed = [], onToggle, line }: { fast?: boolean; selfie?: boolean; reduced?: boolean; by?: ReducedBy; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void; /** One line each whatever the screen's height (a computer that is short of room). */ line?: boolean }) {
   const kinds: NoticeKind[] = [...(reduced ? ['reduced' as const] : []), ...(fast ? ['fast' as const] : []), ...(selfie ? ['selfie' as const] : [])]
   return (
     <>
@@ -37,8 +37,8 @@ export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, by, 
 }
 
 /** A short screen (the same query as styles.css's): the card is one line then, and a tap opens it. */
-function useShortScreen(): boolean {
-  const q = typeof matchMedia === 'function' ? matchMedia('(max-height: 600px)') : null
+export function useShortScreen(height = 600): boolean {
+  const q = typeof matchMedia === 'function' ? matchMedia(`(max-height: ${height}px)`) : null
   const [short, setShort] = useState(!!q?.matches)
   useEffect(() => {
     if (!q) return

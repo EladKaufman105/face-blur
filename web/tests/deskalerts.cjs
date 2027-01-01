@@ -154,6 +154,23 @@ self.onmessage = async () => { if ((await (await fetch('/__hold')).text()) === '
         await p.screenshot({ path: `${out}/${locale}-${w}x${h}-all.png` })
       }
     }
+    // "More" shows only while an alert is out of view, and pressed from the keyboard it leaves the focus on an alert.
+    await p.setViewportSize({ width: 1920, height: 960 })
+    await p.waitForTimeout(400)
+    check(!(await p.$('.desk-more')), locale + ': "More" shows where every alert fits')
+    await p.setViewportSize({ width: 1101, height: 540 })
+    await p.click('.tabs [data-g=edit]')
+    await p.click('.tabs [data-g=subs]')
+    // (The side is made shorter than any window makes it, so that some alerts are out of view.)
+    await p.evaluate(() => { document.querySelector('.desk-alerts').style.maxHeight = '60px' })
+    await p.waitForSelector('.desk-more')
+    await p.focus('.desk-more')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(400)
+    check(await p.evaluate(() => !!document.activeElement?.closest('.desk-alerts > :not(.desk-more)')), locale + ': the focus is lost after "More"')
+    await p.evaluate(() => { document.querySelector('.desk-alerts').style.maxHeight = '' })
+    await p.waitForTimeout(400)
+    check(!(await p.$('.desk-more')), locale + ': "More" stays though every alert fits again')
     check(!p.errors.length, locale + ' all: page errors: ' + p.errors.join(' | '))
     await ctx.close()
   }
@@ -296,7 +313,7 @@ function judge(tag, m, cards) {
       await F.openTab(p, 'sound')
       await F.openTool(p, 'sfx')
       await p.click('.sound .name >> nth=0')
-      await p.waitForSelector('.tl-sfx')
+      await p.waitForSelector('.tl-sound')
       await alerts(p)
       // (A square video has the wide video's layout: its smallest window and the usual one.)
       for (const [w, h] of shape === 'square' ? [SIZES[0]] : SIZES) {
@@ -316,7 +333,7 @@ function judge(tag, m, cards) {
               if (!(await face.count())) continue
               await face.click()
             }
-            if (sel === 'sound') await p.locator('.tl-sfx').first().click()
+            if (sel === 'sound') await p.locator('.tl-sound').first().click()
             await p.waitForTimeout(350)
             await scrollAll(p)
             const m = await measure(p)

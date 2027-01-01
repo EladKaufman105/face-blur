@@ -1024,5 +1024,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "Merge with the previous", split by tapping a word and adding a missing translation are only in the subtitle's properties, so they are missing while the text column is open.
 - In a short window (1280x600) the sound effects' column is very low (58 px) under the voice presets.
 - Resizing from 1366 to 1101 px while typing in a subtitle's text can lose the focus.
-- The bar of a selected blur scrolls sideways in a narrow column (a tall video): a mouse has no easy way to reach its last controls.
 - At 1101x540 with a tall video, four alerts, three notices, a task and the warning at once, the panel or the properties keep only about 55 px, and an opened alert row leaves some of the alerts under "More" (the export-blocking one stays first).

@@ -421,5 +421,11 @@ case "${1:?shard}" in
       t subshe.cjs "http://localhost:4173/?backend=wasm" $HE "תל אביב|ישראל" $R/subshe   # model download + two CPU runs, minutes
     fi
     ;;
+  11) # about 12 min (measured locally, about 4 min a shape)
+    # The computer layout's fit: no part overlaps another or leaves its cell, every warning is reachable, over window sizes and states.
+    t deskfit.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskfit-tall tall
+    t deskfit.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskfit-wide wide
+    t deskfit.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskfit-square square
+    ;;
   *) echo "unknown shard: $1" >&2; exit 2 ;;
 esac

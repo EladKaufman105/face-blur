@@ -16,7 +16,8 @@ import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } from '../lib/identity'
 import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
 import { giveUpHebrew } from '../lib/hebrewoffer'
-import { useTask } from '../lib/tasks'
+import { tasks, useTask } from '../lib/tasks'
+import { useComputed } from '@preact/signals'
 import { hiddenKind } from '../lib/linetranslate'
 import { afterBleeps, showsTr, typedHidden } from '../lib/retranslate'
 import { maskGate, worseThan, type MaskGate } from '../lib/retranslate'
@@ -75,7 +76,7 @@ import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote, canTranslate } from '../lib/translate'
 import { releaseSpeechForExport, speechEnvelope } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
+import { DetectionNotice, NoticeWhy, noticeLine, useShortScreen, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { useSqueeze } from '../lib/squeeze'
 import { previewSide } from '../lib/previewsize'
@@ -419,6 +420,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // A phone shows one sub-tool of the open group at a time (as the app does); a wide screen shows them all.
   const phone = useNarrow()
   const desk = deskNow
+  // (A computer's detection notices are one line each in a short window, with a task's line up, or with alerts up.)
+  const deskShort = useShortScreen(720)
+  const anyTask = useComputed(() => tasks.value.length > 0)
   const tablet = tabletNow
   const wideScreen = useWideScreen()
   /** One group's panel at a time, its tools as chips, one top bar: a phone and a tablet (the page as before on a wider screen). */
@@ -3296,7 +3300,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {!noted && messages}
         </div>
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
-        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} line={desk && deskAlerts.length > 0} />}
+        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} line={desk && (deskShort || anyTask.value || deskAlerts.length > 0)} />}
         <div class="transport" onPointerDown={onRowDown} onPointerUp={onRowUp}>
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
