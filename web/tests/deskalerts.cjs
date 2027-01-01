@@ -105,6 +105,10 @@ const measure = (p) => p.evaluate((cards) => {
     res.cards[c.slice(1)] = [seen(e), Math.round(e.getBoundingClientRect().height)]
   }
   res.low = !!document.querySelector('.desk-alerts.low')
+  // Pinned at the top of the side: the alerts start where the side does, and the panel or the properties are under them.
+  const box = side.querySelector(':scope > .desk-alerts')?.getBoundingClientRect()
+  res.top = box ? Math.round(box.top - side.getBoundingClientRect().top) : null
+  res.under = box && main ? Math.round(main.getBoundingClientRect().top - box.bottom) : null
   res.notices = [...document.querySelectorAll('.player > .dn-card')].map((e) => [seen(e), Math.round(e.getBoundingClientRect().height)])
   return res
 }, CARDS)
@@ -131,6 +135,8 @@ function judge(tag, m, cards) {
   check(!m.cut.length, tag + ': cut or off screen: ' + m.cut.join(', '))
   for (const [c, [v, f]] of Object.entries(m.cards)) check(f >= 20 && v >= f - 1, tag + `: ${c} shows ${v} of ${f} px`)
   check((m.main ?? (/ closed (nothing|face|sound)$/.test(tag) ? 100 : 0)) >= 98, tag + `: only ${m.main} px are left for the panel or the properties`)
+  check(m.top !== null && Math.abs(m.top) <= 1, tag + `: the alerts start ${m.top} px from the top of the side`)
+  check(m.under === null || m.under >= 0, tag + `: the panel or the properties are above the alerts (${m.under})`)
   check(m.scroll <= 0 && !m.sideScroll, tag + ': the page or the side scrolls')
 }
 

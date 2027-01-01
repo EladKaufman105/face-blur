@@ -1018,7 +1018,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - A screen reader and the Tab key meet the video, the transport and the timeline before the panel also where the panel stands above the timeline (a tall video), as on a tablet: the timeline and the panel are in different boxes, and `reading-flow` does not reorder between them. [web] (`Editor.tsx`)
 - At 1366 x 650 with the reduced-detection notice and recognized words, a long subtitle's open line (two rows of word chips) leaves fewer than two more lines in view. [web] (`styles.css`)
-- Pressing "go to the subtitle" twice scrolls the text column back to its top, away from the line.
 - The column a link led to (`jump`) is never cleared and is scrolled to again on a resize.
 - A resize gives focus back to a text box that was deliberately blurred, so Space types instead of playing.
 - With columns, `.panel-body` is a tabpanel labelled by tabs that are not rendered, and `col-list` is a duplicate id when Faces opens after Subtitles.

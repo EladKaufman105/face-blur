@@ -161,7 +161,7 @@ case "${1:?shard}" in
     # The video plays as usual while the faces are searched for (on a phone too): Play is on, the picture is the video's own frame (paused, playing, after a seek, full screen) under the label that the faces are not blurred yet, which is never absent until a frame is drawn with what was found; a hand blur added meanwhile is kept, the export waits, the video plays on when the search ends and the blur is the one of a run with no playback; a stopped search takes the label away.
     t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
     # The same, part 2: alerts that arrive while something is scrolled or typed, "Go to the subtitle", the export sheet's "Bleep settings".
-    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts2 2   # ~200, estimated
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts2 2   # ~390 (measured locally)
     ;;
   2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
     # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
@@ -355,7 +355,7 @@ case "${1:?shard}" in
     t bleepfold.cjs "$U0" $S/speech_two.mp4 $R/bleepfold0   # ~30, estimated
     t bleepfold.cjs "$U1" $S/speech_two.mp4 $R/bleepfold1   # ~30, estimated
     # The computer layout's privacy alerts stay whole and reachable (1101x540 up, panel open or closed, a subtitle, face or sound selected), and "Bleep settings" shows them.
-    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts 1   # ~320, estimated: the window sizes
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts 1   # ~200 (measured locally): the window sizes
     ;;
   8) # about 620 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~180 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.

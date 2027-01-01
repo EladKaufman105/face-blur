@@ -2414,7 +2414,7 @@ button.model-main { cursor: pointer; }
 /* Privacy alerts are pinned at the top of the side, and nothing of the side scrolls as a whole: under them the panel, or a selected
    subtitle's properties, takes all the height that is left and scrolls inside itself. */
 .editor.desk.tablet > .side { display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
-.editor.desk.tablet > .side > :is(.panel, .cue-side) { order: 0; flex: 1 1 0 !important; min-height: 0 !important; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+.editor.desk.tablet > .side > :is(.panel, .cue-side) { order: 2; flex: 1 1 0 !important; min-height: 0 !important; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
 .editor.desk .desk-alerts { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .editor.desk .desk-alerts > .card { flex: none; margin: 0; padding: 8px 12px; gap: 6px; }
 .editor.desk .desk-alerts > .card p { font-size: 13px; line-height: 18px; }
@@ -2486,7 +2486,7 @@ button.model-main { cursor: pointer; }
 .editor.desk.cols .side > .panel { position: relative; }
 /* (The panel's X sits in the titles' row, at its end.) */
 .editor.desk.cols .side > .panel > .panel-head { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 3; padding: 0; min-height: 0; border: 0; background: none; }
-.editor.desk.cols .side > .panel > .panel-head .panel-close { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
+.editor.desk.cols .side > .panel > .panel-head .panel-close { width: 32px; height: 32px; min-width: 32px; min-height: 32px; background: var(--surface); }
 .editor.desk.cols .side > .panel .panel-body { --col: minmax(0, 440px); display: grid; grid-template-columns: repeat(2, var(--col)); grid-template-rows: auto minmax(0, 1fr); justify-content: start; align-content: stretch; gap: 8px 16px; overflow: hidden; padding-block: 4px; height: 100%; min-height: 0; }
 .editor.desk.cols3 .side > .panel .panel-body { grid-template-columns: repeat(3, var(--col)); }
 /* Two columns: the tool used most has a column of its own; in the other a short tool sits above a long one that scrolls. */
