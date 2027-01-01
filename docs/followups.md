@@ -1023,3 +1023,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A resize gives focus back to a text box that was deliberately blurred, so Space types instead of playing.
 - With columns, `.panel-body` is a tabpanel labelled by tabs that are not rendered, and `col-list` is a duplicate id when Faces opens after Subtitles.
 - "Merge with the previous", split by tapping a word and adding a missing translation are only in the subtitle's properties, so they are missing while the text column is open.
+- In a short window (1280x600) the sound effects' column is very low (58 px) under the voice presets.
