@@ -3008,11 +3008,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </div>
     </div>
   ) : null
+  // The order they are shown in: what holds the export first, then the other privacy alerts, then the template's notice.
+  const soundItem = (hard: boolean): DeskAlert[] => [
+    ...(soundCard && soundFail && soundFail.hard === hard ? [{ id: 'sound-error', card: soundCard, title: soundFail.hard ? t('שינוי הקול נכשל: אי אפשר לייצא') : t('עיבוד הסאונד נכשל'), text: soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי'), action: { label: t('נסה שוב'), cls: 'sound-retry', run: retrySound }, more: soundFail.hard ? { label: voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים'), cls: 'sound-drop', run: voice !== 'none' ? dropVoice : dropBleeps } : undefined, onClose: soundFail.hard ? undefined : () => setSoundFail(null) }] : []),
+  ]
   const deskAlerts: DeskAlert[] = !desk ? [] : [
-    ...(tplCard && tplRun ? [{ id: 'tpl-run', card: tplCard, title: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'), text: [tplBusy ? tplRun.step ?? '' : '', ...tplRun.notes].filter(Boolean).join(' '), onClose: tplBusy ? undefined : () => setTplRun(null) }] : []),
+    ...soundItem(true),
     ...(lostCard ? [{ id: 'lost-bleeps', card: lostCard, title: lostBleeps === 1 ? t('מילה מצופצפת אחת אבדה') : t('%d מילים מצופצפות אבדו', lostBleeps), text: lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps), action: { label: t('הבנתי'), run: () => setLost(null) } }] : []),
     ...(maskCard ? [{ id: 'mask-warn', card: maskCard, title: t('מילה מצופצפת עלולה להיראות בכתוביות'), text: maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length), action: { label: t('עבור לכתובית'), cls: 'mask-warn-go', run: goWarned } }] : []),
-    ...(soundCard && soundFail ? [{ id: 'sound-error', card: soundCard, title: soundFail.hard ? t('שינוי הקול נכשל: אי אפשר לייצא') : t('עיבוד הסאונד נכשל'), text: soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי'), action: { label: t('נסה שוב'), cls: 'sound-retry', run: retrySound }, more: soundFail.hard ? { label: voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים'), cls: 'sound-drop', run: voice !== 'none' ? dropVoice : dropBleeps } : undefined, onClose: soundFail.hard ? undefined : () => setSoundFail(null) }] : []),
+    ...soundItem(false),
+    ...(tplCard && tplRun ? [{ id: 'tpl-run', card: tplCard, title: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'), text: [tplBusy ? tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '') : '', ...tplRun.notes].filter(Boolean).join(' '), onClose: tplBusy ? undefined : () => setTplRun(null) }] : []),
   ]
   const alertsUp = desk && !hidden ? deskAlerts.map((a) => a.id).join() : ''
   // (An alert that arrives can bring a warning of its own into the line being typed, with nothing resized: the text box is kept in view then too.)
@@ -3092,7 +3097,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
   }, [sheet])
   // (The status strip under the video takes its room with the selected blur's bar: none where it has nothing to say.)
-  const hintShown = hint && narrow && !panelOpen && innerHeight >= 640
+  /** The chosen sound effect's controls. */
+  const selSfx = selectedClip && (
+    <div class="sel-sfx">
+      <strong>{sfxName(selectedClip.sound)}</strong>
+      <input type="range" min={0} max={2} step={0.05} value={selectedClip.gain} aria-label={t('עוצמה')} onInput={(e) => updateSfx(selectedClip.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
+      <span class="muted small" dir="ltr">{Math.round(selectedClip.gain * 100)}%</span>
+      <button class="btn tonal small-btn" onClick={() => updateSfx(selectedClip.id, { at: video.current?.currentTime ?? time })}>{t('העבר לכאן')}</button>
+      <button class="icon-btn" aria-label={t('מחק')} onClick={() => { setSfxH(sfx.filter((c) => c.id !== selectedClip.id)); setSelectedSfx(null) }}><CloseIcon size={18} /></button>
+    </div>
+  )
+  // (Not on a computer: the tools are in the rail at the side, named, and "below" would be wrong.)
+  const hintShown = hint && narrow && !desk && !panelOpen && innerHeight >= 640
   const ctxTot = (ctxH > 0 ? ctxH + SHEET.gap : 0) + stripH + (hintShown ? hintH + SHEET.gap : 0)
   const extraH = (hasAlert ? alertH + SHEET.gap : 0) + ctxTot + (stripH > 0 ? SHEET.gap : 0)
   const faceRowCount = useMemo(() => packFaceRows(tracks, times).length, [tracks, times])
@@ -3280,7 +3296,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {!noted && messages}
         </div>
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
-        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}
+        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} line={desk && deskAlerts.length > 0} />}
         <div class="transport" onPointerDown={onRowDown} onPointerUp={onRowUp}>
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
@@ -3290,16 +3306,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <span class="time">{duration(time)} / {duration(dur)}</span>
           <div class="grow" />
           <button class="icon-btn fs-open" onClick={openFull} aria-label={t('מסך מלא')} title={t('מסך מלא')}><FullscreenIcon size={24} /></button>
-          {selectedClip && (
-            <div class="sel-sfx">
-              <strong>{sfxName(selectedClip.sound)}</strong>
-              <input type="range" min={0} max={2} step={0.05} value={selectedClip.gain} aria-label={t('עוצמה')} onInput={(e) => updateSfx(selectedClip.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
-              <span class="muted small" dir="ltr">{Math.round(selectedClip.gain * 100)}%</span>
-              <button class="btn tonal small-btn" onClick={() => updateSfx(selectedClip.id, { at: video.current?.currentTime ?? time })}>{t('העבר לכאן')}</button>
-              <button class="icon-btn" aria-label={t('מחק')} onClick={() => { setSfxH(sfx.filter((c) => c.id !== selectedClip.id)); setSelectedSfx(null) }}><CloseIcon size={18} /></button>
-            </div>
-          )}
+          {!desk && selSfx}
         </div>
+        {/* (A computer: the chosen sound's controls are a row of their own. Inside the transport they widen its column, and what is beside it,
+            the warning and the export among them, is pushed out of the window.) */}
+        {desk && !cutBar && selSfx}
         {cutBar && (
           <CutBar
             onRestore={() => { setCutsH(uncut(cuts, cutBar[0], cutBar[1])); setCutSel(null) }}

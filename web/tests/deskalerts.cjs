@@ -1,13 +1,16 @@
 // The computer layout's privacy alerts: a bleeped word that may show, bleeped words lost, a failed sound step and the three
 // detection notices at once stay in view at every window size, for tall, wide and square videos, with the panel open and closed,
 // with and without a selected subtitle, face or sound. And the export sheet's "Bleep settings" link shows the settings when a
-// subtitle is selected (tabs on a computer, and a tablet). The speech and audio workers are stubs.
-// Run: node tests/deskalerts.cjs <url> <landscape video with faces> <portrait video> <out dir> [1|2]
+// subtitle is selected (tabs on a computer, and a tablet). A running task's line never covers the faces' warning, a chosen
+// sound effect never widens the window, and an alert keeps the focus as its card turns into a row. The speech and audio
+// workers are stubs.
+// Run: node tests/deskalerts.cjs <url> <landscape video with faces> <portrait video> <out dir> [1|2|3]
 const { chromium } = require('playwright')
 const fs = require('fs')
 const F = require('./flow.cjs')
 const { execFileSync } = require('child_process')
-// (Part 1: the window sizes. Part 2: alerts that arrive, "go to the subtitle", the export sheet's link. Neither: all.)
+// (Part 1: the window sizes. Part 2: alerts that arrive, "go to the subtitle", the export sheet's link. Part 3: with a
+// running task, in other languages. None: all.)
 const [, , url, wide, tall, out, part] = process.argv
 const SIZES = [[1101, 540], [1280, 600], [1280, 720], [1366, 650], [1366, 768], [1920, 960]]
 const CARDS = ['.mask-warn', '.lost-bleeps', '.sound-error']
@@ -15,6 +18,146 @@ const W1 = [{ text: 'שלום', start: 1, end: 1.5 }, { text: 'עולם', start:
 const W2 = [{ text: 'עולם', start: 1.6, end: 2.1 }, { text: 'טוב', start: 3.4, end: 3.9 }]
 const failures = []
 const check = (ok, m) => { if (!ok) failures.push(m) }
+
+/** Saves a template of the user's own that makes subtitles (read at the next load): applied while the speech worker is held, it is a running task and a notice. */
+async function saveTemplate(p) {
+  await p.evaluate(async () => {
+    const style = JSON.stringify({ font: 'KARANTINA', size: 1.5, text: -1, accent: -1, outline: 0.1, outlineColor: -16777216, shadow: true, glow: false, box: false, boxColor: 0, effect: 'NONE', position: 0.5 })
+    const row = { v: 1, id: 'udesk', name: 'T', group: 'USER', blur: { none: true }, subs: { create: true, burn: 'ORIGINAL', style } }
+    const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /templates/.test(n))
+    const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const t = db.transaction('user', 'readwrite')
+    t.objectStore('user').put({ id: row.id, name: row.name, json: row, at: Date.now() }, ...(t.objectStore('user').keyPath ? [] : [row.id]))
+    await new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error) })
+    db.close()
+  })
+}
+
+/** Each status line and its buttons: what is at its middle is itself, inside the window. */
+const strips = (p) => p.evaluate(() => [...document.querySelectorAll('.player > .status-strip')].map((e) => {
+  const hit = (x) => { const r = x.getBoundingClientRect(); return r.height > 20 && r.bottom <= innerHeight && r.right <= innerWidth && r.left >= 0 && x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
+  return { state: e.dataset.state || 'task', line: hit(e), buttons: [...e.querySelectorAll('button')].map(hit) }
+}))
+
+/** What reaches past the window, sideways or down. */
+const outside = (p) => p.evaluate(() => [...document.querySelectorAll('.editor > .player > *, .editor > .side, .export-bar .btn')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).position !== 'fixed' && (r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1) }).map((e) => e.className))
+
+const TASK_SIZES = [[1101, 540], [1101, 720], [1366, 768], [1920, 960]]
+
+async function tasks(b, wide, tall, square, out) {
+  // A running task and the faces' warning together (it was under the task's card, its button out of reach).
+  for (const [shape, video] of [['portrait', tall], ['landscape', wide], ['square', square]]) {
+    const { ctx, p } = await open(b, { width: 1366, height: 768 }, video, {}, false)
+    await ctx.route(/subs\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'self.onmessage = () => {}' }))
+    await F.openTab(p, 'subs')
+    await p.click('.subs-create')
+    await p.waitForSelector('.player > .status-strip.task')
+    await F.openTab(p, 'faces')
+    await p.waitForSelector('.faces .face')
+    const n = await p.locator('.faces .face').count()
+    for (const state of ['check', 'blocked']) {
+      for (let i = state === 'check' ? 0 : 1; i < (state === 'check' ? 1 : n); i++) await p.click(`.faces .face >> nth=${i}`)
+      await p.waitForSelector(`.player > .status-strip[data-state=${state}]`)
+      for (const [w, h] of TASK_SIZES) {
+        await p.setViewportSize({ width: w, height: h })
+        await p.waitForTimeout(400)
+        const tag = `${shape} ${w}x${h} task and ${state}`
+        const s = await strips(p)
+        console.log(tag, JSON.stringify(s))
+        check(s.length === 2 && s.every((x) => x.line && x.buttons.length && x.buttons.every(Boolean)), tag + ': a status line or its button is covered ' + JSON.stringify(s))
+        check(!(await outside(p)).length, tag + ': past the window: ' + (await outside(p)))
+      }
+      await p.setViewportSize({ width: 1366, height: 768 })
+      await p.waitForTimeout(300)
+    }
+    // A chosen sound effect's controls: a row of their own, the window no wider.
+    await F.openTab(p, 'sound')
+    await F.openTool(p, 'sfx')
+    await p.click('.sound .name >> nth=0')
+    await p.waitForSelector('.tl-sound')
+    if (!(await p.$('.sel-sfx'))) await p.locator('.tl-sound').first().click()
+    await p.waitForSelector('.sel-sfx')
+    for (const [w, h] of TASK_SIZES) {
+      await p.setViewportSize({ width: w, height: h })
+      await p.waitForTimeout(400)
+      const tag = `${shape} ${w}x${h} chosen sound`
+      const s = await strips(p), past = await outside(p)
+      console.log(tag, JSON.stringify(s), JSON.stringify(past))
+      check(!past.length, tag + ': past the window: ' + past)
+      check(s.every((x) => x.line && x.buttons.every(Boolean)), tag + ': a status line or its button is covered ' + JSON.stringify(s))
+    }
+    check(!p.errors.length, shape + ' task: page errors: ' + p.errors.join(' | '))
+    await ctx.close()
+  }
+
+  // Four alerts, three notices, a task and the warning at once, in longer languages: every title and action on screen.
+  const all = ['.sound-error', ...CARDS.filter((c) => c !== '.sound-error'), '.tpl-run']
+  for (const locale of ['ru-RU', 'en-US']) {
+    const { ctx, p } = await open(b, { width: 1366, height: 768 }, tall, { locale }, false)
+    let fail = false, hold = false
+    await ctx.route(/\/__fail$/, (r) => r.fulfill({ contentType: 'text/plain', body: fail ? '1' : '0' }))
+    await ctx.route(/\/__hold$/, (r) => r.fulfill({ contentType: 'text/plain', body: hold ? '1' : '0' }))
+    await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = async (e) => { while ((await (await fetch('/__fail')).text()) !== '1') await new Promise((r) => setTimeout(r, 200)); self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' }) }" }))
+    await ctx.route(/subs\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: `const W = [${JSON.stringify(W1)}, ${JSON.stringify(W2)}]
+self.onmessage = async () => { if ((await (await fetch('/__hold')).text()) === '1') return; const n = Number(await (await fetch('/__run')).text()); self.postMessage({ type: 'audio' }); setTimeout(() => self.postMessage({ type: 'done', device: 'wasm', words: W[n === 1 ? 0 : 1], ms: { load: 1, recognize: 1, first: 1, decode: 1, after: 1, tokens: 1 } }), 500) }` }))
+    await saveTemplate(p)
+    await lighter(p)
+    await alerts(p, ['.lost-bleeps'], false)
+    // One alert's card has the focus as a second alert turns it into a row.
+    await p.focus('.editor > .side .lost-bleeps button')
+    await F.openTool(p, 'list')
+    await p.focus('.editor > .side .lost-bleeps button')
+    fail = true
+    await p.waitForSelector('.desk-alerts.low .sound-error')
+    await p.waitForTimeout(300)
+    const held = await p.evaluate(() => [!!document.activeElement?.closest('.lost-bleeps'), document.activeElement?.className ?? null])
+    check(held[0] && /btn/.test(held[1]), locale + ': the focus is lost as the card turns into a row ' + JSON.stringify(held))
+    if (!(await p.$('.clip.open .line-input'))) await p.click('.panel-body .cue-list .line-row >> nth=0')
+    await p.fill('.clip.open .line-input', 'ברכה אחרת')
+    await p.waitForSelector('.editor > .side .mask-warn')
+    hold = true
+    await p.click('.template-btn')
+    await p.click('.tpl-opt[data-tpl=udesk]')
+    await p.click('.tpl-apply')
+    await p.waitForSelector('.editor > .side .tpl-run')
+    await F.openTab(p, 'faces')
+    await p.click('.faces .face >> nth=0')
+    await p.waitForSelector('.player > .status-strip[data-state=check]')
+    for (const [w, h] of [[1101, 640], [1101, 700], [1101, 720]]) {
+      for (const sel of ['nothing', 'subtitle']) {
+        await p.setViewportSize({ width: w, height: h })
+        await p.click('.tabs [data-g=edit]')
+        await p.click('.tabs [data-g=subs]')
+        if (sel === 'subtitle') await p.locator('.tl-cue').first().click()
+        await p.waitForTimeout(400)
+        const tag = `${locale} ${w}x${h} all at once, ${sel}`
+        const m = await measure(p, all)
+        const s = await strips(p)
+        console.log(tag, JSON.stringify(m), JSON.stringify(s))
+        check(all.every((c) => m.cards[c.slice(1)]) && !m.cut.length, tag + ': an alert is cut or missing ' + m.cut.join(', '))
+        for (const [c, [v, f]] of Object.entries(m.cards)) check(f >= 20 && v >= f - 1, tag + `: ${c} shows ${v} of ${f} px`)
+        check(m.notices.length === 3 && m.notices.every(([v, f]) => v >= f - 1 && f <= 34), tag + ': the notices are not one whole line each ' + JSON.stringify(m.notices))
+        check(s.length === 2 && s.every((x) => x.line && x.buttons.every(Boolean)), tag + ': a status line or its button is covered ' + JSON.stringify(s))
+        check((m.main ?? 0) >= 44, tag + `: only ${m.main} px are left for the panel or the properties`)
+        check(!(await outside(p)).length, tag + ': past the window: ' + (await outside(p)))
+        if (sel !== 'nothing') continue
+        // A row opened: its text gives up room (and scrolls), never another alert's row; the failed sound's second button is on screen.
+        for (const c of ['.sound-error', '.mask-warn']) {
+          await p.click(`.desk-alerts ${c} .dn-body`)
+          await p.waitForTimeout(300)
+          const o = await measure(p, all)
+          for (const [k, [v, f]] of Object.entries(o.cards)) check(v >= f - 1, `${tag}, ${c} opened: ${k} shows ${v} of ${f} px`)
+          if (c === '.sound-error') check(await p.evaluate(() => { const x = document.querySelector('.desk-alerts .sound-drop'), r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), tag + ': "remove the voice change" is not on screen')
+          if (w === 1101 && h === 640) await p.screenshot({ path: `${out}/${locale}-${w}x${h}-open${c}.png` })
+          await p.click(`.desk-alerts ${c} .dn-body`)
+        }
+        await p.screenshot({ path: `${out}/${locale}-${w}x${h}-all.png` })
+      }
+    }
+    check(!p.errors.length, locale + ' all: page errors: ' + p.errors.join(' | '))
+    await ctx.close()
+  }
+}
 
 async function open(b, viewport, video, extra = {}, soundFails = true) {
   const ctx = await b.newContext({ viewport, locale: 'he-IL', colorScheme: 'dark', ...extra })
@@ -82,7 +225,7 @@ async function alerts(p, cards = CARDS, edit = true) {
 }
 
 // What of each alert is on screen as things are (nothing is scrolled first): its title and its buttons, and what is left for the panel.
-const measure = (p) => p.evaluate((cards) => {
+const measure = (p, which = CARDS) => p.evaluate((cards) => {
   const seen = (e) => {
     const r = e.getBoundingClientRect()
     let top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight)
@@ -111,7 +254,7 @@ const measure = (p) => p.evaluate((cards) => {
   res.under = box && main ? Math.round(main.getBoundingClientRect().top - box.bottom) : null
   res.notices = [...document.querySelectorAll('.player > .dn-card')].map((e) => [seen(e), Math.round(e.getBoundingClientRect().height)])
   return res
-}, CARDS)
+}, which)
 
 /** Whether the element is whole on screen, inside everything that clips it, and has the focus. */
 const typedInView = (p) => p.evaluate(() => {
@@ -146,7 +289,7 @@ function judge(tag, m, cards) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wide, '-t', '6', '-vf', 'crop=ih:ih', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', square])
   const b = await chromium.launch()
   try {
-    for (const [shape, video] of part === '2' ? [] : [['portrait', tall], ['landscape', wide], ['square', square]]) {
+    for (const [shape, video] of part === '2' || part === '3' ? [] : [['portrait', tall], ['landscape', wide], ['square', square]]) {
       const { ctx, p } = await open(b, { width: 1366, height: 768 }, video)
       await lighter(p)
       // A sound effect at the playhead, to be selected like a face or a subtitle.
@@ -206,7 +349,7 @@ function judge(tag, m, cards) {
       await ctx.close()
     }
 
-    if (part !== '1') {
+    if (part !== '1' && part !== '3') {
     // An alert that arrives while the panel is scrolled to its end (a wheel turned, a line being typed): it is on screen at once,
     // and so is the field being typed in, which keeps the focus.
     for (const [shape, video, w, h] of [['portrait', tall, 1101, 540], ['portrait', tall, 1366, 650], ['landscape', wide, 1366, 650]]) {
@@ -329,6 +472,7 @@ function judge(tag, m, cards) {
       await ctx.close()
     }
     }
+    if (part !== '1' && part !== '2') await tasks(b, wide, tall, square, out)
   } catch (e) {
     // What was collected before the run broke is printed too.
     failures.push(e.message)

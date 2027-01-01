@@ -200,6 +200,8 @@ case "${1:?shard}" in
       # Face detection, the editor and the export on a tablet.
       t e2e.cjs "$U" $S/walk.mp4 $R/tablet tablet   # 34
     fi
+    # The same, part 3: a running task beside the warning, a chosen sound, everything at once in longer languages.
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts3 3   # ~200 (measured locally)
     ;;
   3) # about 575 s (236 + the alert strip at its cap, ~70, + the new-alert screens ~60, the subtitle's bar ~50 and the pills in the strip ~40: estimated; + statusdismiss.cjs ~120)
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
