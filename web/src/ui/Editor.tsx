@@ -2431,7 +2431,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   } : null
   // With the text in a column of its own, a tapped subtitle opens there and the columns stay.
   const textShowing = columns > 1 && panelOpen && tab === 'subs' && cues.length > 0
-  const sideCue = !!cueProps && tablet && panelOpen && !textShowing
+  // (On a computer also with the panel closed: properties under the video's bar would take the side's height, and with it its alerts.)
+  const sideCue = !!cueProps && tablet && (panelOpen || desk) && !textShowing
   // Where the panel goes on a computer, and how many tools sit side by side in it (panels.tsx decides both). Read before paint, so no frame is laid out twice.
   const shape = desk && !hidden ? deskShape(W, H) : null
   useLayoutEffect(() => {
@@ -2467,7 +2468,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }
   }, [layoutKey])
   useEffect(() => {
-    const el = focused.current
+    let el = focused.current
+    // (A subtitle's text with the panel closed is at the side on a computer and under the bar otherwise: another box, the same field.)
+    if (el && !el.isConnected && el.classList.contains('cue-prop-text')) el = edRef.current?.querySelector<HTMLElement>('.cue-prop-text') ?? null
     if (el?.isConnected && el !== document.activeElement && (!document.activeElement || document.activeElement === document.body) && el.offsetParent) el.focus({ preventScroll: true })
   }, [layoutKey, subTab])
   useEffect(() => {
@@ -3427,7 +3430,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         lostBleeps={lostBleeps}
         bleepN={bleeped.size}
         bleepShown={subStyle.maskBleeped === false}
-        onOpenBleeps={() => { setExportOpen(false); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1); jumpTo(cues.length > 0 ? 'list' : 'make') }}
+        onOpenBleeps={() => { setExportOpen(false); if (tablet) setSelectedCue(null); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1); jumpTo(cues.length > 0 ? 'list' : 'make') }}
         maskWarn={maskWarned.length}
         options={exportOpts}
         onChange={setExportOpts}

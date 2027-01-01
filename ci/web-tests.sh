@@ -352,6 +352,8 @@ case "${1:?shard}" in
     # The bleep fold's polish: bleeps with no subtitles stay reachable (Create tool), "shown in subtitles" in the closed fold when hiding is off, the export sheet's link opens the fold.
     t bleepfold.cjs "$U0" $S/speech_two.mp4 $R/bleepfold0   # ~30, estimated
     t bleepfold.cjs "$U1" $S/speech_two.mp4 $R/bleepfold1   # ~30, estimated
+    # The computer layout's privacy alerts stay whole and reachable (1101x540 up, panel open or closed, a subtitle, face or sound selected), and "Bleep settings" shows them.
+    t deskalerts.cjs "$U" $S/walk.mp4 $S/stress_cuts.mp4 $R/deskalerts   # ~280, estimated
     ;;
   8) # about 620 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~180 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.

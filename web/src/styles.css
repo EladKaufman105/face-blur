@@ -2411,6 +2411,17 @@ button.model-main { cursor: pointer; }
 .editor.desk.tablet .side > .card { flex: none; }
 .editor.desk.tablet .side > .panel { min-height: 160px; }
 .editor.desk.tablet:not(.panel-shown) > .side:not(:has(> .card)) { display: none; }
+/* Privacy alerts come first: at the top of the side, above a selected subtitle's properties and the panel. The side keeps the whole
+   height of its place (the phone's caps on it, for a screen where the page is one column, are not for here). */
+.editor.desk.tablet > .side > .cue-side { order: 2; }
+.editor.desk.tablet.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) > .side { max-height: none !important; }
+/* Each alert is whole, its buttons too (never squeezed to scroll inside itself): the side scrolls. In a short window beside a
+   tall video the timeline gives them some of its height. */
+.editor.desk.tablet.narrow > .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { flex: none !important; max-height: none !important; overflow: visible !important; }
+.editor.desk.desk-tall.tablet.narrow:has(> .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .tl { max-height: clamp(104px, calc(100dvh - 450px), 30dvh) !important; }
+/* Under alerts the panel keeps a height a tool can be used in: the side scrolls to it. */
+.editor.desk.tablet.narrow > .side:has(> :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) > .panel { min-height: 240px !important; }
+.editor.desk.tablet.narrow.cols > .side:has(> :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) > .panel { min-height: 320px !important; }
 
 /* A wide or square video: the video and the timeline, and the panel in a column of its own at the end. */
 .editor.desk.desk-wide.tablet, .editor.desk.desk-wide.tablet:has(> .side > .card) {
