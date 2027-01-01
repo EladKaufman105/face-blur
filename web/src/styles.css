@@ -2429,7 +2429,7 @@ button.model-main { cursor: pointer; }
 .editor.desk .desk-alerts.low .dn-more { flex: 1 0 100%; max-height: 72px; overflow-y: auto; padding-block: 2px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Beside a tall video, in a short window, the rows give up their air for the alerts, the panel and the properties, and under
    alerts the timeline gives some of its height too. */
-.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) .player > .tl { max-height: clamp(88px, calc(100dvh - 466px), 30dvh); }
+.editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) .player > .tl { max-height: clamp(88px, calc(100dvh - 500px), 30dvh); }
 .editor.desk.desk-tall.tablet:has(> .side > .desk-alerts) .player > :is(.detect-reduced, .detect-fast, .detect-selfie) { margin-top: 2px; }
 @media (max-height: 600px) {
   .editor.desk.desk-tall.tablet:has(> .side > .desk-alerts, > .player > .dn-card) .player > :is(.screen, .detect-reduced, .detect-fast, .detect-selfie, .transport, .status-strip, .ctx-bar, .first-hint, .tl) { margin-top: 2px; }
