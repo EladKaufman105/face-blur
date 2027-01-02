@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (v1.4.0) or beta tag (v1.4.0-beta.2, for closed testing). Empty: the newest release.'
+        description: 'Release tag (v0.9.0) or beta tag (v0.9.0-beta.2, for closed testing). Empty: the newest release.'
         type: string
         default: ''
   pull_request:
@@ -75,10 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$TAG" ]; then
-            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.prerelease or .draft) | not) | .tag_name' |
-              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+            # The one published last, not the highest number: the numbering started over at 0.9.0.
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(((.prerelease or .draft) | not) and (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$")))] | sort_by(.published_at) | last | .tag_name // ""')
           fi
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::Not a release or beta tag: write it as v1.4.0 or v1.4.0-beta.2."; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::Not a release or beta tag: write it as v0.9.0 or v0.9.0-beta.2."; exit 1; }
           BODY=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq 'select(.draft | not) | .body') || { echo "::error::There is no release $TAG."; exit 1; }
           VERSION=$(bash tool/ci/play-version.sh "$TAG" <<< "$BODY")
           echo "::notice::$TAG: $(tr '\n' ' ' <<< "$VERSION")"

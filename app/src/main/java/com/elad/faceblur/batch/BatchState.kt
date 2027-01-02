@@ -60,8 +60,8 @@ class BatchItem(
     @Volatile var skipRequested = false
     var job: Job? = null
 
-    /** How face detection went (where it ran, its pace), to compare with a single video's. */
-    var analysisInfo by mutableStateOf<String?>(null)
+    /** How face detection went (where it ran, its pace), for the log only: not shown to the user. */
+    @Volatile var analysisInfo: String? = null
 
     /** A step of the template didn't work out (said in [failures]): the video was still saved, but needs a look. */
     val stepFailed: Boolean get() = isStepFailed(status, failures)

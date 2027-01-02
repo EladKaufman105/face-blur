@@ -22,6 +22,8 @@ expect "a beta" v1.4.0-beta.2 "$(beta 1.4.0-beta.2 400)" "1.4.0-beta.2 4000"
 expect "the release promoted from it" v1.4.0 "$(release 1.4.0 400). The release candidate of beta v1.4.0-beta.2" "1.4.0 4001"
 expect "the next beta" v1.5.0-beta.1 "$(beta 1.5.0-beta.1 401)" "1.5.0-beta.1 4010"
 expect "more lines, CRLF" v1.3.0 "$(release 1.3.0 395)"$'\r\n\r\nbuild 999' "1.3.0 3951"
+expect "a beta of the new numbering" v0.9.0-beta.1 "$(beta 0.9.0-beta.1 435)" "0.9.0-beta.1 4350"
+expect "its release: a code above 1.4.0's (4321)" v0.9.0 "$(release 0.9.0 435)" "0.9.0 4351"
 expect "another version's line" v1.4.0 "$(release 1.3.0 395)" error
 expect "a beta's line for a release" v1.4.0 "$(beta 1.4.0-beta.2 400)" error
 expect "no build number" v1.4.0 "ONIT 1.4.0" error

@@ -1029,3 +1029,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Beside a tall video the timeline gets low (72 px at 1366x650, 10 px at worst) while the side has empty room, when an alert is up and the panel is closed (round 5). [web] — use the larger `--fill-min` only with `.panel-shown`.
 - `deskfit.cjs` runs 0 and 4 alerts in CI, not 1 and 3 as its header says, and never an opened alert row or the "More" button (round 5). [web] — add both at two or three sizes.
 - The focus of a text box is lost when the window's height crosses 540 px at 1101 px and wider (round 5). [web]
+
+## Versions back to 0.9, no technical numbers in the batch results (PR #221)
+
+- The iPhone app still shows the technical detection line on finished batch rows. [ios] (`BatchQueueView.swift`)
+- `ios/project.yml` hard-codes `MARKETING_VERSION: 1.0.0`, though 1.0 is kept for the public release. [ios]
+- The batch's detection log line is written only after a detection that succeeded. [app] (`BatchRunner.kt`)
+- The "version is taken" message of `ci/version.sh` suggests `major=3`; 2.0.0 would work too.

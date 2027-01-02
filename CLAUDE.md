@@ -90,12 +90,13 @@ ONIT is an Android video editor (blurs faces, subtitles, voice) with a browser v
 CI computes SemVer from git tags in `ci/version.sh`. Nobody types version numbers.
 
 - Merge into `develop`: pre-release `vX.Y.Z-beta.N` ("ONIT Beta <version>").
-- Merge `develop` -> `main`: release `vX.Y.Z`, a minor bump. The first one is 1.0.0. Its version is the newest beta's without `-beta.N` (`ci/test_version.sh` tests this), so the beta's RC can be released as it is.
-- Hotfix into `main`: patch bump (for example 1.0.1).
-- Major bump: a PR into `develop` that raises `major=` in `version.properties`. Only when the user asks.
+- Merge `develop` -> `main`: release `vX.Y.Z`, a minor bump. The first one is 0.9.0, then 0.10.0. Its version is the newest beta's without `-beta.N` (`ci/test_version.sh` tests this), so the beta's RC can be released as it is.
+- Hotfix into `main`: patch bump (for example 0.9.1).
+- Major bump: a PR into `develop` that raises `major=` in `version.properties`. Only when the user asks. 1.0.0 is kept for the stable public release.
+- The numbering started over in January 2027 (`first=0.9.0` in `version.properties`): a `v*` tag counts only if its commit has that same line, so the earlier releases (up to v1.4.0) and all earlier betas count for nothing. Their tags and releases stay. So `major=1` fails on purpose ("version 1.0.0 is taken") until the owner decides what to do with the old `v1.x` releases and tags. Until the first 0.9.0 release, `main` still has the old numbering: a hotfix into it would be released as 1.4.1.
 - Never create, move or delete `v*` tags by hand.
 - Never hard-code `versionName` or `versionCode` in `app/build.gradle.kts`. Android `versionCode` is the run number of the `build.yml` run that built the APK (for a promoted release, the `develop` run that built its RC).
-- Older releases use legacy tags `build-N` (releases) and `test-N` (labs builds). Leave them, and the old betas `v2.1.0-beta.N` from before the first release was set to 1.0.0: they count for nothing.
+- Older releases use legacy tags `build-N` (releases) and `test-N` (labs builds). Leave them.
 
 ## Other branches
 

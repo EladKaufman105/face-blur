@@ -108,6 +108,114 @@ flow() {
 flow 0
 flow 1
 
+# --- The numbering starts over (version.properties first=0.9.0), on a history like the real one:
+# releases v1.0.0..v1.4.0 and their betas, a 1.5.0 beta on develop, v2.1.0-beta.N.
+old_history() {
+  local dir=$1 m
+  git init -q -b main "$dir"
+  cd "$dir"
+  printf 'major=1\n' > version.properties
+  git add version.properties
+  commit "old main"
+  git tag v2.1.0-beta.57; git tag v2.1.0-beta.58
+  git checkout -q -b develop
+  for m in 0 1 2 3 4; do
+    commit "feature 1.$m"; git tag "v1.$m.0-beta.1"
+    git checkout -q main
+    git merge -q --no-ff -m "Release 1.$m.0" develop
+    git tag "v1.$m.0"
+    git checkout -q develop
+  done
+  commit "feature 1.5"; git tag v1.5.0-beta.1
+}
+restart() {
+  printf 'major=0\nfirst=0.9.0\n' > version.properties
+  git commit -q -am "versions go back to 0.9"
+}
+# notes <beta|release>: the "since" line of ci/release-notes.sh. Tags are ordered by commit date.
+notes_since() {
+  local got
+  got=$(bash "$CI/release-notes.sh" "$1" | head -n 1)
+  if [ "$got" = "## What's new since $2" ]; then echo "ok   $1 notes since $2"
+  else echo "FAIL $1 notes: $got, wanted since $2"; FAILS=$((FAILS + 1)); fi
+}
+# tick: later commits get a later date (the notes pick the previous tag by date).
+CLOCK=1800000000
+tick() { CLOCK=$((CLOCK + 60)); export GIT_COMMITTER_DATE="$CLOCK +0000"; }
+
+eval "real_$(declare -f commit)"
+commit() { tick; real_commit "$@"; }
+old_history "$TMP/restart"
+expect "before the restart" 1.5.0-beta.2 beta develop
+tick; restart
+expect "first beta" 0.9.0-beta.1 beta develop
+expect "release, no beta yet" 0.9.0 release develop
+expect "main still has the old numbering" 1.4.1 release "$(git commit-tree -p main -m fix 'main^{tree}')"
+notes_since beta v1.5.0-beta.1
+git tag v0.9.0-beta.1
+commit "fix 1"
+expect "second beta" 0.9.0-beta.2 beta develop
+notes_since beta v0.9.0-beta.1
+git tag v0.9.0-beta.2
+tick; git checkout -q main; git merge -q --no-ff -m "Release 0.9.0" develop
+expect "release after the betas" 0.9.0 release main
+notes_since release v1.4.0
+git tag v0.9.0
+expect_fail "re-run of v0.9.0" release main
+expect "next minor" 0.10.0-beta.1 beta develop
+git checkout -q -b hotfix/crash; commit "fix"; git checkout -q main
+tick; git merge -q --no-ff -m "Merge hotfix/crash" hotfix/crash
+expect "hotfix" 0.9.1 release main
+git tag v0.9.1
+git checkout -q develop; tick; git merge -q --no-ff -m "Merge main" main
+commit "feature"
+expect "develop with the hotfix" 0.10.0-beta.1 beta develop
+git tag v0.10.0-beta.1
+notes_since beta v0.9.0-beta.2
+expect "0.10 release" 0.10.0 release develop
+# The web app's release label: the 1.x tags on main don't count.
+site() {
+  local got
+  got=$(bash "$CI/../web/scripts/site-version.sh" release 2> /dev/null) || got="(exit $?)"
+  if [ "$got" = "$1" ]; then echo "ok   site version: $got"; else echo "FAIL site version: $got, wanted $1"; FAILS=$((FAILS + 1)); fi
+}
+git checkout -q main
+site 0.9.1
+# The tags that count.
+got=$(bash "$SCRIPT" tags develop | sort | tr '\n' ' ')
+if [ "$got" = "v0.10.0-beta.1 v0.9.0 v0.9.0-beta.1 v0.9.0-beta.2 v0.9.1 " ]; then echo "ok   counted tags: $got"
+else echo "FAIL counted tags: $got"; FAILS=$((FAILS + 1)); fi
+# 1.0.0, asked for: its old tags are in the way. An error that names them, never another number.
+git checkout -q develop
+sed -i 's/^major=0/major=1/' version.properties
+git commit -q -am "major 1"
+for mode in beta release; do
+  expect_fail "major=1 while v1.0.0 exists" "$mode" develop
+  if grep -q 'version 1.0.0 is taken.*v1\.0\.0.*owner has to decide' "$TMP/err"; then echo "ok   $mode: the message names v1.0.0"
+  else echo "FAIL $mode: message: $(cat "$TMP/err")"; FAILS=$((FAILS + 1)); fi
+done
+# The release deleted but not its beta: still taken.
+git tag -d v1.0.0 > /dev/null
+expect_fail "major=1 while v1.0.0-beta.1 exists" beta develop
+# Once the owner removed them, 1.0.0 follows.
+git tag -d v1.0.0-beta.1 > /dev/null
+expect "major=1 after the old tags are gone" 1.0.0-beta.1 beta develop
+expect "major=1 release" 1.0.0 release develop
+git tag v1.0.0-beta.1
+git checkout -q main; tick; git merge -q --no-ff -m "Release 1.0.0" develop
+expect "1.0.0" 1.0.0 release main
+git tag v1.0.0
+expect_fail "1.1.0 is an old number too" beta develop
+unset GIT_COMMITTER_DATE
+commit() { real_commit "$@"; }
+git checkout -q develop
+printf 'major=0\nfirst=0.9\n' > version.properties
+git commit -q -am "bad first"
+expect_fail "first= that isn't X.Y.Z" beta develop
+if grep -q 'first= is not X.Y.Z' "$TMP/err"; then echo "ok   the message names first="
+else echo "FAIL first=: message: $(cat "$TMP/err")"; FAILS=$((FAILS + 1)); fi
+cd "$TMP"
+
 # A tag made meanwhile by another run (hidden from the listing, seen by the final check).
 cd "$TMP/repo0"
 mkdir -p "$TMP/bin"
@@ -305,6 +413,33 @@ if (cd "$CI/.." && bash "$PC" lint > /dev/null); then ok "lint: the repository's
 sed -i "/^      - 'docs\/\*\*'$/d" .github/workflows/build.yml
 if bash "$PC" lint > /dev/null 2>&1; then bad "lint: a path missing from paths-ignore passed"; else ok "lint: a path missing from paths-ignore fails"; fi
 git checkout -q .github/workflows/build.yml
+cd "$TMP"
+
+# --- After the restart: the promote path of 0.9.0-beta.N -> 0.9.0, and a hotfix 0.9.1.
+old_history "$TMP/pc09"
+mkdir -p .github/workflows app
+cp "$CI/../.github/workflows/web.yml" "$CI/../.github/workflows/build.yml" .github/workflows/
+echo 1 > app/a.txt; git add -A; commit "app"
+restart
+tag_beta develop
+echo 2 > app/a.txt; git commit -q -am "app 2"; tag_beta develop
+BETA_SHA=$(git rev-parse HEAD)
+if [ "v$BETA_V" = v0.9.0-beta.2 ]; then ok "restart: betas up to v$BETA_V"; else bad "restart: last beta v$BETA_V"; fi
+release_of develop
+api09() {
+  good_api
+  fake repos/o/r/releases/tags/v0.9.0-beta.2 "$(cat "$API/repos_o_r_releases_tags_v1.0.0-beta.2.json")"
+  fake repos/o/r/releases/latest '{"body": "ONIT 1.4.0, build 150 (the Android versionCode)."}'
+}
+api09
+out=$(PROMOTE_FAKE_API="$API" GITHUB_REPOSITORY=o/r bash "$PC" plan rel 2> "$TMP/err") || out=""
+got=$(grep -E '^(version|mode|beta)=' <<< "$out" | tr '\n' ' ')
+if [ "$got" = "version=0.9.0 mode=promote beta=v0.9.0-beta.2 " ]; then ok "restart: $got"; else bad "restart promote: $got ($(cat "$TMP/err"))"; fi
+git tag v0.9.0 rel
+git checkout -q -B hot rel; commit "fix"
+out=$(PROMOTE_FAKE_API="$API" GITHUB_REPOSITORY=o/r bash "$PC" plan hot 2> "$TMP/err") || out=""
+got=$(grep -E '^(version|mode)=' <<< "$out" | tr '\n' ' ')
+if [ "$got" = "version=0.9.1 mode=full " ]; then ok "restart hotfix: $got"; else bad "restart hotfix: $got ($(cat "$TMP/err"))"; fi
 cd "$TMP"
 
 # --- ci/release-guard.sh: a superseded or re-run build.yml run publishes nothing.
