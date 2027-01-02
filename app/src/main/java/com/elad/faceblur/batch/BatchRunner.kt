@@ -90,7 +90,7 @@ object BatchRunner {
             }
             val analysisMs = if (s.blurOff) 0L else SystemClock.elapsedRealtime() - t0
             if (!s.blurOff) {
-                // The same facts the single video's stats panel shows, plus how the system treats this process.
+                // For the log: the facts of the single video's stats panel, plus how the system treats this process.
                 val speed = if (analysisMs > 0) "%.1fx".format(info.durationMs.toFloat() / analysisMs) else "-"
                 item.analysisInfo = (item.analysisInfo ?: "") + " · " + speed + " realtime · " + environment(ctx)
                 android.util.Log.i("ONIT", "batch analysis of ${item.index + 1}: ${item.analysisInfo}")

@@ -346,9 +346,6 @@ private fun BatchRow(vm: MainViewModel, batch: Batch, item: BatchItem) {
             item.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             for (n in item.failures) Text(n, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             for (n in item.warnings) Text(n, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            item.analysisInfo?.takeIf { status.done }?.let {
-                Text(ltr(t("זיהוי פנים") + ": " + it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             if (status == ItemStatus.NO_FACES && item.output == null) {
                 Text(t("לא נמצאו פנים, ולא היה מה לשנות, אז לא נשמר עותק. אפשר לסמן ידנית בעורך."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

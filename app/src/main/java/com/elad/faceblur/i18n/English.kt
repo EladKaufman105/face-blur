@@ -523,7 +523,6 @@ internal val English: Map<String, String> = mapOf(
     "הרקע יוחלף אחרי שהאנשים יזוהו." to "The background is replaced once the people are found.",
     "בולטות" to "Stand out",
     "הסרת רקע" to "Remove background",
-    "זיהוי פנים" to "Finding faces",
     "ישר לעורך, בלי זיהוי פנים" to "Straight to the editor, no face detection",
     "מזהה פנים" to "Finding faces",
     "מייצא את הסרטון" to "Exporting the video",
