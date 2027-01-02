@@ -1,0 +1,302 @@
+{
+  "schema": 1,
+  "packs": [
+    {
+      "id": "faces",
+      "feature": "face blur, batches and templates with blur",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "retinaface_mv2.onnx", "size": 6288551, "sha256": "f0798d00b32dd3aadf8641a9e5126d1435873425371ea1d911b780d314378dda", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/d220a0844af436c50d65ece712c3254c31c57805/app/src/main/assets/retinaface_mv2.onnx",
+          "title": "RetinaFace (MobileNetV2)", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "The weights' licence is the repository's MIT. Trained on the WIDER FACE dataset, whose page (shuoyang1213.me/WIDERFACE) states \"Creative Common License (cc by-nc-nd)\", a non-commercial licence, and says nothing about models trained on it. Architecture after biubug6/Pytorch_Retinaface (MIT)." },
+        { "name": "face_detection_yunet_2023mar.onnx", "size": 232589, "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/d220a0844af436c50d65ece712c3254c31c57805/app/src/main/assets/face_detection_yunet_2023mar.onnx",
+          "title": "YuNet (OpenCV Zoo)", "licence": "MIT", "copyright": "Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "The model's licence is MIT (OpenCV Zoo). Its training code (github.com/ShiqiYu/libfacedetection.train, linked from the OpenCV Zoo page) says it is trained on the WIDER FACE dataset, whose page (shuoyang1213.me/WIDERFACE) states \"Creative Common License (cc by-nc-nd)\", a non-commercial licence, and says nothing about models trained on it." },
+        { "name": "retinaface-mv2-1280x736.tflite", "size": 6314616, "sha256": "e3d003315300f7297c28db24736d7465fa88e5407dc528942e5aff4693fc9d96", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/1fa4412c520bc4b3ffada79e07f36252fd14afb5/retinaface-mv2-1280x736.tflite",
+          "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+        { "name": "retinaface-mv2-736x1280.tflite", "size": 6314616, "sha256": "cdc93a8e1af969314ffa6d39e704bff6323c136569051f75be4a396acfd7f293", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/1fa4412c520bc4b3ffada79e07f36252fd14afb5/retinaface-mv2-736x1280.tflite",
+          "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." }
+      ]
+    },
+    {
+      "id": "people",
+      "feature": "background removal",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "human_segmentation_pphumanseg_2023mar.onnx", "size": 3102392, "sha256": "3e62d73d0146bb4eae1c9964dacd808f670092b3b4c99e3e3168522b5cbbc58f", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/d220a0844af436c50d65ece712c3254c31c57805/app/src/main/assets/human_segmentation_pphumanseg_2023mar.onnx",
+          "title": "PP-HumanSeg (OpenCV Zoo)", "licence": "Apache-2.0", "copyright": "Copyright (c) 2021 PaddlePaddle Authors. All Rights Reserved", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false },
+        { "name": "lraspp_mbv3_512x288_fp16.onnx", "size": 6481264, "sha256": "9f639c4dd0288bdafe736a2c62ee55d4f7fd26dc55af52ecc86fdbe68e2ae73a", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/187ecd0f0bdb7e082b132a0e844e3a6785fb463b/seg/lraspp_mbv3_512x288_fp16.onnx",
+          "title": "LR-ASPP MobileNetV3", "licence": "BSD-3-Clause", "copyright": "Copyright (c) Soumith Chintala 2016", "source": "https://github.com/pytorch/vision", "licenceFile": "licences/BSD-3-Clause.txt", "requiresAcceptance": false, "note": "torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.", "unverified": "The code's licence is torchvision's BSD-3-Clause. torchvision's README says its pre-trained models \"may have their own licenses or terms and conditions derived from the dataset used for training\" (these weights: a COCO subset), so whether further terms apply to them is open." },
+        { "name": "lraspp_mbv3_288x512_fp16.onnx", "size": 6481264, "sha256": "b14720feee109c688b4639c73efa7a09063119ceefdc383308f45790af045a3b", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/187ecd0f0bdb7e082b132a0e844e3a6785fb463b/seg/lraspp_mbv3_288x512_fp16.onnx",
+          "title": "LR-ASPP MobileNetV3", "licence": "BSD-3-Clause", "copyright": "Copyright (c) Soumith Chintala 2016", "source": "https://github.com/pytorch/vision", "licenceFile": "licences/BSD-3-Clause.txt", "requiresAcceptance": false, "note": "torchvision's lraspp_mobilenet_v3_large, exported to ONNX with float16 weights.", "unverified": "The code's licence is torchvision's BSD-3-Clause. torchvision's README says its pre-trained models \"may have their own licenses or terms and conditions derived from the dataset used for training\" (these weights: a COCO subset), so whether further terms apply to them is open." }
+      ]
+    },
+    {
+      "id": "speakers",
+      "feature": "speaker colors in subtitles",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "speaker-wespeaker-r34lm-fp16.onnx", "size": 13274831, "sha256": "3d70b71bab69dc5896fafc930394df5d0c03f4c3959aec67790fcd0c1cc27097", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/bb8e2afa2a37a3db68956504d149ad0c616689cf/speaker-wespeaker-r34lm-fp16.onnx",
+          "title": "WeSpeaker ResNet34-LM (VoxCeleb)", "licence": "CC-BY-4.0", "copyright": "WeSpeaker authors (wenet-e2e); trained on the VoxCeleb dataset", "source": "https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "Modified: exported by sherpa-onnx, input fixed to 1 x 300 x 80, weights stored as float16, for OpenCV.", "unverified": "WeSpeaker's docs say the VoxCeleb models follow CC BY 4.0, but name no copyright holder; the holder line is a description, not a quoted notice." }
+      ]
+    },
+    {
+      "id": "identity",
+      "feature": "grouping the faces of one person",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "face_recognition_sface_2021dec.onnx", "size": 38696353, "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/3e7b079bd76f2b40c33cfa717cc279039544ac0b/face_recognition_sface_2021dec.onnx",
+          "title": "SFace (OpenCV Zoo)", "licence": "Apache-2.0", "copyright": "Copyright (C) 2021 Shenzhen Institute of Artificial Intelligence and Robotics for Society", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged. The OpenCV Zoo's README says \"All files in this directory are licensed under Apache 2.0 License\" and names no training dataset." }
+      ]
+    },
+    {
+      "id": "selfie",
+      "feature": "selfie detection mode (one close face)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "blaze_face_full_range.tflite", "size": 1083786, "sha256": "3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b", "url": "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite",
+          "title": "BlazeFace full range (MediaPipe)", "licence": "Apache-2.0", "copyright": "Copyright Google LLC", "source": "https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "MediaPipe BlazeFace full-range model card (V. Bazarevsky, Y. Kartynnik, Google): licensed under Apache License 2.0.", "unverified": "The model card states Apache-2.0 and names its authors at Google, but no copyright line; 'Google LLC' is the usual holder of MediaPipe, not quoted." }
+      ]
+    },
+    {
+      "id": "speech-he",
+      "feature": "Hebrew subtitles (ivrit.ai Whisper)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "ggml-ivrit-large-v3-turbo-q5_0.bin", "size": 574041195, "sha256": "c8108b5546e255e385b1edbd45d319f4b4bf91d67d21cc524b6005ed7b749b54", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-1/ggml-ivrit-large-v3-turbo-q5_0.bin",
+          "title": "ivrit.ai Whisper large-v3-turbo (Hebrew)", "licence": "Apache-2.0", "copyright": "Copyright ivrit.ai", "source": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml and quantized to q5_0. Apache-2.0 per the model card of ivrit-ai/whisper-large-v3-turbo-ggml and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29)." }
+      ]
+    },
+    {
+      "id": "speech-any",
+      "feature": "subtitles in any language (multilingual Whisper)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q5_0.bin",
+          "size": 574041195,
+          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+          "title": "Whisper large-v3-turbo (multilingual)",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q5_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp; size and SHA-256 from the models workflow (verify mode).",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "speech-he-q8",
+      "feature": "Hebrew subtitles, more accurate (ivrit.ai Whisper q8_0)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-ivrit-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "123a936e686b06d45b52dc1790251a1418841352ca94079ae643d57893ffc9a6",
+          "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin",
+          "title": "ivrit.ai Whisper large-v3-turbo (Hebrew)",
+          "licence": "Apache-2.0",
+          "copyright": "Copyright ivrit.ai",
+          "source": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml",
+          "licenceFile": "licences/Apache-2.0.txt",
+          "requiresAcceptance": false,
+          "note": "A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1). Apache-2.0 per the model card of ivrit-ai/whisper-large-v3-turbo-ggml and ivrit.ai's organisation page on Hugging Face (checked 2026-12-29)."
+        }
+      ]
+    },
+    {
+      "id": "speech-any-q8",
+      "feature": "subtitles in any language, more accurate (multilingual Whisper q8_0)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin",
+          "title": "Whisper large-v3-turbo (multilingual), q8_0",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q8_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "speech-any-small",
+      "feature": "subtitles in any language, faster (multilingual Whisper small q5_1)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-small-q5_1.bin",
+          "size": 190085487,
+          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+          "title": "Whisper small (multilingual), q5_1",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q5_1 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "translate-he",
+      "feature": "subtitle translation between Hebrew and English",
+      "version": 1,
+      "compat": 1,
+      "recommended": true,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "model.heen.intgemm.alphas.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/he-en/h1-2025_IZKPrf3xQaKu56F3zmH0cw/exported/model.heen.intgemm.alphas.bin.gz", "size": 17141051, "sha256": "7291cab3ec483b8cf524da96201fe947dca8c550132be21a06badeb946b5c079", "gzSize": 12999905, "gzSha256": "42b8846343a6bda677c20846622bdb9087a84ab37b0b50d90f3e6135b622505f", "title": "Firefox Translations Hebrew-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "lex.50.50.heen.s2t.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/he-en/h1-2025_IZKPrf3xQaKu56F3zmH0cw/exported/lex.50.50.heen.s2t.bin.gz", "size": 4636028, "sha256": "427c88732cb93b28d2a947cace79f62aabceb7d6f4438516e85994b14a73b68e", "gzSize": 2232949, "gzSha256": "49691f4355a870ad49137100d1559b2e3505b7c4419d47e5261b6e772264c2fc", "title": "Firefox Translations Hebrew-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "vocab.heen.spm", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/he-en/h1-2025_IZKPrf3xQaKu56F3zmH0cw/exported/vocab.heen.spm.gz", "size": 845177, "sha256": "45f5d413b9208c5f24340ab0e20a63604a572784d289baa2d788deea946f79a2", "gzSize": 411769, "gzSha256": "780458822f46ab6471bd531223fa87ebd408140f16f3d6d6e3136c0b410bd316", "title": "Firefox Translations Hebrew-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "model.enhe.intgemm.alphas.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-he/h1-2025_QtanzRiDRISacRVw4WzWYQ/exported/model.enhe.intgemm.alphas.bin.gz", "size": 17141051, "sha256": "e37ac6e6f131704c85deb94a657aa20afbb44db2879f44aec9c33a34f4467587", "gzSize": 12979964, "gzSha256": "61a2281fbef3dc440c9e9a8a3c064e34addf4a63fe584b1e523b7ee809b1870e", "title": "Firefox Translations Hebrew-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "lex.50.50.enhe.s2t.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-he/h1-2025_QtanzRiDRISacRVw4WzWYQ/exported/lex.50.50.enhe.s2t.bin.gz", "size": 3066048, "sha256": "8795f4c5e19b4a196c9ed394c275a28a09e5ddbbf47ae16faa4446bf2b8bc7d9", "gzSize": 1567190, "gzSha256": "8dda768bc3a852547dd141e2945cdd9667eb2ffa3837bdb4a917f3f95481897c", "title": "Firefox Translations Hebrew-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "vocab.enhe.spm", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-he/h1-2025_QtanzRiDRISacRVw4WzWYQ/exported/vocab.enhe.spm.gz", "size": 845017, "sha256": "672b334afa84011200fdaee02c2fc7810910c35ae9ea7619be073c851703ce9e", "gzSize": 411686, "gzSha256": "4eee1f6ed468177c2397976cfaddaa58a61966944a732579957cc27b480b7ab6", "title": "Firefox Translations Hebrew-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." }
+      ]
+    },
+    {
+      "id": "translate-ar",
+      "feature": "subtitle translation between Arabic and English",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "model.aren.intgemm.alphas.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/ar-en/retrain_base-memory_X9fDxFreTOCslPKzb1CXTg/exported/model.aren.intgemm.alphas.bin.gz", "size": 31561787, "sha256": "7b7af0282dc5f4d8805b9a298c2fa828967e3f09ca10f1942ebeea0b2cfc12fa", "gzSize": 23224456, "gzSha256": "31e032a402a8463a1e19c8e355529f73c0732926b22b1eadc8bade39ecc23a80", "title": "Firefox Translations Arabic-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "lex.50.50.aren.s2t.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/ar-en/retrain_base-memory_X9fDxFreTOCslPKzb1CXTg/exported/lex.50.50.aren.s2t.bin.gz", "size": 4627200, "sha256": "4b45f14dbea40d368093a13563fc1ca48457ee70c1291c82b206f3baff210081", "gzSize": 2259861, "gzSha256": "59335a02934f19f5e9bf171de9db8b73b5e95a69dce03a7d2fe6e9e43e3f849e", "title": "Firefox Translations Arabic-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "vocab.aren.spm", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/ar-en/retrain_base-memory_X9fDxFreTOCslPKzb1CXTg/exported/vocab.aren.spm.gz", "size": 860035, "sha256": "51b4ee3f828d10015464523d0b4f5a6c086b0b2a9bde716a581001cf6c260366", "gzSize": 416700, "gzSha256": "c379c52857c2f0886ae52a255ac770e5992524782ee20bb0966deca079e9595f", "title": "Firefox Translations Arabic-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "model.enar.intgemm.alphas.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ar/retrain_base-memory_G3CmhwG_TZext3cys-udHg/exported/model.enar.intgemm.alphas.bin.gz", "size": 31561787, "sha256": "ae659d7045fc2e5d6ba50583586a5d94ee4358d92c019847e37b57a0e627faa8", "gzSize": 22857819, "gzSha256": "88e85e33403cda6b1a529f32dc30c0977a4234285d6f8340e0d630da21b176e5", "title": "Firefox Translations Arabic-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "lex.50.50.enar.s2t.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ar/retrain_base-memory_G3CmhwG_TZext3cys-udHg/exported/lex.50.50.enar.s2t.bin.gz", "size": 3139692, "sha256": "2b7194817c5dd9225ca90c0d908cc92e1d6d1f45625781a5feb037ac568d6a61", "gzSize": 1639219, "gzSha256": "b7466406d7f5e0c493bc65dc7de221aa3e6cd7f95c6fc7dd1e73759520c937ac", "title": "Firefox Translations Arabic-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "vocab.enar.spm", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ar/retrain_base-memory_G3CmhwG_TZext3cys-udHg/exported/vocab.enar.spm.gz", "size": 863591, "sha256": "8d93c54aa5e2044c416ec680b5ff9af0227bd698521666e8b1a1ea1b041fbae8", "gzSize": 418930, "gzSha256": "3a4b9e81c0f73ef8ed02c254b3ae99d64f8265afa54a6b838a0870bb4f9d0369", "title": "Firefox Translations Arabic-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." }
+      ]
+    },
+    {
+      "id": "translate-ru",
+      "feature": "subtitle translation between Russian and English",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "model.ruen.intgemm.alphas.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/ru-en/next26_RSpwfHrcSUC_rKTnhOEXzw/exported/model.ruen.intgemm.alphas.bin.gz", "size": 31561787, "sha256": "aa0efa194b3dbd2da129ba0b8db8ef139126cb0914e57072f62061294746f1e2", "gzSize": 22805722, "gzSha256": "1dc70ffc7dce84d46ad13b8c1908c46f0dfbf4e2ed1daaffb8b8b04315e00aa3", "title": "Firefox Translations Russian-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "lex.50.50.ruen.s2t.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/ru-en/next26_RSpwfHrcSUC_rKTnhOEXzw/exported/lex.50.50.ruen.s2t.bin.gz", "size": 4397908, "sha256": "c944e753f298bbdf6506388de7257fb48cbd12c83e2807e2c284fc323771895b", "gzSize": 2139703, "gzSha256": "012674431e3a248e5f647e88e254331eca37f661960ea82ceb93dab78850ccd8", "title": "Firefox Translations Russian-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "vocab.ruen.spm", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/ru-en/next26_RSpwfHrcSUC_rKTnhOEXzw/exported/vocab.ruen.spm.gz", "size": 952371, "sha256": "de8af5f87e231ee4016cec4bb482e6b584cb1ca34dcb624fc7b8398f25bb35df", "gzSize": 441622, "gzSha256": "20f7d8032b12a7c1bba99784fca60ccf1d49e782f3cad8791e8cf0c2063b334c", "title": "Firefox Translations Russian-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "model.enru.intgemm.alphas.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ru/retrain_base-memory_KJ23-iDVTcymG1ZldWY17w/exported/model.enru.intgemm.alphas.bin.gz", "size": 31561787, "sha256": "184cb5cda528eeefc0f75f5d0035d787b71d74af135e3c5608d01ae02ecfb920", "gzSize": 21988864, "gzSha256": "e766bc83434f4a9ff4110abe5450043a62cd402c6a7a8bca5e3e4d83b408dcb4", "title": "Firefox Translations Russian-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "lex.50.50.enru.s2t.bin", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ru/retrain_base-memory_KJ23-iDVTcymG1ZldWY17w/exported/lex.50.50.enru.s2t.bin.gz", "size": 2774540, "sha256": "4d91839726b960e70b6d05c53d0cffd16262832b1c0e1ea99d66f412dcc6a239", "gzSize": 1378563, "gzSha256": "9c111984d8207f8dc6b9dd5c17ab4d18042f7c0e34105a09a35909538facc958", "title": "Firefox Translations Russian-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." },
+        { "name": "vocab.enru.spm", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ru/retrain_base-memory_KJ23-iDVTcymG1ZldWY17w/exported/vocab.enru.spm.gz", "size": 904455, "sha256": "56ee63e14e8cb926c394242adc3ed7cc602644c3d33058cff2ce2959d52a6258", "gzSize": 419005, "gzSha256": "9aa498dce5d27c02ac998c646c51a7475a421500ecdbbd1dff9ff3e77e64b21c", "title": "Firefox Translations Russian-English (both directions)", "licence": "MPL-2.0", "copyright": "Mozilla and the Firefox Translations contributors", "source": "https://github.com/mozilla/translations", "licenceFile": "licences/MPL-2.0.txt", "requiresAcceptance": false, "note": "Mozilla's released model, unchanged, from the model registry (https://mozilla.github.io/translations/model-registry/); downloaded compressed and unpacked on the device.", "unverified": "The licence is what mozilla/translations' README says of the model files (MPL 2.0); the files carry no notice and no holder's line of their own." }
+      ]
+    },
+    {
+      "id": "speech-he-fast",
+      "feature": "Hebrew subtitles, faster (ivrit.ai zipformer)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "he-zipformer-encoder.int8.onnx", "size": 70478964, "sha256": "6c6febcb74a09435315a1d872a6539f6e7fc2c333533f14c74edc0e85c49ffcd", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/encoder.int8.onnx", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." },
+        { "name": "he-zipformer-decoder.int8.onnx", "size": 1049105, "sha256": "feb03e7c8aa761593a9284a6fa1e91259be3702de75f630062256c1a59c5a906", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/decoder.int8.onnx", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." },
+        { "name": "he-zipformer-joiner.int8.onnx", "size": 771805, "sha256": "1d2c6d8e6dabc5eb52de52e95718e9bdfbffbfe7ead3808fb5ffd74e83bd9cae", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/joiner.int8.onnx", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." },
+        { "name": "he-zipformer-tokens.txt", "size": 17086, "sha256": "e4ebb5e72a6aeef47437a55fa2308ebbedb7c51c557de7a89bf965c23ea9af4a", "url": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/tokens.txt", "title": "ivrit.ai zipformer2-66m streaming (Hebrew)", "licence": "CC-BY-4.0", "copyright": "Developed by Yakov Kolani (ivrit.ai); original model: thewh1teagle/zipformer2-66m-streaming-he; trained on ivrit.ai audio", "source": "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he", "licenceFile": "licences/CC-BY-4.0.txt", "requiresAcceptance": false, "note": "The int8 sherpa-onnx export, unchanged, at revision ee769a2a13b8. Size and SHA-256 from the models workflow (verify mode, run 52579518259), which also read the card's licence: cc-by-4.0.", "unverified": "The credit line (developer, original model, training audio) is as given for this task; the model card's text was not read, only its licence field." }
+      ]
+    },
+    {
+      "id": "speech-ar-fast",
+      "feature": "Arabic subtitles, faster (tinyasr)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "tinyasr-ar.tzf", "size": 47732701, "sha256": "9d7104277ee5cb5e6e2b66ad135ea1eea841ea43b1eb4108227e1ad47bcfaf41", "gzSize": 31288207, "gzSha256": "5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/ar.tzf.gz", "title": "tinyasr (Arabic)", "licence": "Apache-2.0", "copyright": "The tinyasr authors (dkaraush)", "source": "https://github.com/dkaraush/tinyasr", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "Downloaded gzipped and unpacked, otherwise unchanged, at commit c2e03f26442a. Its README: tinyasr and its model files are Apache-2.0; trained primarily on YODAS v3 (ESPnet, CC BY 3.0).", "unverified": "The holder is named from the project, not quoted from a notice." },
+        { "name": "tinyasr-ar-silero_vad.onnx", "size": 2204103, "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31", "gzSize": 1936861, "gzSha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/silero_vad.onnx.gz", "title": "Silero VAD", "licence": "MIT", "copyright": "Copyright (c) Silero Team", "source": "https://github.com/snakers4/silero-vad", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "The copy that tinyasr ships.", "unverified": "tinyasr's README names it MIT; the copyright line was not quoted from its licence file." }
+      ]
+    }
+  ],
+  "gpuModels": [
+    { "name": "retinaface-mv2-480x832.tflite", "width": 480, "height": 832, "size": 6314616, "sha256": "346abb723b8b16abdbba7c0852d2c6159a2b344769b74f4a5d2fe7481f6f5e7e", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-480x832.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-480x864.tflite", "width": 480, "height": 864, "size": 6314616, "sha256": "82f5b8b2eba7d5e691749c7719109d389efc5ebbd8a4caf25b075f21bd7f7b72", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-480x864.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-544x960.tflite", "width": 544, "height": 960, "size": 6314616, "sha256": "cabebd3a5524f071b67ebdb2c47dfdb01e332666552be66004ee5502d072edb2", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-544x960.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-544x1280.tflite", "width": 544, "height": 1280, "size": 6314616, "sha256": "22d95510ee97bcb7833391e4e7e2cce393bbdd96e3e91243137187cdfd0d381a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-544x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-576x1280.tflite", "width": 576, "height": 1280, "size": 6314616, "sha256": "2c10803e4915db5a28e4149dd61d3faef72822478b4a82c3791b31750ba6b1a3", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-576x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-640x1280.tflite", "width": 640, "height": 1280, "size": 6314616, "sha256": "7a2fd1d5292643faa023f1691d03d9485ddc80e7783b703d32ceb9fc258a4485", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-640x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-800x1280.tflite", "width": 800, "height": 1280, "size": 6314616, "sha256": "66dde2e36793e17f6437e967c0738db4600c30748987fb40de63cba22f924582", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-800x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-832x480.tflite", "width": 832, "height": 480, "size": 6314616, "sha256": "fff2c6ec719f0ca4229143e01a8838be9b62058099c30c40e10385ac3ee9abcb", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-832x480.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-864x480.tflite", "width": 864, "height": 480, "size": 6314616, "sha256": "6cb1067ce1b7ac5b479ce4d7da4ef92494169ae196e1343aa8b4a009350ad17d", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-864x480.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-864x1280.tflite", "width": 864, "height": 1280, "size": 6314616, "sha256": "9a76de0be4775b791ba168123d754e12cb7d0904effd12376de6bf7c85a2201e", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-864x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-960x544.tflite", "width": 960, "height": 544, "size": 6314616, "sha256": "b714f3a145682eec6ac2f4f3cbd7a004ced4227eb1c40c8e5435398d116c6468", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-960x544.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-960x1280.tflite", "width": 960, "height": 1280, "size": 6314616, "sha256": "44f52802d0c31cc7a1fe67c9a01addd3c52137f8fb6d4bbdd50ed7c47569de40", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-960x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1024x1280.tflite", "width": 1024, "height": 1280, "size": 6314616, "sha256": "05d744570afda5a6f53aa69039f9bd791829cee95eb6ffa63d1cae755491e56a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1024x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1088x1088.tflite", "width": 1088, "height": 1088, "size": 6314616, "sha256": "1fe033205e63441495b13668ae9f9d2f1c4dc0e6967287a23d3c0a2bac85786a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1088x1088.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x544.tflite", "width": 1280, "height": 544, "size": 6314616, "sha256": "cef1b472d131568f67156c4ebb3d4fb2d8d97842d1a79d1d47dcb869b7bc4e21", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x544.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x576.tflite", "width": 1280, "height": 576, "size": 6314616, "sha256": "1f49118df8859186f3124a3eb8866c77b711df7a903377d07edd3004ee352abb", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x576.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x640.tflite", "width": 1280, "height": 640, "size": 6314616, "sha256": "7c1ca0f2e9eba056d77b87f1f29621f7fc17f62038cba630262e0a7031594359", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x640.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x800.tflite", "width": 1280, "height": 800, "size": 6314616, "sha256": "924158dd101363a95462038d7b3d65f067ef5eb4e39a2bed8d3f47e49308089b", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x800.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x864.tflite", "width": 1280, "height": 864, "size": 6314616, "sha256": "16f8aedaba8e381b444286e0bfed1d0145999ba937337011d09cac9d5c1a297f", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x864.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x960.tflite", "width": 1280, "height": 960, "size": 6314616, "sha256": "80a9eb188b06e7ae24abc42e673f5dacf8a31a2facc09beafe16660e1743f47b", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x960.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x1024.tflite", "width": 1280, "height": 1024, "size": 6314616, "sha256": "4d56f879d305a852188bc3afe02bbdfd0bef405e8b147163847f9135dfeea05a", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x1024.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." },
+    { "name": "retinaface-mv2-1280x1280.tflite", "width": 1280, "height": 1280, "size": 6314616, "sha256": "02619bb24eaff7f7ea7e13242c0f1d4f62b1a8be4d6d84c7e0429e97c3bc0593", "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-1280x1280.tflite",
+      "title": "RetinaFace (MobileNetV2) for the GPU", "licence": "MIT", "copyright": "Copyright (c) 2024 Yakhyokhuja Valikhujaev", "source": "https://github.com/yakhyo/retinaface-pytorch", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to TFLite (float16 weights) from the RetinaFace ONNX model above." }
+  ]
+}
