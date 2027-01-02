@@ -227,5 +227,23 @@ has "$LAST_OUT" pipeline_changed=true
 mode_of "main, build.yml differs, force_full" '(exit 1)' refs/heads/main push FORCE_FULL=true
 unset PROMOTE_FAKE_API GITHUB_REPOSITORY
 
+# The numbering started over (version.properties first=0.9.0): the old tags don't count, and the
+# first beta of 0.9.0 is never skipped, even when only pipeline files changed since an old beta.
+git init -q -b develop "$TMP/restart"
+cd "$TMP/restart"
+printf 'major=1\n' > version.properties
+change "old" app/Main.kt
+git tag v1.4.0; git tag v1.5.0-beta.1; git tag v2.1.0-beta.58
+printf 'major=0\nfirst=0.9.0\n' > version.properties
+change "versions go back" app/Main.kt
+decide "restart: no beta of 0.9.0 yet" build 0.9.0-beta.1
+mode_of "restart: the first 0.9.0 beta" full refs/heads/develop push
+has "$LAST_OUT" version=0.9.0-beta.1
+git tag v0.9.0-beta.1
+change "docs only" README.md
+mode_of "restart: pipeline files only after it" pipeline refs/heads/develop push
+has "$LAST_OUT" prev_beta=v0.9.0-beta.1
+has "$LAST_OUT" version=0.9.0-beta.2
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS failed"; exit 1; fi
 echo "all passed"

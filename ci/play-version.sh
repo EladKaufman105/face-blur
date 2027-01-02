@@ -10,7 +10,7 @@ set -euo pipefail
 
 bad() { echo "::error::play-version: $*" >&2; exit 1; }
 TAG=${1:?tag}
-[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || bad "not a release or beta tag: write it as v1.4.0 or v1.4.0-beta.2"
+[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || bad "not a release or beta tag: write it as v0.9.0 or v0.9.0-beta.2"
 NAME=${TAG#v}
 IFS= read -r FIRST || true
 FIRST=${FIRST%$'\r'}

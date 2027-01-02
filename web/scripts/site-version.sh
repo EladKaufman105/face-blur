@@ -14,7 +14,9 @@ case "${1:-}" in
     echo "${v%-beta.*} beta"
     ;;
   release)
-    last=$(git tag -l 'v*' --merged HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+    # Only tags of the current numbering (ci/version.sh tags).
+    tags=$(bash "$ci/version.sh" tags HEAD)
+    last=$(git tag -l 'v*' --merged HEAD | grep -Fx -f <(printf '%s\n' "$tags") | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
     excludes=$(bash "$ci/promote-check.sh" excludes)
     skip=()
     while IFS= read -r path; do skip+=(":(exclude,glob)$path"); done <<< "$excludes"
